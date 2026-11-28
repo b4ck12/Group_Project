@@ -1,5 +1,14 @@
-from fastapi import APIRouter, HTTPException
-from typing import List
+from datetime import datetime, timezone
+from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import get_db
+from app.api.v1.dependencies import require_host
+from app.models.event import Event, EventMember
+from app.models.plan import Plan
+from app.models.enums import PlanStatus
 from app.schemas.plan import (
     PlanCloneRequest,
     PlanCreate,
@@ -17,6 +26,7 @@ from app.schemas.consensus import (
     FinalLockRequest,
     MacroLockRequest,
     MacroLockResponse,
+    RoadmapTheme,
     StopSwapRequest,
     StopSwapResponse,
     StopAdaptationRequest,
@@ -69,9 +79,59 @@ async def update_plan_status(event_id: str, plan_id: str, transition: PlanStatus
 
 
 @router.post("/events/{event_id}/plans/{plan_id}/macro-lock", response_model=MacroLockResponse)
-async def macro_lock_plan(event_id: str, plan_id: str, request: MacroLockRequest):
-    """Lock macro roadmap (Consensus Checkpoint 1 — Host only) (501 skeleton)."""
-    raise HTTPException(status_code=501, detail="Not Implemented")
+async def macro_lock_plan(
+    event_id: str,
+    plan_id: str,
+    request: Optional[MacroLockRequest] = None,
+    _host: EventMember = Depends(require_host),
+    db: AsyncSession = Depends(get_db),
+):
+    """Lock macro roadmap (Consensus Checkpoint 1 — Host only)."""
+    # 1. Verify Event exists
+    event_stmt = select(Event).where(Event.id == event_id)
+    event_res = await db.execute(event_stmt)
+    event = event_res.scalar_one_or_none()
+    if not event:
+        raise HTTPException(status_code=404, detail="Event room not found")
+
+    # 2. Verify Plan exists and belongs to this Event
+    plan_stmt = select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
+    plan_res = await db.execute(plan_stmt)
+    plan = plan_res.scalar_one_or_none()
+    if not plan:
+        raise HTTPException(status_code=404, detail="Plan not found for this event")
+
+    # 3. State machine validation: cannot lock macro if event is already finalized
+    if event.final_locked:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot lock macro roadmap because the event is already final-locked",
+        )
+
+    # 4. State mutation
+    now = datetime.now(timezone.utc)
+    event.macro_locked = True
+    plan.status = PlanStatus.VOTING
+    plan.locked_at = now
+
+    await db.commit()
+    await db.refresh(event)
+    await db.refresh(plan)
+
+    # 5. Extract roadmap themes
+    roadmap_themes = []
+    if plan.macro_roadmap:
+        for idx, item in enumerate(plan.macro_roadmap, start=1):
+            day_num = item.get("day") or item.get("day_number") or idx
+            theme_title = item.get("theme") or item.get("theme_title") or f"Day {day_num}"
+            roadmap_themes.append(RoadmapTheme(day=int(day_num), theme=str(theme_title)))
+
+    return MacroLockResponse(
+        event_id=event.id,
+        macro_locked=event.macro_locked,
+        locked_at=plan.locked_at or now,
+        roadmap_themes=roadmap_themes,
+    )
 
 
 @router.post("/events/{event_id}/plans/{plan_id}/final-lock", response_model=PlanResponse)

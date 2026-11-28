@@ -59,7 +59,7 @@
   - **Target Files**: `backend/app/models/plan.py`, `backend/app/models/stop.py`, `backend/alembic/versions/`
   - **Acceptance Criteria**: Bảng `plan_stops` hỗ trợ lưu Place ID, tọa độ lat/lng, backup options JSONB; bảng `plan_votes` có ràng buộc unique `(stop_id, user_id)`.
   - **Docs & Tracking**: Cập nhật `database-schema.md` + tick `[x]`.
-- [ ] **`TASK-302`** **Macro Consensus Lock API (Consensus Checkpoint 1)**
+- [x] **`TASK-302`** **Macro Consensus Lock API (Consensus Checkpoint 1)**
   - **Mục tiêu**: Host bấm khóa khung lộ trình vĩ mô sau khi nhóm thảo luận thống nhất.
   - **Target Files**: `backend/app/api/v1/plans.py` *(không tạo file `consensus.py` — mọi route Consensus gộp chuẩn vào `plans.py` và `votes.py`)*
   - **Acceptance Criteria**: `POST /events/{id}/plans/{planId}/macro-lock` chuyển trạng thái `macro_locked = true` (chỉ Host thực hiện), kích hoạt AI chuyển sang Phase 2.
