@@ -261,7 +261,7 @@ feature/TASK-004-msw-core-mocks
   - **Feature**: #11
   - **Target Files**: `backend/app/models/plan.py`, `backend/app/models/stop.py`, `backend/alembic/versions/`
   - **Acceptance Criteria**: Bảng `plan_stops` hỗ trợ lưu Place ID, tọa độ lat/lng, backup options JSONB; bảng `plan_votes` có ràng buộc unique `(stop_id, user_id)`.
-- [ ] **TASK-302** `[BE-A]` **Macro Consensus Lock API (Consensus Checkpoint 1)**
+- [x] **TASK-302** `[BE-A]` **Macro Consensus Lock API (Consensus Checkpoint 1)**
   - **Feature**: #12
   - **Target Files**: `backend/app/api/v1/plans.py` *(không tạo `consensus.py`)*
   - **Acceptance Criteria**: `POST /events/{id}/plans/{planId}/macro-lock` xác nhận khóa khung lộ trình vĩ mô (chỉ Host thực hiện), kích hoạt chuyển sang Phase 2.
