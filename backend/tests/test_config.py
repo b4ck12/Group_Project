@@ -30,6 +30,8 @@ def test_currency_settings_default():
     assert s.EXCHANGE_RATE_OPEN_BASE_URL == "https://open.er-api.com/v6"
     assert s.CURRENCY_API_TIMEOUT == 3.0
     assert s.CURRENCY_CACHE_TTL == 43200
+
+
 def test_ai_provider_settings_default():
     s = Settings(_env_file=None)
     assert s.DEEPSEEK_BASE_URL == "https://api.deepseek.com/v1"
@@ -38,3 +40,14 @@ def test_ai_provider_settings_default():
     assert s.GEMINI_MODEL_FALLBACK == "gemini-1.5-pro"
     assert s.AI_MAX_STEPS_PER_SESSION == 15
     assert s.AI_REQUEST_TIMEOUT == 30.0
+
+
+def test_gmaps_web_settings_default():
+    s = Settings(_env_file=None)
+    assert s.GMAPS_WEB_ENABLED is True
+    assert s.GMAPS_WEB_HL == "vi"
+    assert s.GMAPS_WEB_GL == "vn"
+    assert s.GMAPS_WEB_TIMEOUT == 8.0
+    assert s.GMAPS_GOOGLE_COOKIES == ""
+    assert s.ROUTES_CACHE_TTL == 1800
+    assert s.REVIEWS_CACHE_TTL == 21600
