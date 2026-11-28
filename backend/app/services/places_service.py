@@ -23,6 +23,14 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 
+class PlacesUpstreamError(Exception):
+    """Raised when an external places/geo upstream provider fails or blocks requests."""
+
+
+class PlaceNotFoundError(LookupError):
+    """Raised when a place or coordinate cannot be resolved by the provider."""
+
+
 class BaseTravelProvider(ABC):
     """Abstract interface for Pluggable Travel Providers (SOLID - OCP/DIP)."""
 
@@ -83,6 +91,8 @@ async def call_with_breaker(
         result = await asyncio.wait_for(func(*args, **kwargs), timeout=timeout)
         breaker.call(lambda: None)  # Record success (resets failure count / closes HALF-OPEN)
         return result
+    except PlaceNotFoundError:
+        raise
     except Exception as exc:
         # Re-raise inside breaker.call() so PyBreaker counts the failure and trips at fail_max
         def _fail() -> None:
@@ -205,7 +215,7 @@ def _normalize_place(raw: Dict[str, Any]) -> POIItem:
 
 
 class GooglePlacesService(BaseTravelProvider):
-    """Google Places API (New) adapter with PyBreaker resilience and L2 caching."""
+    """Google Places adapter with official API v1, keyless GG_Place fallback, PyBreaker, and L2 cache."""
 
     provider_name: str = "google_places"
 
@@ -214,10 +224,26 @@ class GooglePlacesService(BaseTravelProvider):
         api_key: Optional[str] = None,
         base_url: Optional[str] = None,
         breaker: Optional[pybreaker.CircuitBreaker] = None,
+        web_adapter: Optional[Any] = None,
+        use_web_fallback: Optional[bool] = None,
     ):
         self.api_key = api_key if api_key is not None else settings.GOOGLE_PLACES_API_KEY
         self.base_url = (base_url or settings.GOOGLE_PLACES_BASE_URL).rstrip("/")
         self.breaker = breaker or places_circuit_breaker
+        self._web_adapter = web_adapter
+        fallback_enabled = (
+            settings.GMAPS_WEB_ENABLED if use_web_fallback is None else use_web_fallback
+        )
+        self.use_web_client = bool(not (self.api_key and self.api_key.strip()) and fallback_enabled)
+
+    @property
+    def web_adapter(self) -> Any:
+        """Lazily construct the shared GGMapsWebAdapter on first web-client access."""
+        if self._web_adapter is None:
+            from app.services.gmaps_adapter import GGMapsWebAdapter
+
+            self._web_adapter = GGMapsWebAdapter()
+        return self._web_adapter
 
     def __repr__(self) -> str:
         # Must stay constant (no memory address or api_key) because @cache_response uses str(self) in cache keys
@@ -237,6 +263,20 @@ class GooglePlacesService(BaseTravelProvider):
         open_now: Optional[bool] = None,
     ) -> Dict[str, Any]:
         """Internal cached search query returning a serialized dictionary."""
+        if self.use_web_client:
+            web_result = await call_with_breaker(
+                self.breaker,
+                self.web_adapter.search_places,
+                keyword=keyword,
+                category=category,
+                lat=lat,
+                lng=lng,
+                radius=radius,
+                open_now=open_now,
+                timeout=settings.GMAPS_WEB_TIMEOUT,
+            )
+            return web_result.model_dump(mode="json")
+
         client = get_http_client()
         headers = {
             "Content-Type": "application/json",
@@ -310,6 +350,15 @@ class GooglePlacesService(BaseTravelProvider):
     @cache_response(ttl=settings.CACHE_DEFAULT_TTL, prefix="place_details")
     async def _get_place_details_cached(self, place_id: str) -> Dict[str, Any]:
         """Internal cached place details query returning a serialized dictionary."""
+        if self.use_web_client:
+            web_result = await call_with_breaker(
+                self.breaker,
+                self.web_adapter.get_place_details,
+                place_id,
+                timeout=settings.GMAPS_WEB_TIMEOUT,
+            )
+            return web_result.model_dump(mode="json")
+
         client = get_http_client()
         headers = {
             "Content-Type": "application/json",
@@ -356,9 +405,7 @@ def estimate_transit_between_coords(
     d_lng = math.radians(lng2 - lng1)
     a = (
         math.sin(d_lat / 2) ** 2
-        + math.cos(math.radians(lat1))
-        * math.cos(math.radians(lat2))
-        * math.sin(d_lng / 2) ** 2
+        + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(d_lng / 2) ** 2
     )
     c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
     # Multiply straight-line Haversine by 1.25 road winding factor
