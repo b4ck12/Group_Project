@@ -92,6 +92,7 @@ class HotelComparisonItem(BaseModel):
     place: POIItem
     estimated_nightly_vnd: Decimal = Field(..., ge=0)
     currency: str = "VND"
+    stars: Optional[str] = None
     amenities: List[str] = Field(default_factory=list)
     provider_links: List[ProviderBookingLink] = Field(default_factory=list)
 
