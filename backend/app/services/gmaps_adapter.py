@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import importlib
 import json
 import logging
 from pathlib import Path
@@ -39,9 +40,12 @@ def _ensure_gmaps_importable() -> tuple[Any, type[Exception], type[Exception]]:
         gg_place_dir = Path(__file__).resolve().parents[3] / "GG_Place"
         if gg_place_dir.is_dir() and str(gg_place_dir) not in sys.path:
             sys.path.insert(0, str(gg_place_dir))
-        from gmaps import GoogleMapsBlockedError, GoogleMapsError, GoogleMapsWebClient
-
-        return GoogleMapsWebClient, GoogleMapsError, GoogleMapsBlockedError
+        gmaps_mod = importlib.import_module("gmaps")
+        return (
+            gmaps_mod.GoogleMapsWebClient,
+            gmaps_mod.GoogleMapsError,
+            gmaps_mod.GoogleMapsBlockedError,
+        )
 
 
 GoogleMapsWebClient, GoogleMapsError, GoogleMapsBlockedError = _ensure_gmaps_importable()
