@@ -119,3 +119,122 @@ class TourSearchResponse(BaseModel):
 
     results: List[TourActivityItem] = Field(default_factory=list)
     total: int = Field(default=0, ge=0)
+
+
+class PlaceReviewItem(BaseModel):
+    """Single user review normalized from GG_Place ReviewsService."""
+
+    review_id: Optional[str] = None
+    author: Optional[str] = None
+    rating: Optional[float] = Field(default=None, ge=0.0, le=5.0)
+    text: Optional[str] = None
+    relative_time: Optional[str] = None
+    photos: List[str] = Field(default_factory=list)
+
+
+class PlaceReviewsResponse(BaseModel):
+    """Response payload for GET /api/v1/places/{place_id}/reviews."""
+
+    place_id: str
+    feature_id: str
+    mode: str = "guest"
+    count: int = Field(default=0, ge=0)
+    reviews: List[PlaceReviewItem] = Field(default_factory=list)
+
+    def to_llm_compact_snippets(self, max_items: int = 5) -> List[str]:
+        """Return compact text-only review snippets stripped of image URLs for LLM prompts."""
+        snippets: List[str] = []
+        for rev in self.reviews:
+            if len(snippets) >= max_items:
+                break
+            text = (rev.text or "").strip()
+            if not text:
+                continue
+            rating_part = f"[{rev.rating:g}★] " if rev.rating is not None else ""
+            author_part = rev.author or "Khách"
+            time_part = f" ({rev.relative_time})" if rev.relative_time else ""
+            snippets.append(f"{rating_part}{author_part}{time_part}: {text[:280]}")
+        return snippets
+
+
+class AutocompleteSuggestion(BaseModel):
+    """Single autocomplete suggestion item."""
+
+    name: str
+    place_id: Optional[str] = None
+    address: Optional[str] = None
+    lat: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
+    lng: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
+
+
+class AutocompleteResponse(BaseModel):
+    """Response payload for GET /api/v1/places/autocomplete."""
+
+    suggestions: List[AutocompleteSuggestion] = Field(default_factory=list)
+    total: int = Field(default=0, ge=0)
+
+
+class GeocodeResponse(BaseModel):
+    """Response payload for GET /api/v1/places/geocode and /reverse-geocode."""
+
+    name: Optional[str] = None
+    place_id: Optional[str] = None
+    formatted_address: Optional[str] = None
+    lat: float = Field(..., ge=-90.0, le=90.0)
+    lng: float = Field(..., ge=-180.0, le=180.0)
+
+
+class RouteStepItem(BaseModel):
+    """Single turn-by-turn maneuver step along a route."""
+
+    instruction: Optional[str] = None
+    distance_meters: Optional[int] = Field(default=None, ge=0)
+    distance_text: Optional[str] = None
+    duration_seconds: Optional[int] = Field(default=None, ge=0)
+    duration_text: Optional[str] = None
+    notes: List[str] = Field(default_factory=list)
+
+
+class RouteComputeResponse(BaseModel):
+    """Real-time traffic route and PlanStop transit estimate."""
+
+    origin_coords: tuple[float, float]
+    destination_coords: tuple[float, float]
+    summary: Optional[str] = None
+    distance_km: Optional[float] = Field(default=None, ge=0.0)
+    distance_text: Optional[str] = None
+    duration_minutes: Optional[float] = Field(default=None, ge=0.0)
+    duration_text: Optional[str] = None
+    static_duration_text: Optional[str] = None
+    transit_estimate: TransitEstimate
+    steps: List[RouteStepItem] = Field(default_factory=list)
+    alternatives: List[Dict[str, Any]] = Field(default_factory=list)
+    provider: str = "gmaps_web"
+
+
+class RouteMatrixRequest(BaseModel):
+    """Request payload for POST /api/v1/places/routes/matrix."""
+
+    origins: List[str] = Field(..., min_length=1, max_length=10)
+    destinations: List[str] = Field(..., min_length=1, max_length=10)
+    mode: str = "driving"
+    near_lat: float = Field(default=16.0544, ge=-90.0, le=90.0)
+    near_lng: float = Field(default=108.2022, ge=-180.0, le=180.0)
+
+
+class RouteMatrixCell(BaseModel):
+    """Single origin -> destination cell in a route matrix."""
+
+    origin_index: int = Field(..., ge=0)
+    destination_index: int = Field(..., ge=0)
+    distance_km: Optional[float] = Field(default=None, ge=0.0)
+    duration_minutes: Optional[float] = Field(default=None, ge=0.0)
+
+
+class RouteMatrixResponse(BaseModel):
+    """Response payload for POST /api/v1/places/routes/matrix."""
+
+    cells: List[RouteMatrixCell] = Field(default_factory=list)
+    total: int = Field(default=0, ge=0)
+    mode: str = "driving"
+    provider: str = "osrm"
