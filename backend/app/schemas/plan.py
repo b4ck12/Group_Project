@@ -73,12 +73,29 @@ class PlanStopBase(BaseModel):
 class PlanStopCreate(PlanStopBase):
     pass
 
+
+class PlanStopUpdateItem(BaseModel):
+    id: str
+    order_index: Optional[int] = Field(None, alias="order", ge=0)
+    day_number: Optional[int] = Field(None, ge=1)
+    time_slot: Optional[TimeSlot] = None
+    duration_minutes: Optional[int] = Field(None, ge=0)
+    start_time: Optional[datetime] = None
+    end_time: Optional[datetime] = None
+    note: Optional[str] = None
+
+    model_config = ConfigDict(populate_by_name=True, from_attributes=True)
+
+
 class PlanStopResponse(PlanStopBase):
     id: str
     plan_id: str
     up_votes: int = 0
     down_votes: int = 0
     backup_options: Optional[List[BackupOption]] = None
+    metadata_: Optional[Dict[str, Any]] = Field(
+        None, validation_alias="metadata_", serialization_alias="metadata"
+    )
 
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)
 
