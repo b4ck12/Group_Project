@@ -24,7 +24,12 @@ from app.services.places_service import (
     PlaceNotFoundError,
     PlacesUpstreamError,
     estimate_transit_between_coords,
+    estimate_transit_smart,
     places_circuit_breaker,
+)
+from app.services.routing_and_reviews_service import (
+    GeoMasterService,
+    geo_routes_breaker,
 )
 from app.services.weather_service import (
     BaseWeatherProvider,
@@ -54,7 +59,10 @@ __all__ = [
     "normalize_gmaps_place",
     "parse_gmaps_price",
     "estimate_transit_between_coords",
+    "estimate_transit_smart",
     "places_circuit_breaker",
+    "GeoMasterService",
+    "geo_routes_breaker",
     "ExternalTravelService",
     "build_lodging_provider_links",
     "build_tour_provider_links",

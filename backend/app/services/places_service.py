@@ -437,3 +437,40 @@ def estimate_transit_between_coords(
         transit_duration_minutes=duration,
         transit_cost=Decimal(str(raw_cost)),
     )
+
+
+async def estimate_transit_smart(
+    lat1: float,
+    lng1: float,
+    lat2: float,
+    lng2: float,
+    geo_service: Optional[Any] = None,
+) -> TransitEstimate:
+    """
+    Estimate transit using real-time GG_Place road directions, falling back
+    gracefully to Haversine calculation if upstream routing fails or times out.
+    """
+    try:
+        if geo_service is None:
+            from app.services.routing_and_reviews_service import GeoMasterService
+
+            geo_service = GeoMasterService()
+        route = await geo_service.compute_route(
+            f"{lat1},{lng1}",
+            f"{lat2},{lng2}",
+            mode="driving",
+            near_lat=lat1,
+            near_lng=lng1,
+        )
+        if route.distance_km is not None:
+            return route.transit_estimate
+    except Exception as exc:
+        logger.warning(
+            "Smart route transit failed for (%s, %s) -> (%s, %s): %s; falling back to Haversine.",
+            lat1,
+            lng1,
+            lat2,
+            lng2,
+            exc,
+        )
+    return estimate_transit_between_coords(lat1, lng1, lat2, lng2)
