@@ -325,7 +325,7 @@ class GooglePlacesService(BaseTravelProvider):
             provider=self.provider_name,
         )
         # Return plain JSON-safe dict so @cache_response can store it in Redis cleanly
-        return result.model_dump(mode="json")
+        return result.model_dump(mode="json")  # to dict
 
     async def search_places(
         self,
