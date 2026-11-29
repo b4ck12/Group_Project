@@ -9,20 +9,21 @@
 
 ## 📊 Progress Tracker
 
-| Sprint | Số Tasks | Đã hoàn thành | Trạng thái |
-|:---:|:---:|:---:|:---:|
-| **Sprint 0** | 1 Task | 1/1 | ✅ Done (TASK-001) |
-| **Sprint 1** | 1 Task | 1/1 | ✅ Done (TASK-101) |
-| **Sprint 2** | 3 Tasks | 3/3 | ✅ Done (TASK-201, 202, 204) |
-| **Sprint 3** | 7 Tasks | 1/7 | 🟡 In Progress |
-| **Sprint 4** | 3 Tasks | 0/3 | 🔲 To Do |
-| **Tổng cộng** | **15 Tasks** | 6/15 | 🟡 Đang thực hiện (6/15 hoàn thành) |
+|    Sprint     |   Số Tasks   | Đã hoàn thành |             Trạng thái              |
+| :-----------: | :----------: | :-----------: | :---------------------------------: |
+| **Sprint 0**  |    1 Task    |      1/1      |         ✅ Done (TASK-001)          |
+| **Sprint 1**  |    1 Task    |      1/1      |         ✅ Done (TASK-101)          |
+| **Sprint 2**  |   3 Tasks    |      3/3      |    ✅ Done (TASK-201, 202, 204)     |
+| **Sprint 3**  |   7 Tasks    |      1/7      |           🟡 In Progress            |
+| **Sprint 4**  |   3 Tasks    |      0/3      |              🔲 To Do               |
+| **Tổng cộng** | **15 Tasks** |     6/15      | 🟡 Đang thực hiện (6/15 hoàn thành) |
 
 ---
 
 ## 🛠️ Detailed Sprint Backlog
 
 ### Sprint 0 — Contract Session & Database Architecture Design
+
 - [x] **`TASK-001`** **Thiết kế Schemas DB Supabase PostgreSQL 16 & Supavisor Pooler**
   - **Mục tiêu**: Chuẩn hóa mô hình dữ liệu cho Supabase PostgreSQL 16 phân tách 2 schema (`core`, `checkpoints`).
   - **Target Files**: `backend/app/models/` (`user.py`, `event.py`, `plan.py`, `stop.py`, `vote.py`, `chat_message.py`), `backend/app/schemas/`
@@ -30,6 +31,7 @@
   - **Docs & Tracking**: Cập nhật `docs/03-architecture/database-schema.md` + tick `[x]` task board.
 
 ### Sprint 1 — Supabase Core Models & Initial Migration
+
 - [x] **`TASK-101`** **Khởi tạo Database Models Core & Alembic Initial Migration**
   - **Mục tiêu**: Khởi tạo bảng `core.users` và `core.event_members`.
   - **Target Files**: `backend/app/models/user.py`, `backend/alembic/versions/`
@@ -37,6 +39,7 @@
   - **Docs & Tracking**: Cập nhật `database-schema.md` + tick `[x]` task board.
 
 ### Sprint 2 — Room Management & RolesGuard
+
 - [x] **`TASK-201`** **Event Database Models (Day Hangouts & Vacations)**
   - **Mục tiêu**: Bảng `core.events` hỗ trợ 2 phạm vi kế hoạch linh hoạt.
   - **Target Files**: `backend/app/models/event.py`, `backend/alembic/versions/`
@@ -54,6 +57,7 @@
   - **Docs & Tracking**: Cập nhật `api-design-guide.md` + tick `[x]`.
 
 ### Sprint 3 — Two-Stage Consensus Engine & Living Itinerary
+
 - [x] **`TASK-301`** **Normalized `plan_stops` & `plan_votes` Database Models**
   - **Mục tiêu**: Cấu trúc lưu trữ điểm dừng chuẩn hóa cho cơ chế vote và swap.
   - **Target Files**: `backend/app/models/plan.py`, `backend/app/models/stop.py`, `backend/alembic/versions/`
@@ -61,10 +65,10 @@
   - **Docs & Tracking**: Cập nhật `database-schema.md` + tick `[x]`.
 - [x] **`TASK-302`** **Macro Consensus Lock API (Consensus Checkpoint 1)**
   - **Mục tiêu**: Host bấm khóa khung lộ trình vĩ mô sau khi nhóm thảo luận thống nhất.
-  - **Target Files**: `backend/app/api/v1/plans.py` *(không tạo file `consensus.py` — mọi route Consensus gộp chuẩn vào `plans.py` và `votes.py`)*
+  - **Target Files**: `backend/app/api/v1/plans.py` _(không tạo file `consensus.py` — mọi route Consensus gộp chuẩn vào `plans.py` và `votes.py`)_
   - **Acceptance Criteria**: `POST /events/{id}/plans/{planId}/macro-lock` chuyển trạng thái `macro_locked = true` (chỉ Host thực hiện), kích hoạt AI chuyển sang Phase 2.
   - **Docs & Tracking**: Cập nhật `api-design-guide.md` + tick `[x]`.
-- [ ] **`TASK-303`** **Granular Stop Management & Ordering APIs**
+- [x] **`TASK-303`** **Granular Stop Management & Ordering APIs**
   - **Mục tiêu**: Chỉnh sửa thứ tự và thời lượng lưu lại tại các điểm dừng.
   - **Target Files**: `backend/app/api/v1/plans.py`
   - **Acceptance Criteria**: `PATCH /events/{id}/plans/{planId}/stops` hỗ trợ đổi thứ tự điểm dừng và ghi chú.
@@ -81,16 +85,17 @@
   - **Docs & Tracking**: Cập nhật `api-design-guide.md` + tick `[x]`.
 - [ ] **`TASK-306`** **Final Plan Confirmation & Auto-Clone Snapshot API (Consensus Checkpoint 2)**
   - **Mục tiêu**: Host chốt kế hoạch chính thức sau khi mọi điểm dừng đạt đồng thuận cao, đồng thời bảo toàn bất biến bản `Plan v1` bằng quy tắc Deep-Copy không ghi đè.
-  - **Target Files**: `backend/app/api/v1/plans.py` *(không tạo `consensus.py`)*
+  - **Target Files**: `backend/app/api/v1/plans.py` _(không tạo `consensus.py`)_
   - **Acceptance Criteria**: `POST /events/{id}/plans/{planId}/final-lock` (chỉ Host thực hiện): đóng băng `v1` (`is_active = False`), **clone thành `Plan v2` (`FINALIZED`, `parent_plan_id = v1`) + `INSERT` mới các `PlanStop` đã chốt (`is_finalized_stop = True`)**, tuyệt đối **không `UPDATE plan_id` của stop cũ**, đặt `final_locked = true`, trả về `PlanResponse` của `v2`.
   - **Docs & Tracking**: Cập nhật `api-design-guide.md` + tick `[x]`.
 - [ ] **`TASK-307`** **Living Itinerary Dynamic Adaptation & On-Trip Auto-Clone API**
   - **Mục tiêu**: Cho phép thay thế 1 điểm dừng khi có biến cố thực tế (trời mưa) mà vẫn giữ bất biến lịch trình đã chốt (`v2`) theo quy tắc Deep-Copy.
-  - **Target Files**: `backend/app/api/v1/plans.py` *(không tạo `consensus.py`)*
+  - **Target Files**: `backend/app/api/v1/plans.py` _(không tạo `consensus.py`)_
   - **Acceptance Criteria**: `POST /events/{id}/plans/{planId}/stops/{stopId}/adapt`: nếu plan đang ở `FINALIZED` (`v2`) thì tự động **clone `v2 → v3` (`ONGOING`, `parent_plan_id = v2`)**, giữ `v2` bất biến; trên `v3` đánh dấu stop cũ `SKIPPED_ON_TRIP` + trỏ `replaced_by_stop_id` sang stop mới (`ADAPTED_ON_TRIP`), trả kèm `cloned_plan_id` trong `StopAdaptationResponse`.
   - **Docs & Tracking**: Cập nhật `api-design-guide.md` + tick `[x]`.
 
 ### Sprint 4 — WebSocket Room Server & Redis Pub/Sub Live Sync
+
 - [ ] **`TASK-401`** **FastAPI WebSocket Room Server**
   - **Mục tiêu**: Quản lý các kết nối WebSocket theo từng phòng (`/ws/rooms/{room_id}`).
   - **Target Files**: `backend/app/api/v1/ws.py`, `backend/app/services/room_socket_manager.py`

@@ -5,9 +5,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.api.v1.dependencies import require_host
+from app.api.v1.dependencies import require_host, require_member
 from app.models.event import Event, EventMember
 from app.models.plan import Plan
+from app.models.stop import PlanStop
 from app.models.enums import PlanStatus
 from app.schemas.plan import (
     PlanCloneRequest,
@@ -15,6 +16,7 @@ from app.schemas.plan import (
     PlanGenerateRequest,
     PlanResponse,
     PlanStopCreate,
+    PlanStopUpdateItem,
     PlanStopResponse,
     PlanStatusTransitionRequest,
     PlanStageHistoryResponse,
@@ -67,9 +69,65 @@ async def get_plan(event_id: str, plan_id: str):
 
 
 @router.patch("/events/{event_id}/plans/{plan_id}/stops", response_model=List[PlanStopResponse])
-async def update_plan_stops(event_id: str, plan_id: str, stops: List[PlanStopCreate]):
-    """Update stops of a plan (501 skeleton)."""
-    raise HTTPException(status_code=501, detail="Not Implemented")
+async def update_plan_stops(
+    event_id: str,
+    plan_id: str,
+    stops: List[PlanStopUpdateItem],
+    _member: EventMember = Depends(require_member),
+    db: AsyncSession = Depends(get_db),
+):
+    """Update stop ordering, duration, and notes for a plan (TASK-303)."""
+    # 1. Verify Event exists
+    event_res = await db.execute(select(Event).where(Event.id == event_id))
+    event = event_res.scalar_one_or_none()
+    if not event:
+        raise HTTPException(status_code=404, detail="Event room not found")
+
+    # 2. Verify Plan exists and belongs to this Event (IDOR protection)
+    plan_res = await db.execute(
+        select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
+    )
+    plan = plan_res.scalar_one_or_none()
+    if not plan:
+        raise HTTPException(status_code=404, detail="Plan not found for this event")
+
+    # 3. State guard: prevent direct edits on finalized/ongoing plans or final-locked events
+    if event.final_locked or plan.status in (PlanStatus.FINALIZED, PlanStatus.ONGOING):
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot update stops directly: plan is finalized or event is final-locked",
+        )
+
+    # 4. Load existing stops for this plan and apply partial updates
+    existing_res = await db.execute(
+        select(PlanStop).where(PlanStop.plan_id == plan_id)
+    )
+    existing_stops = existing_res.scalars().all()
+    stop_map = {s.id: s for s in existing_stops}
+
+    for item in stops:
+        db_stop = stop_map.get(item.id)
+        if not db_stop:
+            raise HTTPException(
+                status_code=404,
+                detail=f"PlanStop '{item.id}' not found in this plan",
+            )
+        update_data = item.model_dump(exclude_unset=True, exclude={"id"})
+        #Lệnh này biến item thành một dict chỉ chứa các trường được gửi lên (trừ id
+        for field, value in update_data.items():
+            setattr(db_stop, field, value)
+             #Thay vì viết 7 đoạn if ... is not None: thủ công cho từng cột (order_index, day_number, duration_minutes, start_time, end_time, time_slot, note), setattr tự động cập nhật đúng các trường có trong update_data lên đối tượng
+
+    if stops:
+        await db.commit()
+
+    # 5. Return updated stops ordered by day_number, order_index
+    ordered_res = await db.execute(
+        select(PlanStop)
+        .where(PlanStop.plan_id == plan_id)
+        .order_by(PlanStop.day_number.asc(), PlanStop.order_index.asc())
+    )
+    return ordered_res.scalars().all()
 
 
 @router.patch("/events/{event_id}/plans/{plan_id}/status", response_model=PlanResponse)
