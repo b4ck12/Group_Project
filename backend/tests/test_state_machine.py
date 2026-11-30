@@ -208,3 +208,55 @@ def test_build_structured_output_tool_preserves_nested_defs():
     assert "RecommendedDishItem" in params["$defs"]
     assert "CandidateOption" in params["$defs"]
     assert "BackupOption" in params["$defs"]
+
+
+@pytest.mark.asyncio
+async def test_empty_response_with_length_finish_reason_stops_immediately():
+    mock_model = AsyncMock(spec=LLMModelAbstraction)
+    mock_model.generate = AsyncMock(
+        return_value=LlmResponse(
+            content=[],
+            finish_reason="length",
+            usage_metadata={
+                "input_tokens": 50,
+                "output_tokens": 256,
+                "finish_reason": "length",
+            },
+        )
+    )
+
+    sm = TwoPhaseStateMachine(model=mock_model, max_steps=5)
+    result = await sm.run(_make_state(macro_locked=False), user_input="Draft plan")
+
+    assert result.status == "error"
+    assert result.output is None
+    assert result.error_message is not None
+    assert "length" in result.error_message
+    assert result.state.step_count == 1
+    assert mock_model.generate.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_empty_response_with_stop_finish_reason_stops_immediately():
+    mock_model = AsyncMock(spec=LLMModelAbstraction)
+    mock_model.generate = AsyncMock(
+        return_value=LlmResponse(
+            content=[],
+            finish_reason="stop",
+            usage_metadata={
+                "input_tokens": 40,
+                "output_tokens": 0,
+                "finish_reason": "stop",
+            },
+        )
+    )
+
+    sm = TwoPhaseStateMachine(model=mock_model, max_steps=5)
+    result = await sm.run(_make_state(macro_locked=True), user_input="Curate places")
+
+    assert result.status == "error"
+    assert result.output is None
+    assert result.error_message is not None
+    assert "empty output" in result.error_message
+    assert result.state.step_count == 1
+    assert mock_model.generate.await_count == 1

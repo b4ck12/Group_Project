@@ -48,7 +48,9 @@ class AgentExecutionResult(BaseModel):
         "awaiting_final_lock",
         "max_steps_reached",
         "finalized",
+        "error",
     ] = "completed"
+    error_message: Optional[str] = None
     events: List[AgentEvent] = Field(default_factory=list)
     usage_records: List[Dict[str, Any]] = Field(default_factory=list)
 
@@ -185,7 +187,7 @@ class TwoPhaseStateMachine:
                     usage_records=usage_records,
                 )
 
-            output, completed = await self._run_phase_loop(
+            output, loop_status, error_message = await self._run_phase_loop(
                 state=state,
                 execution_id=execution_id,
                 events=events,
@@ -194,10 +196,17 @@ class TwoPhaseStateMachine:
                 usage_records=usage_records,
             )
             self._enforce_lock_invariants(state, initial_macro_locked, initial_final_locked)
+            if loop_status == "error":
+                final_status = "error"
+            elif loop_status == "max_steps_reached":
+                final_status = "max_steps_reached"
+            else:
+                final_status = "awaiting_macro_lock"
             return AgentExecutionResult(
                 state=state,
                 output=output,
-                status="awaiting_macro_lock" if completed else "max_steps_reached",
+                status=final_status,
+                error_message=error_message,
                 events=events,
                 usage_records=usage_records,
             )
@@ -215,7 +224,7 @@ class TwoPhaseStateMachine:
                 usage_records=usage_records,
             )
 
-        output, completed = await self._run_phase_loop(
+        output, loop_status, error_message = await self._run_phase_loop(
             state=state,
             execution_id=execution_id,
             events=events,
@@ -224,10 +233,17 @@ class TwoPhaseStateMachine:
             usage_records=usage_records,
         )
         self._enforce_lock_invariants(state, initial_macro_locked, initial_final_locked)
+        if loop_status == "error":
+            final_status = "error"
+        elif loop_status == "max_steps_reached":
+            final_status = "max_steps_reached"
+        else:
+            final_status = "awaiting_final_lock"
         return AgentExecutionResult(
             state=state,
             output=output,
-            status="awaiting_final_lock" if completed else "max_steps_reached",
+            status=final_status,
+            error_message=error_message,
             events=events,
             usage_records=usage_records,
         )
@@ -240,10 +256,10 @@ class TwoPhaseStateMachine:
         active_tools: List[BaseTool],
         instructions: str,
         usage_records: List[Dict[str, Any]],
-    ) -> tuple[Optional[str], bool]:
-        """Run bounded think-act steps until final assistant response or max_steps."""
+    ) -> tuple[Optional[str], Literal["completed", "max_steps_reached", "error"], Optional[str]]:
+        """Run bounded think-act steps until completion, empty-response error, or max_steps."""
         while state.step_count < self.max_steps:
-            final_text = await self.step(
+            output, should_continue = await self.step(
                 state=state,
                 execution_id=execution_id,
                 events=events,
@@ -251,9 +267,25 @@ class TwoPhaseStateMachine:
                 instructions=instructions,
                 usage_records=usage_records,
             )
-            if final_text is not None:
-                return final_text, True
-        return None, False
+            if not should_continue:
+                if output is not None:
+                    return output, "completed", None
+                finish_reason = (
+                    usage_records[-1].get("finish_reason") if usage_records else None
+                )
+                if finish_reason == "length":
+                    return (
+                        None,
+                        "error",
+                        "LLM response was truncated (finish_reason='length') "
+                        "with no output or tool calls.",
+                    )
+                return (
+                    None,
+                    "error",
+                    f"LLM returned empty output with no tool calls (finish_reason={finish_reason!r}).",
+                )
+        return None, "max_steps_reached", None
 
     async def step(
         self,
@@ -263,8 +295,8 @@ class TwoPhaseStateMachine:
         active_tools: List[BaseTool],
         instructions: str,
         usage_records: List[Dict[str, Any]],
-    ) -> Optional[str]:
-        """Execute one think-act cycle and increment `state.step_count`."""
+    ) -> tuple[Optional[str], bool]:
+        """Execute one think-act cycle and return `(output, should_continue)`."""
         llm_request = self._build_llm_request(state, events, active_tools, instructions)
         llm_response = await self.think(llm_request)
         if llm_response.usage_metadata:
@@ -289,13 +321,13 @@ class TwoPhaseStateMachine:
                 )
             )
             state.step_count += 1
-            return None
+            return None, True
 
         state.step_count += 1
         final_text = self._extract_assistant_text(llm_response.content)
         if final_text is not None:
             state.messages.append(AgentMessageDTO(role="assistant", content=final_text))
-        return final_text
+        return final_text, False
 
     async def think(self, llm_request: LlmRequest) -> LlmResponse:
         """Delegate reasoning step to the configured LLMModelAbstraction."""
