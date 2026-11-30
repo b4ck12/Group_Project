@@ -1,38 +1,30 @@
-# 🧭 TripMate — Modern React Interactive Prototype (`fe_demo`)
+# TripMate — Interactive Collaborative Travel Planning (`fe_demo`)
 
-> Bản mẫu giao diện người dùng hoàn chỉnh được xây dựng **100% bằng React + TypeScript + Vite + Tailwind CSS + Leaflet**, cấu trúc mô-đun hóa bài bản (`src/components/`, `src/data/`, `src/types.ts`).  
-> Ứng dụng tích hợp triết lý thiết kế **Bespoke Editorial Travel Journal**, nền bản đồ thế giới xé dán nghệ thuật, bản đồ lộ trình Leaflet tương tác thực tế và cơ chế gọi **`@agent`** thông minh cùng đồng thuận biểu quyết nhóm.
+> Bản mẫu giao diện tương tác được xây dựng bằng **React + TypeScript + Vite + Tailwind CSS + Leaflet (OpenStreetMap)**.
+> Đồng bộ toàn bộ giữa Landing Page và Workspace theo hệ thống **Warm Linen (`#faf7f2`) / Warm Sand (`#f4efe6`) / Deep Navy (`#12305c`)** với phông **`Geist` & `Geist Mono`**, ảnh Wikimedia Commons xác thực vùng **Việt Nam + ASEAN + Thế giới**, dữ liệu kịch bản chuẩn hóa tại `src/data/mockTest.json` và trợ lý nhóm **`@TripMate`**.
 
----
-
-## 🚀 Cách Khởi Chạy Nhanh (Vite Dev Server)
+## Khởi chạy nhanh
 
 ```powershell
-# 1. Di chuyển vào thư mục demo
 cd design/fe_demo
-
-# 2. Khởi chạy Vite Dev Server:
 npm run dev
 ```
 
-👉 Mở: **`http://localhost:3000`** (Tải siêu tốc HMR, ảnh local không phụ thuộc internet).
+Mở `http://localhost:3000`.
 
----
+## Các nâng cấp cốt lõi
 
-## 🌟 4 Nâng Cấp Cốt Lõi Vừa Hoàn Thiện
-
-1. **Bản Đồ Lộ Trình Leaflet Thực Tế (Không API Key, Không Watermark)**:
-   * Chuyển sang lớp bản đồ **OpenStreetMap Standard** trong [MapPanel.tsx](src/components/MapPanel.tsx), hoàn toàn miễn phí, không yêu cầu API key và không có dòng watermark gây khó chịu.
-   * Hiển thị lộ trình thực tế từ Sân bay Quốc tế Đà Nẵng (DAD) theo đại lộ biển về khách sạn Anio Boutique Hotel Hội An và mạng lưới các trạm phố cổ.
-2. **Cơ Chế Gọi `@agent` Trong Kênh Chat Nhóm**:
-   * Kênh chat là nơi các thành viên (Minh Đức, Hoàng Anh, Lan Vy) trò chuyện tự do.
-   * Khi phát sinh tình huống thực tế (như trời mưa rào lúc 15:30 — trường hợp đột xuất không có sẵn trong lịch cố định), người dùng gõ hoặc bấm nút gọi **`@agent`**:
-     * Ví dụ: `@agent Chiều nay trời mưa rào, tìm điểm trong nhà ấm cúng thay thế Faifo giúp nhóm với!`
-     * Agent sẽ được kích hoạt, phân tích tình huống thực tế và đề xuất địa điểm thay thế trong bán kính gần (*Reaching Out Teahouse*).
-3. **Tự Động Hoán Đổi Khi Đủ 3/3 Phiếu Biểu Quyết (Auto-Swap)**:
-   * Không có nút Swap đơn phương. Toàn bộ quyết định phải thông qua biểu quyết nhóm.
-   * Khi các thành viên biểu quyết Không đồng ý (Vote Đổi) đạt ngưỡng 3/3 thành viên, hệ thống sẽ **TỰ ĐỘNG HOÁN ĐỔI** trạm sang phương án dự phòng (*La Siesta Hotel, Reaching Out Teahouse, Cơm Gà Bà Buội, Rừng Dừa Bảy Mẫu*).
-   * Kênh chat tự động phát thông báo chúc mừng đồng thuận và bản đồ Leaflet cập nhật tọa độ mới tức thì.
-4. **Sửa Lỗi Ký Tự `&` và Dropdown Bộ Chọn Phẳng Đồng Bộ**:
-   * Thay thế font serif cũ bằng **`Plus Jakarta Sans`** và **`Be Vietnam Pro`**, ký tự `&` hiển thị hiện đại, phẳng và thanh thoát.
-   * Bộ chọn [PlanningBar.tsx](src/components/PlanningBar.tsx) hoàn toàn là custom dropdown, không còn giao diện thẻ select cũ của Windows.
+1. **Landing Page tinh gọn & đồng bộ thực tế**:
+   * Trình bày 16 điểm đến kèm ảnh nhiếp ảnh mở Wikimedia Commons có đối soát chất lượng và trang nguồn `credits.html`.
+   * Ảnh Hero Workspace `2x` Retina PNG (`assets/img/workspace-hero-real.png`), 3 cột tính năng cốt lõi (`#features`), thích ứng thời tiết mưa (`#spotlight`), quy trình 3 bước (`#workflow`) và Footer nền Warm Sand đồng bộ.
+   * Bộ chọn phạm vi **Kỳ nghỉ nhiều ngày** (`VACATION`) và **Dã ngoại trong ngày** (`DAY_HANGOUT`).
+2. **Bảng Chuẩn Bị Hợp Nhất & Cơ chế Ready Check**:
+   * Gộp thành **1 bảng chuẩn bị duy nhất**: ô điểm đến có thể để trống (nếu chưa biết đi đâu, `@TripMate` tự gợi ý 3 điểm), **Thời gian đi** và **Thời gian có thể sắp xếp để đi** nhập tự do, **Phong cách chuyến đi** hỗ trợ chọn chip hoặc tự gõ.
+   * Cơ chế **Chốt ý kiến ban đầu (Ready Check)** kiểu lobby game trước khi mở khóa nút gọi `@TripMate` tìm kiếm và tính toán khung ngày giờ phù hợp.
+   * Tìm vé máy bay, giờ bay và ghi nhận lưu ý ăn uống/sức khỏe được xử lý trực tiếp trong khung **Chat**.
+3. **Giao tiếp hai chiều `@TripMate` (Chat $\leftrightarrow$ Bảng giữa)**:
+   * `@TripMate` đọc đồng thời **ngữ cảnh đoạn chat gần nhất** và **trạng thái Bảng giữa** (`planStage`, `prepState`, `readyMembers`, `proposals`, `activeDayTab`, `activeStopId`) để tự nhận biết nhóm đang ở bước nào / trạm nào.
+   * Trên từng điểm dừng (mở tuần tự `2/6 -> 7/6` ở Ngày 1 và `1/3` ở Ngày 2–3), thành viên bấm **Thích / Không thích** hoặc gửi **Góp ý / Đề xuất quán khác cho `@TripMate`** để AI xem xét và bổ sung phương án mới cho nhóm chọn tiếp.
+4. **Đồng thuận hai giai đoạn & Lịch sử phiên bản `v1 -> v2 -> v3`**:
+   * Chốt hướng đi chính trước khi mở danh sách điểm dừng chi tiết 3 ngày.
+   * Khóa bản chính thức `Plan v2` mở khóa xuất PDF và tải `.ics`; khi mưa lúc 15:30, hệ thống nhân bản `v2 -> v3`, gắn nhãn bỏ qua cho điểm ngoài trời và chèn điểm trong nhà **Nhà Cổ Tấn Ký (cách 300m)** trong `PlanHistoryModal`.
