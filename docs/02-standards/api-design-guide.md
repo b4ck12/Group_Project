@@ -86,12 +86,19 @@
   GET    /events/{id}/plans/{planId}/stops/{stopId}/dishes                    # Gợi ý món ăn trong quán theo sở thích/chế độ ăn của nhóm
   GET    /events/{id}/plans/{planId}/history                                  # Xem lịch sử 4 giai đoạn: version_chain (v1->v2->v3) & 4 nhóm stops
 
-/api/v1/places & Travel APIs (Adapter Pattern)
-  GET    /places/search?category=&keyword=&lat=&lng=&open_now= # Tra cứu địa điểm qua Google Places API (New) + lọc danh mục/giờ mở cửa + Redis L2 Cache (TTL 24h)
-  GET    /places/{placeId}/details                   # Chi tiết địa điểm, giờ mở cửa, hình ảnh (POIItem)
+/api/v1/places & Travel APIs (Adapter Pattern + GG_Place 3-Tier Keyless Provider)
+  GET    /places/search?category=&keyword=&lat=&lng=&open_now= # Tra cứu địa điểm (Google Places v1 hoặc GG_Place Reverse-API) + Redis L2 Cache (TTL 24h)
+  GET    /places/autocomplete?q=&lat=&lng=&limit=    # Gợi ý tìm kiếm địa điểm gần tọa độ
+  GET    /places/geocode?address=&lat=&lng=          # Chuyển địa chỉ/tên địa điểm sang tọa độ (lat, lng)
+  GET    /places/reverse-geocode?lat=&lng=           # Chuyển tọa độ (lat, lng) sang địa chỉ gần nhất
+  GET    /places/hotels/search?query=&lat=&lng=&min_rating= # Tìm khách sạn kèm giá live, hạng sao, tiện ích & 9 link OTA
   GET    /places/hotels/compare?ids=id1,id2          # So sánh 1-5 khách sạn cạnh nhau (side-by-side) kèm 9 link OTA (TASK-206)
   GET    /places/tours/search?destination=&keyword=  # Tìm kiếm tour & điểm vui chơi kèm link Klook, TripAdvisor, 12Go Asia (TASK-206)
-  GET    /weather?lat=&lng=                          # Dự báo thời tiết 3 ngày (OpenWeatherMap API)
+  GET    /places/routes/compute?origin=&destination=&mode= # Chỉ đường kẹt xe real-time + TransitEstimate cho PlanStop
+  POST   /places/routes/matrix                       # Ma trận khoảng cách & thời gian OSRM (origins x destinations)
+  GET    /places/{placeId}/details                   # Chi tiết địa điểm (POIItem; tra cứu index 24h hoặc GG_Place)
+  GET    /places/{placeId}/reviews?sort_by=&max_pages= # Lấy reviews thực tế (Guest mode / Cookie authenticated mode)
+  GET    /weather?lat=&lng=                          # Dự báo thời tiết 3 ngày (Open-Meteo / OpenWeatherMap API)
   GET    /exchange-rate?from=USD&to=VND              # Tỷ giá ngoại tệ cho các chuyến đi ASEAN
 
 /api/v1/export
@@ -572,3 +579,20 @@
   - `400 Bad Request`: Unsupported currency code (e.g., `ZZZ` not returned by provider).
   - `422 Unprocessable Entity`: Invalid 3-letter ISO currency code format or non-positive `amount <= 0`.
   - `503 Service Unavailable`: `Currency provider temporarily unavailable: ...` (circuit breaker open or upstream timeout/HTTP error).
+
+---
+
+### 3.12. Tích Hợp `GG_Place` Reverse-API: Kiến Trúc 3-Tier & Các Endpoint Geo / Hotels Search / Reviews / Routes
+- **Kiến trúc 3-Tier Places Provider (`GooglePlacesService` & `GGMapsWebAdapter`)**:
+  1. **Tier 1 (Official API)**: Dùng Google Places API v1 khi cấu hình `GOOGLE_PLACES_API_KEY`.
+  2. **Tier 2 (`GG_Place` Keyless Web Client — Mặc định khi không có API key & `GMAPS_WEB_ENABLED=true`)**: Gọi `GoogleMapsWebClient` qua `asyncio.to_thread(...)`, bọc bởi `PyBreaker` (`timeout = 8.0s`) và lưu chỉ mục `gmaps_poi:{place_id}` / `gmaps_poi:{feature_id}` vào Redis L2 Cache (`TTL = 86400s`).
+  3. **Tier 3 (Deterministic Fallback)**: Tự tổng hợp dữ liệu mẫu trong `ExternalTravelService` khi chế độ web bị tắt hoặc offline cô lập, và `estimate_transit_smart()` tự fallback về công thức Haversine khi dịch vụ chỉ đường gặp sự cố.
+- **Đặc tả các Endpoint mới dưới prefix `/api/v1/places`**:
+  1. `GET /places/autocomplete?q=&lat=16.0544&lng=108.2022&limit=5` $\rightarrow$ `AutocompleteResponse` (`suggestions`, `total`), cache 24h.
+  2. `GET /places/geocode?address=&lat=16.0544&lng=108.2022` $\rightarrow$ `GeocodeResponse` (`name`, `place_id`, `formatted_address`, `lat`, `lng`), trả `404` nếu không tìm thấy.
+  3. `GET /places/reverse-geocode?lat=&lng=` $\rightarrow$ `GeocodeResponse`, trả `404` nếu không tìm thấy.
+  4. `GET /places/hotels/search?query=hotel&lat=&lng=&radius=10000&min_rating=&checkin=&checkout=&guests=2` $\rightarrow$ `HotelCompareResponse` (trích xuất giá phòng live, `stars`, `amenities` thật từ `GG_Place` + 9 link OTA; gắn `is_live_price: true` trên `google_hotels` khi có giá thực).
+  5. `GET /places/{placeId}/reviews?sort_by=relevant&max_pages=2` $\rightarrow$ `PlaceReviewsResponse` (`place_id`, `feature_id`, `mode: "guest" | "authenticated"`, `count`, `reviews`). Hỗ trợ truyền `place_id`, `feature_id` (`0x...:0x...`) hoặc tên địa điểm; cache 6h (`REVIEWS_CACHE_TTL=21600`); trả `404` nếu không phân giải được `feature_id`.
+  6. `GET /places/routes/compute?origin=&destination=&mode=driving&near_lat=16.0544&near_lng=108.2022` $\rightarrow$ `RouteComputeResponse` (tọa độ đầu/cuối, `distance_km`, `duration_minutes` có kẹt xe, `transit_estimate`, `steps`, `alternatives`), hỗ trợ chuỗi `"lat,lng"` hoặc địa chỉ text; cache 30 phút (`ROUTES_CACHE_TTL=1800`).
+  7. `POST /places/routes/matrix` với JSON body `RouteMatrixRequest` (`origins`, `destinations`, `mode`, `near_lat`, `near_lng`) $\rightarrow$ `RouteMatrixResponse` (`cells`, `total`, `mode`, `provider: "osrm"`), phục vụ chấm khoảng cách đồng thời cho nhiều ứng viên khi Vote / Multi-Option Swap.
+- **Mã lỗi chuẩn chung**: `400` (tham số nghiệp vụ sai), `404` (`PlaceNotFoundError` — không làm ngắt mạch `PyBreaker`), `422` (Pydantic validation), `503` (`CircuitBreakerError`, `httpx` timeout/HTTP error, `PlacesUpstreamError`).

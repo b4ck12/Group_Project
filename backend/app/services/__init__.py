@@ -13,11 +13,23 @@ from app.services.external_travel_service import (
     estimate_lodging_nightly_vnd,
     estimate_tour_ticket_vnd,
 )
+from app.services.gmaps_adapter import (
+    GGMapsWebAdapter,
+    normalize_gmaps_place,
+    parse_gmaps_price,
+)
 from app.services.places_service import (
     BaseTravelProvider,
     GooglePlacesService,
+    PlaceNotFoundError,
+    PlacesUpstreamError,
     estimate_transit_between_coords,
+    estimate_transit_smart,
     places_circuit_breaker,
+)
+from app.services.routing_and_reviews_service import (
+    GeoMasterService,
+    geo_routes_breaker,
 )
 from app.services.weather_service import (
     BaseWeatherProvider,
@@ -41,8 +53,16 @@ __all__ = [
     "cache_response",
     "BaseTravelProvider",
     "GooglePlacesService",
+    "GGMapsWebAdapter",
+    "PlacesUpstreamError",
+    "PlaceNotFoundError",
+    "normalize_gmaps_place",
+    "parse_gmaps_price",
     "estimate_transit_between_coords",
+    "estimate_transit_smart",
     "places_circuit_breaker",
+    "GeoMasterService",
+    "geo_routes_breaker",
     "ExternalTravelService",
     "build_lodging_provider_links",
     "build_tour_provider_links",

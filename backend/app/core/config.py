@@ -59,6 +59,13 @@ class Settings(BaseSettings):
     GOOGLE_PLACES_API_KEY: str = ""
     GOOGLE_PLACES_BASE_URL: str = "https://places.googleapis.com/v1"
     PLACES_API_TIMEOUT: float = 2.5
+    GMAPS_WEB_ENABLED: bool = True
+    GMAPS_WEB_HL: str = "vi"
+    GMAPS_WEB_GL: str = "vn"
+    GMAPS_WEB_TIMEOUT: float = 8.0
+    GMAPS_GOOGLE_COOKIES: str = ""
+    ROUTES_CACHE_TTL: int = 1800  # 30 phút cho chỉ đường giao thông thực tế
+    REVIEWS_CACHE_TTL: int = 21600  # 6 giờ cho đánh giá địa điểm
     CIRCUIT_BREAKER_FAIL_MAX: int = 3
     CIRCUIT_BREAKER_RESET_TIMEOUT: int = 60
     MAPBOX_ACCESS_TOKEN: str = ""

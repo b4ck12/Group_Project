@@ -35,10 +35,10 @@
   - **Target Files**: `backend/app/core/redis.py`, `backend/app/services/cache_service.py`
   - **Acceptance Criteria**: Decorator `@cache_response(ttl=86400)` lưu và đọc kết quả POIs từ Upstash Redis qua kết nối TLS (`rediss://`).
   - **Docs & Tracking**: Cập nhật `tech-stack.md` + tick `[x]`.
-- [x] **`TASK-108`** `[BE-Platform - Hà Đăng Huy]` **Google Places API Base Service & PyBreaker Wrapper** *(Branch: `feature/TASK-107-108-redis-cache-places-api`)*
+- [x] **`TASK-108`** `[BE-Platform - Hà Đăng Huy]` **Google Places API Base Service & PyBreaker Wrapper** *(Branch: `feature/TASK-107-108-redis-cache-places-api`, cập nhật `GG_Place` trên `feature/n5-gmaps-reverse-api-integration`)*
   - **Feature**: #24, #27
-  - **Target Files**: `backend/app/services/places_service.py`
-  - **Acceptance Criteria**: Truy vấn Google Places API New bằng `httpx.AsyncClient` bọc trong `PyBreaker` (timeout 2.5s, tự động ngắt mạch khi lỗi). Đã bổ sung `POIItem.to_llm_compact_dict()` nén ~85% token cho AI Agent (Mục 3.2).
+  - **Target Files**: `backend/app/services/places_service.py`, `backend/app/services/gmaps_adapter.py`
+  - **Acceptance Criteria**: Truy vấn Google Places API New bằng `httpx.AsyncClient` bọc trong `PyBreaker` (timeout 2.5s, tự động ngắt mạch khi lỗi). Đã tích hợp `GGMapsWebAdapter` (`GG_Place` reverse-API keyless fallback qua `asyncio.to_thread` + cache index `gmaps_poi:{place_id}`) và `POIItem.to_llm_compact_dict()` nén ~85% token cho AI Agent (Mục 3.2).
   - **Docs & Tracking**: Cập nhật `api-design-guide.md` + tick `[x]`.
 - [X] **`TASK-102`** `[BE-Services - Phạm Đình Ánh Dương]` **User Registration & Password Hashing**
   - **Feature**: #2
@@ -67,15 +67,15 @@
   - **Docs & Tracking**: Cập nhật `api-design-guide.md` + tick `[x]`.
 
 ### Sprint 2 — External Travel APIs & Link Invitations
-- [x] **`TASK-205`** `[BE-Platform - Hà Đăng Huy]` **Google Places Search with Category & Hours Filter** *(Branch: `feature/TASK-205-places-category-hours-filter`)*
+- [x] **`TASK-205`** `[BE-Platform - Hà Đăng Huy]` **Google Places Search with Category & Hours Filter** *(Branch: `feature/TASK-205-places-category-hours-filter`, mở rộng `GG_Place` Geo/Reviews/Routes trên `feature/n5-gmaps-reverse-api-integration`)*
   - **Feature**: #24, #25
-  - **Target Files**: `backend/app/api/v1/places.py`, `backend/app/services/places_service.py`
-  - **Acceptance Criteria**: `GET /places/search?category=...` lọc địa điểm kèm cờ `open_now` và gán metadata.
+  - **Target Files**: `backend/app/api/v1/places.py`, `backend/app/services/places_service.py`, `backend/app/services/routing_and_reviews_service.py`
+  - **Acceptance Criteria**: `GET /places/search?category=...` lọc địa điểm kèm cờ `open_now` và gán metadata; bổ sung `GeoMasterService` hỗ trợ `/places/autocomplete`, `/places/geocode`, `/places/reverse-geocode`, `/places/{placeId}/reviews`, `/places/routes/compute`, `/places/routes/matrix` và `estimate_transit_smart()`.
   - **Docs & Tracking**: Cập nhật `api-design-guide.md` + tick `[x]`.
-- [x] **`TASK-206`** `[BE-Platform - Hà Đăng Huy]` **Lodging & Tours Integration (Agoda, Booking.com, Klook)** *(Branch: `feature/TASK-206-lodging-tours-integration`)*
+- [x] **`TASK-206`** `[BE-Platform - Hà Đăng Huy]` **Lodging & Tours Integration (Agoda, Booking.com, Klook)** *(Branch: `feature/TASK-206-lodging-tours-integration`, nâng cấp live `GG_Place` trên `feature/n5-gmaps-reverse-api-integration`)*
   - **Feature**: #25
-  - **Target Files**: `backend/app/services/external_travel_service.py`
-  - **Acceptance Criteria**: Cung cấp link và thông tin chỗ ở, vé trải nghiệm Klook.
+  - **Target Files**: `backend/app/services/external_travel_service.py`, `backend/app/api/v1/places.py`
+  - **Acceptance Criteria**: Cung cấp link và thông tin chỗ ở, vé trải nghiệm Klook; bổ sung `GET /places/hotels/search` và làm giàu giá live (`is_live_price=True`), số sao, tiện ích thật từ `GG_Place`.
   - **Docs & Tracking**: Cập nhật `api-design-guide.md` + tick `[x]`.
 - [x] **`TASK-207`** `[BE-Platform - Hà Đăng Huy]` **OpenWeatherMap Integration Service**
   - **Feature**: #26
