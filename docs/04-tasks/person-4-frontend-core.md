@@ -3,6 +3,7 @@
 > **Người phụ trách**: **Hà Đăng Huy**  
 > **Sở hữu**: Giao diện người dùng cho Auth, Room Dashboard, Bộ chọn phạm vi (Day Hangouts vs Vacations), Dòng thời gian tương tác (Interactive Timeline), Nút bấm khóa đồng thuận (Consensus Header: Macro Lock & Final Lock), và Canvas Bản đồ Mapbox GL. Code song song với Backend Dev A qua MSW (Mock Service Worker), ghép nối API thật ở Integration Day.  
 > **Quy định tracking bắt buộc**: Sau khi hoàn thành code và test mỗi task, đổi `[ ]` thành `[x]` kèm link PR, ngày hoàn thành và cập nhật tài liệu kỹ thuật tương ứng theo [post-task-documentation.md](../01-workflow/post-task-documentation.md).
+> **Đồng bộ UI/UX với `design/fe_demo`**: Giao diện thống nhất Warm Linen (`#faf7f2`) / Warm Sand (`#f4efe6`) / Deep Navy (`#12305c`) + font `Geist`, bảng chuẩn bị hợp nhất 1 form với Ready Check, mở tuần tự từng trạm Ngày 1–3, tương tác Thích / Không thích + Góp ý cho `@TripMate` xem xét trên từng phương án, và bản đồ cụm Leaflet/OSM (demo) / Mapbox GL (production).
 
 ---
 

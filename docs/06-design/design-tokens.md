@@ -6,11 +6,11 @@
 ---
 
 ## 📌 Tổng Quan Hệ Thống Tokens
-Hệ thống Design Tokens của TripMate AI được xây dựng dựa trên sự kết hợp hài hòa giữa:
+Hệ thống Design Tokens của TripMate AI được đồng bộ thống nhất giữa Landing Page và Workspace (`design/fe_demo`), kết hợp hài hòa giữa:
 1. **Airbnb**: Typography phân cấp rõ ràng, hình ảnh địa điểm chân thực, không dùng bóng đổ lem nhem.
-2. **Campsite**: Nền giấy ấm áp (`#fffdf9`), các thẻ trạng thái bo tròn Pill `9999px`.
-3. **Amie**: Dòng thời gian tương tác, cấu trúc lựa chọn nút kép, màu nhấn Sky `#0ea5e9`.
-4. **Uber**: Trục nối di chuyển trực quan (Transit steps), thanh chốt cố định ở đáy màn hình.
+2. **Campsite**: Nền giấy ấm áp Warm Linen (`#faf7f2`) & Warm Sand (`#f4efe6`), các thẻ trạng thái bo tròn Pill `9999px`.
+3. **Amie**: Dòng thời gian tương tác, phản hồi Thích / Không thích trực tiếp trên từng phương án và đồng bộ hai chiều với `@TripMate`.
+4. **Uber**: Trục nối di chuyển trực quan (Transit steps với cự ly & thời gian), thanh chốt cố định.
 
 ---
 
@@ -18,34 +18,33 @@ Hệ thống Design Tokens của TripMate AI được xây dựng dựa trên s�
 
 ```typescript
 export const colors = {
-  // Brand Authorities & Accents (Proposal)
+  // Brand Authorities & Accents
   brand: {
-    navy: "#12305c",     // Primary Navy (Host actions, Header, Wordmark)
+    navy: "#12305c",     // Primary Navy (Header, Primary CTA, Ready/Confirm actions)
     teal: "#186c8e",     // Accent Teal (Navigation active, highlights)
-    sky: "#0ea5e9",      // Sky Action (AI stream cursor, 1-Click Swap CTA)
+    ochre: "#d99726",    // Sunlit Ochre (Warm notes, warnings)
   },
   
-  // Surfaces & Backgrounds (Campsite + Airbnb)
+  // Surfaces & Backgrounds (Warm Linen & Warm Sand)
   surface: {
-    canvas: "#fffdf9",   // Warm Paper Canvas (Toàn bộ nền ứng dụng)
-    pure: "#ffffff",     // Pure White (Stop Cards, Dialogs)
-    mist: "#f6f8fa",     // Mist Gray (Alternate section banding)
-    pebble: "#ebebeb",   // Pebble (Divider, background tracks)
+    canvas: "#faf7f2",   // Warm Linen Canvas (Nền toàn bộ ứng dụng)
+    sand: "#f4efe6",     // Warm Sand (Alternate section banding, Footer, subtle surfaces)
+    pure: "#ffffff",     // Pure White (Stop Cards, Workspace Panes, Dialogs)
+    border: "#dfd7c9",   // Warm Ash Border (Hairline 1px borders)
   },
 
-  // Typography & Content (Uber + Amie)
+  // Typography & Content
   content: {
-    ink: "#0f172a",      // Ink Black (Headlines, prices)
+    ink: "#182230",      // Ink Black (Headlines, prices)
     graphite: "#475569", // Graphite (Body text, chat messages)
-    steel: "#94a3b8",    // Steel Muted (Timestamps, secondary notes)
+    steel: "#64748b",    // Steel Muted (Timestamps, secondary notes)
   },
 
   // Consensus & Operational Statuses
   consensus: {
-    green: "#10b981",    // Quorum reached, Stop ACCEPTED, Final Lock
-    amber: "#f59e0b",    // Stop VOTING, Macro Lock, Weather alert
-    rose: "#ef4444",     // Stop REJECTED, Downvoted
-    transit: "#0284c7",  // Uber-like Transit Steps (Walk, Car, Transit)
+    moss: "#264e41",     // Serene Moss (Quorum reached, Liked, Final Lock)
+    terracotta: "#bf5431", // Terracotta (Disliked, Weather alert / Skipped)
+    ochre: "#d99726",    // Voting / Pending Ready
   }
 } as const;
 ```
@@ -54,8 +53,8 @@ export const colors = {
 
 ## 🔤 2. Typography & Phông Chữ
 
-* **Phông chữ chủ đạo**: `Inter, -apple-system, BlinkMacSystemFont, sans-serif`
-* **Phông chữ số & dữ liệu**: `ui-monospace, SFMono-Regular, Menlo, monospace`
+* **Phông chữ chủ đạo**: `'Geist', -apple-system, BlinkMacSystemFont, sans-serif` (áp dụng đồng nhất cho cả Landing Page và Workspace)
+* **Phông chữ số & dữ liệu**: `'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace`
 * **Tracking âm**:
   * Display / Hero: `-0.03em`
   * Heading 1 (Section): `-0.025em`

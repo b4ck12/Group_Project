@@ -1,177 +1,178 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Compass, ArrowRight, ChevronDown, Check } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { PlanningLaunchPayload, TripScope } from '../types';
 
 interface PlanningBarProps {
-  onStartPlanning: () => void;
+  selectedDestination?: string;
+  selectedDuration?: string;
+  selectedScope?: TripScope;
+  onStartPlanning: (payload: PlanningLaunchPayload) => void;
+  onRunFilterGuardDemo?: () => void;
 }
 
-const DESTINATIONS = [
-  'Hội An — Đà Nẵng',
-  'Sa Pa — Mây Ngàn',
-  'Hà Nội — Phố Cổ',
-  'Ninh Bình — Tràng An',
-  'Phú Quốc — Biển Ngọc'
-];
+const DURATIONS_VACATION = ['2 ngày 1 đêm', '3 ngày 2 đêm', '4 ngày 3 đêm', '5 ngày 4 đêm'];
+const DURATIONS_HANGOUT = ['Buổi chiều & tối (4 giờ)', '1 ngày (Dã ngoại)'];
+const VIBES = ['Di sản & Ẩm thực', 'Thiên nhiên & Nghỉ dưỡng', 'Biển đảo năng động', 'Khám phá địa phương'];
 
-const DURATIONS = [
-  '3 Ngày 2 Đêm (Lý tưởng)',
-  '2 Ngày 1 Đêm (Cuối tuần)',
-  '4 Ngày 3 Đêm (Trải nghiệm sâu)'
-];
+export const PlanningBar: React.FC<PlanningBarProps> = ({
+  selectedDestination = 'Phố Cổ Hội An',
+  selectedDuration = '3 ngày 2 đêm',
+  selectedScope = 'VACATION',
+  onStartPlanning,
+  onRunFilterGuardDemo,
+}) => {
+  const [dest, setDest] = useState(selectedDestination);
+  const [scope, setScope] = useState<TripScope>(selectedScope);
+  const [duration, setDuration] = useState(selectedDuration);
+  const [vibe, setVibe] = useState('Di sản & Ẩm thực');
+  const [filterAlert, setFilterAlert] = useState<string | null>(null);
 
-const VIBES = [
-  'Ẩm thực và Phố cổ thong thả',
-  'Nhiếp ảnh và Check-in nghệ thuật',
-  'Sinh thái và Thiên nhiên làng nghề'
-];
-
-export const PlanningBar: React.FC<PlanningBarProps> = ({ onStartPlanning }) => {
-  const [destination, setDestination] = useState(DESTINATIONS[0]);
-  const [duration, setDuration] = useState(DURATIONS[0]);
-  const [vibe, setVibe] = useState(VIBES[0]);
-
-  const [openDropdown, setOpenDropdown] = useState<'dest' | 'duration' | 'vibe' | null>(null);
-
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  // Close dropdown on click outside
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setOpenDropdown(null);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    setDest(selectedDestination);
+  }, [selectedDestination]);
+
+  useEffect(() => {
+    setScope(selectedScope);
+    if (selectedScope === 'DAY_HANGOUT' && !DURATIONS_HANGOUT.includes(selectedDuration)) {
+      setDuration('1 ngày (Dã ngoại)');
+    } else if (selectedScope === 'VACATION' && DURATIONS_VACATION.includes(selectedDuration)) {
+      setDuration(selectedDuration);
+    }
+  }, [selectedScope, selectedDuration]);
+
+  const handleScopeChange = (nextScope: TripScope) => {
+    setScope(nextScope);
+    setDuration(nextScope === 'DAY_HANGOUT' ? '1 ngày (Dã ngoại)' : '3 ngày 2 đêm');
+    setFilterAlert(null);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dest.trim()) {
+      setFilterAlert('Bộ lọc @TripMate phát hiện thiếu Điểm đến. Vui lòng nhập thành phố trước khi khởi tạo phòng nhóm.');
+      return;
+    }
+    setFilterAlert(null);
+    onStartPlanning({
+      destination: dest.trim(),
+      duration,
+      scope,
+      vibe,
+    });
+  };
 
   return (
-    <div ref={containerRef} className="relative z-20 mt-8 max-w-4xl mx-auto">
-      <div className="bg-pureWhite/95 backdrop-blur-md p-4 sm:p-6 rounded-2xl border border-ash shadow-xl">
-        <div className="flex items-center gap-2 mb-3">
-          <Compass className="w-4 h-4 text-ochre" />
-          <span className="text-xs font-bold uppercase tracking-wider text-ink font-mono">
-            Khởi Tạo Lịch Trình Tức Thì
-          </span>
-        </div>
-
-        {/* 3 Custom Synchronized Selectors */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {/* Dropdown 1: Điểm Đến */}
-          <div className="relative">
-            <div 
-              onClick={() => setOpenDropdown(openDropdown === 'dest' ? null : 'dest')}
-              className={`p-3 rounded-xl border cursor-pointer transition-all ${
-                openDropdown === 'dest' ? 'border-navy bg-pureWhite shadow-sm' : 'border-ash/80 bg-surface/60 hover:bg-surface'
-              }`}
-            >
-              <label className="text-[11px] font-semibold text-muted block mb-1">Điểm Đến</label>
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-ink text-sm tracking-tight truncate">{destination}</span>
-                <ChevronDown className={`w-4 h-4 text-muted transition-transform duration-200 ${openDropdown === 'dest' ? 'rotate-180 text-navy' : ''}`} />
-              </div>
-            </div>
-
-            {openDropdown === 'dest' && (
-              <div className="absolute top-full left-0 right-0 mt-1.5 bg-pureWhite border border-ash shadow-2xl rounded-xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
-                {DESTINATIONS.map((d) => (
-                  <div
-                    key={d}
-                    onClick={() => { setDestination(d); setOpenDropdown(null); }}
-                    className={`px-3 py-2 text-xs font-medium cursor-pointer flex items-center justify-between transition-colors ${
-                      destination === d ? 'bg-ochre/15 text-ochre font-bold' : 'text-ink hover:bg-surface'
-                    }`}
-                  >
-                    <span>{d}</span>
-                    {destination === d && <Check className="w-3.5 h-3.5 text-ochre" />}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Dropdown 2: Thời Lượng */}
-          <div className="relative">
-            <div 
-              onClick={() => setOpenDropdown(openDropdown === 'duration' ? null : 'duration')}
-              className={`p-3 rounded-xl border cursor-pointer transition-all ${
-                openDropdown === 'duration' ? 'border-navy bg-pureWhite shadow-sm' : 'border-ash/80 bg-surface/60 hover:bg-surface'
-              }`}
-            >
-              <label className="text-[11px] font-semibold text-muted block mb-1">Thời Lượng</label>
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-ink text-sm tracking-tight truncate">{duration}</span>
-                <ChevronDown className={`w-4 h-4 text-muted transition-transform duration-200 ${openDropdown === 'duration' ? 'rotate-180 text-navy' : ''}`} />
-              </div>
-            </div>
-
-            {openDropdown === 'duration' && (
-              <div className="absolute top-full left-0 right-0 mt-1.5 bg-pureWhite border border-ash shadow-2xl rounded-xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
-                {DURATIONS.map((dur) => (
-                  <div
-                    key={dur}
-                    onClick={() => { setDuration(dur); setOpenDropdown(null); }}
-                    className={`px-3 py-2 text-xs font-medium cursor-pointer flex items-center justify-between transition-colors ${
-                      duration === dur ? 'bg-ochre/15 text-ochre font-bold' : 'text-ink hover:bg-surface'
-                    }`}
-                  >
-                    <span>{dur}</span>
-                    {duration === dur && <Check className="w-3.5 h-3.5 text-ochre" />}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Dropdown 3: Gu Trải Nghiệm */}
-          <div className="relative">
-            <div 
-              onClick={() => setOpenDropdown(openDropdown === 'vibe' ? null : 'vibe')}
-              className={`p-3 rounded-xl border cursor-pointer transition-all ${
-                openDropdown === 'vibe' ? 'border-navy bg-pureWhite shadow-sm' : 'border-ash/80 bg-surface/60 hover:bg-surface'
-              }`}
-            >
-              <label className="text-[11px] font-semibold text-muted block mb-1">Gu Trải Nghiệm</label>
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-ink text-sm tracking-tight truncate">{vibe}</span>
-                <ChevronDown className={`w-4 h-4 text-muted transition-transform duration-200 ${openDropdown === 'vibe' ? 'rotate-180 text-navy' : ''}`} />
-              </div>
-            </div>
-
-            {openDropdown === 'vibe' && (
-              <div className="absolute top-full left-0 right-0 mt-1.5 bg-pureWhite border border-ash shadow-2xl rounded-xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
-                {VIBES.map((v) => (
-                  <div
-                    key={v}
-                    onClick={() => { setVibe(v); setOpenDropdown(null); }}
-                    className={`px-3 py-2 text-xs font-medium cursor-pointer flex items-center justify-between transition-colors ${
-                      vibe === v ? 'bg-ochre/15 text-ochre font-bold' : 'text-ink hover:bg-surface'
-                    }`}
-                  >
-                    <span>{v}</span>
-                    {vibe === v && <Check className="w-3.5 h-3.5 text-ochre" />}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Action CTA */}
-        <div className="mt-4 flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-ash/60">
-          <div className="flex items-center gap-2 text-xs text-graphite">
-            <span className="w-2 h-2 rounded-full bg-moss"></span>
-            <span>Đã nạp sẵn kịch bản mẫu & điểm dừng Hội An 3N2Đ</span>
-          </div>
-          <button
-            onClick={onStartPlanning}
-            className="w-full sm:w-auto px-6 py-3 rounded-xl bg-navy text-pureWhite font-bold text-xs uppercase tracking-wider hover:bg-navy/90 shadow transition-all flex items-center justify-center gap-2 group"
-          >
-            <span>Mở Phòng Làm Việc Cùng Nhóm</span>
-            <ArrowRight className="w-4 h-4 text-ochre group-hover:translate-x-1 transition-transform" />
-          </button>
-        </div>
+    <form className="form stack-4" onSubmit={handleSubmit} noValidate>
+      <div className="tabs" role="tablist" aria-label="Phạm vi lập kế hoạch">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={scope === 'VACATION'}
+          className="tab"
+          onClick={() => handleScopeChange('VACATION')}
+        >
+          Kỳ nghỉ nhiều ngày
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={scope === 'DAY_HANGOUT'}
+          className="tab"
+          onClick={() => handleScopeChange('DAY_HANGOUT')}
+        >
+          Dã ngoại trong ngày
+        </button>
       </div>
-    </div>
+
+      <div className="field">
+        <label htmlFor="tm-dest-input">Điểm đến</label>
+        <input
+          id="tm-dest-input"
+          type="text"
+          value={dest}
+          onChange={(e) => {
+            setDest(e.target.value);
+            if (filterAlert) setFilterAlert(null);
+          }}
+          placeholder="Ví dụ: Hội An, Singapore, Kyoto, Dolomites"
+        />
+      </div>
+
+      <div className="field">
+        <label htmlFor="tm-duration-select">Thời lượng khung</label>
+        <select
+          id="tm-duration-select"
+          value={duration}
+          onChange={(e) => setDuration(e.target.value)}
+          style={{
+            height: '44px',
+            padding: '0 12px',
+            borderRadius: 'var(--r-sm)',
+            border: '1px solid var(--line-strong)',
+            background: 'var(--bg)',
+            color: 'var(--ink)',
+            font: 'inherit',
+          }}
+        >
+          {(scope === 'DAY_HANGOUT' ? DURATIONS_HANGOUT : DURATIONS_VACATION).map((d) => (
+            <option key={d} value={d}>{d}</option>
+          ))}
+        </select>
+      </div>
+
+      <div className="field">
+        <label htmlFor="tm-vibe-select">Nhịp chuyến đi</label>
+        <select
+          id="tm-vibe-select"
+          value={vibe}
+          onChange={(e) => setVibe(e.target.value)}
+          style={{
+            height: '44px',
+            padding: '0 12px',
+            borderRadius: 'var(--r-sm)',
+            border: '1px solid var(--line-strong)',
+            background: 'var(--bg)',
+            color: 'var(--ink)',
+            font: 'inherit',
+          }}
+        >
+          {VIBES.map((v) => (
+            <option key={v} value={v}>{v}</option>
+          ))}
+        </select>
+      </div>
+
+      {filterAlert && (
+        <div
+          role="alert"
+          style={{
+            padding: '10px 12px',
+            borderRadius: 'var(--r-sm)',
+            border: '1px solid #bf5431',
+            background: '#fff5f2',
+            color: '#7c2d12',
+            fontSize: '14px',
+          }}
+        >
+          {filterAlert}
+        </div>
+      )}
+
+      <div className="btn-row">
+        <button type="submit" className="btn btn--primary">
+          Tạo phòng nhóm
+        </button>
+        <button
+          type="button"
+          className="btn btn--secondary"
+          onClick={() => {
+            setDest('');
+            setFilterAlert('Kiểm thử @TripMate: Thiếu Địa điểm hoặc Thời lượng sẽ kích hoạt câu hỏi bổ sung thay vì đoán lịch trình.');
+            onRunFilterGuardDemo?.();
+          }}
+        >
+          Thử bộ lọc thiếu điểm đến
+        </button>
+      </div>
+    </form>
   );
 };

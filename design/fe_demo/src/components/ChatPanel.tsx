@@ -1,7 +1,18 @@
 import React, { useRef, useEffect } from 'react';
-import { Compass, Send, CheckCircle2, AtSign, Play, Pause, RotateCcw, Filter, ShieldCheck, ArrowRight } from 'lucide-react';
+import {
+  Send,
+  CheckCircle2,
+  AtSign,
+  Play,
+  Pause,
+  RotateCcw,
+  ShieldCheck,
+  ArrowRight,
+  CloudRain,
+  Filter
+} from 'lucide-react';
 import { ChatMessage, ProposalOption } from '../types';
-import { ScriptStep, DEMO_SCENARIO_STEPS } from '../data/mockData';
+import { DemoStep, DEMO_SCENARIO_STEPS } from '../data/mockData';
 
 interface ChatPanelProps {
   messages: ChatMessage[];
@@ -12,18 +23,31 @@ interface ChatPanelProps {
   onSendPrompt: (text: string) => void;
   onApplyOption: (opt: ProposalOption) => void;
   currentStepIndex: number;
-  nextStep: ScriptStep | null;
+  nextStep: DemoStep | null;
   onExecuteNextStep: () => void;
   onResetDemo: () => void;
   isAutoPlaying: boolean;
   onToggleAutoPlay: () => void;
+  activeRole?: 'host' | 'member';
+  onTestMissingFilter?: () => void;
+  onTriggerRainAdaptation?: () => void;
+  className?: string;
 }
 
 const AGENT_PROMPT_CHIPS = [
-  '@agent Chiều nay trời mưa rào, tìm điểm trong nhà ấm cúng thay thế Faifo giúp nhóm với!',
-  '@agent Trưa nay tại quán Bếp Cuốn Hội An có món chay nào cho Hoàng Anh không?',
-  '@agent Cả nhóm đã đồng thuận 100%, tiến hành chốt lịch trình nhé!'
+  '@TripMate Bắt đầu tìm lịch cho nhóm',
+  '@TripMate Tìm vé máy bay & giờ bay phù hợp?',
+  '@TripMate Tính ngày giờ đi hợp với lịch rảnh?',
+  '@TripMate Ghi nhận lưu ý ăn uống của nhóm',
+  '@TripMate Mưa lúc 15:30 đổi quán mái che!',
 ];
+
+const getInitials = (name: string) => {
+  if (name.includes('Minh')) return { code: 'MN', cls: 'bg-[#d8e8dc] text-[#1d4b37]' };
+  if (name.includes('Huyền')) return { code: 'HY', cls: 'bg-[#d9e6f0] text-[#1b3f63]' };
+  if (name.includes('An')) return { code: 'AN', cls: 'bg-[#f1dcd5] text-[#7c341f]' };
+  return { code: 'TM', cls: 'bg-surface border border-[#dfd7c9] text-navy' };
+};
 
 export const ChatPanel: React.FC<ChatPanelProps> = ({
   messages,
@@ -38,30 +62,35 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onExecuteNextStep,
   onResetDemo,
   isAutoPlaying,
-  onToggleAutoPlay
+  onToggleAutoPlay,
+  activeRole = 'host',
+  onTestMissingFilter,
+  onTriggerRainAdaptation,
+  className = ''
 }) => {
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [messages, isConciergeTyping]);
 
-  // Insert @agent tag into input
   const insertAgentTag = () => {
-    if (!inputMsg.includes('@agent')) {
-      setInputMsg(`@agent ${inputMsg}`);
+    if (!inputMsg.includes('@TripMate')) {
+      setInputMsg(`@TripMate ${inputMsg}`);
     }
   };
 
-  // Format message text to highlight @agent
   const renderMessageContent = (text: string) => {
-    if (!text.includes('@agent')) return text;
+    if (!text.includes('@TripMate') && !text.includes('@agent')) return text;
 
-    const parts = text.split(/(@agent)/g);
+    const parts = text.split(/(@TripMate|@agent)/g);
     return parts.map((part, i) =>
-      part === '@agent' ? (
-        <span key={i} className="inline-flex items-center px-1.5 py-0.5 rounded bg-navy text-ochre font-bold text-[10px] mx-0.5">
-          @agent
+      part === '@TripMate' || part === '@agent' ? (
+        <span
+          key={i}
+          className="inline-flex items-center px-1.5 py-0.5 rounded bg-navy/10 text-navy font-medium text-[12px] mx-0.5"
+        >
+          @TripMate
         </span>
       ) : (
         part
@@ -69,182 +98,143 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     );
   };
 
+  const completedSteps = Math.min(currentStepIndex - 1, DEMO_SCENARIO_STEPS.length);
+  const progressPct = Math.round((completedSteps / DEMO_SCENARIO_STEPS.length) * 100);
+
   return (
-    <div className="lg:col-span-4 bg-pureWhite rounded-xl border border-ash shadow-sm flex flex-col overflow-hidden">
-      {/* Group Chat Header */}
-      <div className="p-3 border-b border-ash bg-surface/50 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-full bg-navy text-ochre flex items-center justify-center shadow-sm">
-            <Compass className="w-4 h-4 text-ochre" />
+    <div
+      className={`lg:col-span-4 min-h-0 bg-pureWhite rounded-2xl border border-[#dfd7c9] flex flex-col overflow-hidden ${className}`}
+    >
+      {/* Top Room Header — aligned with Landing Page Warm Linen + Geist */}
+      <div className="px-4 py-3 border-b border-ash bg-pureWhite flex items-center justify-between gap-2 shrink-0">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h3 className="text-[14px] font-medium text-ink truncate">Thảo luận nhóm</h3>
+            <span className="px-2 py-0.5 rounded-full text-[12px] bg-canvas text-muted border border-ash">
+              3 thành viên
+            </span>
           </div>
-          <div>
-            <div className="flex items-center gap-1.5">
-              <h3 className="text-xs font-bold text-ink">Kênh Chat Nhóm Hội An</h3>
-              <span className="px-1.5 py-0.2 rounded text-[9px] font-mono font-semibold bg-moss/10 text-moss">
-                Online
-              </span>
-            </div>
-            <p className="text-[10px] text-graphite">
-              Chat tự do giữa bạn bè • Gõ <strong className="text-navy">@agent</strong> khi cần hỗ trợ lịch trình
-            </p>
-          </div>
+          <p className="text-[12px] text-muted truncate mt-0.5">
+            Nhắn tự do · gắn <strong className="text-navy font-medium">@TripMate</strong> khi cần gợi ý
+          </p>
         </div>
 
-        {/* Member Avatar Stack */}
-        <div className="flex -space-x-1.5">
-          <div className="w-6 h-6 rounded-full bg-ochre/20 text-ochre border border-pureWhite text-[10px] font-bold flex items-center justify-center" title="Hoàng Anh">HA</div>
-          <div className="w-6 h-6 rounded-full bg-terracotta/20 text-terracotta border border-pureWhite text-[10px] font-bold flex items-center justify-center" title="Minh Đức (Bạn)">MĐ</div>
-          <div className="w-6 h-6 rounded-full bg-moss/20 text-moss border border-pureWhite text-[10px] font-bold flex items-center justify-center" title="Lan Vy">LV</div>
-        </div>
-      </div>
-
-      {/* Demo Scenario Flow Tracker & Controls */}
-      <div className="px-3 py-2 bg-cream/60 border-b border-ash flex items-center justify-between text-[11px]">
-        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-          <span className="font-bold text-[10px] uppercase tracking-wider text-muted font-mono shrink-0 mr-1">
-            Kịch Bản:
+        <div className="flex -space-x-1.5 shrink-0">
+          <span className="w-7 h-7 rounded-full bg-[#f1dcd5] text-[#7c341f] border-2 border-pureWhite text-[11px] font-medium flex items-center justify-center" title="An (Trưởng phòng)">
+            AN
           </span>
-          {DEMO_SCENARIO_STEPS.map((s) => {
-            const isCompleted = currentStepIndex > s.stepIndex;
-            const isCurrent = currentStepIndex === s.stepIndex;
-
-            return (
-              <span
-                key={s.stepIndex}
-                className={`px-2 py-0.5 rounded text-[9px] font-mono whitespace-nowrap transition-all ${
-                  isCompleted
-                    ? 'bg-moss/15 text-moss font-bold line-through'
-                    : isCurrent
-                    ? 'bg-navy text-ochre font-bold ring-1 ring-ochre/40 shadow-xs'
-                    : 'bg-surface text-muted'
-                }`}
-              >
-                {s.badge}
-              </span>
-            );
-          })}
-        </div>
-
-        <div className="flex items-center gap-1 shrink-0 ml-2">
-          <button
-            onClick={onToggleAutoPlay}
-            className={`px-2 py-1 rounded text-[10px] font-bold flex items-center gap-1 transition-all ${
-              isAutoPlaying
-                ? 'bg-terracotta text-pureWhite animate-pulse'
-                : 'bg-navy text-pureWhite hover:bg-navy/90'
-            }`}
-            title="Tự động chạy toàn bộ kịch bản theo thời gian thực"
-          >
-            {isAutoPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-            <span className="hidden sm:inline">{isAutoPlaying ? 'Tạm Dừng' : 'Tự Động Chạy'}</span>
-          </button>
-          <button
-            onClick={onResetDemo}
-            className="p-1 rounded text-graphite hover:text-ink hover:bg-ash/50 transition-colors"
-            title="Bắt đầu lại kịch bản từ câu chat đầu tiên"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
+          <span className="w-7 h-7 rounded-full bg-[#d8e8dc] text-[#1d4b37] border-2 border-pureWhite text-[11px] font-medium flex items-center justify-center" title="Minh (Thành viên)">
+            MN
+          </span>
+          <span className="w-7 h-7 rounded-full bg-[#d9e6f0] text-[#1b3f63] border-2 border-pureWhite text-[11px] font-medium flex items-center justify-center" title="Huyền (Thành viên)">
+            HY
+          </span>
         </div>
       </div>
 
-      {/* Message List */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-3 bg-canvas/30">
+      {/* Scrollable Chat Messages Feed */}
+      <div className="flex-1 min-h-0 overflow-y-auto tm-scroll p-3.5 space-y-3 bg-canvas/60">
         {messages.map((m) => {
           if (m.isSystemEvent) {
             return (
-              <div key={m.id} className="p-2.5 rounded-xl bg-moss/10 border border-moss/30 text-moss text-xs flex items-center gap-2 animate-in fade-in">
+              <div
+                key={m.id}
+                className="p-2.5 rounded-xl bg-moss/10 border border-moss/25 text-moss text-[12px] flex items-center gap-2"
+              >
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span className="font-semibold">{m.text}</span>
+                <span className="font-medium leading-snug">{m.text}</span>
               </div>
             );
           }
 
           const isAgent = m.sender === 'concierge';
           const isUser = m.sender === 'user';
+          const badge = getInitials(m.name);
 
           return (
-            <div
-              key={m.id}
-              className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
-            >
-              <div className="flex items-center gap-1.5 mb-1 px-1">
-                {isAgent && (
-                  <span className="px-1 py-0.2 rounded bg-navy text-ochre text-[8px] font-mono font-bold">
-                    AGENT
+            <div key={m.id} className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
+              <div className="flex items-center gap-1.5 mb-1 px-0.5">
+                {!isUser && (
+                  <span className={`w-5 h-5 rounded-full text-[10px] font-medium flex items-center justify-center ${badge.cls}`}>
+                    {badge.code}
                   </span>
                 )}
-                <span className="text-[10px] font-bold text-ink">{m.name}</span>
-                <span className="text-[9px] text-muted">{m.time}</span>
+                <span className="text-[12px] font-medium text-ink">
+                  {isAgent ? '@TripMate' : m.name}
+                </span>
+                <span className="text-[11px] text-muted font-mono">{m.time}</span>
               </div>
 
               <div
-                className={`max-w-[92%] p-3 rounded-xl text-xs leading-relaxed shadow-sm ${
+                className={`max-w-[92%] px-3.5 py-2.5 rounded-2xl text-[13px] leading-relaxed ${
                   isUser
-                    ? 'bg-navy text-pureWhite rounded-tr-none'
+                    ? 'bg-surface text-ink border border-[#dfd7c9] rounded-tr-sm'
                     : isAgent
-                    ? 'bg-pureWhite text-ink border border-ochre/40 rounded-tl-none shadow'
-                    : 'bg-surface text-ink border border-ash/60'
+                    ? 'bg-pureWhite text-ink border border-[#dfd7c9] rounded-tl-sm'
+                    : 'bg-pureWhite text-ink border border-ash rounded-tl-sm'
                 }`}
               >
                 <p>{renderMessageContent(m.text)}</p>
 
-                {/* Filter Validation Badge & Attributes (note.md Architecture) */}
                 {m.filterValidation && (
-                  <div className="mt-2.5 p-2 rounded-lg bg-moss/10 border border-moss/30 space-y-1.5">
-                    <div className="flex items-center gap-1.5 text-moss font-bold text-[10px] uppercase font-mono">
-                      <ShieldCheck className="w-3.5 h-3.5 text-moss" />
-                      <span>Bộ Lọc Đầu Vào (Input Filter) — Đã Chuẩn Hóa</span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5 text-[10px] text-graphite pt-1">
-                      <div className="p-1 rounded bg-pureWhite/80 border border-ash/40">
-                        <span className="text-muted block text-[9px]">Địa Điểm (Location):</span>
-                        <strong className="text-ink">{m.filterValidation.location}</strong>
-                      </div>
-                      <div className="p-1 rounded bg-pureWhite/80 border border-ash/40">
-                        <span className="text-muted block text-[9px]">Thời Gian (Date):</span>
-                        <strong className="text-ink">{m.filterValidation.duration}</strong>
-                      </div>
-                      <div className="p-1 rounded bg-pureWhite/80 border border-ash/40">
-                        <span className="text-muted block text-[9px]">Ngân Sách (Budget):</span>
-                        <strong className="text-ink">{m.filterValidation.budget}</strong>
-                      </div>
-                      <div className="p-1 rounded bg-pureWhite/80 border border-ash/40">
-                        <span className="text-muted block text-[9px]">Ràng Buộc Riêng:</span>
-                        <strong className="text-ink">{m.filterValidation.constraints[0]}</strong>
-                      </div>
-                    </div>
-                    <div className="text-[9px] text-muted italic pt-0.5">
-                      ✓ Đạt yêu cầu kiến trúc: Lọc tin rác & ép buộc thuộc tính cốt lõi trước khi gọi mô hình.
-                    </div>
+                  <div className="mt-2.5 flex flex-wrap gap-1.5 text-[12px]">
+                    <span className="px-2.5 py-0.5 rounded-full bg-canvas border border-ash text-ink">
+                      {m.filterValidation.location}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-canvas border border-ash text-ink">
+                      {m.filterValidation.duration}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-canvas border border-ash text-ink">
+                      {m.filterValidation.budget}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-moss/10 text-moss">
+                      {m.filterValidation.constraints.join(', ')}
+                    </span>
                   </div>
                 )}
 
-                {/* Proposal Options inside Agent Message */}
+                {m.actionType === 'rain-swap' && onTriggerRainAdaptation && (
+                  <button
+                    type="button"
+                    onClick={onTriggerRainAdaptation}
+                    className="mt-2.5 w-full h-9 px-3 rounded-xl bg-terracotta hover:bg-terracotta/90 text-pureWhite text-[12px] font-medium flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <CloudRain className="w-3.5 h-3.5" />
+                    <span>Đổi sang Nhà Cổ Tấn Ký (có mái che)</span>
+                  </button>
+                )}
+
                 {m.options && (
-                  <div className="mt-2.5 pt-2 border-t border-ash/60 space-y-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-muted font-mono block">
-                      Các Tuyến Lộ Trình Gợi Ý:
-                    </span>
+                  <div className="mt-2.5 space-y-2">
                     {m.options.map((opt) => (
-                      <div 
+                      <div
                         key={opt.key}
-                        className="p-2.5 rounded-lg bg-surface/70 border border-ash hover:border-ochre transition-colors text-ink"
+                        className="p-3 rounded-xl bg-canvas border border-[#dfd7c9] space-y-1.5"
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-xs text-ink">{opt.title}</span>
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-ochre/15 text-ochre font-semibold">
-                            {opt.tag}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[13px] font-medium text-ink">
+                            {opt.key}. {opt.title}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-pureWhite border border-ash text-[11px] font-mono text-ink shrink-0">
+                            {opt.votes?.length || 0}/3
                           </span>
                         </div>
-                        <p className="text-[11px] text-graphite mt-1">{opt.vibe}</p>
-                        <div className="mt-2 flex items-center justify-between text-[10px]">
-                          <span className="font-mono text-muted">{opt.estCost}</span>
+                        <p className="text-[12px] text-graphite">{opt.vibe}</p>
+                        <div className="pt-1 flex items-center justify-between gap-2 text-[12px]">
+                          <div>
+                            <span className="font-mono font-medium text-navy block">{opt.estCost}</span>
+                            {opt.totalTripEst && <span className="text-[11px] text-muted">{opt.totalTripEst}</span>}
+                          </div>
                           <button
+                            type="button"
                             onClick={() => onApplyOption(opt)}
-                            className="px-2.5 py-1 rounded bg-navy text-pureWhite font-bold hover:bg-navy/90 transition-all flex items-center gap-1"
+                            className={`h-8 px-3 rounded-lg font-medium transition-colors flex items-center gap-1 shrink-0 ${
+                              activeRole === 'host'
+                                ? 'bg-navy text-pureWhite hover:bg-navy/90'
+                                : 'bg-pureWhite border border-ash text-muted cursor-not-allowed'
+                            }`}
                           >
-                            <span>Áp Dụng Lịch Này</span>
+                            <span>{activeRole === 'host' ? 'Chốt hướng này' : 'Chỉ Host chốt'}</span>
                             <ArrowRight className="w-3 h-3" />
                           </button>
                         </div>
@@ -257,106 +247,138 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           );
         })}
 
-        {/* Typing indicator */}
         {isConciergeTyping && (
-          <div className="flex items-center gap-1.5 p-2 rounded-lg bg-pureWhite border border-ochre/40 w-fit shadow-sm">
-            <span className="px-1 py-0.2 rounded bg-navy text-ochre text-[8px] font-mono font-bold">@agent</span>
-            <span className="text-[10px] font-mono text-muted">Đang phân tích bộ lọc & tính cự ly...</span>
-            <div className="flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-ochre typing-dot"></span>
-              <span className="w-1.5 h-1.5 rounded-full bg-ochre typing-dot"></span>
-              <span className="w-1.5 h-1.5 rounded-full bg-ochre typing-dot"></span>
-            </div>
+          <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-pureWhite border border-ash w-fit">
+            <span className="text-[12px] font-medium text-navy">@TripMate</span>
+            <span className="text-[12px] text-muted">đang kiểm tra điểm gần nhau...</span>
+            <span className="flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-navy typing-dot"></span>
+              <span className="w-1.5 h-1.5 rounded-full bg-navy typing-dot"></span>
+              <span className="w-1.5 h-1.5 rounded-full bg-navy typing-dot"></span>
+            </span>
           </div>
         )}
         <div ref={chatEndRef} />
       </div>
 
-      {/* Guided Next Step Recommendation Box (Real Product Interactivity) */}
-      {nextStep ? (
-        <div className="p-2 bg-ochre/10 border-t border-ochre/30 flex items-center justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <span className="px-1.5 py-0.2 rounded bg-ochre text-pureWhite font-mono text-[9px] font-bold">
-                BƯỚC {nextStep.stepIndex}/4
-              </span>
-              <span className="text-[10px] font-bold text-ink truncate">
-                {nextStep.label}
-              </span>
+      {/* Single Calm Scenario Control + Prompt Chips + Composer */}
+      <div className="bg-pureWhite border-t border-ash shrink-0">
+        {nextStep ? (
+          <div className="px-3.5 py-2.5 bg-surface/65 border-b border-ash flex items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between text-[12px] mb-1">
+                <span className="font-medium text-ink truncate">
+                  Tình huống {nextStep.stepIndex}/9 · {nextStep.label}
+                </span>
+                <span className="font-mono text-[11px] text-muted ml-2 shrink-0">{progressPct}%</span>
+              </div>
+              <div className="w-full h-1 bg-ash rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-navy rounded-full transition-all duration-300"
+                  style={{ width: `${Math.max(progressPct, 6)}%` }}
+                />
+              </div>
             </div>
-            <p className="text-[10px] text-graphite truncate mt-0.5">
-              {nextStep.userPrompt}
-            </p>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={onExecuteNextStep}
+                className="h-8 px-3 rounded-lg bg-navy hover:bg-navy/90 text-pureWhite text-[12px] font-medium inline-flex items-center gap-1"
+              >
+                <span>Chạy bước tiếp</span>
+                <Send className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={onToggleAutoPlay}
+                className={`h-8 px-2.5 rounded-lg text-[12px] font-medium inline-flex items-center gap-1 transition-colors ${
+                  isAutoPlaying
+                    ? 'bg-terracotta text-pureWhite'
+                    : 'bg-pureWhite border border-[#dfd7c9] text-ink hover:bg-surface'
+                }`}
+                title="Tự động chạy tuần tự"
+              >
+                {isAutoPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3 text-navy" />}
+                <span className="hidden sm:inline">{isAutoPlaying ? 'Dừng' : 'Tự chạy'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onResetDemo}
+                className="h-8 w-8 rounded-lg bg-pureWhite border border-[#dfd7c9] text-graphite hover:text-ink hover:bg-surface inline-flex items-center justify-center transition-colors"
+                title="Chạy lại kịch bản từ đầu"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={onExecuteNextStep}
-            className="px-3 py-1.5 rounded-lg bg-navy hover:bg-navy/90 text-ochre text-xs font-bold shrink-0 flex items-center gap-1 shadow-xs transition-all active:scale-95"
-          >
-            <span>Thực Thi Ngay</span>
-            <Send className="w-3 h-3" />
-          </button>
-        </div>
-      ) : (
-        <div className="p-2 bg-moss/10 border-t border-moss/30 flex items-center justify-between text-xs text-moss">
-          <div className="flex items-center gap-1.5 font-bold text-[11px]">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Kịch bản demo đã hoàn tất 100%! Lịch trình đã khóa chính thức.</span>
+        ) : (
+          <div className="px-3.5 py-2 bg-moss/10 border-b border-moss/25 flex items-center justify-between text-[12px] text-moss">
+            <div className="flex items-center gap-1.5 font-medium">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>Đã xong 9/9 tình huống mẫu</span>
+            </div>
+            <button type="button" onClick={onResetDemo} className="text-[12px] font-medium underline">
+              Chạy lại
+            </button>
           </div>
-          <button
-            onClick={onResetDemo}
-            className="text-[10px] font-bold underline hover:text-moss/80"
-          >
-            Chạy Lại Kịch Bản
-          </button>
-        </div>
-      )}
+        )}
 
-      {/* Quick @agent chips */}
-      <div className="px-2.5 pt-1.5 pb-1 bg-pureWhite border-t border-ash/60 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-        <button
-          type="button"
-          onClick={insertAgentTag}
-          className="px-2 py-0.5 rounded-full bg-navy text-ochre text-[10px] font-bold flex items-center gap-1 shrink-0 hover:bg-navy/90"
-        >
-          <AtSign className="w-3 h-3" />
-          <span>gọi @agent</span>
-        </button>
-        {AGENT_PROMPT_CHIPS.map((chip, idx) => (
+        {/* Quick Prompts (Clean Wrapped Pills) */}
+        <div className="px-3.5 pt-2 flex flex-wrap items-center gap-1.5">
           <button
-            key={idx}
             type="button"
-            onClick={() => onSendPrompt(chip)}
-            className="px-2 py-0.5 rounded-full bg-surface hover:bg-ash/70 text-graphite text-[9px] font-medium whitespace-nowrap transition-colors shrink-0 border border-ash/60"
+            onClick={insertAgentTag}
+            className="px-2.5 py-1 rounded-full bg-surface border border-[#dfd7c9] text-navy text-[12px] font-medium inline-flex items-center gap-1 hover:bg-ash/60"
           >
-            {chip}
+            <AtSign className="w-3 h-3" />
+            <span>gọi @TripMate</span>
           </button>
-        ))}
+          {onTestMissingFilter && (
+            <button
+              type="button"
+              onClick={onTestMissingFilter}
+              className="px-2.5 py-1 rounded-full bg-canvas border border-[#dfd7c9] text-ink text-[12px] font-medium inline-flex items-center gap-1 hover:bg-surface"
+            >
+              <Filter className="w-3 h-3" />
+              <span>Hỏi thử khi thiếu thông tin</span>
+            </button>
+          )}
+          {AGENT_PROMPT_CHIPS.map((chip, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => onSendPrompt(chip)}
+              className="px-2.5 py-1 rounded-full bg-canvas border border-ash hover:bg-surface text-graphite text-[12px] transition-colors"
+            >
+              {chip.replace('@TripMate ', '')}
+            </button>
+          ))}
+        </div>
+
+        {/* Input Composer */}
+        <form onSubmit={onSendChat} className="p-3">
+          <div className="relative flex items-center">
+            <input
+              type="text"
+              value={inputMsg}
+              onChange={(e) => setInputMsg(e.target.value)}
+              placeholder={
+                nextStep
+                  ? `Nhắn thảo luận hoặc nhấn Chạy bước tiếp (${nextStep.stepIndex}/9)...`
+                  : 'Nhắn với nhóm hoặc gắn @TripMate...'
+              }
+              className="w-full h-10 pl-3.5 pr-11 rounded-xl bg-canvas border border-[#dfd7c9] text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-navy"
+            />
+            <button
+              type="submit"
+              className="absolute right-1.5 w-8 h-8 rounded-lg bg-navy text-pureWhite hover:bg-navy/90 transition-colors flex items-center justify-center"
+              title="Gửi tin nhắn"
+            >
+              <Send className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </form>
       </div>
-
-      {/* Chat Input */}
-      <form onSubmit={onSendChat} className="p-2.5 bg-pureWhite">
-        <div className="relative flex items-center">
-          <input
-            type="text"
-            value={inputMsg}
-            onChange={(e) => setInputMsg(e.target.value)}
-            placeholder={
-              nextStep
-                ? `Nhấn Gửi hoặc Enter để chạy: "${nextStep.userPrompt.slice(0, 45)}..."`
-                : 'Nhắn tin với nhóm... Gõ @agent để yêu cầu hỗ trợ...'
-            }
-            className="w-full pl-3 pr-10 py-2 rounded-xl bg-surface/60 border border-ash text-xs text-ink placeholder:text-muted focus:outline-none focus:border-navy"
-          />
-          <button
-            type="submit"
-            className="absolute right-1.5 p-1.5 rounded-lg bg-navy text-ochre hover:bg-navy/90 transition-all cursor-pointer"
-            title="Gửi câu chat hoặc thực thi bước tiếp theo"
-          >
-            <Send className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </form>
     </div>
   );
 };

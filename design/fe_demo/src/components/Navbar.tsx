@@ -1,147 +1,299 @@
 import React from 'react';
-import { Compass, ArrowRight, ArrowLeft, User, LogOut } from 'lucide-react';
+import { CURATED_DESTINATIONS } from '../data/mockData';
+import { Destination, TripScope } from '../types';
 
 interface NavbarProps {
   currentTab: 'landing' | 'room' | 'checklist' | 'admin';
   setCurrentTab: (tab: 'landing' | 'room' | 'checklist' | 'admin') => void;
   isLoggedIn: boolean;
+  userEmail: string;
   onOpenAuth: () => void;
   onLogout: () => void;
-  onStartPlanning: () => void;
+  onEnterDemo: () => void;
+  onQuickSelectDestination?: (dest: Destination) => void;
+  activeRole?: 'host' | 'member';
+  onToggleRole?: () => void;
+  activeScope?: TripScope;
+  planVersionLabel?: string;
+  onOpenHistory?: () => void;
+  onOpenInvite?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
   currentTab,
   setCurrentTab,
   isLoggedIn,
+  userEmail,
   onOpenAuth,
   onLogout,
-  onStartPlanning
+  onEnterDemo,
+  onQuickSelectDestination,
+  activeRole = 'host',
+  onToggleRole,
+  activeScope = 'VACATION',
+  planVersionLabel = 'v1 VOTING',
+  onOpenHistory,
+  onOpenInvite,
 }) => {
-  const isLanding = currentTab === 'landing';
+  const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
+
+  if (currentTab === 'landing') {
+    const vnList = CURATED_DESTINATIONS.filter((d) => d.region === 'vietnam').slice(0, 3);
+    const aseanList = CURATED_DESTINATIONS.filter((d) => d.region === 'asean');
+    const worldList = CURATED_DESTINATIONS.filter((d) => d.region === 'world').slice(0, 3);
+
+    return (
+      <header className={`nav nav--centre${mobileMenuOpen ? ' is-open' : ''}`}>
+        <div className="wrap nav__bar">
+          <a className="skip-link" href="#top">Chuyển tới nội dung</a>
+          <a
+            className="nav__logo"
+            href="#top"
+            onClick={(e) => {
+              e.preventDefault();
+              setCurrentTab('landing');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          >
+            <span className="mark" data-mark="stack" aria-hidden="true"></span>
+            TripMate
+          </a>
+
+          <nav className="nav__links" aria-label="Điều hướng chính">
+            <div className="nav__item">
+              <a className="nav__link" href="#workspace" onClick={() => setMobileMenuOpen(false)}>Không gian</a>
+            </div>
+            <div className="nav__item">
+              <a className="nav__link" href="#destinations" onClick={() => setMobileMenuOpen(false)}>
+                Điểm đến{' '}
+                <svg className="chev" viewBox="0 0 12 12" aria-hidden="true">
+                  <path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </a>
+              <div className="nav__menu">
+                <div className="wrap grid">
+                  <div className="menu-col span-4">
+                    <p className="t-label">Việt Nam</p>
+                    {vnList.map((dest) => (
+                      <a
+                        key={dest.id}
+                        href="#workspace"
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          onQuickSelectDestination?.(dest);
+                        }}
+                      >
+                        {dest.name}
+                        <span>{dest.suggestedDuration}, {dest.tag}</span>
+                      </a>
+                    ))}
+                  </div>
+                  <div className="menu-col span-4">
+                    <p className="t-label">ASEAN</p>
+                    {aseanList.map((dest) => (
+                      <a
+                        key={dest.id}
+                        href="#workspace"
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          onQuickSelectDestination?.(dest);
+                        }}
+                      >
+                        {dest.name}
+                        <span>{dest.suggestedDuration}, {dest.country}</span>
+                      </a>
+                    ))}
+                  </div>
+                  <div className="menu-col span-4">
+                    <p className="t-label">Thế giới</p>
+                    {worldList.map((dest) => (
+                      <a
+                        key={dest.id}
+                        href="#workspace"
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          onQuickSelectDestination?.(dest);
+                        }}
+                      >
+                        {dest.name}
+                        <span>{dest.suggestedDuration}, {dest.country}</span>
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="nav__item">
+              <a className="nav__link" href="#features" onClick={() => setMobileMenuOpen(false)}>Cơ chế</a>
+            </div>
+            <div className="nav__item">
+              <a className="nav__link" href="#workflow" onClick={() => setMobileMenuOpen(false)}>Quy trình</a>
+            </div>
+          </nav>
+
+          <div className="nav__actions">
+            {isLoggedIn ? (
+              <button
+                type="button"
+                className="nav__link"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onLogout();
+                }}
+                title="Đăng xuất khỏi phiên thử nghiệm"
+              >
+                {userEmail.split('@')[0]}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="nav__link"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenAuth();
+                }}
+              >
+                Đăng nhập
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onEnterDemo();
+              }}
+            >
+              Tạo phòng nhóm
+            </button>
+          </div>
+
+          <button
+            className="nav__toggle"
+            type="button"
+            aria-label={mobileMenuOpen ? 'Đóng trình đơn' : 'Mở trình đơn'}
+            aria-expanded={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+          >
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+              {mobileMenuOpen ? (
+                <path d="M4 4l10 10M14 4L4 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              ) : (
+                <path d="M2 5h14M2 13h14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              )}
+            </svg>
+          </button>
+        </div>
+      </header>
+    );
+  }
 
   return (
-    <header className="sticky top-0 z-40 bg-canvas/95 backdrop-blur-md border-b border-ash px-4 lg:px-8 py-3.5 transition-all">
-      <div className="max-w-7xl mx-auto flex items-center justify-between">
-        {/* Brand Logo */}
-        <div 
-          onClick={() => setCurrentTab('landing')}
-          className="flex items-center gap-3 cursor-pointer group"
-        >
-          <div className="w-9 h-9 rounded-lg bg-navy flex items-center justify-center text-ochre shadow-sm group-hover:scale-105 transition-transform">
-            <Compass className="w-5 h-5 text-ochre" />
-          </div>
-          <div>
-            <span className="text-xl font-bold tracking-tight text-ink">TripMate</span>
-            <p className="text-[11px] text-graphite hidden sm:block">Lập Kế Hoạch Du Lịch Đồng Thuận Thông Minh</p>
-          </div>
+    <header className="tm-workspace-header sticky top-0 z-50 bg-pureWhite/95 backdrop-blur border-b border-ash px-3 sm:px-6 min-h-[60px] lg:h-[60px] py-2 lg:py-0 flex items-center">
+      <div className="w-full flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            className="flex items-center gap-2 text-left bg-transparent"
+            onClick={() => setCurrentTab('landing')}
+            title="Quay lại trang giới thiệu"
+          >
+            <span className="mark" data-mark="stack" aria-hidden="true"></span>
+            <div className="hidden sm:block">
+              <span className="font-medium text-[15px] text-ink block leading-none tracking-tight">TripMate</span>
+              <span className="text-[12px] text-muted">Lên lịch cùng nhóm</span>
+            </div>
+          </button>
+
+          <nav className="flex items-center bg-surface p-1 rounded-lg border border-ash">
+            <button
+              type="button"
+              onClick={() => setCurrentTab('room')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                currentTab === 'room' ? 'bg-navy text-white shadow-sm' : 'text-graphite hover:text-ink'
+              }`}
+            >
+              Không Gian Nhóm
+            </button>
+            <button
+              type="button"
+              onClick={() => setCurrentTab('checklist')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                currentTab === 'checklist' ? 'bg-navy text-white shadow-sm' : 'text-graphite hover:text-ink'
+              }`}
+            >
+              Hành Trang (4)
+            </button>
+            <button
+              type="button"
+              onClick={() => setCurrentTab('admin')}
+              className={`px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-semibold transition-all inline-flex ${
+                currentTab === 'admin' ? 'bg-navy text-white shadow-sm' : 'text-graphite hover:text-ink'
+              }`}
+            >
+              <span className="sm:hidden">Chỉ Số</span>
+              <span className="hidden sm:inline">Chỉ Số Vận Hành</span>
+            </button>
+          </nav>
         </div>
 
-        {/* Public Navigation (When on Landing Page) */}
-        {isLanding ? (
-          <nav className="hidden md:flex items-center gap-8 text-xs font-semibold text-graphite">
-            <a href="#scrapbook" className="hover:text-ink transition-colors">
-              Khám Phá Di Sản
-            </a>
-            <a href="#features" className="hover:text-ink transition-colors">
-              Tính Năng
-            </a>
-            <button 
-              onClick={onStartPlanning}
-              className="hover:text-ink transition-colors"
-            >
-              Demo Phòng Nhóm
-            </button>
-          </nav>
-        ) : (
-          /* Internal Product Workspace Navigation (When in Room / Workspace) */
-          <nav className="flex items-center gap-1.5 bg-surface/80 p-1 rounded-xl border border-ash/80">
+        <div className="flex items-center gap-2 flex-wrap">
+          {onOpenHistory && (
             <button
-              onClick={() => setCurrentTab('room')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
-                currentTab === 'room'
-                  ? 'bg-pureWhite text-navy shadow-sm font-bold border border-ash'
-                  : 'text-graphite hover:text-navy hover:bg-pureWhite/50'
-              }`}
+              type="button"
+              onClick={onOpenHistory}
+              className="px-3 py-1.5 rounded-xl bg-surface border border-[#dfd7c9] text-[12px] font-medium text-ink hover:bg-ash/50 transition-colors"
+              title="Xem lịch sử thay đổi lịch trình"
             >
-              <span className="w-2 h-2 rounded-full bg-moss"></span>
-              Lịch Trình Hội An
+              {planVersionLabel.includes('v3') || planVersionLabel.includes('mưa')
+                ? 'Đã đổi khi mưa · Lịch sử'
+                : planVersionLabel.includes('v2') || planVersionLabel.includes('chốt')
+                ? 'Đã chốt · Lịch sử'
+                : 'Lịch sử chỉnh sửa'}
             </button>
-            <button
-              onClick={() => setCurrentTab('checklist')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
-                currentTab === 'checklist'
-                  ? 'bg-pureWhite text-navy shadow-sm font-bold border border-ash'
-                  : 'text-graphite hover:text-navy hover:bg-pureWhite/50'
-              }`}
-            >
-              Hành Lý
-            </button>
-            <button
-              onClick={() => setCurrentTab('admin')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
-                currentTab === 'admin'
-                  ? 'bg-pureWhite text-navy shadow-sm font-bold border border-ash'
-                  : 'text-graphite hover:text-navy hover:bg-pureWhite/50'
-              }`}
-            >
-              Quản Trị
-            </button>
-          </nav>
-        )}
+          )}
 
-        {/* Right Side Actions */}
-        <div className="flex items-center gap-3">
-          {isLanding ? (
-            <>
-              {isLoggedIn ? (
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-full bg-ochre/20 text-ochre font-bold text-xs flex items-center justify-center border border-ochre/30">
-                    MĐ
-                  </div>
-                  <button
-                    onClick={() => setCurrentTab('room')}
-                    className="px-4 py-2 text-xs font-bold text-white bg-navy hover:bg-navy/90 rounded-lg shadow transition-all flex items-center gap-1.5"
-                  >
-                    <span>Vào Phòng Nhóm</span>
-                    <ArrowRight className="w-3.5 h-3.5 text-ochre" />
-                  </button>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={onOpenAuth}
-                    className="px-3.5 py-2 text-xs font-semibold text-ink hover:text-navy hover:bg-surface rounded-lg transition-all"
-                  >
-                    Đăng Nhập
-                  </button>
-                  <button
-                    onClick={onStartPlanning}
-                    className="px-4 py-2 text-xs font-bold text-white bg-navy hover:bg-navy/90 rounded-lg shadow-sm transition-all flex items-center gap-1.5 group"
-                  >
-                    <span>Lên Lịch Ngay</span>
-                    <ArrowRight className="w-3.5 h-3.5 text-ochre group-hover:translate-x-0.5 transition-transform" />
-                  </button>
-                </div>
-              )}
-            </>
+          {onToggleRole && (
+            <button
+              type="button"
+              onClick={onToggleRole}
+              className={`px-3 py-1.5 rounded-xl border text-[12px] font-medium transition-colors ${
+                activeRole === 'host'
+                  ? 'bg-surface border-[#dfd7c9] text-ink'
+                  : 'bg-moss/10 border-moss/30 text-moss'
+              }`}
+              title="Đổi góc nhìn Trưởng nhóm hoặc Thành viên"
+            >
+              {activeRole === 'host' ? 'Trưởng nhóm (An)' : 'Thành viên (Minh)'}
+            </button>
+          )}
+
+          {onOpenInvite && (
+            <button
+              type="button"
+              onClick={onOpenInvite}
+              className="px-3 py-1.5 rounded-md bg-pureWhite border border-ash text-xs font-semibold text-ink hover:border-navy/40 transition-colors"
+            >
+              Mời bạn
+            </button>
+          )}
+
+          {isLoggedIn ? (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="text-xs font-medium text-muted hover:text-terracotta px-2 py-1.5"
+            >
+              Đăng xuất
+            </button>
           ) : (
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setCurrentTab('landing')}
-                className="px-3 py-1.5 rounded-lg text-xs font-semibold text-graphite hover:text-ink hover:bg-surface border border-ash flex items-center gap-1 transition-all"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Trang Chủ</span>
-              </button>
-              <button
-                onClick={onLogout}
-                className="p-1.5 rounded-lg text-muted hover:text-terracotta hover:bg-surface transition-all"
-                title="Đăng xuất"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="text-xs font-semibold text-navy bg-surface border border-ash px-3 py-1.5 rounded-md hover:border-navy/40"
+            >
+              Đăng nhập
+            </button>
           )}
         </div>
       </div>

@@ -37,10 +37,10 @@ docs/06-design/
 
 1. **Đăng nhập / Đăng ký (OAuth2 & Email)** $\rightarrow$ **Danh sách phòng & Chọn phạm vi** (`DAY_HANGOUT` hoặc `VACATION`).
 2. **Khởi tạo phòng & Mời bạn bè qua Link** $\rightarrow$ Quản lý thành viên (Host vs Member).
-3. **Pha 1: Thu thập mong muốn qua Room Chat** $\rightarrow$ AI đề xuất Roadmap Vĩ mô $\rightarrow$ **Host Khóa Lộ Trình (Macro Lock - Consensus 1)**.
-4. **Pha 2: Dòng thời gian tương tác (Interactive Timeline)** $\rightarrow$ **Thẻ bình chọn điểm dừng (Vote UP / DOWN)** $\rightarrow$ **1-Click Swap** đổi địa điểm dự phòng.
-5. **Chốt Kế Hoạch Chính Thức (Final Lock - Consensus 2)** $\rightarrow$ Bản đồ Mapbox GL Canvas $\rightarrow$ Xuất file PDF & Calendar (.ics).
-6. **Lịch trình Động (Living Itinerary)** $\rightarrow$ Thông báo Toast thích ứng khi đổi quán cafe lúc trời mưa.
+3. **Pha 0 & Pha 1: Bảng Chuẩn Bị Hợp Nhất & Ready Check** $\rightarrow$ Điền điểm đến (hoặc để trống nếu chưa biết đi đâu), tự nhập thời gian đi, lịch rảnh và phong cách $\rightarrow$ Cả nhóm bấm **Chốt ý kiến ban đầu (Ready)** $\rightarrow$ Gọi `@TripMate` (qua nút trên bảng hoặc qua Chat) để tính ngày giờ phù hợp, gợi ý điểm đến (nếu trống) và đề xuất 3 hướng đi $\rightarrow$ **Chọn hướng đi chính (Consensus 1)**.
+4. **Pha 2: Dòng thời gian tương tác mở tuần tự theo ngày (`Ngày 1–3`)** $\rightarrow$ **Bấm Thích / Không thích trên từng phương án** hoặc gửi **Góp ý / Đề xuất quán khác cho `@TripMate`** xem xét bổ sung $\rightarrow$ Giao tiếp hai chiều đồng bộ giữa Chat và Bảng giữa $\rightarrow$ Đổi điểm dự phòng khi cần.
+5. **Chốt Kế Hoạch Chính Thức (Final Lock - Consensus 2)** $\rightarrow$ Bản đồ cụm (Leaflet/OSM trong demo, Mapbox GL ở production) $\rightarrow$ Xuất file PDF & Calendar (.ics).
+6. **Lịch trình Động (Living Itinerary)** $\rightarrow$ Nhân bản lịch sử `v2 -> v3` và thông báo thích ứng khi đổi sang điểm có mái che lúc trời mưa.
 7. **Quản lý Tài chính Chuyến Đi** $\rightarrow$ Thu quỹ trước $\rightarrow$ Hóa đơn chi tiêu $\rightarrow$ Giao diện Quyết toán nợ tối ưu (Min-Cash-Flow).
 8. **Admin Dashboard UI** $\rightarrow$ Biểu đồ tiêu thụ token, active rooms và cache hit rate.
 

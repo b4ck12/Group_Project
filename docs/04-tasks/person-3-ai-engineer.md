@@ -5,6 +5,7 @@
 > - **Tạ Quang Huy** (AI Integration Bridge: Data Access Layer DAL, Typed Checkpointing Bridge & Tool Calling)  
 > **Sở hữu**: Toàn bộ hệ thống AI Agent trên nền tảng Python AsyncIO + OpenAI Python SDK (`AsyncOpenAI`) và mô hình DeepSeek-V4 (theo [ADR-001](../03-architecture/adr/ADR-001-pure-openai-sdk-agent.md)). Chạy song song từ Sprint 1 bằng **mock fixtures JSON**, không phụ thuộc vào tiến độ database thật.  
 > **Quy định tracking bắt buộc**: Sau khi hoàn thành code và test mỗi task, đổi `[ ]` thành `[x]` kèm link PR, ngày hoàn thành và cập nhật tài liệu kỹ thuật tương ứng theo [post-task-documentation.md](../01-workflow/post-task-documentation.md).
+> **Đồng bộ hành vi với `design/fe_demo`**: Agent đọc đồng thời ngữ cảnh Chat và trạng thái Bảng giữa (`planStage`, `prepState`, `readyMembers`, `activeDayTab`, `activeStopId`), hỗ trợ Ready Check trước khi tìm, tự gợi ý điểm đến khi để trống, tính ngày giờ phù hợp từ lịch rảnh, xử lý vé máy bay/lưu ý trong chat và xem xét góp ý/đề xuất quán mới ở từng trạm.
 
 ---
 
