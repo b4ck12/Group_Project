@@ -49,11 +49,11 @@ flowchart LR
 ```
 
 ### Chi tiết các bước thực hiện:
-1. **Thu thập mong muốn (Desires Capture)**: Thành viên chat tự do về ngày đi, khung ngân sách, phong cách chuyến đi; tin nhắn được lưu trực tiếp vào Supabase (`core` schema).
-2. **Đồng thuận Vĩ mô (Macro Consensus - Consensus 1)**: AI Agent (Phase 1 Macro State) phác thảo số ngày và chủ đề từng ngày mà **chưa gọi các API địa điểm tốn kém**. Cả nhóm thảo luận và Host bấm khóa khung chương trình.
-3. **Tuyển chọn Chi tiết & Bình chọn Ứng viên Điểm dừng (Micro Curation & Candidate Stop Voting)**: AI Agent (Phase 2 Micro State) truy vấn hệ thống API tổng hợp (Google Maps/Places, Google Search, Google Hotels, TripAdvisor, Airbnb, Trip.com, Hotels.com, Trivago, Expedia, Klook), gom cụm địa lý trong bán kính $2.0$--$2.5$\,km ($\le 20$\,phút di chuyển). Mở thẻ từng trạm hiển thị đồng thời các ứng viên có mức độ phù hợp đạt chuẩn (vượt qua ngưỡng matching score); thành viên trực tiếp bỏ phiếu chọn ứng viên ưng ý. Khi đạt Quorum ($\ge 60\%-70\%$), hệ thống tự động chốt trạm và mở khóa tuần tự trạm tiếp theo.
-4. **Chốt Kế Hoạch Chính Thức (Final Confirmation - Consensus 2)**: Host xác nhận kế hoạch hoàn chỉnh, lưu các bản ghi đã chuẩn hóa vào bảng `plan_stops` trong PostgreSQL, sinh file PDF và lịch (.ics), kích hoạt bản đồ lộ trình Mapbox GL.
-5. **Lịch trình Sống Động (Living Itinerary & Dynamic Adaptation)**: Kế hoạch không bị đóng băng cứng nhắc. Khi có biến động thực tế (ví dụ trời mưa bất chợt), thành viên chat yêu cầu đổi quán cafe trong nhà gần đó, AI chỉ cập nhật duy nhất 1 dòng trong bảng `plan_stops` mà không làm xáo trộn toàn bộ lịch trình.
+1. **Chuẩn bị hợp nhất & Ready Check (Preparation & Desires Capture)**: Nhóm nhập thông tin vào **1 bảng chuẩn bị duy nhất** (có thể để trống điểm đến nếu chưa biết đi đâu, tự gõ thời gian đi, lịch rảnh và phong cách) hoặc nhắn tự nhiên ở khung chat (kể cả tìm vé máy bay, giờ bay, lưu ý ăn uống/sức khỏe). Thành viên bấm **Chốt ý kiến ban đầu (Ready)**; khi đủ nhóm, `@TripMate` đọc cả đoạn chat lẫn bảng giữa để tính khung ngày giờ phù hợp và gợi ý điểm đến (nếu trống).
+2. **Đồng thuận Vĩ mô (Macro Consensus - Consensus 1)**: `@TripMate` (Phase 1 Macro State) phác thảo 3 hướng đi chính mà **chưa gọi các API địa điểm tốn kém**. Cả nhóm thảo luận và Host bấm chọn hướng đi chính.
+3. **Tuyển chọn Chi tiết & Tương tác hai chiều (Micro Curation & Two-Way Voting)**: `@TripMate` (Phase 2 Micro State) gom cụm địa lý trong bán kính $2.0$--$2.5$\,km ($\le 20$\,phút di chuyển) và mở tuần tự từng trạm theo ngày. Trên mỗi trạm, thành viên bấm **Thích / Không thích** hoặc gửi **Góp ý / Đề xuất quán khác cho `@TripMate`** xem xét bổ sung phương án mới; mọi cập nhật được đồng bộ giữa Chat và Bảng giữa trước khi mở khóa tuần tự trạm tiếp theo.
+4. **Chốt Kế Hoạch Chính Thức (Final Confirmation - Consensus 2)**: Host xác nhận kế hoạch hoàn chỉnh (`Plan v2`), lưu các bản ghi đã chuẩn hóa, sinh file PDF và lịch cá nhân (`.ics`), kích hoạt bản đồ lộ trình (Leaflet/OSM trong demo, Mapbox GL ở production).
+5. **Lịch trình Sống Động (Living Itinerary & Dynamic Adaptation)**: Kế hoạch không bị đóng băng cứng nhắc. Khi có biến động thực tế (ví dụ trời mưa bất chợt lúc 15:30), `@TripMate` nhân bản `v2 -> v3`, giữ nguyên bản lịch cũ để đối chiếu và chèn điểm có mái che gần nhất.
 
 ---
 
