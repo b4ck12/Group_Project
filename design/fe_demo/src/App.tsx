@@ -1,1530 +1,1701 @@
 import React, { useState, useEffect } from 'react';
-import confetti from 'canvas-confetti';
-import { Lock, CheckCircle2 } from 'lucide-react';
-
 import { Navbar } from './components/Navbar';
-import { TornPaperCollage } from './components/TornPaperCollage';
-import { PlanningBar } from './components/PlanningBar';
+import { LandingPage } from './components/LandingPage';
+import { Footer } from './components/Footer';
 import { ChatPanel } from './components/ChatPanel';
 import { TimelinePanel } from './components/TimelinePanel';
 import { MapPanel } from './components/MapPanel';
-import { FoodModal } from './components/FoodModal';
 import { ChecklistView } from './components/ChecklistView';
 import { AdminView } from './components/AdminView';
-import { FeatureShowcase } from './components/FeatureShowcase';
-import { Footer } from './components/Footer';
 import { AuthModal } from './components/AuthModal';
-
-import { Stop, ChatMessage, ProposalOption, Destination } from './types';
+import { FoodModal } from './components/FoodModal';
+import { PlanHistoryModal } from './components/PlanHistoryModal';
+import { AlternativeOptionsModal } from './components/AlternativeOptionsModal';
+import { InviteModal } from './components/InviteModal';
 import {
-  INITIAL_STOPS,
-  ALL_DAY_1_STOPS,
   INITIAL_REVEALED_STOPS,
+  ALL_DAY_1_STOPS,
   ALL_DAY_2_STOPS,
-  INITIAL_DAY_2_REVEALED_STOPS,
   ALL_DAY_3_STOPS,
-  INITIAL_DAY_3_REVEALED_STOPS,
-  VIETNAM_COLLAGE_DESTINATIONS,
   PROPOSALS,
   INITIAL_CHAT_MESSAGES,
+  INITIAL_VERSION_HISTORY,
   DEMO_SCENARIO_STEPS,
-  ScriptStep
+  CURATED_DESTINATIONS,
+  getDestinationSamplePreset,
 } from './data/mockData';
-import worldMapBg from './assets/images/world-map-collage.jpg';
+import {
+  Stop,
+  ChatMessage,
+  ProposalOption,
+  BackupOption,
+  PlanVersionSnapshot,
+  PlanningLaunchPayload,
+  TripScope,
+  FlightSelection,
+  Destination,
+} from './types';
 
 export function App() {
   const [currentTab, setCurrentTab] = useState<'landing' | 'room' | 'checklist' | 'admin'>('landing');
-  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+  const [mobileRoomPane, setMobileRoomPane] = useState<'chat' | 'timeline' | 'map'>('timeline');
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [userEmail, setUserEmail] = useState('an.nguyen@gmail.com');
+  const [activeRole, setActiveRole] = useState<'host' | 'member'>('host');
+  const [activeScope, setActiveScope] = useState<TripScope>('VACATION');
+  const [tripTitle, setTripTitle] = useState('Phố Cổ Hội An · 3 ngày 2 đêm');
 
-  // Multi-stage plan lifecycle: empty -> proposals -> detailed -> finalized
+  // Modals
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [selectedFoodStop, setSelectedFoodStop] = useState<Stop | null>(null);
+  const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
+  const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
+  const [backupModalStop, setBackupModalStop] = useState<Stop | null>(null);
+
+  // Room Planning State
   const [planStage, setPlanStage] = useState<'empty' | 'proposals' | 'detailed' | 'finalized'>('empty');
+  const [proposals, setProposals] = useState<ProposalOption[]>(Object.values(PROPOSALS));
   const [selectedProposalKey, setSelectedProposalKey] = useState<string>('A');
-  const [proposals, setProposals] = useState<ProposalOption[]>(PROPOSALS);
   const [activeDayTab, setActiveDayTab] = useState<'overview' | 'day1' | 'day2' | 'day3'>('overview');
 
-  // Stops state for each day: initially empty until group locks overall proposal!
-  const [day1Stops, setDay1Stops] = useState<Stop[]>([]);
-  const [day2Stops, setDay2Stops] = useState<Stop[]>([]);
-  const [day3Stops, setDay3Stops] = useState<Stop[]>([]);
+  const [day1Stops, setDay1Stops] = useState<Stop[]>(INITIAL_REVEALED_STOPS);
+  const [day2Stops, setDay2Stops] = useState<Stop[]>(ALL_DAY_2_STOPS.slice(0, 1));
+  const [day3Stops, setDay3Stops] = useState<Stop[]>(ALL_DAY_3_STOPS.slice(0, 1));
+  const [activeStopId, setActiveStopId] = useState<string>('stop-1');
 
-  // Current display stops based on active day tab
-  const stops = activeDayTab === 'day2' ? day2Stops : activeDayTab === 'day3' ? day3Stops : day1Stops;
-
-  const [activeStopId, setActiveStopId] = useState<string>('stop-airport');
+  const [planVersionLabel, setPlanVersionLabel] = useState<string>('v1 VOTING');
   const [isFinalLocked, setIsFinalLocked] = useState<boolean>(false);
-  const [selectedFoodStop, setSelectedFoodStop] = useState<Stop | null>(null);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [weatherAlert, setWeatherAlert] = useState<string | null>(null);
+  const [versionHistory, setVersionHistory] = useState<PlanVersionSnapshot[]>(INITIAL_VERSION_HISTORY);
 
-  // Chat & Scenario Script States
+  // Chat & Scenario state
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_CHAT_MESSAGES);
-  const [inputMsg, setInputMsg] = useState<string>('');
-  const [isConciergeTyping, setIsConciergeTyping] = useState<boolean>(false);
+  const [inputMsg, setInputMsg] = useState('');
+  const [isConciergeTyping, setIsConciergeTyping] = useState(false);
   const [scriptStepIndex, setScriptStepIndex] = useState<number>(1);
-  const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(false);
+  const [isAutoPlaying, setIsAutoPlaying] = useState(false);
 
-  const triggerToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 3500);
-  };
+  // Flight & "Not sure where to go" state
+  const [flightInfo, setFlightInfo] = useState<FlightSelection>({
+    fromCity: 'Hà Nội (HAN)',
+    toAirport: 'Đà Nẵng (DAD)',
+    departDate: '2026-12-12',
+    returnDate: '2026-12-14',
+    departFlight: 'VN163 · 06:30 - 07:50',
+    returnFlight: 'VN174 · 16:15 - 17:40',
+    estPrice: '1.850.000đ khứ hồi / ng',
+  });
+  const [suggestedDestinations, setSuggestedDestinations] = useState<Destination[]>([]);
+  const [prepState, setPrepState] = useState({
+    dest: '',
+    days: '',
+    availableWindow: '',
+    budget: '',
+    theme: '',
+  });
+  const [readyMembers, setReadyMembers] = useState<Record<string, boolean>>({
+    An: false,
+    Minh: true,
+    'Huyền': true,
+  });
 
-  // Helper to send concierge reply
-  const sendConciergeReply = (text: string, delay = 800) => {
-    setIsConciergeTyping(true);
-    setTimeout(() => {
-      setIsConciergeTyping(false);
-      setMessages(prev => [
-        ...prev,
-        {
-          id: Date.now(),
-          sender: 'concierge',
-          name: 'Cố Vấn Bản Địa',
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          text
-        }
-      ]);
-    }, delay);
-  };
-
-  // Execute Auto-Swap based on group consensus (no manual button)
-  const executeAutoSwap = (stopId: string) => {
-    let targetNewName = '';
-
-    const swapUpdater = (prev: Stop[]) => prev.map(s => {
-      if (s.id === stopId && s.backupOption) {
-        const oldName = s.name;
-        targetNewName = s.backupOption.name;
-        
-        // Sync candidates if stop has candidates
-        let updatedCandidates = s.candidates;
-        let selectedCandId = s.selectedCandidateId;
-        if (s.candidates) {
-          const backupCand = s.candidates.find(c => c.name.includes(targetNewName) || c.id === 'cand-cafe-2');
-          if (backupCand) {
-            selectedCandId = backupCand.id;
-            updatedCandidates = s.candidates.map(c =>
-              c.id === backupCand.id
-                ? { ...c, votes: ['Hoàng Anh', 'Lan Vy', 'Minh Đức (Bạn)'] }
-                : { ...c, votes: [] }
-            );
-          }
-        }
-
-        return {
-          ...s,
-          name: s.backupOption.name,
-          address: s.backupOption.address,
-          lat: s.backupOption.lat,
-          lng: s.backupOption.lng,
-          desc: `Phương án thay thế theo đồng thuận nhóm: ${s.backupOption.reason}`,
-          isSwapped: true,
-          votesUp: 3,
-          votesDown: 0,
-          selectedCandidateId: selectedCandId,
-          candidates: updatedCandidates,
-          backupOption: {
-            name: oldName,
-            address: s.address,
-            reason: 'Quay lại phương án gốc ban đầu',
-            lat: s.lat,
-            lng: s.lng
-          }
-        };
-      }
-      return s;
-    });
-
-    if (stopId.startsWith('stop-d2-')) {
-      setDay2Stops(swapUpdater);
-    } else if (stopId.startsWith('stop-d3-')) {
-      setDay3Stops(swapUpdater);
-    } else {
-      setDay1Stops(swapUpdater);
-    }
-
-    if (targetNewName) {
-      setTimeout(() => {
-        setMessages(prev => [
-          ...prev,
+  const handleToggleReadyMember = (memberName: string) => {
+    setReadyMembers((prev) => {
+      const next = { ...prev, [memberName]: !prev[memberName] };
+      const readyCount = Object.values(next).filter(Boolean).length;
+      if (memberName === currentUser && next[memberName]) {
+        setMessages((msgs) => [
+          ...msgs,
           {
             id: Date.now(),
             sender: 'concierge',
-            name: 'Hệ Thống',
-            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            text: `🎉 Đạt đồng thuận 3/3 thành viên: Đã tự động hoán đổi sang ${targetNewName}!`,
-            isSystemEvent: true
-          }
+            name: '@TripMate',
+            time: 'Vừa xong',
+            isSystemEvent: true,
+            text:
+              readyCount === Object.keys(next).length
+                ? `${memberName} đã chốt ý kiến ban đầu (${readyCount}/${Object.keys(next).length} Ready). Bấm nút tìm trên bảng hoặc nhắn "@TripMate bắt đầu tìm lịch" để mình khởi chạy!`
+                : `${memberName} đã chốt ý kiến ban đầu (${readyCount}/${Object.keys(next).length} Ready).`,
+          },
         ]);
-      }, 400);
-
-      triggerToast(`Đã tự động hoán đổi sang "${targetNewName}" theo biểu quyết của nhóm!`);
-    }
+      }
+      return next;
+    });
   };
 
-  // Vote on Stop (Consensus Logic: 3 votes down triggers auto-swap)
-  const handleVote = (stopId: string, type: 'up' | 'down' | 'heart') => {
-    if (isFinalLocked) {
-      triggerToast('Lịch trình đã chốt chính thức, không thể thay đổi phiếu!');
+  const currentUser = activeRole === 'host' ? 'An' : 'Minh';
+
+  // Re-initialize kit behaviors when Landing Page mounts or switches back
+  useEffect(() => {
+    if (currentTab !== 'landing') {
+      document.body.classList.remove('nav-locked');
       return;
     }
-
-    const updater = (prev: Stop[]) => prev.map(s => {
-      if (s.id === stopId) {
-        if (type === 'heart') return { ...s, hearts: s.hearts + 1 };
-        if (type === 'up') return { ...s, votesUp: s.votesUp + 1, votesDown: Math.max(0, s.votesDown - 1) };
-        if (type === 'down') {
-          const newDown = s.votesDown + 1;
-          if (newDown >= 3 && s.backupOption && !s.isSwapped) {
-            setTimeout(() => executeAutoSwap(s.id), 200);
-          }
-          return { ...s, votesDown: newDown, votesUp: Math.max(0, s.votesUp - 1) };
-        }
+    let cancelled = false;
+    const base = document.baseURI;
+    const hydrate = async () => {
+      try {
+        const sysUrl = new URL('./assets/system.js', base).href;
+        const motUrl = new URL('./assets/motion/motion.js', base).href;
+        const layUrl = new URL('./assets/layout/layout.js', base).href;
+        const momUrl = new URL('./assets/moments/moments.js', base).href;
+        const sys = await import(/* @vite-ignore */ sysUrl);
+        if (!cancelled) sys.default?.init?.();
+        const mot = await import(/* @vite-ignore */ motUrl);
+        if (!cancelled) mot.refresh?.();
+        const lay = await import(/* @vite-ignore */ layUrl);
+        if (!cancelled) lay.default?.init?.();
+        const mom = await import(/* @vite-ignore */ momUrl);
+        const mainEl = document.querySelector('main');
+        if (!cancelled && mainEl && mom.mountAll) await mom.mountAll(mainEl);
+      } catch {
+        // Fallback already guarded by pre-paint scripts
       }
-      return s;
-    });
-
-    if (stopId.startsWith('stop-d2-')) {
-      setDay2Stops(updater);
-    } else if (stopId.startsWith('stop-d3-')) {
-      setDay3Stops(updater);
-    } else {
-      setDay1Stops(updater);
-    }
-
-    triggerToast(type === 'heart' ? 'Đã thả tim điểm dừng!' : 'Đã ghi nhận phiếu biểu quyết của bạn!');
-  };
-
-  // Democratic voting on Macro Proposals
-  const handleVoteProposal = (key: string) => {
-    setProposals(prev => prev.map(p => {
-      const isTarget = p.key === key;
-      const currentVotes = p.votes || [];
-      const hasVoted = currentVotes.includes('Minh Đức (Bạn)');
-
-      if (isTarget) {
-        if (hasVoted) {
-          return { ...p, votes: currentVotes.filter(v => v !== 'Minh Đức (Bạn)') };
-        } else {
-          return { ...p, votes: [...currentVotes, 'Minh Đức (Bạn)'] };
-        }
-      } else {
-        return { ...p, votes: currentVotes.filter(v => v !== 'Minh Đức (Bạn)') };
-      }
-    }));
-
-    setSelectedProposalKey(key);
-    triggerToast(`Đã ghi nhận phiếu biểu quyết của bạn cho Phương Án ${key}!`);
-  };
-
-  // Helper to vote candidate in a stop array and handle progressive 1-by-1 unlocking
-  const voteCandidateInList = (
-    prevStops: Stop[],
-    stopId: string,
-    candidateId: string,
-    allDayStops: Stop[],
-    dayNumber: 1 | 2 | 3
-  ): Stop[] => {
-    let shouldConfirm = false;
-
-    const updatedStops = prevStops.map(s => {
-      if (s.id === stopId && s.candidates) {
-        let winningCandidate = s.candidates[0];
-        let maxVotes = -1;
-        const updatedCandidates = s.candidates.map(cand => {
-          const currentVotes = cand.votes || [];
-          const hasVoted = currentVotes.includes('Minh Đức (Bạn)');
-          let nextVotes: string[];
-          if (cand.id === candidateId) {
-            nextVotes = hasVoted
-              ? currentVotes.filter(v => v !== 'Minh Đức (Bạn)')
-              : [...currentVotes, 'Minh Đức (Bạn)'];
-          } else {
-            nextVotes = currentVotes.filter(v => v !== 'Minh Đức (Bạn)');
-          }
-          if (nextVotes.length > maxVotes) {
-            maxVotes = nextVotes.length;
-            winningCandidate = { ...cand, votes: nextVotes };
-          }
-          return { ...cand, votes: nextVotes };
-        });
-
-        const isConsensus = winningCandidate.votes.length >= 2;
-        if (isConsensus) shouldConfirm = true;
-
-        return {
-          ...s,
-          name: isConsensus ? winningCandidate.name : s.name,
-          address: winningCandidate.address,
-          cost: winningCandidate.cost,
-          desc: winningCandidate.desc,
-          lat: winningCandidate.lat,
-          lng: winningCandidate.lng,
-          dishes: winningCandidate.dishes || s.dishes,
-          selectedCandidateId: winningCandidate.id,
-          isSlotConfirmed: isConsensus ? true : s.isSlotConfirmed,
-          candidates: updatedCandidates,
-          votesUp: Math.max(1, winningCandidate.votes.length),
-          matchedDesire: winningCandidate.matchedDesire || s.matchedDesire
-        };
-      }
-      return s;
-    });
-
-    if (!shouldConfirm) return updatedStops;
-
-    // Progressive 1-by-1 unlock based on which day and which stop
-    let nextResult = updatedStops;
-
-    if (dayNumber === 1) {
-      if (stopId === 'stop-hotel' && nextResult.length === 2) {
-        nextResult = [...nextResult, { ...allDayStops[2], isSlotConfirmed: false }];
-      } else if (stopId === 'stop-1' && nextResult.length === 3) {
-        nextResult = [
-          ...nextResult,
-          {
-            ...allDayStops[3],
-            name: 'Quán Cafe Sáng — [Đang Mở Bình Chọn Rooftop vs Nhà Cổ]',
-            isSlotConfirmed: false,
-            selectedCandidateId: undefined,
-            candidates: allDayStops[3].candidates?.map(c =>
-              c.id === 'cand-cafe-1' ? { ...c, votes: ['Lan Vy'] } : { ...c, votes: [] }
-            )
-          }
-        ];
-      } else if (stopId === 'stop-2' && nextResult.length === 4) {
-        nextResult = [
-          ...nextResult,
-          {
-            ...allDayStops[4],
-            name: 'Quán Ăn Trưa — [Đang Tư Vấn Chay & Mở Bình Chọn]',
-            isSlotConfirmed: false,
-            selectedCandidateId: undefined,
-            candidates: allDayStops[4].candidates?.map(c =>
-              c.id === 'cand-lunch-1' ? { ...c, votes: ['Lan Vy'] } : { ...c, votes: [] }
-            )
-          },
-          { ...allDayStops[5], isSlotConfirmed: true }
-        ];
-      } else if (stopId === 'stop-3' && nextResult.length === 6) {
-        nextResult = [
-          ...nextResult,
-          { ...allDayStops[6], isSlotConfirmed: false },
-          { ...allDayStops[7], isSlotConfirmed: false }
-        ];
-      }
-    } else if (dayNumber === 2) {
-      if (stopId === 'stop-d2-1' && nextResult.length === 1) {
-        nextResult = [...nextResult, { ...allDayStops[1], isSlotConfirmed: false }];
-      } else if (stopId === 'stop-d2-2' && nextResult.length === 2) {
-        nextResult = [...nextResult, { ...allDayStops[2], isSlotConfirmed: false }];
-      } else if (stopId === 'stop-d2-3' && nextResult.length === 3) {
-        nextResult = [
-          ...nextResult,
-          { ...allDayStops[3], isSlotConfirmed: true },
-          { ...allDayStops[4], isSlotConfirmed: false }
-        ];
-      } else if (stopId === 'stop-d2-5' && nextResult.length === 5) {
-        nextResult = [...nextResult, { ...allDayStops[5], isSlotConfirmed: false }];
-      }
-    } else if (dayNumber === 3) {
-      if (stopId === 'stop-d3-1' && nextResult.length === 1) {
-        nextResult = [...nextResult, { ...allDayStops[1], isSlotConfirmed: false }];
-      } else if (stopId === 'stop-d3-2' && nextResult.length === 2) {
-        nextResult = [...nextResult, { ...allDayStops[2], isSlotConfirmed: false }];
-      } else if (stopId === 'stop-d3-3' && nextResult.length === 3) {
-        nextResult = [...nextResult, { ...allDayStops[3], isSlotConfirmed: false }];
-      }
-    }
-
-    return nextResult;
-  };
-
-  // Direct manual stop confirmation helper
-  const confirmStopInList = (
-    prevStops: Stop[],
-    stopId: string,
-    allDayStops: Stop[],
-    dayNumber: 1 | 2 | 3
-  ): Stop[] => {
-    const updated = prevStops.map(s => (s.id === stopId ? { ...s, isSlotConfirmed: true } : s));
-
-    if (dayNumber === 1) {
-      if (stopId === 'stop-hotel' && updated.length === 2) {
-        return [...updated, { ...allDayStops[2], isSlotConfirmed: false }];
-      }
-      if (stopId === 'stop-1' && updated.length === 3) {
-        return [
-          ...updated,
-          {
-            ...allDayStops[3],
-            name: 'Quán Cafe Sáng — [Đang Mở Bình Chọn Rooftop vs Nhà Cổ]',
-            isSlotConfirmed: false,
-            selectedCandidateId: undefined,
-            candidates: allDayStops[3].candidates?.map(c =>
-              c.id === 'cand-cafe-1' ? { ...c, votes: ['Lan Vy'] } : { ...c, votes: [] }
-            )
-          }
-        ];
-      }
-      if (stopId === 'stop-2' && updated.length === 4) {
-        return [
-          ...updated,
-          {
-            ...allDayStops[4],
-            name: 'Quán Ăn Trưa — [Đang Tư Vấn Chay & Mở Bình Chọn]',
-            isSlotConfirmed: false,
-            selectedCandidateId: undefined,
-            candidates: allDayStops[4].candidates?.map(c =>
-              c.id === 'cand-lunch-1' ? { ...c, votes: ['Lan Vy'] } : { ...c, votes: [] }
-            )
-          },
-          { ...allDayStops[5], isSlotConfirmed: true }
-        ];
-      }
-      if (stopId === 'stop-3' && updated.length === 6) {
-        return [
-          ...updated,
-          { ...allDayStops[6], isSlotConfirmed: false },
-          { ...allDayStops[7], isSlotConfirmed: false }
-        ];
-      }
-    } else if (dayNumber === 2) {
-      if (stopId === 'stop-d2-1' && updated.length === 1) {
-        return [...updated, { ...allDayStops[1], isSlotConfirmed: false }];
-      }
-      if (stopId === 'stop-d2-2' && updated.length === 2) {
-        return [...updated, { ...allDayStops[2], isSlotConfirmed: false }];
-      }
-      if (stopId === 'stop-d2-3' && updated.length === 3) {
-        return [
-          ...updated,
-          { ...allDayStops[3], isSlotConfirmed: true },
-          { ...allDayStops[4], isSlotConfirmed: false }
-        ];
-      }
-      if (stopId === 'stop-d2-5' && updated.length === 5) {
-        return [...updated, { ...allDayStops[5], isSlotConfirmed: false }];
-      }
-    } else if (dayNumber === 3) {
-      if (stopId === 'stop-d3-1' && updated.length === 1) {
-        return [...updated, { ...allDayStops[1], isSlotConfirmed: false }];
-      }
-      if (stopId === 'stop-d3-2' && updated.length === 2) {
-        return [...updated, { ...allDayStops[2], isSlotConfirmed: false }];
-      }
-      if (stopId === 'stop-d3-3' && updated.length === 3) {
-        return [...updated, { ...allDayStops[3], isSlotConfirmed: false }];
-      }
-    }
-
-    return updated;
-  };
-
-  // Candidate venue voting for each stop slot (With Progressive Unlock)
-  const handleVoteCandidate = (stopId: string, candidateId: string) => {
-    if (stopId.startsWith('stop-d2-')) {
-      setDay2Stops(prev => voteCandidateInList(prev, stopId, candidateId, ALL_DAY_2_STOPS, 2));
-    } else if (stopId.startsWith('stop-d3-')) {
-      setDay3Stops(prev => voteCandidateInList(prev, stopId, candidateId, ALL_DAY_3_STOPS, 3));
-    } else {
-      setDay1Stops(prev => voteCandidateInList(prev, stopId, candidateId, ALL_DAY_1_STOPS, 1));
-    }
-    triggerToast('Đã ghi nhận phiếu bình chọn địa điểm của bạn!');
-  };
-
-  // Direct manual stop confirmation handler
-  const handleConfirmStop = (stopId: string) => {
-    if (stopId.startsWith('stop-d2-')) {
-      setDay2Stops(prev => confirmStopInList(prev, stopId, ALL_DAY_2_STOPS, 2));
-    } else if (stopId.startsWith('stop-d3-')) {
-      setDay3Stops(prev => confirmStopInList(prev, stopId, ALL_DAY_3_STOPS, 3));
-    } else {
-      setDay1Stops(prev => confirmStopInList(prev, stopId, ALL_DAY_1_STOPS, 1));
-    }
-    triggerToast('Đã chốt trạm dừng và mở khóa trạm tiếp theo!');
-  };
-
-  // Host Locks Macro Plan (Consensus Checkpoint 1) -> OPENS OVERVIEW DASHBOARD FIRST!
-  const handleConfirmProposal = (prop: ProposalOption) => {
-    // START WITH INITIAL REVEALED STOPS ONLY FOR EACH DAY
-    setDay1Stops(INITIAL_REVEALED_STOPS);
-    setDay2Stops(INITIAL_DAY_2_REVEALED_STOPS);
-    setDay3Stops(INITIAL_DAY_3_REVEALED_STOPS);
-    setActiveStopId('stop-airport');
-    setPlanStage('detailed');
-    setActiveDayTab('overview'); // MỞ MÀN HÌNH TỔNG QUAN 3N2Đ ĐẦU TIÊN
-    setActiveStopId('stop-airport');
-    setPlanStage('detailed');
-    setActiveDayTab('overview'); // MỞ MÀN HÌNH TỔNG QUAN 3N2Đ ĐẦU TIÊN
-    setScriptStepIndex(3);
-    setMessages(prev => [
-      ...prev,
-      {
-        id: Date.now(),
-        sender: 'concierge',
-        name: 'Hệ Thống',
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        text: `🎉 HOST ĐÃ KHÓA LỘ TRÌNH VĨ MÔ (Consensus Checkpoint 1: ${prop.title.toUpperCase()})! Hệ thống đã hiển thị Bảng Tổng Quan Kế Hoạch 3N2Đ. Cả nhóm cùng xem toàn cảnh trước khi bấm vào tab Ngày 1 để biểu quyết từng trạm dừng chi tiết. Các trạm tiếp theo sẽ tự động xuất hiện lần lượt sau khi nhóm chốt từng trạm!`,
-        isSystemEvent: true
-      }
-    ]);
-    triggerToast(`Đã khóa lộ trình vĩ mô: ${prop.title}! Mở bảng Tổng Quan 3N2Đ.`);
-  };
-
-  // Execute Step in the Guided Script Journey (Matching Two-Phase Architecture)
-  const executeScenarioStep = (stepNum: number) => {
-    if (stepNum === 1) {
-      // Step 1: User invokes @agent with general desires & budget
-      const userMsg: ChatMessage = {
-        id: Date.now(),
-        sender: 'user',
-        name: 'Minh Đức (Bạn)',
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        text: '@agent Nhóm mình 3 người đi Đà Nẵng - Hội An 3N2Đ, ngân sách 3.5tr/người. Lan Vy thích cafe view đẹp & hoàng hôn biển; Hoàng Anh ăn chay trường & cần nghỉ trưa tránh nắng; mình cần xe đón sân bay & khách sạn tiện đi lại. Hãy tính toán đề xuất các phương án tổng thể phù hợp nhất cho nhóm!'
-      };
-      setMessages(prev => [...prev, userMsg]);
-      setIsConciergeTyping(true);
-
-      setTimeout(() => {
-        setIsConciergeTyping(false);
-        const agentReply: ChatMessage = {
-          id: Date.now() + 1,
-          sender: 'concierge',
-          name: 'Cố Vấn Bản Địa',
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          text: 'Chào Minh Đức và cả nhóm! Mình đã tiếp nhận và phân tích bộ thông số tổng quan của nhóm:\n• Điểm đến & Thời gian: Đà Nẵng — Phố Cổ Hội An (3 Ngày 2 Đêm)\n• Ngân sách mục tiêu: 3.500.000đ / người\n• Ràng buộc nhóm: Thực đơn có món chay chuẩn vị (Hoàng Anh), nghỉ trưa phòng lạnh 12h30-14h30 tránh say nắng, xe đón sân bay DAD & khách sạn tiện đi bộ.\n\nDựa trên nhu cầu đó, mình đề xuất 3 Phương Án Tổng Thể dưới đây với các định hướng trải nghiệm khác nhau. Cả nhóm cùng biểu quyết chọn phương án phù hợp nhất nhé!',
-          filterValidation: {
-            location: 'Đà Nẵng — Phố Cổ Hội An',
-            duration: '3 Ngày 2 Đêm (Cuối tuần)',
-            budget: '3.500.000đ / người',
-            constraints: ['Hoàng Anh ăn chay trường', 'Nghỉ trưa tránh nắng 12h30-14h30', 'Xe đón từ sân bay DAD']
-          },
-          options: proposals
-        };
-        setMessages(prev => [...prev, agentReply]);
-
-        // Lan Vy & Hoàng Anh react enthusiastically in group chat
-        setTimeout(() => {
-          setMessages(prev => [
-            ...prev,
-            {
-              id: Date.now() + 2,
-              sender: 'friend',
-              name: 'Lan Vy',
-              time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-              text: 'Oa @agent lên 3 phương án nhanh xỉu! Em thấy Phương Án A (Phố Cổ & Di Sản Ẩm Thực) chuẩn gu em nhất nè, có cafe rooftop ngắm ngói âm dương với hoàng hôn biển An Bàng nữa!'
-            }
-          ]);
-
-          setTimeout(() => {
-            setMessages(prev => [
-              ...prev,
-              {
-                id: Date.now() + 3,
-                sender: 'friend',
-                name: 'Hoàng Anh',
-                time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                text: 'Công nhận, Phương án A cự ly di chuyển toàn chặng dưới 2.5km Haversine rất đỡ mệt, lại có món chay nấm Trà Quế nữa. Mình vote Phương Án A nha!'
-              }
-            ]);
-          }, 450);
-        }, 400);
-
-        // Transition to Stage 1: Overall Proposals Voting!
-        setPlanStage('proposals');
-        setSelectedProposalKey('A');
-        setScriptStepIndex(2);
-        triggerToast('✅ Đã kích hoạt Giai Đoạn 1: Biểu Quyết Phương Án Tổng Thể!');
-      }, 950);
-    } else if (stepNum === 2) {
-      // Step 2: Democratic Vote & Host locks Macro Plan -> OPENS OVERVIEW FIRST!
-      setProposals(prev => prev.map(p =>
-        p.key === 'A'
-          ? { ...p, votes: ['Hoàng Anh', 'Lan Vy', 'Minh Đức (Bạn)'] }
-          : { ...p, votes: (p.votes || []).filter(v => v !== 'Minh Đức (Bạn)') }
-      ));
-
-      const userMsg: ChatMessage = {
-        id: Date.now(),
-        sender: 'user',
-        name: 'Minh Đức (Bạn)',
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        text: '@agent Cả nhóm đã thảo luận và bỏ phiếu đạt 100% đồng thuận (3/3 thành viên) cho Phương Án A (Phố Cổ & Di Sản Ẩm Thực). Host tiến hành Khóa Lộ Trình Vĩ Mô và mở bảng Tổng Quan 3N2Đ nhé!'
-      };
-      setMessages(prev => [...prev, userMsg]);
-      setIsConciergeTyping(true);
-
-      setTimeout(() => {
-        setIsConciergeTyping(false);
-        const agentReply: ChatMessage = {
-          id: Date.now() + 1,
-          sender: 'concierge',
-          name: 'Cố Vấn Bản Địa',
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          text: '🎉 TUYỆT VỜI! Cả nhóm đã đồng thuận 100% (3/3 phiếu). Host (Minh Đức) đã Khóa Lộ Trình Vĩ Mô (Consensus Checkpoint 1: PHƯƠNG ÁN A)! Hệ thống đã mở Bảng Tổng Quan Kế Hoạch 3N2Đ toàn cảnh. Mời cả nhóm xem lướt khung chương trình rồi bấm vào từng ngày để biểu quyết chi tiết từng trạm dừng!'
-        };
-        setMessages(prev => [...prev, agentReply]);
-
-        setTimeout(() => {
-          setMessages(prev => [
-            ...prev,
-            {
-              id: Date.now() + 2,
-              sender: 'friend',
-              name: 'Lan Vy',
-              time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-              text: 'Yayyy chốt Phương Án A rồi! Bấm vào xem Ngày 1 chi tiết đi anh Đức ơi, xem khách sạn mình ở đâu nè! 🥳'
-            }
-          ]);
-        }, 400);
-
-        // START WITH ONLY INITIAL REVEALED STOPS FOR ALL 3 DAYS
-        setDay1Stops(INITIAL_REVEALED_STOPS);
-        setDay2Stops(INITIAL_DAY_2_REVEALED_STOPS);
-        setDay3Stops(INITIAL_DAY_3_REVEALED_STOPS);
-        setActiveStopId('stop-airport');
-        setPlanStage('detailed');
-        setActiveDayTab('overview'); // MỞ TỔNG QUAN TRƯỚC!
-        setScriptStepIndex(3);
-        triggerToast('✅ Đã khóa lộ trình vĩ mô & mở bảng Tổng Quan 3N2Đ!');
-      }, 900);
-    } else if (stepNum === 3) {
-      // Step 3: Vote Hotel Slot (Ở Khách Sạn Nào?)
-      setActiveDayTab('day1');
-      setActiveStopId('stop-hotel');
-
-      const friendPromptMsg: ChatMessage = {
-        id: Date.now(),
-        sender: 'friend',
-        name: 'Lan Vy',
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        text: 'Mọi người ơi, em thấy khách sạn Anio Boutique xinh xắn kiểu Indochine cổ điển, hồ bơi nhìn chill phết! La Siesta thì đắt hơn tận 400k/đêm lận á, vượt ngân sách của anh Đức mất!'
-      };
-      setMessages(prev => [...prev, friendPromptMsg]);
-
-      setTimeout(() => {
-        const userMsg: ChatMessage = {
-          id: Date.now() + 1,
-          sender: 'user',
-          name: 'Minh Đức (Bạn)',
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          text: '@agent Về chỗ ở: Nhóm mình biểu quyết chốt Anio Boutique Hotel (2/3 phiếu). Chốt xong trạm khách sạn để mở khóa trạm tiếp theo nhé!'
-        };
-        setMessages(prev => [...prev, userMsg]);
-        setIsConciergeTyping(true);
-
-        setTimeout(() => {
-          setIsConciergeTyping(false);
-          const agentReply: ChatMessage = {
-            id: Date.now() + 2,
-            sender: 'concierge',
-            name: 'Cố Vấn Bản Địa',
-            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            text: 'Đã ghi nhận kết quả biểu quyết trạm Khách Sạn Lưu Trú:\n• Anio Boutique Hotel Hội An: 2/3 phiếu (Minh Đức, Lan Vy) — ĐẮC CỬ (1.450.000đ/phòng/đêm, kiến trúc Đông Dương, cự ly 1.2km phố cổ).\n• La Siesta Hoi An: 1/3 phiếu (Hoàng Anh) — lưu làm điểm dự phòng.\n\n🔓 ĐÃ CHỐT TRẠM KHÁCH SẠN VÀ MỞ KHÓA DUY NHẤT TRẠM TIẾP THEO: Trạm 3 — Điểm Tâm Sáng (Bánh Mì Phượng & Nước Mót)! Mời cả nhóm kiểm tra điểm tâm sáng nhé!'
-          };
-          setMessages(prev => [...prev, agentReply]);
-
-          setTimeout(() => {
-            setMessages(prev => [
-              ...prev,
-              {
-                id: Date.now() + 3,
-                sender: 'friend',
-                name: 'Hoàng Anh',
-                time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                text: 'Oke duyệt Anio nha, 1.45tr/phòng chia 3 người là chỉ tầm 480k/người/đêm quá êm ví! Giờ sang săn đồ ăn sáng đi mọi người ơi, đói bụng rồi 🤤'
-              }
-            ]);
-          }, 450);
-
-          setDay1Stops(prev => {
-            const updatedHotel = prev.map(s => {
-              if (s.id === 'stop-hotel' && s.candidates) {
-                return {
-                  ...s,
-                  name: 'Anio Boutique Hotel Hội An — Check-in & Gửi Đồ',
-                  votesUp: 2,
-                  isSlotConfirmed: true,
-                  selectedCandidateId: 'cand-hotel-1',
-                  candidates: s.candidates.map(c => {
-                    if (c.id === 'cand-hotel-1') return { ...c, votes: ['Lan Vy', 'Minh Đức (Bạn)'] };
-                    if (c.id === 'cand-hotel-2') return { ...c, votes: ['Hoàng Anh'] };
-                    return { ...c, votes: [] };
-                  })
-                };
-              }
-              return s;
-            });
-
-            return [
-              ...updatedHotel,
-              {
-                ...ALL_DAY_1_STOPS[2], // stop-1 (Bánh Mì Phượng)
-                isSlotConfirmed: false
-              }
-            ];
-          });
-
-          setActiveStopId('stop-1');
-          setScriptStepIndex(4);
-          triggerToast('Đã chốt trạm Khách Sạn & Mở khóa trạm Điểm tâm sáng!');
-        }, 850);
-      }, 400);
-    } else if (stepNum === 4) {
-      // Step 4: Vote Breakfast Slot -> Unlock Cafe Slot
-      setActiveStopId('stop-1');
-
-      const friendPromptMsg: ChatMessage = {
-        id: Date.now(),
-        sender: 'friend',
-        name: 'Hoàng Anh',
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        text: 'Quán Bánh Mì Phượng có bánh mì pate nấm chay Trà Quế nướng giòn rụm với ly nước Mót hoa sen thanh mát kìa! Đúng món chay mình thích rồi, duyệt 100%!'
-      };
-      setMessages(prev => [...prev, friendPromptMsg]);
-
-      setTimeout(() => {
-        const userMsg: ChatMessage = {
-          id: Date.now() + 1,
-          sender: 'user',
-          name: 'Minh Đức (Bạn)',
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          text: '@agent Điểm tâm sáng nhóm vote chốt Bánh Mì Phượng (có bánh mì chay nấm cho Hoàng Anh). Chốt trạm 3 và mở khóa trạm Cafe sáng giúp nhóm nhé!'
-        };
-        setMessages(prev => [...prev, userMsg]);
-        setIsConciergeTyping(true);
-
-        setTimeout(() => {
-          setIsConciergeTyping(false);
-          const agentReply: ChatMessage = {
-            id: Date.now() + 2,
-            sender: 'concierge',
-            name: 'Cố Vấn Bản Địa',
-            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            text: 'Đã chốt trạm Điểm Tâm Sáng: Bánh Mì Phượng & Nước Mót (đã đối soát thực đơn có nhân nấm chay cho Hoàng Anh)!\n\n🔓 ĐÃ MỞ KHÓA DUY NHẤT TRẠM TIẾP THEO: Trạm 4 — Quán Cafe Sáng! Đang có 3 ứng viên: Faifo Coffee Rooftop vs Reaching Out Teahouse vs Hội An Roastery. Cả nhóm cùng bỏ phiếu nhé!'
-          };
-          setMessages(prev => [...prev, agentReply]);
-
-          setTimeout(() => {
-            setMessages(prev => [
-              ...prev,
-              {
-                id: Date.now() + 3,
-                sender: 'friend',
-                name: 'Lan Vy',
-                time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                text: 'Hí hí ăn bánh mì xong là phải tới tiết mục cafe chụp ảnh film của em nha, để em show cho mọi người xem góc rooftop đỉnh chóp của Faifo nè!'
-              }
-            ]);
-          }, 450);
-
-          setDay1Stops(prev => {
-            const updatedFood = prev.map(s => {
-              if (s.id === 'stop-1') {
-                return {
-                  ...s,
-                  name: 'Bánh Mì Phượng & Nước Mót',
-                  votesUp: 3,
-                  isSlotConfirmed: true,
-                  selectedCandidateId: 'cand-food-1',
-                  candidates: s.candidates?.map(c =>
-                    c.id === 'cand-food-1' ? { ...c, votes: ['Hoàng Anh', 'Lan Vy', 'Minh Đức (Bạn)'] } : { ...c, votes: [] }
-                  )
-                };
-              }
-              return s;
-            });
-
-            return [
-              ...updatedFood,
-              {
-                ...ALL_DAY_1_STOPS[3],
-                name: 'Quán Cafe Sáng — [Đang Mở Bình Chọn Rooftop vs Nhà Cổ]',
-                isSlotConfirmed: false,
-                selectedCandidateId: undefined,
-                candidates: ALL_DAY_1_STOPS[3].candidates?.map(c =>
-                  c.id === 'cand-cafe-1' ? { ...c, votes: ['Lan Vy'] } : { ...c, votes: [] }
-                )
-              }
-            ];
-          });
-
-          setActiveStopId('stop-2');
-          setScriptStepIndex(5);
-          triggerToast('Đã chốt trạm Điểm tâm & Mở khóa trạm Cafe sáng!');
-        }, 850);
-      }, 400);
-    } else if (stepNum === 5) {
-      // Step 5: Vote Cafe Slot -> Unlock Lunch & Rest Slot
-      setActiveStopId('stop-2');
-
-      const friendPromptMsg: ChatMessage = {
-        id: Date.now(),
-        sender: 'friend',
-        name: 'Lan Vy',
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        text: 'Trạm này em xin phép nài nỉ vote Faifo Coffee nha mn ơi! Góc ban công tầng thượng nhìn trọn vẹn dãy mái ngói âm dương rêu phong nhuốm nắng vàng lên ảnh film Kodak Portra là hết nước chấm luôn á 📸☕'
-      };
-      setMessages(prev => [...prev, friendPromptMsg]);
-
-      setTimeout(() => {
-        const userMsg: ChatMessage = {
-          id: Date.now() + 1,
-          sender: 'user',
-          name: 'Minh Đức (Bạn)',
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          text: '@agent Trạm cafe sáng nhóm vote chọn Faifo Coffee Rooftop (2/3 phiếu). Chốt trạm cafe và mở khóa trạm ăn trưa để Hoàng Anh kiểm tra món chay nhé!'
-        };
-        setMessages(prev => [...prev, userMsg]);
-        setIsConciergeTyping(true);
-
-        setTimeout(() => {
-          setIsConciergeTyping(false);
-          const agentReply: ChatMessage = {
-            id: Date.now() + 2,
-            sender: 'concierge',
-            name: 'Cố Vấn Bản Địa',
-            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            text: 'Đã ghi nhận kết quả biểu quyết trạm Cafe Sáng:\n• Faifo Coffee Rooftop: 2/3 phiếu (Minh Đức, Lan Vy) — ĐẮC CỬ (view ngắm trọn mái ngói âm dương phố cổ).\n• Reaching Out Teahouse: 1/3 phiếu (Hoàng Anh) — lưu làm điểm dự phòng trong nhà khi thời tiết dông bão.\n\n🔓 ĐÃ MỞ KHÓA TRẠM 5 (Quán Ăn Trưa) VÀ TRẠM 6 (Nghỉ Trưa Phòng Lạnh Tránh Nắng)! Mời Hoàng Anh đối soát thực đơn món chay nhé!'
-          };
-          setMessages(prev => [...prev, agentReply]);
-
-          setTimeout(() => {
-            setMessages(prev => [
-              ...prev,
-              {
-                id: Date.now() + 3,
-                sender: 'friend',
-                name: 'Hoàng Anh',
-                time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                text: 'Haha nhìn view mái ngói Faifo công nhận mê thật, chiều lòng Lan Vy nha! Cơ mà trưa nay ăn ở đâu đây @agent, nhớ check kỹ đồ chay cho mình nha!'
-              }
-            ]);
-          }, 450);
-
-          setDay1Stops(prev => {
-            const updatedCafe = prev.map(s => {
-              if (s.id === 'stop-2' && s.candidates) {
-                return {
-                  ...s,
-                  name: 'Faifo Coffee — Ngắm Mái Ngói Phố Cổ Rooftop',
-                  votesUp: 2,
-                  isSlotConfirmed: true,
-                  selectedCandidateId: 'cand-cafe-1',
-                  candidates: s.candidates.map(c => {
-                    if (c.id === 'cand-cafe-1') return { ...c, votes: ['Lan Vy', 'Minh Đức (Bạn)'] };
-                    if (c.id === 'cand-cafe-2') return { ...c, votes: ['Hoàng Anh'] };
-                    return { ...c, votes: [] };
-                  })
-                };
-              }
-              return s;
-            });
-
-            return [
-              ...updatedCafe,
-              {
-                ...ALL_DAY_1_STOPS[4], // stop-3 (Ăn Trưa)
-                name: 'Quán Ăn Trưa — [Đang Tư Vấn Chay & Mở Bình Chọn]',
-                isSlotConfirmed: false,
-                selectedCandidateId: undefined,
-                candidates: ALL_DAY_1_STOPS[4].candidates?.map(c =>
-                  c.id === 'cand-lunch-1' ? { ...c, votes: ['Lan Vy'] } : { ...c, votes: [] }
-                )
-              },
-              {
-                ...ALL_DAY_1_STOPS[5], // stop-rest (Nghỉ Trưa Phòng Lạnh)
-                isSlotConfirmed: true
-              }
-            ];
-          });
-
-          setActiveStopId('stop-3');
-          setScriptStepIndex(6);
-          triggerToast('Đã chốt trạm Cafe & Mở khóa trạm Ăn Trưa!');
-        }, 850);
-      }, 400);
-    } else if (stepNum === 6) {
-      // Step 6: Vegetarian consultation & Confirm Lunch -> Unlock Afternoon & Evening
-      setActiveStopId('stop-3');
-      const userMsg: ChatMessage = {
-        id: Date.now(),
-        sender: 'user',
-        name: 'Minh Đức (Bạn)',
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        text: '@agent Trưa nay tại Bếp Cuốn có món chay cho Hoàng Anh không? Cả nhóm đồng thuận 3/3 vote chốt Bếp Cuốn và mở khóa các trạm chiều tối nhé!'
-      };
-      setMessages(prev => [...prev, userMsg]);
-      setIsConciergeTyping(true);
-
-      setTimeout(() => {
-        setIsConciergeTyping(false);
-        const agentReply: ChatMessage = {
-          id: Date.now() + 1,
-          sender: 'concierge',
-          name: 'Cố Vấn Bản Địa',
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          text: 'Chào Hoàng Anh! Tại Bếp Cuốn Hội An có thực đơn chay riêng chuẩn vị di sản:\n• Cao Lầu nấm đùi gà xíu chay ngâm nước tro củi giếng Bá Lễ (45.000đ)\n• Mẹt Cuốn Chay Bếp Xưa: Đậu hũ non chiên giòn, ram bắp, rau thơm hữu cơ Trà Quế (110.000đ)\n• Bánh bao bánh vạc chay (Hoa Hồng Trắng) (60.000đ)\nCả nhóm đã đồng thuận 100% (3/3 phiếu) chốt Bếp Cuốn Hội An cho bữa trưa!\n\n🔓 ĐÃ MỞ KHÓA TOÀN BỘ CÁC TRẠM CÒN LẠI CỦA NGÀY 1: Chiều Đi Biển An Bàng và Tối Đi Thuyền Thả Hoa Đăng Sông Hoài!'
-        };
-        setMessages(prev => [...prev, agentReply]);
-
-        setTimeout(() => {
-          setMessages(prev => [
-            ...prev,
-            {
-              id: Date.now() + 2,
-              sender: 'friend',
-              name: 'Hoàng Anh',
-              time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-              text: 'Uầy có cả Cao lầu chay ngâm nước giếng Bá Lễ chuẩn bài phố Hội à, ưng cái bụng ghê! Ăn no xong về Anio bật điều hòa ngả lưng với bơi hồ bơi tránh nắng gắt 35 độ là chuẩn bài giữ sức khỏe luôn.'
-            }
-          ]);
-
-          setTimeout(() => {
-            setMessages(prev => [
-              ...prev,
-              {
-                id: Date.now() + 3,
-                sender: 'friend',
-                name: 'Lan Vy',
-                time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                text: 'Chiều mát 16h mình kéo nhau ra biển An Bàng ngồi ghế lười The DeckHouse ngắm hoàng hôn, tối đi thuyền gỗ thả hoa đăng sông Hoài nha mn!'
-              }
-            ]);
-          }, 450);
-
-          setDay1Stops(prev => {
-            const updatedLunch = prev.map(s => {
-              if (s.id === 'stop-3' && s.candidates) {
-                return {
-                  ...s,
-                  name: 'Bếp Cuốn Hội An — Hương Vị Di Sản',
-                  hearts: s.hearts + 2,
-                  votesUp: 3,
-                  isSlotConfirmed: true,
-                  selectedCandidateId: 'cand-lunch-1',
-                  candidates: s.candidates.map(c =>
-                    c.id === 'cand-lunch-1'
-                      ? { ...c, votes: ['Hoàng Anh', 'Minh Đức (Bạn)', 'Lan Vy'] }
-                      : { ...c, votes: [] }
-                  )
-                };
-              }
-              return s;
-            });
-
-            return [
-              ...updatedLunch,
-              {
-                ...ALL_DAY_1_STOPS[6], // stop-beach
-                name: 'Biển An Bàng & The DeckHouse Beach Bar',
-                isSlotConfirmed: true,
-                votesUp: 3
-              },
-              {
-                ...ALL_DAY_1_STOPS[7], // stop-4
-                name: 'Thuyền Gỗ Thả Hoa Đăng Lung Linh Sông Hoài',
-                isSlotConfirmed: true,
-                votesUp: 3
-              }
-            ];
-          });
-
-          setActiveStopId('stop-beach');
-          setScriptStepIndex(7);
-          triggerToast('Đã chốt trạm Ăn Trưa & Mở khóa các trạm Chiều, Tối!');
-        }, 500);
-      }, 850);
-    } else if (stepNum === 7) {
-      // Step 7: Weather incident warning & Auto-swap & Final Lock Day 1
-      const friendWarning: ChatMessage = {
-        id: Date.now(),
-        sender: 'friend',
-        name: 'Lan Vy',
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        text: 'Trời ơi mọi người ơi! Em vừa check app thời tiết, 15h30 chiều nay Hội An có dông lốc mưa rào to đùng luôn á! Ban công Faifo Coffee là tầng thượng lộ thiên không có mái che, lên đấy là ướt hết máy ảnh film của em mất 😭'
-      };
-      setMessages(prev => [...prev, friendWarning]);
-
-      setTimeout(() => {
-        const userMsg: ChatMessage = {
-          id: Date.now() + 1,
-          sender: 'user',
-          name: 'Minh Đức (Bạn)',
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          text: '@agent Chiều nay trời mưa dông to, chuyển quán cafe sang Reaching Out Teahouse trong nhà ấm cúng và khóa lịch trình chính thức Ngày 1 giúp nhóm với!'
-        };
-        setMessages(prev => [...prev, userMsg]);
-        setIsConciergeTyping(true);
-
-        setTimeout(() => {
-          setIsConciergeTyping(false);
-          const agentReply: ChatMessage = {
-            id: Date.now() + 2,
-            sender: 'concierge',
-            name: 'Cố Vấn Bản Địa',
-            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            text: '⚡ TÌNH HUỐNG THỰC TẾ (ONGOING INCIDENT): Đã ghi nhận cảnh báo mưa dông lúc 15:30. Tự động kích hoạt cơ chế hoán đổi sang ứng viên trong nhà an toàn: Reaching Out Teahouse (131 Trần Phú) — không gian trà tĩnh lặng bên trong nhà gỗ cổ kính 200 năm, ấm cúng và che mưa tuyệt đối.\n\n🎉 Toàn bộ 8 trạm dừng Ngày 1 đã đạt đồng thuận 100%! Ngày 1 đã sẵn sàng hoàn hảo!'
-          };
-          setMessages(prev => [...prev, agentReply]);
-
-          setTimeout(() => {
-            setMessages(prev => [
-              ...prev,
-              {
-                id: Date.now() + 3,
-                sender: 'friend',
-                name: 'Hoàng Anh',
-                time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                text: 'Chuẩn luôn, ngồi trong nhà gỗ cổ thưởng thức bạch trà nóng với mứt gừng ngắm mưa rơi bên khung cửa sổ thì lãng mạn hơn nhiều!'
-              }
-            ]);
-          }, 450);
-
-          executeAutoSwap('stop-2');
-          setActiveStopId('stop-2');
-          setScriptStepIndex(8);
-          triggerToast('⚡ Đã hoán đổi Faifo → Reaching Out theo sự cố mưa dông!');
-        }, 900);
-      }, 450);
-    } else if (stepNum === 8) {
-      // Step 8: Move to Day 2 - Rừng dừa Cẩm Thanh & The Field
-      setActiveDayTab('day2');
-      const friendPromptMsg: ChatMessage = {
-        id: Date.now(),
-        sender: 'friend',
-        name: 'Lan Vy',
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        text: 'Ngày 1 chốt xong quá mượt rồi! Giờ sang Ngày 2 nào mn ơi! Hôm nay đi Rừng dừa Cẩm Thanh chèo thuyền thúng xoay tít chụp ảnh sông nước đúng không anh Đức?'
-      };
-      setMessages(prev => [...prev, friendPromptMsg]);
-
-      setTimeout(() => {
-        const userMsg: ChatMessage = {
-          id: Date.now() + 1,
-          sender: 'user',
-          name: 'Minh Đức (Bạn)',
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          text: '@agent Mở tab Ngày 2: Nhóm mình biểu quyết chốt Điểm tâm Mì Quảng Bá Lễ và Thuyền thúng Bác Bảy múa thúng xoay tít (70k/người) nhé!'
-        };
-        setMessages(prev => [...prev, userMsg]);
-        setIsConciergeTyping(true);
-
-        setTimeout(() => {
-          setIsConciergeTyping(false);
-          const agentReply: ChatMessage = {
-            id: Date.now() + 2,
-            sender: 'concierge',
-            name: 'Cố Vấn Bản Địa',
-            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            text: 'Chào cả nhóm! Đã chuyển sang lộ trình Ngày 2: Rừng Dừa Bảy Mẫu & Làng Quê Cẩm Thanh!\n• Trạm 1: Đã chốt Cao Lầu & Mì Quảng Bá Lễ (có Mì quảng nấm đậu hũ chay cho Hoàng Anh 40k)\n• Trạm 2: Đã chốt Thuyền Thúng Bác Bảy (70k/vé, biểu diễn múa thúng xoay điệu nghệ & câu cua ven sông)\n\n🔓 ĐÃ MỞ KHÓA CÁC TRẠM TIẾP THEO: Bữa trưa sinh thái ven đồng The Field (thực đơn chay hữu cơ) → Nghỉ trưa hồ bơi Anio → Chiều Biển Cửa Đại & The Shore Club → Tối Chợ đêm Nguyễn Hoàng!'
-          };
-          setMessages(prev => [...prev, agentReply]);
-
-          setTimeout(() => {
-            setMessages(prev => [
-              ...prev,
-              {
-                id: Date.now() + 3,
-                sender: 'friend',
-                name: 'Hoàng Anh',
-                time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                text: 'Nhà hàng Cánh Đồng (The Field) view cánh đồng lúa bao la có gỏi cuốn nấm hoa chuối với cơm chiên lá cẩm hạt sen chay ngon xỉu luôn mn ơi!'
-              }
-            ]);
-
-            setTimeout(() => {
-              setMessages(prev => [
-                ...prev,
-                {
-                  id: Date.now() + 4,
-                  sender: 'friend',
-                  name: 'Lan Vy',
-                  time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                  text: 'Tối dạo chợ đêm Nguyễn Hoàng ăn kem ống với chè bắp ven sông Hoài nữa nha anh Đức!'
-                }
-              ]);
-            }, 400);
-          }, 450);
-
-          // Unlock all Day 2 stops
-          setDay2Stops(ALL_DAY_2_STOPS.map(s => ({ ...s, isSlotConfirmed: true, votesUp: 3 })));
-          setActiveStopId('stop-d2-2');
-          setScriptStepIndex(9);
-          triggerToast('Đã chốt các trạm Ngày 2 & mở khóa toàn tuyến Rừng Dừa!');
-        }, 900);
-      }, 450);
-    } else if (stepNum === 9) {
-      // Step 9: Move to Day 3 - Pottery Village, Souvenirs & Final Lock
-      setActiveDayTab('day3');
-      const friendPromptMsg: ChatMessage = {
-        id: Date.now(),
-        sender: 'friend',
-        name: 'Lan Vy',
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        text: 'Ngày 3 ngày về rồi nè, sáng sớm ăn bánh xèo giòn rụm rồi qua Làng gốm Thanh Hà nặn tò he mang về làm quà kỷ niệm nha cả nhà!'
-      };
-      setMessages(prev => [...prev, friendPromptMsg]);
-
-      setTimeout(() => {
-        const userMsg: ChatMessage = {
-          id: Date.now() + 1,
-          sender: 'user',
-          name: 'Minh Đức (Bạn)',
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          text: '@agent Sang Ngày 3: Nhóm chốt ăn sáng Bánh xèo Giếng Bá Lễ, nặn gốm Thanh Hà, mua đặc sản bánh đậu xanh nướng củi làm quà và xe 7 chỗ tiễn thẳng ga T1 sân bay DAD lúc 14h15. Host tiến hành Khóa Toàn Bộ Lịch Trình 3N2Đ luôn nhé!'
-        };
-        setMessages(prev => [...prev, userMsg]);
-        setIsConciergeTyping(true);
-
-        setTimeout(() => {
-          setIsConciergeTyping(false);
-          const agentReply: ChatMessage = {
-            id: Date.now() + 2,
-            sender: 'concierge',
-            name: 'Cố Vấn Bản Địa',
-            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            text: '🎉 CHÚC MỪNG CẢ NHÓM! Host (Minh Đức) đã chính thức Khóa Toàn Bộ Lịch Trình (Consensus Checkpoint 2: Final Lock)!\n• Ngày 1: Đón bay DAD → Anio Hotel → Bánh mì Phượng → Reaching Out Teahouse → Bếp Cuốn → Nghỉ trưa → Biển An Bàng → Thả hoa đăng sông Hoài.\n• Ngày 2: Mì Quảng Bá Lễ → Thuyền thúng Rừng dừa Cẩm Thanh → Bữa trưa The Field → Hồ bơi Anio → Biển Cửa Đại → Chợ đêm Hội An.\n• Ngày 3: Bánh xèo giếng Bá Lễ → Làng gốm đất nung Thanh Hà → Mua bánh đậu xanh nướng củi → Cơm gà Bà Buội & Xe 7 chỗ tiễn ga T1 Sân bay Đà Nẵng.\n\n✨ TỔNG CHI PHÍ: 3.450.000đ / người (Đạt 100% mục tiêu ngân sách). Chúc nhóm có chuyến đi tuyệt vời nhất!'
-          };
-          setMessages(prev => [...prev, agentReply]);
-
-          setTimeout(() => {
-            setMessages(prev => [
-              ...prev,
-              {
-                id: Date.now() + 3,
-                sender: 'friend',
-                name: 'Hoàng Anh',
-                time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                text: 'Tuyệt vời ông mặt trời! Đầy đủ món chay, cự ly gần không lo say nắng, budget quá chuẩn chỉ!'
-              }
-            ]);
-
-            setTimeout(() => {
-              setMessages(prev => [
-                ...prev,
-                {
-                  id: Date.now() + 4,
-                  sender: 'friend',
-                  name: 'Lan Vy',
-                  time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                  text: 'Em đã chuẩn bị sẵn 3 cuộn film rồi, hẹn cả nhà cuối tuần này lên đường nhaaa! ✈️🏖️'
-                }
-              ]);
-            }, 400);
-          }, 450);
-
-          // Unlock all Day 3 stops & Final lock
-          setDay3Stops(ALL_DAY_3_STOPS.map(s => ({ ...s, isSlotConfirmed: true, votesUp: 3 })));
-          setActiveStopId('stop-d3-4');
-          handleFinalLock();
-          triggerToast('🎉 Đã chốt hoàn thiện toàn bộ chuyến đi 3N2Đ!');
-        }, 1000);
-      }, 450);
-    }
-  };
-
-  // Reset demo back to Message #1
-  const handleResetDemo = () => {
-    setIsAutoPlaying(false);
-    setPlanStage('empty');
-    setSelectedProposalKey('A');
-    setProposals(PROPOSALS);
-    setActiveDayTab('overview');
-    setScriptStepIndex(1);
-    setMessages(INITIAL_CHAT_MESSAGES);
-    setDay1Stops([]);
-    setDay2Stops([]);
-    setDay3Stops([]);
-    setIsFinalLocked(false);
-    triggerToast('Đã khởi động lại kịch bản từ câu chat đầu tiên!');
-  };
-
-  // Auto-play timer for presentation
+    };
+    const id = requestAnimationFrame(() => hydrate());
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(id);
+    };
+  }, [currentTab]);
+
+  // Auto-play demo interval
   useEffect(() => {
-    if (!isAutoPlaying) return;
-
-    if (scriptStepIndex > 9) {
+    if (!isAutoPlaying || currentTab !== 'room') return;
+    if (scriptStepIndex > DEMO_SCENARIO_STEPS.length) {
       setIsAutoPlaying(false);
       return;
     }
-
     const timer = setTimeout(() => {
       executeScenarioStep(scriptStepIndex);
-    }, 4200);
-
+    }, 3200);
     return () => clearTimeout(timer);
-  }, [isAutoPlaying, scriptStepIndex]);
+  }, [isAutoPlaying, scriptStepIndex, currentTab]);
 
-  const handleToggleAutoPlay = () => {
-    if (scriptStepIndex > 9) {
-      handleResetDemo();
-      setIsAutoPlaying(true);
-    } else {
-      setIsAutoPlaying(prev => !prev);
+  const currentStops =
+    activeDayTab === 'day1'
+      ? day1Stops
+      : activeDayTab === 'day2'
+      ? day2Stops
+      : activeDayTab === 'day3'
+      ? day3Stops
+      : day1Stops;
+
+  const setCurrentStopsForActiveDay = (updater: (prev: Stop[]) => Stop[]) => {
+    if (activeDayTab === 'day1' || activeDayTab === 'overview') {
+      setDay1Stops(updater);
+    } else if (activeDayTab === 'day2') {
+      setDay2Stops(updater);
+    } else if (activeDayTab === 'day3') {
+      setDay3Stops(updater);
     }
   };
 
-  // Natural Chat Prompt Triggers (Calls @agent or group chat)
-  const handleSendPrompt = (text: string) => {
-    const userMsg: ChatMessage = {
-      id: Date.now(),
-      sender: 'user',
-      name: 'Minh Đức (Bạn)',
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      text
-    };
-    setMessages(prev => [...prev, userMsg]);
+  const resetToDemoRoom = (customTitle?: string, scope?: TripScope, destinationName?: string) => {
+    if (customTitle) setTripTitle(customTitle);
+    if (scope) setActiveScope(scope);
 
-    const isCallingAgent = text.includes('@agent');
-
-    if (text.toLowerCase().includes('mưa')) {
-      if (isCallingAgent) {
-        sendConciergeReply(
-          'Nhận diện tình huống thực tế phát sinh: Mưa rào lúc 15:30 tại Hội An. Vì ban công Faifo ngoài trời không có mái che, mình đã quét bán kính 100m và đề xuất phương án thay thế: Reaching Out Teahouse (131 Trần Phú) — không gian trà tĩnh lặng trong nhà gỗ cổ kính. Cả nhóm hãy bỏ phiếu biểu quyết để hệ thống tự động hoán đổi nhé!'
-        );
-      }
-
-      setTimeout(() => {
-        setMessages(prev => [
-          ...prev,
-          {
-            id: Date.now() + 10,
-            sender: 'friend',
-            name: 'Hoàng Anh',
-            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            text: 'Chuẩn luôn, mưa rào mà ngồi ban công Faifo ướt hết, mình vừa vote Đổi điểm rồi đó!'
-          }
-        ]);
-
-        setTimeout(() => {
-          setMessages(prev => [
-            ...prev,
-            {
-              id: Date.now() + 20,
-              sender: 'friend',
-              name: 'Lan Vy',
-              time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-              text: 'Em cũng vừa bấm vote Đổi sang quán trà cổ kính trong nhà rồi nè, đủ 3/3 phiếu luôn rồi!'
-            }
-          ]);
-          executeAutoSwap('stop-2');
-        }, 900);
-      }, isCallingAgent ? 1200 : 700);
-    } else if (text.toLowerCase().includes('món chay') || text.toLowerCase().includes('ăn')) {
-      sendConciergeReply(
-        'Tại Bếp Cuốn Hội An có món Cao Lầu nấm đùi gà xíu hoàn toàn chay cho Hoàng Anh, và mẹt cuốn rau tươi Trà Quế rất thanh mát. Cả nhóm có thể bấm "Món Khuyên Thử" trên thẻ để xem menu chi tiết nhé!'
-      );
-    } else if (text.toLowerCase().includes('chốt')) {
-      setTimeout(() => {
-        setMessages(prev => [
-          ...prev,
-          {
-            id: Date.now(),
-            sender: 'friend',
-            name: 'Hoàng Anh',
-            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            text: 'Lịch trình quá ưng ý rồi, các trạm cự ly đi bộ đều dưới 500m. Anh Đức bấm chốt đi!'
-          },
-          {
-            id: Date.now() + 1,
-            sender: 'friend',
-            name: 'Lan Vy',
-            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            text: 'Em cũng duyệt 100% rồi nha! 🎉'
-          }
-        ]);
-        triggerToast('Cả nhóm đã đồng thuận 100%! Bạn có thể bấm "Xác Nhận & Khóa Lịch Trình".');
-      }, 700);
-    } else if (isCallingAgent) {
-      if (planStage === 'empty') {
-        executeScenarioStep(1);
-      } else if (planStage === 'proposals') {
-        executeScenarioStep(2);
-      } else {
-        sendConciergeReply(
-          'Cố vấn bản địa nghe đây! Nhóm đã có lịch trình chi tiết. Bạn cần tìm điểm dừng tránh mưa, tư vấn món ăn đặc sản vùng miền hay tính toán cự ly di chuyển cho nhóm?'
-        );
-      }
-    } else {
-      setTimeout(() => {
-        setMessages(prev => [
-          ...prev,
-          {
-            id: Date.now(),
-            sender: 'friend',
-            name: 'Hoàng Anh',
-            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            text: 'Nhất trí luôn nha!'
-          }
-        ]);
-      }, 600);
-    }
-  };
-
-  // Send free text chat or advance script step if input is empty
-  const handleSendChat = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inputMsg.trim()) {
-      if (scriptStepIndex <= 9) {
-        executeScenarioStep(scriptStepIndex);
-      }
+    const preset = destinationName ? getDestinationSamplePreset(destinationName) : null;
+    if (preset) {
+      setPlanStage('detailed');
+      setProposals(Object.values(PROPOSALS));
+      setSelectedProposalKey('A');
+      setActiveDayTab('day1');
+      setDay1Stops(preset.day1Stops);
+      setDay2Stops(preset.day2Stops);
+      setDay3Stops(preset.day3Stops);
+      setActiveStopId(preset.day1Stops[0]?.id || 'stop-1');
+      setPlanVersionLabel('Lịch mẫu');
+      setIsFinalLocked(false);
+      setWeatherAlert(null);
+      setVersionHistory(INITIAL_VERSION_HISTORY);
+      setScriptStepIndex(1);
+      setIsAutoPlaying(false);
+      setMessages(preset.introMessages);
       return;
     }
-    const txt = inputMsg;
-    setInputMsg('');
-    handleSendPrompt(txt);
+
+    setPlanStage('empty');
+    setProposals(Object.values(PROPOSALS));
+    setSelectedProposalKey('A');
+    setActiveDayTab('overview');
+    setDay1Stops(INITIAL_REVEALED_STOPS);
+    setDay2Stops(ALL_DAY_2_STOPS.slice(0, 1));
+    setDay3Stops(ALL_DAY_3_STOPS.slice(0, 1));
+    setActiveStopId('stop-1');
+    setPlanVersionLabel('v1 VOTING');
+    setIsFinalLocked(false);
+    setWeatherAlert(null);
+    setVersionHistory(INITIAL_VERSION_HISTORY);
+    setScriptStepIndex(1);
+    setIsAutoPlaying(false);
+    setMessages(INITIAL_CHAT_MESSAGES);
   };
 
-  // Host Final Lock
-  const handleFinalLock = () => {
-    setIsFinalLocked(true);
-    setPlanStage('finalized');
-    confetti({
-      particleCount: 130,
-      spread: 85,
-      origin: { y: 0.6 },
-      colors: ['#d99726', '#bf5431', '#264e41', '#0e2238']
-    });
-    setMessages(prev => [
+  const handleLaunchRoom = (payload: PlanningLaunchPayload) => {
+    const formatted = `${payload.destination} · ${payload.duration}`;
+    resetToDemoRoom(formatted, payload.scope, payload.destination);
+    setCurrentTab('room');
+    setMobileRoomPane('chat');
+    window.scrollTo(0, 0);
+  };
+
+  const handleTestMissingFilter = () => {
+    setCurrentTab('room');
+    setMobileRoomPane('chat');
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: Date.now(),
+        sender: 'user',
+        name: 'An (Trưởng nhóm)',
+        time: '09:01',
+        text: '@TripMate Cuối tuần này tụi mình muốn đi đâu đó chill nhẹ cùng nhau.',
+      },
+    ]);
+    setIsConciergeTyping(true);
+    setTimeout(() => {
+      setIsConciergeTyping(false);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now() + 1,
+          sender: 'concierge',
+          name: '@TripMate',
+          time: '09:01',
+          text: 'Nghe hấp dẫn đó! Nhóm mình dự định đi đâu (ví dụ Phố Cổ Hội An, Đà Nẵng hay Kyoto), đi mấy ngày, tầm bao nhiêu tiền mỗi người và có ai kiêng món gì không để mình gợi ý vài hướng đi hợp lý nhé?',
+        },
+      ]);
+    }, 550);
+  };
+
+  const computeSuggestedSchedule = (duration: string, availableWindow?: string) => {
+    const cleanWin = availableWindow?.trim();
+    const cleanDur = duration?.trim() || '3 ngày 2 đêm';
+    if (cleanWin) {
+      return `Khung tối ưu theo lịch rảnh (${cleanWin}): đi sáng sớm (~07:30) và về cuối ngày (~18:00) cho lịch ${cleanDur} để tối ưu thời gian tham quan.`;
+    }
+    return `Khung đề xuất phù hợp cho ${cleanDur}: Thứ Sáu 12/12 (xuất phát 07:30) – Chủ Nhật 14/12 (trở về 18:00) để tránh giờ cao điểm.`;
+  };
+
+  const handleCreateMacroProposals = (input: {
+    destination: string;
+    duration: string;
+    availableWindow?: string;
+    budget: string;
+    theme: string;
+    note?: string;
+  }) => {
+    const destName = input.destination?.trim() || 'Phố Cổ Hội An';
+    const durName = input.duration?.trim() || '3 ngày 2 đêm';
+    const budgetName = input.budget?.trim() || '~4.5 triệu / người';
+    const themeName = input.theme?.trim() || 'Linh hoạt';
+    const scheduleCalc = computeSuggestedSchedule(durName, input.availableWindow);
+
+    const cleanTitle = `${destName} · ${durName}`;
+    setTripTitle(cleanTitle);
+    setPlanStage('proposals');
+    setProposals(
+      Object.values(PROPOSALS).map((p, idx) =>
+        idx === 0 && input.theme ? { ...p, tag: `${p.tag} · ${themeName}` } : p
+      )
+    );
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: Date.now(),
+        sender: 'user',
+        name: 'An (Trưởng nhóm)',
+        time: '09:02',
+        text: `@TripMate Cả nhóm đã chốt ý kiến ban đầu: đi ${destName} (${durName}${input.availableWindow ? `, rảnh ${input.availableWindow}` : ''}, ngân sách ${budgetName}, phong cách ${themeName}). Nhờ @TripMate tính ngày giờ phù hợp và gợi ý 3 hướng đi nhé!`,
+      },
+      {
+        id: Date.now() + 1,
+        sender: 'concierge',
+        name: '@TripMate',
+        time: '09:02',
+        text: `${scheduleCalc} Mình đã tổng hợp 3 hướng đi phù hợp cho nhóm ở ${destName}. Mọi người xem bên phải rồi chọn hướng ưng ý nhé (nếu cần tra vé máy bay hoặc lưu ý ăn uống cứ nhắn trực tiếp tại đây):`,
+        filterValidation: {
+          location: destName,
+          duration: durName,
+          budget: budgetName,
+          constraints: [input.availableWindow || 'Linh hoạt giờ đi', themeName],
+        },
+        options: Object.values(PROPOSALS),
+      },
+    ]);
+  };
+
+  const handleAddCustomCandidate = (
+    stopId: string,
+    candInput: { name: string; desc: string; cost: string }
+  ) => {
+    const rawFeedback = candInput.name.trim();
+    if (!rawFeedback) return;
+    const isPreferenceOnly =
+      rawFeedback.toLowerCase().includes('muốn') ||
+      rawFeedback.toLowerCase().includes('gần') ||
+      rawFeedback.toLowerCase().includes('thích') ||
+      rawFeedback.toLowerCase().includes('không');
+
+    const reviewedName = isPreferenceOnly
+      ? `Gợi ý theo ý ${currentUser}: Quán Phố Cổ Gần Sông`
+      : rawFeedback;
+    const reviewedDesc = isPreferenceOnly
+      ? `@TripMate đã xem xét nhận xét ("${rawFeedback}") — chọn điểm phù hợp bán kính gần (< 600m) để cả nhóm bỏ phiếu tiếp.`
+      : `@TripMate đã kiểm tra vị trí của "${rawFeedback}" (cách chặng trước ~550m, hợp lộ trình) và thêm vào danh sách để cả nhóm chọn tiếp.`;
+
+    setCurrentStopsForActiveDay((prev) =>
+      prev.map((stop) => {
+        if (stop.id !== stopId) return stop;
+        const newCand = {
+          id: `cand-ai-${Date.now()}`,
+          name: reviewedName,
+          categoryTag: '@TripMate bổ sung',
+          categoryColor: 'bg-navy text-white',
+          address: stop.address,
+          cost: candInput.cost.trim() || '~65.000đ',
+          image: stop.image,
+          desc: reviewedDesc,
+          lat: stop.lat,
+          lng: stop.lng,
+          votes: [currentUser],
+          hearts: 1,
+        };
+        const nextCands = [...(stop.candidates || []), newCand];
+        return {
+          ...stop,
+          candidates: nextCands,
+          agentUpdateNote: `Đã xem xét góp ý của ${currentUser} ("${rawFeedback}") và bổ sung "${reviewedName}" vào danh sách để mọi người chọn tiếp.`,
+        };
+      })
+    );
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: Date.now(),
+        sender: 'user',
+        name: currentUser,
+        time: 'Vừa xong',
+        text: `@TripMate ${rawFeedback}`,
+      },
+      {
+        id: Date.now() + 1,
+        sender: 'concierge',
+        name: '@TripMate',
+        time: 'Vừa xong',
+        text: `${reviewedDesc} Mình đã thêm "${reviewedName}" lên bảng ở giữa để cả nhóm tiếp tục chọn nhé!`,
+      },
+    ]);
+  };
+
+  const handleVoteProposal = (key: string) => {
+    setProposals((prev) =>
+      prev.map((p) => {
+        if (p.key !== key) return p;
+        const votes = p.votes || [];
+        const exists = votes.includes(currentUser);
+        const nextVotes = exists ? votes.filter((v) => v !== currentUser) : [...votes, currentUser];
+        return { ...p, votes: nextVotes };
+      })
+    );
+  };
+
+  const handleConfirmProposal = (opt: ProposalOption) => {
+    if (activeRole !== 'host') return;
+    setSelectedProposalKey(opt.key);
+    setPlanStage('detailed');
+    setActiveDayTab('overview');
+    setDay1Stops(INITIAL_REVEALED_STOPS);
+    setActiveStopId('stop-1');
+    setPlanVersionLabel('v1 VOTING');
+
+    setMessages((prev) => [
       ...prev,
       {
         id: Date.now(),
         sender: 'concierge',
-        name: 'Hệ Thống',
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        text: '🎉 CHÚC MỪNG CẢ NHÓM! Host đã khóa lịch trình chính thức. Trạng thái đồng thuận hoàn tất, sẵn sàng lên đường!',
-        isSystemEvent: true
-      }
+        name: '@TripMate',
+        time: '09:05',
+        isSystemEvent: true,
+        text: `Đã chốt hướng đi chính (${opt.title}) · Mở danh sách điểm dừng chi tiết 3 ngày để cả nhóm chọn quán.`,
+      },
     ]);
-    triggerToast('🎉 Đã chốt lịch chính thức & khóa bình chọn!');
   };
 
+  const handleVote = (stopId: string, type: 'up' | 'down' | 'heart') => {
+    if (type === 'heart') {
+      setCurrentStopsForActiveDay((prev) =>
+        prev.map((s) => (s.id === stopId ? { ...s, hearts: s.hearts + 1 } : s))
+      );
+      return;
+    }
+
+    setCurrentStopsForActiveDay((prev) =>
+      prev.map((stop) => {
+        if (stop.id !== stopId) return stop;
+        if (type === 'up') {
+          const alreadyVoted = stop.voters.includes(currentUser);
+          if (alreadyVoted) return stop;
+          return {
+            ...stop,
+            votesUp: stop.votesUp + 1,
+            voters: [...stop.voters, currentUser],
+          };
+        } else {
+          const nextDown = stop.votesDown + 1;
+          return { ...stop, votesDown: nextDown };
+        }
+      })
+    );
+  };
+
+  const handleSuggestDestinations = (prefs: {
+    vibe: string;
+    duration: string;
+    availableWindow: string;
+    budget: string;
+  }) => {
+    const top3 = CURATED_DESTINATIONS.slice(0, 3);
+    const durText = prefs.duration?.trim() || '3 ngày 2 đêm';
+    const budgetText = prefs.budget?.trim() || '~4.5 triệu / người';
+    const vibeText = prefs.vibe?.trim() || 'Linh hoạt theo nhóm';
+    const scheduleCalc = computeSuggestedSchedule(durText, prefs.availableWindow);
+    setSuggestedDestinations(top3);
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: Date.now(),
+        sender: 'user',
+        name: 'An (Trưởng nhóm)',
+        time: '09:01',
+        text: `@TripMate Cả nhóm đã chốt ý kiến ban đầu nhưng hiện chưa có điểm đến cụ thể (thời gian ${durText}${prefs.availableWindow ? `, có thể đi ${prefs.availableWindow}` : ''}, ngân sách ${budgetText}, phong cách ${vibeText}). @TripMate tính ngày giờ và gợi ý điểm đến giúp nhé!`,
+      },
+      {
+        id: Date.now() + 1,
+        sender: 'concierge',
+        name: '@TripMate',
+        time: '09:01',
+        text: `Mình nhận thấy nhóm chưa chốt điểm đến. ${scheduleCalc} Đồng thời mình đã đưa 3 địa điểm gợi ý (${top3.map((d) => d.name).join(', ')}) lên bảng bên phải để cả nhóm chọn!`,
+      },
+    ]);
+  };
+
+  const handleSelectSuggestedDestination = (dest: Destination) => {
+    setSuggestedDestinations([]);
+    handleCreateMacroProposals({
+      destination: dest.name,
+      duration: dest.suggestedDuration || '3 ngày 2 đêm',
+      availableWindow: '',
+      budget: '~4.5 triệu / người',
+      theme: dest.tag,
+    });
+  };
+
+  const handleReactCandidate = (stopId: string, candidateId: string, reaction: 'like' | 'dislike') => {
+    if (reaction === 'like') {
+      setCurrentStopsForActiveDay((prev) =>
+        prev.map((stop) => {
+          if (stop.id !== stopId || !stop.candidates) return stop;
+          const updatedCands = stop.candidates.map((cand) => {
+            if (cand.id === candidateId) {
+              const nextVotes = cand.votes.includes(currentUser) ? cand.votes : [...cand.votes, currentUser];
+              return { ...cand, votes: nextVotes, dislikes: (cand.dislikes || []).filter((v) => v !== currentUser) };
+            }
+            return { ...cand, votes: cand.votes.filter((v) => v !== currentUser) };
+          });
+          const winner = updatedCands.find((c) => c.id === candidateId);
+          return {
+            ...stop,
+            candidates: updatedCands,
+            selectedCandidateId: candidateId,
+            name: winner ? winner.name : stop.name,
+            address: winner ? winner.address : stop.address,
+            cost: winner ? winner.cost : stop.cost,
+            image: winner?.image || stop.image,
+            desc: winner ? winner.desc : stop.desc,
+            lat: winner ? winner.lat : stop.lat,
+            lng: winner ? winner.lng : stop.lng,
+            dishes: winner?.dishes || stop.dishes,
+            votesUp: Math.max(stop.votesUp, winner?.votes.length || 1),
+          };
+        })
+      );
+      return;
+    }
+
+    // Dislike -> @TripMate updates BOTH middle panel AND chat!
+    let dislikedName = '';
+    let replacementName = '';
+    setCurrentStopsForActiveDay((prev) =>
+      prev.map((stop) => {
+        if (stop.id !== stopId || !stop.candidates) return stop;
+        const targetCand = stop.candidates.find((c) => c.id === candidateId);
+        dislikedName = targetCand?.name || 'phương án này';
+        const otherCand = stop.candidates.find((c) => c.id !== candidateId);
+        let updatedCands = stop.candidates.map((cand) =>
+          cand.id === candidateId
+            ? {
+                ...cand,
+                votes: cand.votes.filter((v) => v !== currentUser),
+                dislikes: [...new Set([...(cand.dislikes || []), currentUser])],
+              }
+            : cand
+        );
+        let nextWinner = otherCand;
+        if (!nextWinner && stop.backupPool && stop.backupPool.length > 0) {
+          const bk = stop.backupPool[0];
+          const extraCand = {
+            id: `cand-agent-${Date.now()}`,
+            name: bk.name,
+            categoryTag: '@TripMate gợi ý thay',
+            categoryColor: 'bg-moss text-white',
+            address: bk.address,
+            cost: bk.cost || '90.000đ',
+            image: bk.image || stop.image,
+            desc: bk.reason,
+            lat: bk.lat,
+            lng: bk.lng,
+            votes: [],
+            hearts: 0,
+          };
+          updatedCands = [...updatedCands, extraCand];
+          nextWinner = extraCand;
+        }
+        replacementName = nextWinner?.name || 'phương án khác gần đó';
+        return {
+          ...stop,
+          candidates: updatedCands,
+          selectedCandidateId: nextWinner?.id || stop.selectedCandidateId,
+          name: nextWinner?.name || stop.name,
+          desc: nextWinner?.desc || stop.desc,
+          cost: nextWinner?.cost || stop.cost,
+          image: nextWinner?.image || stop.image,
+          agentUpdateNote: `@TripMate đã ghi nhận ${currentUser} không thích "${dislikedName}" và chuyển ưu tiên sang "${replacementName}" trên bảng để cả nhóm xem.`,
+        };
+      })
+    );
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: Date.now(),
+        sender: 'concierge',
+        name: '@TripMate',
+        time: 'Vừa xong',
+        text: `Mình thấy ${currentUser} chọn Không thích "${dislikedName}". Mình đã cập nhật lại bảng giữa sang "${replacementName}" để cả nhóm nắm tình hình và điều chỉnh nếu cần nhé!`,
+      },
+    ]);
+  };
+
+  const voteCandidateInList = (stopId: string, candidateId: string) => {
+    handleReactCandidate(stopId, candidateId, 'like');
+  };
+
+  const confirmStopInList = (stopId: string) => {
+    setCurrentStopsForActiveDay((prev) => {
+      const updated = prev.map((s) =>
+        s.id === stopId
+          ? {
+              ...s,
+              isSlotConfirmed: true,
+              status: 'SELECTED_AFTER_VOTE' as const,
+              votesUp: Math.max(s.votesUp, 2),
+            }
+          : s
+      );
+
+      if (activeDayTab === 'day1') {
+        const currentLen = updated.length;
+        if (currentLen < ALL_DAY_1_STOPS.length) {
+          const nextStop = ALL_DAY_1_STOPS[currentLen];
+          setActiveStopId(nextStop.id);
+          return [...updated, nextStop];
+        }
+      } else if (activeDayTab === 'day2' && updated.length < ALL_DAY_2_STOPS.length) {
+        const nextStop = ALL_DAY_2_STOPS[updated.length];
+        setActiveStopId(nextStop.id);
+        return [...updated, nextStop];
+      } else if (activeDayTab === 'day3' && updated.length < ALL_DAY_3_STOPS.length) {
+        const nextStop = ALL_DAY_3_STOPS[updated.length];
+        setActiveStopId(nextStop.id);
+        return [...updated, nextStop];
+      }
+      return updated;
+    });
+  };
+
+  const handleFinalLock = () => {
+    if (activeRole !== 'host' || isFinalLocked) return;
+
+    const finalizeList = (list: Stop[]): Stop[] =>
+      list.map((s) => ({
+        ...s,
+        isSlotConfirmed: true,
+        status: s.status === 'SKIPPED_ON_TRIP' ? 'SKIPPED_ON_TRIP' : 'FINALIZED_LOCKED',
+      }));
+
+    const fullD1 = day1Stops.length < ALL_DAY_1_STOPS.length ? finalizeList(ALL_DAY_1_STOPS) : finalizeList(day1Stops);
+    const fullD2 = finalizeList(ALL_DAY_2_STOPS);
+    const fullD3 = finalizeList(ALL_DAY_3_STOPS);
+
+    setDay1Stops(fullD1);
+    setDay2Stops(fullD2);
+    setDay3Stops(fullD3);
+    setPlanStage('finalized');
+    setIsFinalLocked(true);
+    setPlanVersionLabel('v2 FINALIZED');
+
+    setVersionHistory((prev) => {
+      if (prev.some((v) => v.version === 'v2')) return prev;
+      const resolvedV1 = prev.map((v) =>
+        v.version === 'v1'
+          ? {
+              ...v,
+              day1Summary: fullD1.map((s) => ({
+                name: s.name,
+                time: s.time,
+                status: 'SELECTED_AFTER_VOTE' as const,
+              })),
+              rejectedCandidates: [
+                'Madam Khánh (ít phiếu hơn Bánh Mì Phượng)',
+                'Cao Lầu Bà Bé (Bếp Cuốn được chọn nhờ có thực đơn chay)',
+                'Bãi biển An Bàng chiều N1 (ngoài cụm 2.5km, chuyển sang chiều N2)',
+              ],
+            }
+          : v
+      );
+      return [
+        ...resolvedV1,
+        {
+          version: 'v2',
+          stageLabel: 'Final Lock · Khóa lịch trình trước chuyến đi',
+          status: 'FINALIZED',
+          createdAt: 'Trước giờ đi · Host An xác nhận',
+          note: 'Đóng băng Plan v1 thành bản v2 cố định (12 điểm dừng trong 3 ngày), mở khóa xuất PDF và .ics.',
+          day1Summary: fullD1.map((s) => ({
+            name: s.name,
+            time: s.time,
+            status: 'FINALIZED_LOCKED',
+          })),
+        },
+      ];
+    });
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: Date.now(),
+        sender: 'concierge',
+        name: 'TripMate Final Lock',
+        time: '12:00',
+        isSystemEvent: true,
+        text: 'Đã chốt Lịch Trình Cuối (Plan v2 FINALIZED). Dữ liệu được đóng băng bất biến và mở khóa xuất PDF / tệp lịch .ics.',
+      },
+    ]);
+  };
+
+  const triggerRainAdaptation = () => {
+    setWeatherAlert('24°C · Mưa dông 15:30');
+    setActiveDayTab('day1');
+    setPlanStage('finalized');
+    setIsFinalLocked(true);
+    setPlanVersionLabel('v3 ONGOING');
+
+    setDay1Stops((prev) => {
+      const base = prev.length >= 5 ? prev : ALL_DAY_1_STOPS;
+      if (base.some((s) => s.id === 'stop-4-adapted')) return base;
+      const result: Stop[] = [];
+      for (const s of base) {
+        if (s.id === 'stop-4') {
+          result.push({
+            ...s,
+            status: 'SKIPPED_ON_TRIP',
+            categoryTag: 'BỎ QUA · MƯA 15:30',
+            isSwapped: true,
+          });
+          result.push({
+            id: 'stop-4-adapted',
+            name: 'Nhà Cổ Tấn Ký & Thưởng Trà Trong Nhà (Indoor)',
+            time: '14:45 - 16:45',
+            category: 'indoor',
+            categoryTag: 'THAY THẾ TRONG NHÀ · v3',
+            categoryColor: 'bg-moss text-white',
+            address: '101 Nguyễn Thái Học, Minh An, Hội An',
+            cost: '95.000đ',
+            image: 'assets/img-stops/photo-f196906153.webp',
+            desc: 'Không gian gỗ 200 năm kín gió, thưởng trà nóng trong nhà tránh trọn cơn mưa dông lúc 15:30 (cách cụm cũ 300m).',
+            lat: 15.8768,
+            lng: 108.3279,
+            transitFromPrev: { distance: '0.3 km', duration: '4 phút', mode: 'Đi bộ dưới hiên nhà cổ', haversineOk: true },
+            votesUp: 3,
+            votesDown: 0,
+            hearts: 3,
+            voters: ['An', 'Minh', 'Huyền'],
+            isSwapped: true,
+            isSlotConfirmed: true,
+            status: 'ADAPTED_ON_TRIP',
+            replacedFromName: s.name,
+            adaptationReason: 'Mưa dông lúc 15:30 trùng khung giờ sân thượng ngoài trời → Giữ nguyên v2 và tạo v3 chèn Nhà Cổ Tấn Ký (cách 300m).',
+            backupPool: s.backupPool?.filter((b) => !b.name.includes('Tấn Ký')),
+          });
+        } else {
+          result.push({
+            ...s,
+            status: s.status === 'SKIPPED_ON_TRIP' ? 'SKIPPED_ON_TRIP' : 'ONGOING_ACTIVE',
+          });
+        }
+      }
+      return result;
+    });
+
+    setActiveStopId('stop-4-adapted');
+
+    setVersionHistory((prev) => {
+      if (prev.some((v) => v.version === 'v3')) return prev;
+      return [
+        ...prev,
+        {
+          version: 'v3',
+          stageLabel: 'On-Trip Rain Adaptation · Đổi điểm 15:30',
+          status: 'ONGOING',
+          createdAt: '15:25 · Trong chuyến đi',
+          note: 'Nhân bản từ Plan v2: không xóa lịch sử cũ, đánh dấu chặng sân thượng là Bỏ qua (SKIPPED) và thêm Nhà Cổ Tấn Ký (ADAPTED).',
+          day1Summary: [
+            { name: 'Ga Đà Nẵng → Hội An', time: '08:00 - 09:15', status: 'FINALIZED_LOCKED' },
+            { name: 'Bánh Mì Phượng (Không cay)', time: '09:30 - 10:30', status: 'FINALIZED_LOCKED' },
+            { name: 'Hội Quán Quảng Đông', time: '10:45 - 12:00', status: 'FINALIZED_LOCKED' },
+            { name: 'Bếp Cuốn Hội An (Mặn & Chay)', time: '12:15 - 14:15', status: 'FINALIZED_LOCKED' },
+            { name: 'Faifo Coffee Sân Thượng (Ngoài trời)', time: '14:45 - 16:45', status: 'SKIPPED_ON_TRIP' },
+            { name: 'Nhà Cổ Tấn Ký & Trà Đạo (Indoor · v3)', time: '14:45 - 16:45', status: 'ADAPTED_ON_TRIP' },
+            { name: 'Đêm Hoa Đăng Sông Hoài', time: '18:15 - 20:30', status: 'ONGOING_ACTIVE' },
+          ],
+          skippedNames: ['Faifo Coffee Sân Thượng (14:45–16:45 · Ngoài trời)'],
+          adaptedNames: ['Nhà Cổ Tấn Ký & Thưởng Trà Trong Nhà (cách 300m)'],
+        },
+      ];
+    });
+  };
+
+  const handleSelectBackupReplacement = (stopId: string, opt: BackupOption) => {
+    setCurrentStopsForActiveDay((prev) =>
+      prev.map((s) =>
+        s.id === stopId
+          ? {
+              ...s,
+              name: opt.name,
+              address: opt.address,
+              desc: opt.reason,
+              lat: opt.lat,
+              lng: opt.lng,
+              image: opt.image || s.image,
+              cost: opt.cost || s.cost,
+              isSwapped: true,
+              isSlotConfirmed: true,
+              status: isFinalLocked ? 'ADAPTED_ON_TRIP' : 'SELECTED_AFTER_VOTE',
+            }
+          : s
+      )
+    );
+    if (isFinalLocked) setPlanVersionLabel('v3 ONGOING');
+    setBackupModalStop(null);
+  };
+
+  const handleFetchMoreOptions = (stopId: string, preferenceNote: string) => {
+    const newOption: BackupOption = {
+      name: `Trà Thư Quán Yên Tĩnh (${preferenceNote.slice(0, 28)})`,
+      address: '62 Phan Châu Trinh, Minh An, Hội An',
+      reason: `Gợi ý bổ sung theo yêu cầu mới: "${preferenceNote}", nằm cách trung tâm phố cổ 400m có điều hòa và mái che.`,
+      lat: 15.8788,
+      lng: 108.3320,
+      image: 'assets/img-stops/photo-f196847144.webp',
+      cost: '85.000đ',
+      isIndoorBackup: true,
+    };
+    setCurrentStopsForActiveDay((prev) =>
+      prev.map((s) =>
+        s.id === stopId
+          ? {
+              ...s,
+              backupPool: [...(s.backupPool || []), newOption],
+            }
+          : s
+      )
+    );
+    setBackupModalStop((prev) =>
+      prev && prev.id === stopId
+        ? { ...prev, backupPool: [...(prev.backupPool || []), newOption] }
+        : prev
+    );
+  };
+
+  const handleExportIcs = () => {
+    const events = [...day1Stops, ...day2Stops, ...day3Stops]
+      .filter((s) => s.status !== 'SKIPPED_ON_TRIP')
+      .map((s, idx) =>
+        [
+          'BEGIN:VEVENT',
+          `UID:tripmate-${s.id}-${idx}@tripmate.app`,
+          `SUMMARY:${s.name.replace(/[,;]/g, ' ')}`,
+          `LOCATION:${s.address.replace(/[,;]/g, ' ')}`,
+          `DESCRIPTION:${s.time} - ${s.cost}`,
+          'END:VEVENT',
+        ].join('\r\n')
+      )
+      .join('\r\n');
+
+    const icsContent = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//TripMate//Itinerary//VI', events, 'END:VCALENDAR'].join('\r\n');
+    const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'TripMate-HoiAn-3N2D.ics';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportPdf = () => {
+    window.print();
+  };
+
+  // Strict 9-step chronological scenario matching docs/ (Natural CHAT + @TripMate AGENT_QA / AGENT_TRIGGER)
+  const executeScenarioStep = (stepNum: number) => {
+    if (stepNum > DEMO_SCENARIO_STEPS.length) return;
+
+    if (stepNum === 1) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          sender: 'friend',
+          name: 'Minh',
+          time: '09:01',
+          text: 'Cuối tuần tới nhóm mình chốt Hội An 3N2Đ đi nha. Nhắc trước là t ăn chay trường với không ăn được cay, mọi người đừng xếp mấy quán cách xa nhau quá nha.',
+        },
+        {
+          id: Date.now() + 1,
+          sender: 'user',
+          name: 'An (Trưởng nhóm)',
+          time: '09:02',
+          text: '@TripMate Nhóm tớ 3 người đi Hội An 3 ngày 2 đêm, ăn chơi tầm 4.5tr/người, có bạn Minh ăn chay không cay. Gợi ý giúp 3 hướng đi để tụi tớ bàn nhé.',
+        },
+      ]);
+      setIsConciergeTyping(true);
+      setTimeout(() => {
+        setIsConciergeTyping(false);
+        setPlanStage('proposals');
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: Date.now() + 2,
+            sender: 'concierge',
+            name: '@TripMate',
+            time: '09:02',
+            text: 'Mình đã tổng hợp nhu cầu của cả nhóm và lên sẵn 3 hướng đi phù hợp quanh Hội An. Mọi người xem giới thiệu rồi chọn hướng ưng ý nhất nhé:',
+            filterValidation: {
+              location: 'Phố Cổ Hội An',
+              duration: '3 Ngày 2 Đêm',
+              budget: '4.5tr / ng',
+              constraints: ['Chay không cay · Dễ đi bộ'],
+            },
+            options: Object.values(PROPOSALS),
+          },
+        ]);
+      }, 650);
+    } else if (stepNum === 2) {
+      setProposals((prev) =>
+        prev.map((p) => (p.key === 'A' ? { ...p, votes: ['An', 'Minh', 'Huyền'] } : p))
+      );
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          sender: 'friend',
+          name: 'Huyền',
+          time: '09:04',
+          text: 'T thấy hướng Di sản Phố Cổ & Ẩm thực hợp lý nhất đó, đi bộ quanh phố cổ đỡ mất sức hơn chạy đi đảo xa.',
+        },
+        {
+          id: Date.now() + 1,
+          sender: 'friend',
+          name: 'Minh',
+          time: '09:04',
+          text: 'T cũng nghiêng về hướng này, vừa giữ đúng nhịp vừa tách sẵn phần chay dễ ngồi chung bàn. Ok chốt hướng này đi An!',
+        },
+      ]);
+      setTimeout(() => {
+        setPlanStage('detailed');
+        setActiveDayTab('overview');
+        setDay1Stops(INITIAL_REVEALED_STOPS);
+        setPlanVersionLabel('Đang bàn');
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: Date.now() + 2,
+            sender: 'concierge',
+            name: '@TripMate',
+            time: '09:05',
+            isSystemEvent: true,
+            text: 'Cả nhóm đã thống nhất hướng Phố Cổ (3/3 đồng ý) · Mở chi tiết Ngày 1, Ngày 2, Ngày 3 để chọn từng quán.',
+          },
+        ]);
+      }, 600);
+    } else if (stepNum === 3) {
+      setActiveDayTab('day1');
+      setDay1Stops([
+        ALL_DAY_1_STOPS[0],
+        {
+          ...ALL_DAY_1_STOPS[1],
+          name: 'Bánh Mì Phượng (Bỏ riêng ớt)',
+          selectedCandidateId: 'cand-banhmi-1',
+          isSlotConfirmed: true,
+          status: 'SELECTED_AFTER_VOTE',
+          votesUp: 3,
+          voters: ['An', 'Minh', 'Huyền'],
+        },
+        ALL_DAY_1_STOPS[2],
+      ]);
+      setActiveStopId('stop-2');
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          sender: 'friend',
+          name: 'Huyền',
+          time: '09:10',
+          text: 'Sáng đầu t thấy ghé Bánh Mì Phượng ổn áp hơn Madam Khánh, vỏ giòn với tiện đường đi bộ sang Hội Quán luôn.',
+        },
+        {
+          id: Date.now() + 1,
+          sender: 'friend',
+          name: 'Minh',
+          time: '09:11',
+          text: 'Ok luôn, miễn quán chịu bỏ riêng ớt với làm được ổ nấm đậu hũ chay cho t là được 👍',
+        },
+      ]);
+    } else if (stepNum === 4) {
+      setActiveDayTab('day1');
+      setDay1Stops([
+        ...ALL_DAY_1_STOPS.slice(0, 4).map((s) =>
+          s.id === 'stop-1' || s.id === 'stop-2' || s.id === 'stop-3'
+            ? {
+                ...s,
+                name: s.id === 'stop-3' ? 'Bếp Cuốn Hội An (Thực Đơn Chay & Mặn)' : s.id === 'stop-2' ? 'Hội Quán Quảng Đông & Chùa Cầu' : 'Bánh Mì Phượng (Bỏ riêng ớt)',
+                selectedCandidateId: s.id === 'stop-3' ? 'cand-lunch-2' : s.id === 'stop-2' ? 'cand-her-1' : 'cand-banhmi-1',
+                isSlotConfirmed: true,
+                status: 'SELECTED_AFTER_VOTE' as const,
+                votesUp: 3,
+                voters: ['An', 'Minh', 'Huyền'],
+              }
+            : s
+        ),
+        ALL_DAY_1_STOPS[4],
+      ]);
+      setActiveStopId('stop-3');
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          sender: 'user',
+          name: 'An',
+          time: '09:15',
+          text: 'Ghé Hội Quán Quảng Đông chụp ảnh xong trưa sang Bếp Cuốn Hội An ăn luôn nhé.',
+        },
+        {
+          id: Date.now() + 1,
+          sender: 'friend',
+          name: 'Huyền',
+          time: '09:15',
+          text: '@TripMate Từ Hội Quán Quảng Đông qua Bếp Cuốn đi bộ có xa không, với Minh ăn chay trường có món riêng ngồi chung bàn được không?',
+        },
+        {
+          id: Date.now() + 2,
+          sender: 'concierge',
+          name: '@TripMate',
+          time: '09:16',
+          text: 'Từ Hội Quán sang Bếp Cuốn chỉ khoảng 800m đi bộ (~10 phút). Quán có sẵn Combo Đậu Hũ Nấm Chay Không Cay cho Minh dùng chung bàn với Mẹt cuốn thịt nướng của An và Huyền.',
+        },
+        {
+          id: Date.now() + 3,
+          sender: 'friend',
+          name: 'Minh',
+          time: '09:17',
+          text: 'Ngồi chung bàn được là quá chuẩn luôn rồi, t thấy quán này ok nhất 👍',
+        },
+      ]);
+    } else if (stepNum === 5) {
+      setActiveDayTab('day1');
+      setDay1Stops(
+        ALL_DAY_1_STOPS.map((s) => {
+          if (s.id === 'stop-4') {
+            return {
+              ...s,
+              name: 'Faifo Coffee Sân Thượng Ngắm Mái Ngói',
+              selectedCandidateId: 'cand-aft-1',
+              isSlotConfirmed: true,
+              status: 'SELECTED_AFTER_VOTE',
+              votesUp: 3,
+              voters: ['An', 'Minh', 'Huyền'],
+            };
+          }
+          if (s.id === 'stop-5') return s;
+          return {
+            ...s,
+            name: s.id === 'stop-3' ? 'Bếp Cuốn Hội An (Thực Đơn Chay & Mặn)' : s.id === 'stop-2' ? 'Hội Quán Quảng Đông & Chùa Cầu' : s.id === 'stop-1' ? 'Bánh Mì Phượng (Bỏ riêng ớt)' : s.name,
+            selectedCandidateId: s.id === 'stop-3' ? 'cand-lunch-2' : s.id === 'stop-2' ? 'cand-her-1' : s.id === 'stop-1' ? 'cand-banhmi-1' : undefined,
+            isSlotConfirmed: true,
+            status: 'SELECTED_AFTER_VOTE',
+            votesUp: 3,
+            voters: ['An', 'Minh', 'Huyền'],
+          };
+        })
+      );
+      setActiveStopId('stop-4');
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          sender: 'friend',
+          name: 'Huyền',
+          time: '09:21',
+          text: 'Chiều 14:45 hay chạy thẳng ra biển An Bàng hóng gió đi mọi người? T thấy ra biển chụp ảnh chill hơn.',
+        },
+        {
+          id: Date.now() + 1,
+          sender: 'user',
+          name: 'An',
+          time: '09:22',
+          text: 'Biển An Bàng cách Phố Cổ tới 3.8km lận, tối mình còn quay về thả hoa đăng sông Hoài nữa. T thấy chiều N1 ngồi Faifo Coffee ngay Trần Phú (cách 500m) rồi dời An Bàng sang chiều Ngày 2 đỡ mất công di chuyển.',
+        },
+        {
+          id: Date.now() + 2,
+          sender: 'friend',
+          name: 'Huyền',
+          time: '09:22',
+          text: 'À ờ ha, nghe hợp lý đấy! Vậy chiều nay ngồi Faifo nha.',
+        },
+      ]);
+    } else if (stepNum === 6) {
+      const confirmAll = (arr: Stop[]): Stop[] =>
+        arr.map((s) => ({
+          ...s,
+          name:
+            s.id === 'stop-3'
+              ? 'Bếp Cuốn Hội An (Thực Đơn Chay & Mặn)'
+              : s.id === 'stop-2'
+              ? 'Hội Quán Quảng Đông & Chùa Cầu'
+              : s.id === 'stop-1'
+              ? 'Bánh Mì Phượng (Bỏ riêng ớt)'
+              : s.id === 'stop-4'
+              ? 'Faifo Coffee Sân Thượng Ngắm Mái Ngói'
+              : s.id === 'stop-5'
+              ? 'Thuyền Hoa Đăng Sông Hoài & Phố Đèn Lồng'
+              : s.name,
+          isSlotConfirmed: true,
+          status: 'SELECTED_AFTER_VOTE',
+          votesUp: 3,
+          voters: ['An', 'Minh', 'Huyền'],
+        }));
+      setDay1Stops(confirmAll(ALL_DAY_1_STOPS));
+      setDay2Stops(confirmAll(ALL_DAY_2_STOPS));
+      setDay3Stops(confirmAll(ALL_DAY_3_STOPS));
+      setActiveDayTab('day1');
+      setActiveStopId('stop-5');
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          sender: 'friend',
+          name: 'Minh',
+          time: '09:28',
+          text: 'Tối đi thuyền hoa đăng sông Hoài nhẹ nhàng, Ngày 2 đi Rừng Dừa - Trà Quế - biển An Bàng, sáng Ngày 3 ghé Làng Gốm Thanh Hà rồi trưa ra sân bay là vừa sức lắm. T đồng ý hết các chặng còn lại nha.',
+        },
+        {
+          id: Date.now() + 1,
+          sender: 'concierge',
+          name: 'TripMate Assistant',
+          time: '09:28',
+          isSystemEvent: true,
+          text: 'Đã xác nhận đủ 12 chặng Ngày 1, Ngày 2 (Rừng Dừa, Trà Quế, An Bàng) và Ngày 3 (Làng Gốm Thanh Hà)!',
+        },
+      ]);
+    } else if (stepNum === 7) {
+      const aftStop = day1Stops.find((s) => s.id === 'stop-4') || ALL_DAY_1_STOPS[4];
+      setActiveStopId('stop-4');
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          sender: 'friend',
+          name: 'Huyền',
+          time: '09:34',
+          text: 'À mà ngồi sân thượng Faifo lỡ mai chiều trời nắng gắt quá hoặc mưa bất chợt thì chạy đâu hả mọi người?',
+        },
+        {
+          id: Date.now() + 1,
+          sender: 'user',
+          name: 'An',
+          time: '09:35',
+          text: `@TripMate Giữ giúp tụi tớ sẵn rổ quán có mái che quanh 300–350m cho khung 14:45 nhé (${aftStop.backupPool?.length || 3} điểm), chưa cần đổi lịch chính đâu.`,
+        },
+        {
+          id: Date.now() + 2,
+          sender: 'concierge',
+          name: '@TripMate',
+          time: '09:35',
+          text: 'Đã lưu sẵn rổ 3 phương án dự phòng trong nhà cách dưới 400m cho khung 14:45–16:45 (Nhà Cổ Tấn Ký, Xưởng Gốm Trà Lụa, Bảo tàng Trần Phú) nếu thời tiết thay đổi.',
+        },
+      ]);
+    } else if (stepNum === 8) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          sender: 'user',
+          name: 'An (Trưởng phòng)',
+          time: '11:58',
+          text: 'Mọi người xem kỹ lại hết 3 ngày nhé, không còn ai đổi ý nữa thì tớ bấm đóng băng bản v2 trước giờ khởi hành luôn nha!',
+        },
+      ]);
+      setActiveRole('host');
+      handleFinalLock();
+    } else if (stepNum === 9) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          sender: 'friend',
+          name: 'Huyền',
+          time: '15:23',
+          text: 'Ủa mọi người ơi, Hội An đang kéo mây đen xì với báo mưa dông lúc 15:30 đúng giờ ngồi Faifo sân thượng ngoài trời rồi!',
+        },
+        {
+          id: Date.now() + 1,
+          sender: 'friend',
+          name: 'Minh',
+          time: '15:24',
+          text: '@TripMate Trời sắp mưa dông 15:30 đúng khung Faifo ngoài trời rồi, đổi giúp tụi tớ sang điểm có mái che gần nhất mà vẫn giữ nguyên lịch sử v2 nhé!',
+        },
+      ]);
+      setIsConciergeTyping(true);
+      setTimeout(() => {
+        setIsConciergeTyping(false);
+        triggerRainAdaptation();
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: Date.now() + 2,
+            sender: 'concierge',
+            name: '@TripMate',
+            time: '15:25',
+            text: 'Đã nhân bản Plan v2 → Plan v3 (ONGOING). Chặng "Faifo Coffee Sân Thượng" được đánh dấu Bỏ qua (vẫn lưu lịch sử v2) và chèn "Nhà Cổ Tấn Ký & Thưởng Trà Trong Nhà" cách 300m.',
+          },
+        ]);
+      }, 650);
+    }
+
+    setScriptStepIndex((prev) => prev + 1);
+  };
+
+  const handleSendChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inputMsg.trim()) return;
+    handleSendPrompt(inputMsg);
+    setInputMsg('');
+  };
+
+  const handleSendPrompt = (text: string) => {
+    const lower = text.toLowerCase();
+    const mentionsAgent = lower.includes('@tripmate') || lower.includes('@agent');
+
+    if (mentionsAgent && lower.includes('mưa') && lower.includes('15:30')) {
+      setMessages((prev) => [
+        ...prev,
+        { id: Date.now(), sender: 'user', name: currentUser, time: '15:24', text },
+        {
+          id: Date.now() + 1,
+          sender: 'concierge',
+          name: '@TripMate',
+          time: '15:25',
+          text: 'Phát hiện chặng Faifo Coffee Sân Thượng (14:45–16:45) là không gian mở. Hệ thống gợi ý đổi sang Nhà Cổ Tấn Ký & Trà Đạo (Indoor, cách 300m) theo luồng nhân bản v2 → v3.',
+          actionType: 'rain-swap',
+        },
+      ]);
+      return;
+    }
+
+    setMessages((prev) => [
+      ...prev,
+      { id: Date.now(), sender: 'user', name: currentUser, time: 'Vừa xong', text },
+    ]);
+
+    if (mentionsAgent) {
+      const readyCount = Object.values(readyMembers).filter(Boolean).length;
+      const totalReady = Object.keys(readyMembers).length;
+      const allReady = readyCount === totalReady;
+      const forceReadyFromChat =
+        lower.includes('chốt luôn') || lower.includes('ready luôn') || lower.includes('bắt đầu luôn');
+
+      // Read recent chat messages + middle panel state together
+      const recentUserText = messages
+        .filter((m) => m.sender === 'user')
+        .slice(-6)
+        .map((m) => m.text)
+        .join(' ')
+        .toLowerCase();
+
+      const knownPlaces = [
+        { key: 'hội an', label: 'Phố Cổ Hội An' },
+        { key: 'đà lạt', label: 'Đà Lạt' },
+        { key: 'nha trang', label: 'Nha Trang' },
+        { key: 'phú quốc', label: 'Phú Quốc' },
+        { key: 'đà nẵng', label: 'Đà Nẵng' },
+        { key: 'vịnh hạ long', label: 'Vịnh Hạ Long' },
+        { key: 'tràng an', label: 'Tràng An Ninh Bình' },
+        { key: 'kyoto', label: 'Kyoto' },
+        { key: 'singapore', label: 'Singapore' },
+      ];
+      const detectedChatPlace = !lower.includes('chưa biết đi đâu')
+        ? knownPlaces.find((p) => lower.includes(p.key) || recentUserText.includes(p.key))?.label || ''
+        : '';
+      const effectiveDest = prepState.dest.trim() || detectedChatPlace;
+      const effectiveDays =
+        prepState.days.trim() ||
+        (recentUserText.includes('2n1đ') || recentUserText.includes('2 ngày')
+          ? '2 ngày 1 đêm'
+          : recentUserText.includes('3n2đ') || recentUserText.includes('3 ngày')
+          ? '3 ngày 2 đêm'
+          : '');
+      const effectiveBudget =
+        prepState.budget.trim() ||
+        (recentUserText.match(/(\d+(?:[.,]\d+)?\s*(?:tr|triệu))/i)?.[1]
+          ? `~${recentUserText.match(/(\d+(?:[.,]\d+)?\s*(?:tr|triệu))/i)?.[1]} / người`
+          : '');
+
+      if (detectedChatPlace && !prepState.dest.trim()) {
+        setPrepState((p) => ({
+          ...p,
+          dest: detectedChatPlace,
+          days: p.days || effectiveDays,
+          budget: p.budget || effectiveBudget,
+        }));
+      }
+
+      const isGeneralIntentAsk =
+        lower.includes('bắt đầu') ||
+        lower.includes('tiếp theo') ||
+        lower.includes('làm gì') ||
+        lower.includes('bước nào') ||
+        lower.includes('trạm nào') ||
+        lower.includes('đến đâu') ||
+        lower.includes('xem giúp') ||
+        lower.includes('tìm lịch') ||
+        lower.includes('lên lịch') ||
+        lower.includes('gợi ý') ||
+        forceReadyFromChat;
+
+      // Stage 1: Preparation ('empty')
+      if (planStage === 'empty' && (isGeneralIntentAsk || lower.includes('đi đâu'))) {
+        if (!allReady && !forceReadyFromChat && !lower.includes('đi đâu')) {
+          setIsConciergeTyping(true);
+          setTimeout(() => {
+            setIsConciergeTyping(false);
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: Date.now() + 1,
+                sender: 'concierge',
+                name: '@TripMate',
+                time: 'Vừa xong',
+                text: `Đang ở Bước Chuẩn bị (${readyCount}/${totalReady} Ready${effectiveDest ? ` · Điểm đến: ${effectiveDest}` : ' · Chưa chốt điểm đến'}). Hãy bấm "Chốt ý kiến ban đầu (Ready)" ở bảng giữa hoặc nhắn "@TripMate chốt luôn và bắt đầu tìm" để mình chạy bước tạo hướng đi / gợi ý nơi đến nhé!`,
+              },
+            ]);
+          }, 400);
+          return;
+        }
+
+        if (forceReadyFromChat) {
+          setReadyMembers({ An: true, Minh: true, 'Huyền': true });
+        }
+
+        setIsConciergeTyping(true);
+        setTimeout(() => {
+          setIsConciergeTyping(false);
+          if (!effectiveDest) {
+            const top3 = CURATED_DESTINATIONS.slice(0, 3);
+            const scheduleCalc = computeSuggestedSchedule(effectiveDays, prepState.availableWindow);
+            setSuggestedDestinations(top3);
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: Date.now() + 1,
+                sender: 'concierge',
+                name: '@TripMate',
+                time: 'Vừa xong',
+                text: `Đang ở Bước Chuẩn bị: mình đọc cả bảng giữa và đoạn chat thấy nhóm chưa chốt điểm đến. ${scheduleCalc} Mình đã đưa 3 điểm gợi ý (${top3.map((d) => d.name).join(', ')}) lên bảng ở giữa để cả nhóm chọn!`,
+              },
+            ]);
+          } else {
+            handleCreateMacroProposals({
+              destination: effectiveDest,
+              duration: effectiveDays || '3 ngày 2 đêm',
+              availableWindow: prepState.availableWindow.trim(),
+              budget: effectiveBudget || '~4.5 triệu / người',
+              theme: prepState.theme.trim() || 'Linh hoạt',
+            });
+          }
+        }, 450);
+        return;
+      }
+
+      // Stage 2: Macro Plan ('proposals')
+      if (planStage === 'proposals' && (isGeneralIntentAsk || lower.includes('chốt'))) {
+        const leading = proposals.reduce(
+          (best, cur) => ((cur.votes?.length || 0) > (best.votes?.length || 0) ? cur : best),
+          proposals[0]
+        );
+        if (leading && (lower.includes('chốt') || lower.includes('xác nhận')) && activeRole === 'host') {
+          handleConfirmProposal(leading);
+          return;
+        }
+        setIsConciergeTyping(true);
+        setTimeout(() => {
+          setIsConciergeTyping(false);
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: Date.now() + 1,
+              sender: 'concierge',
+              name: '@TripMate',
+              time: 'Vừa xong',
+              text: `Đang ở Bước Chọn hướng đi lớn (Macro Plan). Hướng đang dẫn đầu là "${leading?.title}" (${leading?.votes?.length || 0}/3 phiếu). Nhấn "Chọn hướng đi này" trên bảng giữa hoặc nhắn "@TripMate chốt hướng này" để mở lịch chi tiết từng trạm.`,
+            },
+          ]);
+        }, 400);
+        return;
+      }
+
+      // Stage 3: Detailed Stops ('detailed') — modify active stop or report exact stop/day context
+      if (
+        planStage === 'detailed' &&
+        (lower.includes('đổi quán') ||
+          lower.includes('thêm quán') ||
+          lower.includes('thay điểm') ||
+          lower.includes('thoáng hơn') ||
+          lower.includes('gần sông'))
+      ) {
+        const cleanReq = text.replace(/@tripmate|@agent/gi, '').trim();
+        handleAddCustomCandidate(activeStopId, { name: cleanReq, desc: '', cost: '' });
+        return;
+      }
+
+      if (planStage === 'detailed' && isGeneralIntentAsk) {
+        const activeList =
+          activeDayTab === 'day2' ? day2Stops : activeDayTab === 'day3' ? day3Stops : day1Stops;
+        const currentStop = activeList.find((s) => s.id === activeStopId) || activeList[0];
+        const confirmedCount = activeList.filter((s) => s.isSlotConfirmed).length;
+        const dayLabel =
+          activeDayTab === 'day1'
+            ? 'Ngày 1'
+            : activeDayTab === 'day2'
+            ? 'Ngày 2'
+            : activeDayTab === 'day3'
+            ? 'Ngày 3'
+            : 'Tổng Quan';
+        setIsConciergeTyping(true);
+        setTimeout(() => {
+          setIsConciergeTyping(false);
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: Date.now() + 1,
+              sender: 'concierge',
+              name: '@TripMate',
+              time: 'Vừa xong',
+              text: `Đang ở Bước Chọn từng trạm (${dayLabel} · ${confirmedCount}/${activeList.length} trạm đã chốt). Trạm đang xem: ${currentStop?.time || ''} · "${currentStop?.name || ''}". Bạn có thể bấm Thích/Không thích hoặc góp ý ở bảng giữa, hoặc nhắn "@TripMate đổi quán..." ngay tại đây.`,
+            },
+          ]);
+        }, 400);
+        return;
+      }
+
+      if (planStage === 'finalized' && isGeneralIntentAsk) {
+        setIsConciergeTyping(true);
+        setTimeout(() => {
+          setIsConciergeTyping(false);
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: Date.now() + 1,
+              sender: 'concierge',
+              name: '@TripMate',
+              time: 'Vừa xong',
+              text: `Đang ở Bước Đã khóa lịch trình (${planVersionLabel}). Cả nhóm có thể tải PDF hoặc tệp .ics ở tab Tổng Quan, hoặc nhắn "@TripMate mưa lúc 15:30 đổi quán" khi thời tiết thay đổi.`,
+            },
+          ]);
+        }, 400);
+        return;
+      }
+
+      setIsConciergeTyping(true);
+      setTimeout(() => {
+        setIsConciergeTyping(false);
+        const reply =
+          lower.includes('vé') || lower.includes('bay') || lower.includes('chuyến bay')
+            ? `Các chuyến bay khứ hồi phù hợp (${flightInfo.fromCity} → ${flightInfo.toAirport}, ${flightInfo.departDate} – ${flightInfo.returnDate}): VN163 (06:30–07:50, 1.850.000đ), VJ507 (08:15–09:35, 1.490.000đ), QH103 (10:00–11:20, 1.680.000đ).`
+            : lower.includes('ngày') || lower.includes('lịch rảnh') || lower.includes('sắp xếp')
+            ? 'Dựa theo thời gian rảnh của cả nhóm, khung ngày giờ tối ưu nhất là Thứ Sáu 12/12 (bay sáng 07:30) – Chủ Nhật 14/12 (về 18:00), vừa đủ 3 ngày 2 đêm và tránh kẹt giờ cao điểm.'
+            : lower.includes('lưu ý') || lower.includes('chay') || lower.includes('ớt') || lower.includes('cay') || lower.includes('dị ứng')
+            ? 'Đã ghi nhận lưu ý ăn uống & sức khỏe của nhóm vào hồ sơ chuyến đi! Khi gợi ý quán ăn, @TripMate sẽ ưu tiên địa điểm phục vụ được cho mọi thành viên (ví dụ tách riêng gia vị cay hoặc có thực đơn riêng).'
+            : lower.includes('2.5km') || lower.includes('bán kính') || lower.includes('đi bộ') || lower.includes('xa') || lower.includes('khoảng cách')
+            ? 'Toàn bộ các điểm ăn sáng, tham quan, ăn trưa và thưởng trà trong trung tâm Phố Cổ đều nằm trong bán kính ≤ 0.8km (di chuyển 5–10 phút, tối ưu quãng đường).'
+            : lower.includes('ngân sách') || lower.includes('giá') || lower.includes('budget') || lower.includes('tiền')
+            ? 'Chi phí ăn uống & vé tham quan dự kiến ~3.200.000đ/người (tách riêng khỏi vé máy bay và phòng nghỉ).'
+            : lower.includes('giờ') || lower.includes('dự phòng') || lower.includes('nắng')
+            ? 'Mỗi chặng ngoài trời buổi chiều đều gắn sẵn rổ 3 điểm thay thế có mái che (Nhà Cổ Tấn Ký, Xưởng Gốm Trà Lụa, Bảo tàng Trần Phú) cách chỉ 300–350m.'
+            : 'Đã ghi nhận yêu cầu của nhóm! Bạn có thể hỏi @TripMate về tìm vé máy bay, tính ngày giờ phù hợp, ghi chú ăn uống hoặc khoảng cách giữa các điểm.';
+
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: Date.now() + 1,
+            sender: 'concierge',
+            name: '@TripMate',
+            time: 'Vừa xong',
+            text: reply,
+          },
+        ]);
+      }, 500);
+    }
+  };
+
+  const nextStepObj = DEMO_SCENARIO_STEPS.find((s) => s.stepIndex === scriptStepIndex) || null;
+
   return (
-    <div className="relative min-h-screen flex flex-col font-sans bg-canvas">
-      {/* Navbar */}
+    <>
       <Navbar
         currentTab={currentTab}
         setCurrentTab={setCurrentTab}
         isLoggedIn={isLoggedIn}
+        userEmail={userEmail}
         onOpenAuth={() => setIsAuthModalOpen(true)}
-        onLogout={() => { setIsLoggedIn(false); setCurrentTab('landing'); triggerToast('Đã đăng xuất.'); }}
-        onStartPlanning={() => {
-          if (!isLoggedIn) setIsAuthModalOpen(true);
-          else setCurrentTab('room');
+        onLogout={() => setIsLoggedIn(false)}
+        onEnterDemo={() => {
+          setCurrentTab('room');
+          window.scrollTo(0, 0);
         }}
+        onQuickSelectDestination={(dest) =>
+          handleLaunchRoom({
+            destination: dest.name,
+            duration: dest.suggestedDuration || '3 ngày 2 đêm',
+            scope: dest.suggestedScope || 'VACATION',
+            vibe: dest.tag,
+          })
+        }
+        activeRole={activeRole}
+        onToggleRole={() => setActiveRole((r) => (r === 'host' ? 'member' : 'host'))}
+        activeScope={activeScope}
+        planVersionLabel={planVersionLabel}
+        onOpenHistory={() => setIsHistoryModalOpen(true)}
+        onOpenInvite={() => setIsInviteModalOpen(true)}
       />
 
-      {/* Toast Notification */}
-      {toastMsg && (
-        <div className="fixed bottom-6 right-6 z-50 bg-navy text-pureWhite px-4 py-3 rounded-xl shadow-xl border border-ochre/30 flex items-center gap-3 transition-all animate-bounce">
-          <span className="w-2 h-2 rounded-full bg-ochre"></span>
-          <span className="text-xs font-medium">{toastMsg}</span>
+      {currentTab === 'landing' && (
+        <>
+          <LandingPage
+            onLaunchRoom={handleLaunchRoom}
+            onRunFilterGuardDemo={handleTestMissingFilter}
+          />
+          <Footer
+            variant="landing"
+            onEnterDemo={() => {
+              setCurrentTab('room');
+              window.scrollTo(0, 0);
+            }}
+          />
+        </>
+      )}
+
+      {currentTab === 'room' && (
+        <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] lg:h-[calc(100dvh-60px)] lg:overflow-hidden flex flex-col">
+          {/* Mobile Pane Switcher (< 1024px) */}
+          <div className="lg:hidden px-3 pt-2.5 pb-2 flex items-center gap-1.5 bg-pureWhite border-b border-ash shrink-0">
+            {[
+              { id: 'chat', label: 'Thảo luận (@TripMate)' },
+              { id: 'timeline', label: 'Lịch trình & Vote' },
+              { id: 'map', label: 'Bản đồ cụm' },
+            ].map((pane) => (
+              <button
+                key={pane.id}
+                type="button"
+                onClick={() => setMobileRoomPane(pane.id as 'chat' | 'timeline' | 'map')}
+                className={`flex-1 py-2 px-2 rounded-lg text-xs font-semibold transition-colors ${
+                  mobileRoomPane === pane.id
+                    ? 'bg-navy text-pureWhite'
+                    : 'bg-surface border border-ash text-graphite'
+                }`}
+              >
+                {pane.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="w-full p-3 lg:p-4 flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3.5 lg:overflow-hidden">
+            <ChatPanel
+              messages={messages}
+              inputMsg={inputMsg}
+              setInputMsg={setInputMsg}
+              isConciergeTyping={isConciergeTyping}
+              onSendChat={handleSendChat}
+              onSendPrompt={handleSendPrompt}
+              onApplyOption={handleConfirmProposal}
+              currentStepIndex={scriptStepIndex}
+              nextStep={nextStepObj}
+              onExecuteNextStep={() => executeScenarioStep(scriptStepIndex)}
+              onResetDemo={() => resetToDemoRoom()}
+              isAutoPlaying={isAutoPlaying}
+              onToggleAutoPlay={() => setIsAutoPlaying((prev) => !prev)}
+              activeRole={activeRole}
+              onTestMissingFilter={handleTestMissingFilter}
+              onTriggerRainAdaptation={triggerRainAdaptation}
+              className={`${mobileRoomPane === 'chat' ? 'flex h-[calc(100dvh-124px)] min-h-[420px]' : 'hidden'} lg:flex lg:h-full min-h-0`}
+            />
+
+            <TimelinePanel
+              planStage={planStage}
+              proposals={proposals}
+              selectedProposalKey={selectedProposalKey}
+              onSelectProposal={setSelectedProposalKey}
+              onVoteProposal={handleVoteProposal}
+              onConfirmProposal={handleConfirmProposal}
+              onCreateMacroProposals={handleCreateMacroProposals}
+              onAddCustomCandidate={handleAddCustomCandidate}
+              onReactCandidate={handleReactCandidate}
+              prepState={prepState}
+              onUpdatePrepState={setPrepState}
+              readyMembers={readyMembers}
+              onToggleReadyMember={handleToggleReadyMember}
+              flightInfo={flightInfo}
+              onUpdateFlightInfo={(next) => {
+                setFlightInfo(next);
+                setMessages((prev) => [
+                  ...prev,
+                  {
+                    id: Date.now(),
+                    sender: 'concierge',
+                    name: '@TripMate',
+                    time: 'Vừa xong',
+                    text: `Đã cập nhật vé máy bay ${next.fromCity} → ${next.toAirport} (${next.departFlight} · ngày ${next.departDate} – ${next.returnDate}) vào bảng lịch trình nhóm.`,
+                  },
+                ]);
+              }}
+              suggestedDestinations={suggestedDestinations}
+              onSuggestDestinations={handleSuggestDestinations}
+              onSelectSuggestedDestination={handleSelectSuggestedDestination}
+              stops={currentStops}
+              activeStopId={activeStopId}
+              setActiveStopId={setActiveStopId}
+              onVote={handleVote}
+              onVoteCandidate={voteCandidateInList}
+              onConfirmStop={confirmStopInList}
+              onOpenFoodModal={setSelectedFoodStop}
+              onOpenBackupModal={setBackupModalStop}
+              onOpenHistory={() => setIsHistoryModalOpen(true)}
+              onFinalLock={handleFinalLock}
+              onExportIcs={handleExportIcs}
+              onExportPdf={handleExportPdf}
+              activeDayTab={activeDayTab}
+              setActiveDayTab={setActiveDayTab}
+              day1Count={day1Stops.length}
+              day2Count={day2Stops.length}
+              day3Count={day3Stops.length}
+              totalDay1={ALL_DAY_1_STOPS.length}
+              totalDay2={ALL_DAY_2_STOPS.length}
+              totalDay3={ALL_DAY_3_STOPS.length}
+              activeRole={activeRole}
+              currentUser={currentUser}
+              activeScope={activeScope}
+              planVersionLabel={planVersionLabel}
+              isFinalLocked={isFinalLocked}
+              tripTitle={tripTitle}
+              className={`${mobileRoomPane === 'timeline' ? 'flex min-h-[540px]' : 'hidden'} lg:flex lg:h-full min-h-0`}
+            />
+
+            <MapPanel
+              stops={currentStops}
+              activeStopId={activeStopId}
+              setActiveStopId={setActiveStopId}
+              weatherAlert={weatherAlert}
+              tripTitle={tripTitle}
+              className={`${mobileRoomPane === 'map' ? 'flex h-[calc(100dvh-124px)] min-h-[400px]' : 'hidden'} lg:flex lg:h-full min-h-0`}
+            />
+          </div>
         </div>
       )}
 
-      {/* Main Content */}
-      <main className="flex-1 relative z-10">
-        {currentTab === 'landing' && (
-          <div className="relative overflow-hidden pb-10">
-            {/* HERO WITH WORLD MAP BACKGROUND */}
-            <div className="relative min-h-[580px] lg:min-h-[640px] flex items-center justify-center border-b border-ash overflow-hidden">
-              <div 
-                className="absolute inset-0 z-0 bg-cover bg-center bg-no-repeat"
-                style={{ 
-                  backgroundImage: `url(${worldMapBg})`,
-                  filter: 'contrast(1.02) brightness(1.01)'
-                }}
-              >
-                <div className="absolute inset-0 bg-gradient-to-b from-canvas/35 via-canvas/55 to-canvas/90"></div>
-              </div>
+      {currentTab === 'checklist' && (
+        <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
+          <ChecklistView tripTitle={tripTitle} onGoToRoom={() => setCurrentTab('room')} />
+          <Footer variant="compact" onEnterDemo={() => setCurrentTab('room')} />
+        </div>
+      )}
 
-              <div className="relative z-10 max-w-4xl mx-auto px-4 py-16 text-center">
-                <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-pureWhite/90 backdrop-blur-sm border border-ochre/30 text-ochre text-xs font-semibold uppercase tracking-wider mb-5 shadow-sm">
-                  <span>Bespoke Editorial Travel Journal</span>
-                </div>
-                <h1 className="text-4xl sm:text-6xl text-ink font-extrabold tracking-tight leading-[1.15]">
-                  Hành Trình Gắn Kết. <br />
-                  <span className="italic font-normal text-terracotta">Xé Dán Cảm Xúc</span> Cùng Nhau.
-                </h1>
-                <p className="mt-5 text-base sm:text-lg text-graphite leading-relaxed max-w-2xl mx-auto font-sans font-medium">
-                  Tạm biệt bảng tính khô khan. Trải nghiệm không gian lên lịch trình đồng thuận nghệ thuật: tự do bình chọn, đổi điểm dừng khi trời mưa, và chu du khắp cảnh quan thế giới & Việt Nam.
-                </p>
+      {currentTab === 'admin' && (
+        <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
+          <AdminView
+            planStage={planStage}
+            planVersionLabel={planVersionLabel}
+            isRainAdapted={planVersionLabel.includes('v3')}
+            tripTitle={tripTitle}
+          />
+          <Footer variant="compact" onEnterDemo={() => setCurrentTab('room')} />
+        </div>
+      )}
 
-                {/* Custom Synchronized Planning Bar */}
-                <div className="mt-6">
-                  <PlanningBar onStartPlanning={() => {
-                    if (!isLoggedIn) setIsAuthModalOpen(true);
-                    else setCurrentTab('room');
-                  }} />
-                </div>
-              </div>
-            </div>
-
-            {/* VIETNAM SCRAPBOOK */}
-            <div id="scrapbook" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12">
-              <TornPaperCollage
-                destinations={VIETNAM_COLLAGE_DESTINATIONS}
-                onSelectDestination={(_dest: Destination) => {
-                  if (!isLoggedIn) setIsAuthModalOpen(true);
-                  else setCurrentTab('room');
-                }}
-              />
-
-              {/* PRODUCT FEATURE SHOWCASE */}
-              <FeatureShowcase />
-            </div>
-
-            {/* PRODUCT FOOTER */}
-            <Footer />
-          </div>
-        )}
-
-        {currentTab === 'room' && (
-          <div className="max-w-[1600px] mx-auto px-2 sm:px-4 py-4 h-[calc(100vh-65px)] flex flex-col">
-            {/* Room Workspace Subheader */}
-            <div className="bg-pureWhite p-3 rounded-xl border border-ash shadow-sm mb-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <span className={`w-3 h-3 rounded-full ${isFinalLocked ? 'bg-moss' : stops.length === 0 ? 'bg-muted' : 'bg-ochre'}`}></span>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-base font-bold text-ink">Chuyến Đi Đà Nẵng — Hội An 3 Ngày 2 Đêm</h2>
-                    {isFinalLocked ? (
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-moss text-pureWhite uppercase tracking-wider">
-                        🔒 ĐÃ CHỐT CHÍNH THỨC (FINALIZED)
-                      </span>
-                    ) : planStage === 'empty' ? (
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-surface text-graphite border border-ash/80">
-                        💬 Giai Đoạn 0: Bàn Bạc Ý Kiến Nhóm
-                      </span>
-                    ) : planStage === 'proposals' ? (
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-ochre/15 text-ochre border border-ochre/30">
-                        ⚡ Giai Đoạn 1: Lựa Chọn Phương Án Tổng Thể (A / B / C)
-                      </span>
-                    ) : stops.some(s => s.isSwapped) ? (
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-terracotta text-pureWhite">
-                        🌧️ Giai Đoạn 2: Đã Tự Động Đổi Điểm Mưa (Ongoing)
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-moss/15 text-moss border border-moss/30">
-                        📋 Giai Đoạn 2: Lịch Trình Chi Tiết Từng Trạm
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-muted">
-                    {planStage === 'empty'
-                      ? 'Chưa khởi tạo lịch trình • Hãy gửi tin nhắn @agent để nhận 3 Phương Án Tổng Thể'
-                      : planStage === 'proposals'
-                      ? 'Cả nhóm đang xem xét 3 đề xuất định hướng trước khi bung lịch chi tiết'
-                      : 'Lộ trình: Sân bay Đà Nẵng (DAD) → Anio Hotel → Phố Cổ Hội An (8 trạm dừng chi tiết)'}
-                  </p>
-                </div>
-              </div>
-
-              {/* Host Action Button */}
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handleFinalLock}
-                  disabled={isFinalLocked || stops.length === 0}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
-                    isFinalLocked
-                      ? 'bg-ash text-muted cursor-not-allowed'
-                      : stops.length === 0
-                      ? 'bg-ash/50 text-muted cursor-not-allowed border border-ash'
-                      : 'bg-moss text-pureWhite hover:bg-moss/90 shadow'
-                  }`}
-                  title="Host xác nhận chốt toàn bộ lịch trình và khóa bình chọn"
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>{isFinalLocked ? 'Đã Khóa Lịch Trình' : 'Xác Nhận & Khóa Lịch Trình'}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* 3-Pane Split Grid */}
-            <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 min-h-0">
-              <ChatPanel
-                messages={messages}
-                inputMsg={inputMsg}
-                setInputMsg={setInputMsg}
-                isConciergeTyping={isConciergeTyping}
-                onSendChat={handleSendChat}
-                onSendPrompt={handleSendPrompt}
-                onApplyOption={(opt) => {
-                  handleConfirmProposal(opt);
-                }}
-                currentStepIndex={scriptStepIndex}
-                nextStep={DEMO_SCENARIO_STEPS.find(s => s.stepIndex === scriptStepIndex) || null}
-                onExecuteNextStep={() => executeScenarioStep(scriptStepIndex)}
-                onResetDemo={handleResetDemo}
-                isAutoPlaying={isAutoPlaying}
-                onToggleAutoPlay={handleToggleAutoPlay}
-              />
-
-              <TimelinePanel
-                planStage={planStage}
-                proposals={proposals}
-                selectedProposalKey={selectedProposalKey}
-                onSelectProposal={(key) => setSelectedProposalKey(key)}
-                onVoteProposal={handleVoteProposal}
-                onConfirmProposal={handleConfirmProposal}
-                stops={stops}
-                activeStopId={activeStopId}
-                setActiveStopId={setActiveStopId}
-                onVote={handleVote}
-                onVoteCandidate={handleVoteCandidate}
-                onConfirmStop={handleConfirmStop}
-                onOpenFoodModal={(stop) => setSelectedFoodStop(stop)}
-                activeDayTab={activeDayTab}
-                setActiveDayTab={(tab) => {
-                  setActiveDayTab(tab);
-                  if (tab === 'day1' && day1Stops.length > 0) setActiveStopId(day1Stops[0].id);
-                  if (tab === 'day2' && day2Stops.length > 0) setActiveStopId(day2Stops[0].id);
-                  if (tab === 'day3' && day3Stops.length > 0) setActiveStopId(day3Stops[0].id);
-                }}
-                day1Count={day1Stops.length}
-                day2Count={day2Stops.length}
-                day3Count={day3Stops.length}
-              />
-
-              <MapPanel
-                stops={stops}
-                activeStopId={activeStopId}
-                setActiveStopId={setActiveStopId}
-              />
-            </div>
-          </div>
-        )}
-
-        {currentTab === 'checklist' && (
-          <ChecklistView onGoToRoom={() => setCurrentTab('room')} />
-        )}
-
-        {currentTab === 'admin' && (
-          <AdminView />
-        )}
-      </main>
-
-      {/* Auth Modal */}
       {isAuthModalOpen && (
         <AuthModal
           onClose={() => setIsAuthModalOpen(false)}
           onSuccess={() => {
             setIsLoggedIn(true);
+            setUserEmail('an.nguyen@gmail.com');
             setIsAuthModalOpen(false);
-            setCurrentTab('room');
-            triggerToast('Đăng nhập thành công! Chào mừng bạn đến phòng làm việc nhóm.');
           }}
         />
       )}
 
-      {/* Food Specialties Modal */}
       {selectedFoodStop && (
-        <FoodModal
-          stop={selectedFoodStop}
-          onClose={() => setSelectedFoodStop(null)}
+        <FoodModal stop={selectedFoodStop} onClose={() => setSelectedFoodStop(null)} />
+      )}
+
+      {isHistoryModalOpen && (
+        <PlanHistoryModal
+          versions={versionHistory}
+          onClose={() => setIsHistoryModalOpen(false)}
         />
       )}
-    </div>
+
+      {isInviteModalOpen && (
+        <InviteModal
+          roomTitle={tripTitle}
+          onClose={() => setIsInviteModalOpen(false)}
+        />
+      )}
+
+      {backupModalStop && (
+        <AlternativeOptionsModal
+          stopName={backupModalStop.name}
+          options={
+            backupModalStop.backupPool ||
+            (backupModalStop.backupOption ? [backupModalStop.backupOption] : [])
+          }
+          isLocked={isFinalLocked}
+          onSelectReplacement={(opt) => handleSelectBackupReplacement(backupModalStop.id, opt)}
+          onFetchMore={(note) => handleFetchMoreOptions(backupModalStop.id, note)}
+          onClose={() => setBackupModalStop(null)}
+        />
+      )}
+    </>
   );
 }
+export default App;

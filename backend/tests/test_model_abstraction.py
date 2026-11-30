@@ -29,9 +29,10 @@ def _fake_completion(
     tool_calls: list | None = None,
     prompt_tokens: int = 120,
     completion_tokens: int = 45,
+    finish_reason: str | None = "stop",
 ):
     message = SimpleNamespace(content=content, tool_calls=tool_calls)
-    choice = SimpleNamespace(message=message)
+    choice = SimpleNamespace(message=message, finish_reason=finish_reason)
     usage = SimpleNamespace(
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
@@ -304,3 +305,52 @@ async def test_generate_structured_preserves_defs_and_strips_fences():
     system_prompt = captured_kwargs["messages"][1]["content"]
     assert "$defs" in system_prompt
     assert "_DishItem" in system_prompt
+
+
+@pytest.mark.asyncio
+async def test_finish_reason_length_captured_on_empty_completion():
+    fake_client = SimpleNamespace(
+        chat=SimpleNamespace(
+            completions=SimpleNamespace(
+                create=AsyncMock(
+                    return_value=_fake_completion(
+                        content=None,
+                        tool_calls=None,
+                        finish_reason="length",
+                    )
+                )
+            )
+        )
+    )
+    abstraction = LLMModelAbstraction(
+        providers=[_make_providers()[0]],
+        client_factory=lambda _cfg: fake_client,
+    )
+
+    resp = await abstraction.generate(LlmRequest(contents=[Message(role="user", content="Hi")]))
+    assert resp.content == []
+    assert resp.finish_reason == "length"
+    assert resp.usage_metadata["finish_reason"] == "length"
+
+
+@pytest.mark.asyncio
+async def test_aclose_and_context_manager_close_cached_clients():
+    close_mock = AsyncMock()
+    fake_client = SimpleNamespace(
+        chat=SimpleNamespace(
+            completions=SimpleNamespace(
+                create=AsyncMock(return_value=_fake_completion(content="ok"))
+            )
+        ),
+        close=close_mock,
+    )
+
+    async with LLMModelAbstraction(
+        providers=[_make_providers()[0]],
+        client_factory=lambda _cfg: fake_client,
+    ) as llm:
+        await llm.generate(LlmRequest(contents=[Message(role="user", content="Hi")]))
+        assert "deepseek" in llm._clients
+
+    close_mock.assert_awaited_once()
+    assert llm._clients == {}

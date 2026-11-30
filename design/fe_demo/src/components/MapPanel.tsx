@@ -2,37 +2,45 @@ import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Stop } from '../types';
-import { Navigation, ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, CloudRain, Sun } from 'lucide-react';
 
 interface MapPanelProps {
   stops: Stop[];
   activeStopId: string;
   setActiveStopId: (id: string) => void;
+  weatherAlert?: string | null;
+  tripTitle?: string;
+  className?: string;
 }
 
-export const MapPanel: React.FC<MapPanelProps> = ({ stops, activeStopId, setActiveStopId }) => {
+export const MapPanel: React.FC<MapPanelProps> = ({
+  stops,
+  activeStopId,
+  setActiveStopId,
+  weatherAlert,
+  tripTitle = 'Phố Cổ Hội An · 3 ngày 2 đêm',
+  className = '',
+}) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const markersRef = useRef<{ [key: string]: L.Marker }>({});
   const polylineRef = useRef<L.Polyline | null>(null);
 
-  const activeStop = stops.find(s => s.id === activeStopId) || stops[0];
+  const activeStop = stops.find((s) => s.id === activeStopId) || stops[0];
 
-  // Initialize Leaflet Map
   useEffect(() => {
     if (!mapContainerRef.current) return;
 
     if (!mapInstanceRef.current) {
       const map = L.map(mapContainerRef.current, {
-        center: [15.8801, 108.3380], // Hoi An Ancient Town
+        center: [15.8801, 108.3380],
         zoom: 13,
-        zoomControl: false
+        zoomControl: false,
       });
 
-      // OpenStreetMap standard tiles - 100% Free, No API Key, No Watermark
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-        maxZoom: 19
+        maxZoom: 19,
       }).addTo(map);
 
       mapInstanceRef.current = map;
@@ -40,23 +48,36 @@ export const MapPanel: React.FC<MapPanelProps> = ({ stops, activeStopId, setActi
 
     const map = mapInstanceRef.current;
 
-    // Clear old markers & polyline
-    Object.values(markersRef.current).forEach(m => m.remove());
+    const ro = new ResizeObserver(() => {
+      map.invalidateSize();
+    });
+    ro.observe(mapContainerRef.current);
+
+    Object.values(markersRef.current).forEach((m) => m.remove());
     markersRef.current = {};
     if (polylineRef.current) {
       polylineRef.current.remove();
     }
 
-    // Add markers for all stops with valid lat/lng
     const latlngs: L.LatLngExpression[] = [];
 
     stops.forEach((stop, index) => {
       if (stop.lat && stop.lng) {
-        latlngs.push([stop.lat, stop.lng]);
+        const isSkipped = stop.status === 'SKIPPED_ON_TRIP';
+        const isAdapted = stop.status === 'ADAPTED_ON_TRIP';
+        if (!isSkipped) {
+          latlngs.push([stop.lat, stop.lng]);
+        }
 
         const isActive = stop.id === activeStopId;
-        const pinBg = isActive ? '#bf5431' : '#0e2238';
-        const pinScale = isActive ? 'scale(1.2)' : 'scale(1)';
+        const pinBg = isSkipped
+          ? '#6b7a88'
+          : isAdapted
+          ? '#264e41'
+          : isActive
+          ? '#bf5431'
+          : '#12305c';
+        const pinScale = isActive ? 'scale(1.18)' : 'scale(1)';
 
         const customIcon = L.divIcon({
           className: 'custom-leaflet-pin',
@@ -68,13 +89,15 @@ export const MapPanel: React.FC<MapPanelProps> = ({ stops, activeStopId, setActi
               color: #ffffff;
               border-radius: 50%;
               border: 2px solid #ffffff;
-              box-shadow: 0 4px 10px rgba(14,34,56,0.35);
+              box-shadow: 0 4px 10px rgba(18,48,92,0.32);
               display: flex;
               align-items: center;
               justify-content: center;
-              font-family: 'JetBrains Mono', monospace;
+              font-family: 'Geist Mono', monospace;
               font-size: 11px;
               font-weight: 700;
+              opacity: ${isSkipped ? 0.55 : 1};
+              text-decoration: ${isSkipped ? 'line-through' : 'none'};
               transform: ${pinScale};
               transition: all 0.25s ease;
               cursor: pointer;
@@ -83,7 +106,7 @@ export const MapPanel: React.FC<MapPanelProps> = ({ stops, activeStopId, setActi
             </div>
           `,
           iconSize: [28, 28],
-          iconAnchor: [14, 14]
+          iconAnchor: [14, 14],
         });
 
         const marker = L.marker([stop.lat, stop.lng], { icon: customIcon })
@@ -92,11 +115,18 @@ export const MapPanel: React.FC<MapPanelProps> = ({ stops, activeStopId, setActi
             setActiveStopId(stop.id);
           });
 
+        const badgeNote = isSkipped
+          ? '<div style="font-size:10px;font-weight:700;color:#bf5431;">Bỏ qua do mưa 15:30</div>'
+          : isAdapted
+          ? '<div style="font-size:10px;font-weight:700;color:#264e41;">Điểm thích ứng trong nhà (v3)</div>'
+          : '';
+
         marker.bindPopup(`
-          <div style="font-family: 'Plus Jakarta Sans', sans-serif; padding: 4px; max-width: 200px;">
-            <div style="font-size: 10px; font-weight: 700; color: #d99726; text-transform: uppercase;">Trạm ${index + 1} • ${stop.time.split('—')[0]}</div>
+          <div style="font-family: 'Geist', sans-serif; padding: 4px; max-width: 210px;">
+            ${badgeNote}
+            <div style="font-size: 10px; font-weight: 700; color: #d99726; text-transform: uppercase;">Trạm ${index + 1} · ${stop.time}</div>
             <div style="font-size: 12px; font-weight: 700; color: #182230; margin-top: 2px;">${stop.name}</div>
-            <div style="font-size: 10px; color: #6b7a88; margin-top: 2px;">${stop.address}</div>
+            <div style="font-size: 10px; color: #52606d; margin-top: 2px;">${stop.address}</div>
           </div>
         `);
 
@@ -104,68 +134,72 @@ export const MapPanel: React.FC<MapPanelProps> = ({ stops, activeStopId, setActi
       }
     });
 
-    // Draw route polyline connecting airport to hotel to stops
     if (latlngs.length > 1) {
       polylineRef.current = L.polyline(latlngs, {
         color: '#d99726',
         weight: 3.5,
         opacity: 0.85,
-        dashArray: '6, 8'
+        dashArray: '6, 8',
       }).addTo(map);
     }
 
     return () => {
-      // Keep map instance across renders
+      ro.disconnect();
     };
-  }, [stops]);
+  }, [stops, activeStopId]);
 
-  // Pan to active stop
   useEffect(() => {
     if (mapInstanceRef.current && activeStop?.lat && activeStop?.lng) {
-      mapInstanceRef.current.flyTo([activeStop.lat, activeStop.lng], 15, {
-        duration: 1.0
+      mapInstanceRef.current.flyTo([activeStop.lat, activeStop.lng], 14, {
+        duration: 0.75,
       });
       const marker = markersRef.current[activeStop.id];
       if (marker) {
         marker.openPopup();
       }
     }
-  }, [activeStopId]);
+  }, [activeStopId, stops]);
 
-  // Zoom controls
   const handleZoomIn = () => mapInstanceRef.current?.zoomIn();
   const handleZoomOut = () => mapInstanceRef.current?.zoomOut();
   const handleResetView = () => {
     if (mapInstanceRef.current && stops.length > 0) {
-      const validStops = stops.filter(s => s.lat && s.lng);
+      const validStops = stops.filter((s) => s.lat && s.lng);
       if (validStops.length > 0) {
-        const bounds = L.latLngBounds(validStops.map(s => [s.lat, s.lng]));
+        const bounds = L.latLngBounds(validStops.map((s) => [s.lat, s.lng]));
         mapInstanceRef.current.fitBounds(bounds, { padding: [40, 40] });
       }
     }
   };
 
   return (
-    <div className="lg:col-span-3 bg-pureWhite rounded-xl border border-ash shadow-sm flex flex-col overflow-hidden relative">
-      {/* Header */}
-      <div className="p-3 border-b border-ash bg-surface/50 flex items-center justify-between">
+    <div className={`lg:col-span-3 min-h-0 bg-pureWhite rounded-2xl border border-ash flex flex-col overflow-hidden relative ${className}`}>
+      <div className="px-4 py-3 border-b border-ash bg-pureWhite flex items-center justify-between gap-2 shrink-0">
         <div>
-          <h3 className="text-xs font-bold text-ink">Bản Đồ Lộ Trình Thực Tế</h3>
-          <p className="text-[10px] text-muted font-mono">Đà Nẵng (DAD) ⇄ Phố Cổ Hội An</p>
+          <h3 className="text-sm font-semibold text-ink">Bản Đồ Lịch Trình</h3>
+          <p className="text-[11px] text-muted font-mono truncate max-w-[220px]" title={tripTitle}>
+            {tripTitle}
+          </p>
         </div>
-        <div className="px-2 py-1 rounded bg-pureWhite border border-ash text-[10px] font-semibold text-graphite flex items-center gap-1 shadow-sm">
-          <span>🌤️ 28°C</span>
-          <span className="text-muted">• Nắng dịu</span>
-        </div>
+        {weatherAlert ? (
+          <div className="px-2.5 py-1 rounded-full bg-terracotta/10 border border-terracotta/30 text-[11px] font-semibold text-terracotta flex items-center gap-1 shrink-0">
+            <CloudRain className="w-3 h-3" />
+            <span>{weatherAlert}</span>
+          </div>
+        ) : (
+          <div className="px-2.5 py-1 rounded-full bg-surface border border-ash text-[11px] font-semibold text-graphite flex items-center gap-1 shrink-0">
+            <Sun className="w-3 h-3 text-ochre" />
+            <span>28°C · Nắng dịu</span>
+          </div>
+        )}
       </div>
 
-      {/* Real Leaflet Map Container */}
-      <div className="flex-1 relative w-full h-full min-h-[350px]">
+      <div className="flex-1 min-h-0 relative w-full h-full">
         <div ref={mapContainerRef} className="absolute inset-0 w-full h-full z-0" />
 
-        {/* Map Control Buttons */}
         <div className="absolute top-3 right-3 z-10 flex flex-col gap-1.5 shadow-md">
           <button
+            type="button"
             onClick={handleZoomIn}
             className="p-1.5 bg-pureWhite hover:bg-surface text-ink rounded-lg border border-ash transition-colors"
             title="Phóng to"
@@ -173,6 +207,7 @@ export const MapPanel: React.FC<MapPanelProps> = ({ stops, activeStopId, setActi
             <ZoomIn className="w-4 h-4" />
           </button>
           <button
+            type="button"
             onClick={handleZoomOut}
             className="p-1.5 bg-pureWhite hover:bg-surface text-ink rounded-lg border border-ash transition-colors"
             title="Thu nhỏ"
@@ -180,33 +215,36 @@ export const MapPanel: React.FC<MapPanelProps> = ({ stops, activeStopId, setActi
             <ZoomOut className="w-4 h-4" />
           </button>
           <button
+            type="button"
             onClick={handleResetView}
             className="p-1.5 bg-pureWhite hover:bg-surface text-ink rounded-lg border border-ash transition-colors"
-            title="Xem toàn bộ tuyến đường (Sân bay & Hội An)"
+            title="Xem toàn bộ tuyến đường"
           >
             <Maximize2 className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Floating Active Stop Mini Card at Bottom */}
         {activeStop ? (
           <div className="absolute bottom-3 left-3 right-3 z-10 p-3 bg-pureWhite/95 backdrop-blur-md rounded-xl border border-ash shadow-xl">
             <div className="flex items-start justify-between">
-              <div>
+              <div className="min-w-0">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-ochre font-mono block">
-                  Đang Xem Trạm Số {stops.findIndex(s => s.id === activeStop.id) + 1}
+                  Đang xem Trạm #{stops.findIndex((s) => s.id === activeStop.id) + 1}
+                  {activeStop.status === 'SKIPPED_ON_TRIP' ? ' · Đã bỏ qua (v3)' : activeStop.status === 'ADAPTED_ON_TRIP' ? ' · Thích ứng mới (v3)' : ''}
                 </span>
-                <h5 className="font-bold text-xs text-ink mt-0.5 line-clamp-1">{activeStop.name}</h5>
+                <h5 className={`font-bold text-xs mt-0.5 line-clamp-1 ${activeStop.status === 'SKIPPED_ON_TRIP' ? 'line-through text-terracotta' : 'text-ink'}`}>
+                  {activeStop.name}
+                </h5>
                 <p className="text-[10px] text-muted line-clamp-1 mt-0.5">{activeStop.address}</p>
               </div>
               <span className="text-xs font-mono font-bold text-navy shrink-0 ml-2">
-                {activeStop.time.split('—')[0]}
+                {activeStop.time.split(/\s*[—-]\s*/)[0]}
               </span>
             </div>
           </div>
         ) : (
           <div className="absolute bottom-3 left-3 right-3 z-10 p-2.5 bg-pureWhite/90 backdrop-blur-md rounded-xl border border-ash shadow-md text-center text-[10px] text-graphite font-mono">
-            Vùng quan sát: Đà Nẵng — Hội An • Bản đồ lộ trình chi tiết sẽ hiển thị sau khi nhóm chốt Phương Án Tổng Thể
+            Đà Nẵng — Hội An · Bản đồ chi tiết hiển thị sau khi nhóm chốt Phương Án Khung
           </div>
         )}
       </div>

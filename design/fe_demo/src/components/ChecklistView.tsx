@@ -1,77 +1,121 @@
 import React, { useState } from 'react';
-import { CheckSquare } from 'lucide-react';
+import { Check, Plus } from 'lucide-react';
 import { ChecklistItem } from '../types';
 import { INITIAL_CHECKLIST } from '../data/mockData';
 
 interface ChecklistViewProps {
   onGoToRoom: () => void;
+  tripTitle?: string;
 }
 
-export const ChecklistView: React.FC<ChecklistViewProps> = ({ onGoToRoom }) => {
+export const ChecklistView: React.FC<ChecklistViewProps> = ({
+  onGoToRoom,
+  tripTitle = 'Phố Cổ Hội An · 3 ngày 2 đêm',
+}) => {
   const [items, setItems] = useState<ChecklistItem[]>(INITIAL_CHECKLIST);
+  const [newTask, setNewTask] = useState('');
 
   const toggleItem = (id: number) => {
-    setItems(prev => prev.map(item => item.id === id ? { ...item, done: !item.done } : item));
+    setItems((prev) => prev.map((item) => (item.id === id ? { ...item, done: !item.done } : item)));
   };
 
-  const completedCount = items.filter(i => i.done).length;
+  const handleAddItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTask.trim()) return;
+    setItems((prev) => [
+      ...prev,
+      {
+        id: Date.now(),
+        text: newTask.trim(),
+        category: 'Việc mới',
+        assignedTo: 'Cả nhóm',
+        done: false,
+      },
+    ]);
+    setNewTask('');
+  };
+
+  const completedCount = items.filter((i) => i.done).length;
+  const pct = Math.round((completedCount / items.length) * 100);
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-8">
-      <div className="bg-pureWhite p-6 rounded-2xl border border-ash shadow-sm">
-        <div className="flex items-center justify-between pb-4 border-b border-ash">
+    <div className="max-w-4xl w-full mx-auto px-4 py-8">
+      <div className="bg-pureWhite p-6 sm:p-7 rounded-2xl border border-[#dfd7c9]">
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-ash">
           <div>
-            <span className="text-xs font-bold text-ochre uppercase tracking-wider font-mono">TASK-317</span>
-            <h2 className="font-serif text-2xl font-bold text-ink">Hành Lý Thông Minh — Hội An 3N2Đ</h2>
-            <p className="text-xs text-graphite mt-1">Danh sách chuẩn bị được tự động phân loại theo thời tiết và lịch trình.</p>
+            <p className="text-[13px] font-medium text-muted">Hành trang chuẩn bị cùng nhóm</p>
+            <h2 className="font-medium text-2xl text-ink tracking-tight mt-0.5">{tripTitle}</h2>
+            <p className="text-[13px] text-graphite mt-1">
+              Tổng hợp sẵn đồ mang theo, xe đón nhóm và các lưu ý món ăn kiêng cữ trước giờ đi.
+            </p>
           </div>
           <button
+            type="button"
             onClick={onGoToRoom}
-            className="px-4 py-2 rounded-xl bg-navy text-pureWhite font-bold text-xs hover:bg-navy/90 transition-all"
+            className="h-10 px-4 rounded-xl bg-navy hover:bg-navy/90 text-pureWhite font-medium text-[13px] transition-colors shrink-0"
           >
-            ← Quay lại Phòng Nhóm
+            Quay lại phòng nhóm
           </button>
         </div>
 
-        {/* Progress Bar */}
-        <div className="my-6 p-4 rounded-xl bg-surface/60 border border-ash/60">
-          <div className="flex items-center justify-between text-xs mb-2">
-            <span className="font-semibold text-ink">Tiến Độ Chuẩn Bị</span>
-            <span className="font-mono font-bold text-moss">{completedCount}/{items.length} Hoàn Thành ({Math.round(completedCount/items.length*100)}%)</span>
+        <div className="my-6 p-4 rounded-xl bg-canvas border border-ash">
+          <div className="flex items-center justify-between text-[13px] mb-2">
+            <span className="font-medium text-ink">Tiến Độ Chuẩn Bị</span>
+            <span className="font-mono text-moss font-medium">
+              {completedCount}/{items.length} hoàn thành ({pct}%)
+            </span>
           </div>
           <div className="w-full h-2 bg-ash rounded-full overflow-hidden">
-            <div 
-              className="h-full bg-moss rounded-full transition-all duration-500" 
-              style={{ width: `${(completedCount/items.length)*100}%` }}
+            <div
+              className="h-full bg-moss rounded-full transition-all duration-300"
+              style={{ width: `${pct}%` }}
             ></div>
           </div>
         </div>
 
-        {/* Items */}
+        <form onSubmit={handleAddItem} className="flex gap-2 mb-5">
+          <input
+            type="text"
+            value={newTask}
+            onChange={(e) => setNewTask(e.target.value)}
+            placeholder="Thêm vật dụng hoặc việc cần chuẩn bị cho nhóm..."
+            className="flex-1 h-10 px-3.5 text-[13px] rounded-xl border border-[#dfd7c9] bg-canvas text-ink placeholder:text-muted focus:outline-none focus:border-navy"
+          />
+          <button
+            type="submit"
+            className="h-10 px-4 rounded-xl bg-navy hover:bg-navy/90 text-pureWhite text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Thêm mục</span>
+          </button>
+        </form>
+
         <div className="space-y-2.5">
           {items.map((item) => (
             <div
               key={item.id}
               onClick={() => toggleItem(item.id)}
-              className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between ${
+              className={`p-3.5 rounded-xl border transition-colors cursor-pointer flex items-center justify-between gap-3 ${
                 item.done
-                  ? 'bg-surface/40 border-ash/60 line-through text-muted'
-                  : 'bg-pureWhite border-ash hover:border-ochre shadow-sm text-ink'
+                  ? 'bg-canvas/70 border-ash text-muted line-through'
+                  : 'bg-pureWhite border-[#dfd7c9] hover:border-navy/40 text-ink'
               }`}
             >
-              <div className="flex items-center gap-3">
-                <div className={`w-5 h-5 rounded border flex items-center justify-center transition-colors ${
-                  item.done ? 'bg-moss border-moss text-pureWhite' : 'border-ash'
-                }`}>
-                  {item.done && <CheckSquare className="w-3.5 h-3.5 text-white" />}
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className={`w-5 h-5 rounded-md border flex items-center justify-center transition-colors shrink-0 ${
+                    item.done ? 'bg-moss border-moss text-pureWhite' : 'border-[#cfc7b8] bg-canvas'
+                  }`}
+                >
+                  {item.done && <Check className="w-3.5 h-3.5" />}
                 </div>
-                <span className="text-xs font-medium">{item.text}</span>
+                <span className="text-[13px] font-medium truncate">{item.text}</span>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-surface border border-ash text-graphite">
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="px-2.5 py-0.5 rounded-full text-[12px] bg-canvas border border-ash text-graphite">
                   {item.category}
                 </span>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-navy/10 text-navy">
+                <span className="px-2.5 py-0.5 rounded-full text-[12px] font-medium bg-surface text-navy">
                   {item.assignedTo}
                 </span>
               </div>

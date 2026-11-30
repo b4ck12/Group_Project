@@ -28,14 +28,14 @@ Giao diện của **TripMate AI** phá vỡ hoàn toàn khuôn mẫu "SaaS Dashb
 ```
 
 ### 4 Nguyên tắc cốt lõi:
-1. **Bespoke Editorial Typography (Playfair Display + Be Vietnam Pro)**:
-   - Kết hợp giữa phông chữ có chân sang trọng **`Playfair Display`** (cho các tiêu đề, điểm đến, tên quán) và **`Be Vietnam Pro`** (phông chữ sans-serif hiện đại, hỗ trợ dấu tiếng Việt tự nhiên, tỷ lệ đọc hoàn hảo trên màn hình).
+1. **Unified Editorial Typography (`Geist` + `Geist Mono`)**:
+   - Đồng bộ phông chữ hiện đại **`Geist`** cho toàn bộ Landing Page và Workspace, kết hợp **`Geist Mono`** cho giờ, chi phí, cự ly di chuyển và mã trạng thái.
 2. **Vernacular Warm Paper Palette (Tông màu bản địa ấm áp)**:
-   - Sử dụng nền giấy ngà Linen (`#faf7f2`), sắc vàng tường cổ hoàng yến Hội An (`#d99726`), màu đất nung nung gốm Cẩm Hà (`#bf5431`), màu rêu phong phố cổ (`#264e41`) và xanh chàm sâu thẳm (`#0e2238`). Tuyệt đối tránh xa các dải màu xanh công nghệ neon chói gắt.
-3. **Visual Rhythm & Asymmetric Editorial Spreads (Nhịp điệu thị giác)**:
-   - Không còn danh sách thẻ địa điểm đơn điệu bằng chằn chặn. TripMate AI sử dụng thẻ **Hero Stop Card (16:9)** cho các điểm nhấn quan trọng xen kẽ với **Compact Stop Card** thon gọn, kèm **Friend Sticky Note** mang nét ấm áp của bạn bè cùng bàn tính chuyến đi.
-4. **Human Emotive Reactions & Minimalist Swap**:
-   - Thay thế các nút bỏ phiếu Vote UP/DOWN khô khan như Jira/Reddit bằng **Nút Thả Tim (❤️)** và chuỗi avatar bạn bè. Nút **`Swap`** tối giản hỗ trợ hoán đổi phương án dự phòng kế cận đã được tính cự ly thảnh thơi.
+   - Sử dụng nền giấy ngà Warm Linen (`#faf7f2`), Warm Sand (`#f4efe6`), Pure White (`#ffffff`), Deep Navy (`#12305c`), xanh rêu phong (`#264e41`), vàng tường cổ (`#d99726`) và đất nung (`#bf5431`).
+3. **Visual Rhythm & Sequential Stop Reveal (Nhịp điệu thị giác & Mở tuần tự)**:
+   - Không còn danh sách thẻ địa điểm dồn ứ cùng lúc. Dòng thời gian mở tuần tự từng điểm dừng theo tiến độ chốt (Ngày 1 từ `2/6`, Ngày 2 & 3 từ `1/3`), kèm thông tin cự ly & thời gian di chuyển giữa hai trạm.
+4. **Two-Way `@TripMate` Reactions & Feedback**:
+   - Thay thế các nút bỏ phiếu khô khan bằng tương tác **Thích / Không thích** trực tiếp trên từng phương án và ô **Góp ý / Đề xuất quán khác cho `@TripMate`** xem xét bổ sung vào danh sách, đồng bộ hai chiều với khung Chat.
 
 ---
 

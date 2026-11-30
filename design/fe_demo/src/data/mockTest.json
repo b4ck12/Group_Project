@@ -1,0 +1,825 @@
+{
+  "tripTitle": "Phố Cổ Hội An · 3 ngày 2 đêm",
+  "proposals": {
+    "A": {
+      "key": "A",
+      "title": "Di sản Phố Cổ & Ẩm thực địa phương",
+      "tag": "Vừa sức · Dễ đi bộ",
+      "image": "assets/img/photo-f196906146.webp",
+      "daysOverview": [
+        {
+          "day": 1,
+          "title": "Ngày 1 · Phố Cổ Hội An & Đêm Hoa Đăng",
+          "desc": "Đón Đà Nẵng → Bánh mì Phố Cổ → Hội quán Quảng Đông → Bếp Cuốn (Mặn & Chay) → Cà phê chiều → Thuyền hoa đăng"
+        },
+        {
+          "day": 2,
+          "title": "Ngày 2 · Rừng Dừa, Trà Quế & Biển An Bàng",
+          "desc": "Thuyền thúng Cẩm Thanh → Nấu ăn vườn rau Trà Quế → Hoàng hôn bãi biển An Bàng"
+        },
+        {
+          "day": 3,
+          "title": "Ngày 3 · Làng Gốm Thanh Hà & Trở Về",
+          "desc": "Chuốt gốm Thanh Hà → Mua đèn lồng & trà thảo mộc → Xe trả sân bay Đà Nẵng"
+        }
+      ],
+      "estCost": "3.200.000đ / người (ăn uống & vé)",
+      "totalTripEst": "~5.600.000đ / người gồm xe & khách sạn",
+      "vibe": "Đi bộ quanh phố cổ, nhiều quán ăn chung bàn có cả món mặn và món chay không cay.",
+      "votes": ["An", "Minh", "Huyền"]
+    },
+    "B": {
+      "key": "B",
+      "title": "Biển Đảo Cù Lao Chàm & Làng Nghề",
+      "tag": "Nhiều vận động ngoài trời",
+      "image": "assets/img-stops/photo-f105753425.webp",
+      "daysOverview": [
+        {
+          "day": 1,
+          "title": "Ngày 1 · Đảo Cù Lao Chàm",
+          "desc": "Cano cao tốc ra đảo → Lặn ngắm san hô Bãi Ông → Ăn trưa hải sản & đậu hũ"
+        },
+        {
+          "day": 2,
+          "title": "Ngày 2 · Biển An Bàng & Phố Đèn Lồng",
+          "desc": "Tắm biển sáng → Làng mộc Kim Bồng → Dạo phố cổ buổi tối"
+        },
+        {
+          "day": 3,
+          "title": "Ngày 3 · Chợ Hội An & Về Đà Nẵng",
+          "desc": "Chợ sáng ven sông → Cà phê sáng → Xe ra sân bay"
+        }
+      ],
+      "estCost": "3.850.000đ / người (ăn uống & cano)",
+      "totalTripEst": "~6.200.000đ / người gồm xe & phòng",
+      "vibe": "Hợp nhóm thích đi biển, di chuyển cano và các hoạt động ngoài trời.",
+      "votes": []
+    },
+    "C": {
+      "key": "C",
+      "title": "Nghỉ Dưỡng Villa & Workshop Thủ Công",
+      "tag": "Thong thả · Riêng tư",
+      "image": "assets/img-stops/photo-f196906153.webp",
+      "daysOverview": [
+        {
+          "day": 1,
+          "title": "Ngày 1 · Nhận Villa & Làm Đèn Lồng",
+          "desc": "Check-in sân vườn → Workshop làm đèn lồng lụa → Ăn tối thực đơn hữu cơ"
+        },
+        {
+          "day": 2,
+          "title": "Ngày 2 · Đạp Xe Làng Quê & Spa Thảo Dược",
+          "desc": "Đạp xe 3km đường làng → Tắm lá thảo dược → Dạo phố cổ vắng người"
+        },
+        {
+          "day": 3,
+          "title": "Ngày 3 · Điểm Tâm Vườn & Trở Về",
+          "desc": "Thư giãn hồ bơi → Ăn trưa nhẹ → Xe đón thẳng ra sân bay"
+        }
+      ],
+      "estCost": "4.800.000đ / người (workshop & spa)",
+      "totalTripEst": "~7.800.000đ / người gồm villa trọn gói",
+      "vibe": "Nhịp rất chậm, ưu tiên nghỉ ngơi tại villa riêng và trải nghiệm thủ công.",
+      "votes": []
+    }
+  },
+  "day1Stops": [
+    {
+      "id": "stop-0",
+      "name": "Ga Đà Nẵng / Điểm Đón Đoàn → Phố Cổ Hội An",
+      "time": "08:00 - 09:15",
+      "category": "transit",
+      "categoryTag": "Di chuyển",
+      "categoryColor": "bg-navy text-white",
+      "address": "Sân bay / Ga Đà Nẵng → Trung tâm Phố Cổ Hội An",
+      "cost": "250.000đ / ng",
+      "image": "assets/img-stops/photo-f196906146.webp",
+      "desc": "Tập trung cả nhóm tại điểm đón trung tâm, đi xe riêng về thẳng khách sạn gần Phố Cổ để gửi hành lý.",
+      "lat": 15.8801,
+      "lng": 108.3380,
+      "transitFromPrev": null,
+      "votesUp": 3,
+      "votesDown": 0,
+      "hearts": 3,
+      "voters": ["An", "Minh", "Huyền"],
+      "isSlotConfirmed": true,
+      "status": "SELECTED_AFTER_VOTE"
+    },
+    {
+      "id": "stop-1",
+      "name": "Bữa sáng: Lựa chọn Bánh Mì Phố Cổ",
+      "time": "09:30 - 10:30",
+      "category": "food",
+      "categoryTag": "Bữa sáng",
+      "categoryColor": "bg-terracotta text-white",
+      "address": "Trung tâm Phố Cổ Hội An",
+      "cost": "40.000đ",
+      "image": "assets/img-stops/photo-f123548556.webp",
+      "desc": "Chọn tiệm bánh mì nổi tiếng ngay trung tâm để ăn sáng nhanh trước khi đi bộ tham quan.",
+      "lat": 15.8789,
+      "lng": 108.3292,
+      "transitFromPrev": {
+        "distance": "28.5 km (Đà Nẵng → Hội An)",
+        "duration": "45 phút",
+        "mode": "Xe riêng 7 chỗ",
+        "haversineOk": false
+      },
+      "votesUp": 0,
+      "votesDown": 0,
+      "hearts": 0,
+      "voters": [],
+      "isSlotConfirmed": false,
+      "status": "VOTING_OPEN",
+      "candidates": [
+        {
+          "id": "cand-banhmi-1",
+          "name": "Bánh Mì Phượng (Bỏ riêng ớt)",
+          "categoryTag": "Bữa sáng",
+          "categoryColor": "bg-terracotta text-white",
+          "address": "2B Phan Chu Trinh, Cẩm Châu, Hội An",
+          "cost": "40.000đ",
+          "image": "assets/img-stops/photo-f123548556.webp",
+          "desc": "Vỏ bánh giòn rụm, có riêng ổ nấm đậu hũ chay và luôn sẵn sàng tách riêng tương ớt.",
+          "lat": 15.8789,
+          "lng": 108.3292,
+          "matchedDesire": { "member": "Minh", "desire": "Tách riêng ớt & có phần chay" },
+          "votes": ["An", "Minh"],
+          "hearts": 2
+        },
+        {
+          "id": "cand-banhmi-2",
+          "name": "Madam Khánh · The Bánh Mì Queen",
+          "categoryTag": "Bữa sáng",
+          "categoryColor": "bg-navy text-white",
+          "address": "115 Trần Cao Vân, Minh An, Hội An",
+          "cost": "35.000đ",
+          "image": "assets/img-stops/photo-f39396148.webp",
+          "desc": "Hương vị truyền thống lâu đời, nhân nhẹ bụng và gần trục đi bộ vào Chùa Cầu.",
+          "lat": 15.8805,
+          "lng": 108.3264,
+          "matchedDesire": { "member": "Huyền", "desire": "Quán cổ truyền thống" },
+          "votes": ["Huyền"],
+          "hearts": 1
+        }
+      ],
+      "dishes": [
+        { "name": "Bánh mì thập cẩm Hội An (Không cay)", "price": "40.000đ", "note": "Để riêng ớt cho nhóm" },
+        { "name": "Bánh mì nấm đậu hũ chay", "price": "30.000đ", "note": "Làm riêng cho bạn ăn chay trường" }
+      ]
+    },
+    {
+      "id": "stop-2",
+      "name": "Tham quan sáng: Cụm Di Sản & Hội Quán",
+      "time": "10:45 - 12:00",
+      "category": "sightseeing",
+      "categoryTag": "Tham quan",
+      "categoryColor": "bg-navy text-white",
+      "address": "Trần Phú, Minh An, Hội An",
+      "cost": "120.000đ (Vé phố cổ)",
+      "image": "assets/img-stops/photo-f196847144.webp",
+      "desc": "Tham quan kiến trúc gỗ cổ và chụp ảnh nhóm tại các hội quán nổi tiếng trên trục Trần Phú.",
+      "lat": 15.8770,
+      "lng": 108.3261,
+      "transitFromPrev": {
+        "distance": "0.6 km",
+        "duration": "7 phút",
+        "mode": "Đi bộ dưới tán cây Trần Phú",
+        "haversineOk": true
+      },
+      "votesUp": 0,
+      "votesDown": 0,
+      "hearts": 0,
+      "voters": [],
+      "isSlotConfirmed": false,
+      "status": "VOTING_OPEN",
+      "candidates": [
+        {
+          "id": "cand-her-1",
+          "name": "Hội Quán Quảng Đông & Chùa Cầu",
+          "categoryTag": "Tham quan",
+          "categoryColor": "bg-navy text-white",
+          "address": "176 Trần Phú, Minh An, Hội An",
+          "cost": "120.000đ",
+          "image": "assets/img-stops/photo-f196847144.webp",
+          "desc": "Sân vườn rợp bóng cây, kiến trúc chạm khắc rực rỡ rất hợp chụp ảnh nhóm.",
+          "lat": 15.8770,
+          "lng": 108.3261,
+          "matchedDesire": { "member": "An", "desire": "Chụp ảnh kiến trúc Phố Cổ" },
+          "votes": ["An", "Huyền"],
+          "hearts": 2
+        },
+        {
+          "id": "cand-her-2",
+          "name": "Hội Quán Phúc Kiến",
+          "categoryTag": "Tham quan",
+          "categoryColor": "bg-navy text-white",
+          "address": "46 Trần Phú, Cẩm Châu, Hội An",
+          "cost": "120.000đ",
+          "image": "assets/img-stops/photo-f196906153.webp",
+          "desc": "Hội quán lớn nhất Hội An với cổng tam quan nổi tiếng và khoảng sân rất thoáng.",
+          "lat": 15.8774,
+          "lng": 108.3292,
+          "votes": ["Minh"],
+          "hearts": 1
+        }
+      ]
+    },
+    {
+      "id": "stop-3",
+      "name": "Bữa trưa: Chọn quán ăn chung bàn Chay & Mặn",
+      "time": "12:15 - 14:15",
+      "category": "food",
+      "categoryTag": "Bữa trưa",
+      "categoryColor": "bg-terracotta text-white",
+      "address": "Khu vực Phan Chu Trinh / Lý Thái Tổ, Hội An",
+      "cost": "165.000đ",
+      "image": "assets/img-stops/photo-f28970285.webp",
+      "desc": "Ngồi nghỉ trưa máy lạnh mát mẻ, ưu tiên quán phục vụ cả món đặc sản mặn lẫn thực đơn chay riêng.",
+      "lat": 15.8794,
+      "lng": 108.3320,
+      "transitFromPrev": {
+        "distance": "0.8 km",
+        "duration": "10 phút",
+        "mode": "Đi bộ từ Hội Quán",
+        "haversineOk": true
+      },
+      "votesUp": 0,
+      "votesDown": 0,
+      "hearts": 0,
+      "voters": [],
+      "isSlotConfirmed": false,
+      "status": "VOTING_OPEN",
+      "candidates": [
+        {
+          "id": "cand-lunch-2",
+          "name": "Bếp Cuốn Hội An (Thực đơn Chay & Mặn)",
+          "categoryTag": "Bữa trưa",
+          "categoryColor": "bg-moss text-white",
+          "address": "31-33 Trần Cao Vân, Hội An",
+          "cost": "165.000đ / ng",
+          "image": "assets/img-stops/photo-f28970285.webp",
+          "desc": "Quán thoáng có máy lạnh, vừa có mẹt cuốn thịt nướng vừa có combo đậu hũ nấm chay ngồi cùng bàn.",
+          "lat": 15.8794,
+          "lng": 108.3320,
+          "matchedDesire": { "member": "Minh", "desire": "Combo chay không cay ngồi chung bàn" },
+          "votes": ["Minh", "An", "Huyền"],
+          "hearts": 3
+        },
+        {
+          "id": "cand-lunch-1",
+          "name": "Quán Cao Lầu Bà Bé (Chợ Hội An)",
+          "categoryTag": "Bữa trưa",
+          "categoryColor": "bg-terracotta text-white",
+          "address": "Khu ẩm thực Chợ Hội An",
+          "cost": "65.000đ / ng",
+          "image": "assets/img-stops/photo-f39396148.webp",
+          "desc": "Cao lầu đậm vị truyền thống ngay trong chợ nhưng không gian khá nóng vào buổi trưa.",
+          "lat": 15.8772,
+          "lng": 108.3303,
+          "votes": [],
+          "hearts": 0
+        }
+      ],
+      "dishes": [
+        { "name": "Combo Đậu Hũ Nấm Chay (Không cay)", "price": "125.000đ", "note": "Tách riêng hoàn toàn cho Minh" },
+        { "name": "Mẹt Cuốn Thịt Nướng & Cao Lầu Trộn", "price": "185.000đ", "note": "Phần dùng chung cho An & Huyền" }
+      ]
+    },
+    {
+      "id": "stop-4",
+      "name": "Chiều 14:45: Chọn quán cà phê hoặc đi biển",
+      "time": "14:45 - 16:45",
+      "category": "outdoor",
+      "categoryTag": "Buổi chiều",
+      "categoryColor": "bg-ochre text-white",
+      "address": "Trung tâm Phố Cổ Hội An",
+      "cost": "65.000đ",
+      "image": "assets/img-stops/photo-f87360280.webp",
+      "desc": "Thư giãn uống trà, tránh nắng đầu giờ chiều và chuẩn bị sẵn quán có mái che nếu trời đổi mưa.",
+      "lat": 15.8771,
+      "lng": 108.3292,
+      "transitFromPrev": {
+        "distance": "0.5 km",
+        "duration": "6 phút",
+        "mode": "Đi bộ nhẹ trong phố cổ",
+        "haversineOk": true
+      },
+      "votesUp": 0,
+      "votesDown": 0,
+      "hearts": 0,
+      "voters": [],
+      "isSlotConfirmed": false,
+      "status": "VOTING_OPEN",
+      "candidates": [
+        {
+          "id": "cand-aft-1",
+          "name": "Faifo Coffee Sân Thượng Ngắm Mái Ngói",
+          "categoryTag": "Ngoài trời",
+          "categoryColor": "bg-ochre text-white",
+          "address": "130 Trần Phú, Minh An, Hội An",
+          "cost": "65.000đ",
+          "image": "assets/img-stops/photo-f87360280.webp",
+          "desc": "Ban công nhìn toàn cảnh mái ngói rêu phong Phố Cổ, chỉ cách chỗ ăn trưa 500m.",
+          "lat": 15.8771,
+          "lng": 108.3292,
+          "matchedDesire": { "member": "An", "desire": "Góc chụp toàn cảnh mái ngói" },
+          "votes": ["An", "Huyền"],
+          "hearts": 2
+        },
+        {
+          "id": "cand-aft-2",
+          "name": "Bãi Biển An Bàng (Cách 3.8km)",
+          "categoryTag": "Đi xa hơn",
+          "categoryColor": "bg-terracotta text-white",
+          "address": "Bãi biển An Bàng, Cẩm An, Hội An",
+          "cost": "100.000đ",
+          "image": "assets/img-stops/photo-f105753425.webp",
+          "desc": "Biển mát nhưng cách phố cổ 3.8km, dễ cập rập khi quay về thả hoa đăng buổi tối.",
+          "lat": 15.9136,
+          "lng": 108.3422,
+          "votes": [],
+          "hearts": 0
+        },
+        {
+          "id": "cand-aft-3",
+          "name": "Nhà Cổ Tấn Ký (Trong nhà · Có mái che)",
+          "categoryTag": "Trong nhà",
+          "categoryColor": "bg-moss text-white",
+          "address": "101 Nguyễn Thái Học, Minh An, Hội An",
+          "cost": "95.000đ",
+          "image": "assets/img-stops/photo-f196906153.webp",
+          "desc": "Không gian nhà cổ 200 năm mát mẻ, kín mưa nắng, rất gần sông Hoài.",
+          "lat": 15.8768,
+          "lng": 108.3279,
+          "isIndoorBackup": true,
+          "votes": ["Minh"],
+          "hearts": 1
+        }
+      ],
+      "backupPool": [
+        {
+          "name": "Nhà Cổ Tấn Ký & Thưởng Trà Trong Nhà",
+          "address": "101 Nguyễn Thái Học, Minh An, Hội An",
+          "reason": "Nhà gỗ 200 năm kín gió tránh mưa tốt, cách chỉ 300m đi bộ.",
+          "lat": 15.8768,
+          "lng": 108.3279,
+          "image": "assets/img-stops/photo-f196906153.webp",
+          "cost": "95.000đ",
+          "isIndoorBackup": true
+        },
+        {
+          "name": "Xưởng Gốm & Trà Đạo Trà Lụa",
+          "address": "15 Nguyễn Thị Minh Khai, Hội An",
+          "reason": "Trải nghiệm nặn gốm và uống trà nóng trong nhà có mái che.",
+          "lat": 15.8774,
+          "lng": 108.3256,
+          "image": "assets/img-stops/photo-f154802554-960.webp",
+          "cost": "130.000đ",
+          "isIndoorBackup": true
+        },
+        {
+          "name": "Bảo Tàng Văn Hóa Dân Gian Hội An",
+          "address": "33 Nguyễn Thái Học, Hội An",
+          "reason": "Tham quan trong nhà rộng rãi ngay gần dãy phố đi bộ.",
+          "lat": 15.8766,
+          "lng": 108.3289,
+          "image": "assets/img-stops/photo-f196847144.webp",
+          "cost": "Bao gồm vé phố cổ",
+          "isIndoorBackup": true
+        }
+      ]
+    },
+    {
+      "id": "stop-5",
+      "name": "Tối: Thuyền Hoa Đăng Sông Hoài & Phố Đèn Lồng",
+      "time": "18:15 - 20:30",
+      "category": "sightseeing",
+      "categoryTag": "Buổi tối",
+      "categoryColor": "bg-navy text-white",
+      "address": "Bến thuyền Bạch Đằng, Sông Hoài, Hội An",
+      "cost": "150.000đ / nhóm",
+      "image": "assets/img-stops/photo-f67525416.webp",
+      "desc": "Đi thuyền gỗ nhẹ nhàng trên sông Hoài thả hoa đăng và dạo chợ đêm đèn lồng.",
+      "lat": 15.8762,
+      "lng": 108.3275,
+      "transitFromPrev": {
+        "distance": "0.3 km",
+        "duration": "4 phút",
+        "mode": "Đi bộ thẳng ra bờ sông Hoài",
+        "haversineOk": true
+      },
+      "votesUp": 0,
+      "votesDown": 0,
+      "hearts": 0,
+      "voters": [],
+      "isSlotConfirmed": false,
+      "status": "VOTING_OPEN",
+      "candidates": [
+        {
+          "id": "cand-night-1",
+          "name": "Thuyền Hoa Đăng Sông Hoài & Chợ Đêm Nguyễn Hoàng",
+          "categoryTag": "Buổi tối",
+          "categoryColor": "bg-navy text-white",
+          "address": "Bến Bạch Đằng, Sông Hoài, Hội An",
+          "cost": "150.000đ / thuyền",
+          "image": "assets/img-stops/photo-f67525416.webp",
+          "desc": "Ngồi thuyền 20 phút thả hoa đăng cầu may và dạo phố đèn lồng rực rỡ.",
+          "lat": 15.8762,
+          "lng": 108.3275,
+          "votes": ["An", "Minh", "Huyền"],
+          "hearts": 3
+        },
+        {
+          "id": "cand-night-2",
+          "name": "Xem Show Ký Ức Hội An (Ngoài trời)",
+          "categoryTag": "Nghệ thuật",
+          "categoryColor": "bg-ochre text-white",
+          "address": "Cồn Hến, Cẩm Nam, Hội An",
+          "cost": "600.000đ / ng",
+          "image": "assets/img/photo-f196906146.webp",
+          "desc": "Sân khấu thực cảnh hoành tráng nhưng chi phí cao hơn ngân sách ban đầu.",
+          "lat": 15.8749,
+          "lng": 108.3385,
+          "votes": [],
+          "hearts": 0
+        }
+      ]
+    }
+  ],
+  "day2Stops": [
+    {
+      "id": "stop-d2-1",
+      "name": "Sáng: Rừng Dừa Bảy Mẫu Cẩm Thanh",
+      "time": "08:30 - 11:00",
+      "category": "outdoor",
+      "categoryTag": "Trải nghiệm sông nước",
+      "categoryColor": "bg-moss text-white",
+      "address": "Xã Cẩm Thanh, Hội An",
+      "cost": "150.000đ / ng",
+      "image": "assets/img-stops/photo-f1776977.webp",
+      "desc": "Ngồi thuyền thúng len lỏi rặng dừa nước xanh mát vào buổi sáng sớm tránh nắng trưa.",
+      "lat": 15.8732,
+      "lng": 108.3688,
+      "transitFromPrev": null,
+      "votesUp": 3,
+      "votesDown": 0,
+      "hearts": 3,
+      "voters": ["An", "Minh", "Huyền"],
+      "status": "VOTING_OPEN",
+      "isSlotConfirmed": false,
+      "candidates": [
+        {
+          "id": "cand-d2-1a",
+          "name": "Đi thuyền thúng sớm ngắm rừng dừa yên tĩnh",
+          "categoryTag": "Sông nước",
+          "categoryColor": "bg-moss text-white",
+          "address": "Bến Cẩm Thanh, Hội An",
+          "cost": "150.000đ / ng",
+          "image": "assets/img-stops/photo-f1776977.webp",
+          "desc": "Chèo thuyền nhẹ nhàng, chụp ảnh giữa rặng dừa xanh mát ít khách.",
+          "lat": 15.8732,
+          "lng": 108.3688,
+          "matchedDesire": { "member": "Huyền", "desire": "Thoáng mát, nhịp vừa sức" },
+          "votes": ["An", "Minh", "Huyền"],
+          "hearts": 3
+        },
+        {
+          "id": "cand-d2-1b",
+          "name": "Đạp xe xuyên cánh đồng lúa Cẩm Châu",
+          "categoryTag": "Đạp xe",
+          "categoryColor": "bg-navy text-white",
+          "address": "Cẩm Châu, Hội An",
+          "cost": "60.000đ / xe",
+          "image": "assets/img-stops/photo-f154802554-960.webp",
+          "desc": "Đạp xe chậm qua đồng lúa và ghé quán nước ven ruộng chụp ảnh.",
+          "lat": 15.8842,
+          "lng": 108.3485,
+          "votes": [],
+          "hearts": 0
+        }
+      ]
+    },
+    {
+      "id": "stop-d2-2",
+      "name": "Trưa: Làng Rau Trà Quế & Bữa Trưa Hữu Cơ",
+      "time": "11:30 - 14:00",
+      "category": "food",
+      "categoryTag": "Ẩm thực vườn",
+      "categoryColor": "bg-terracotta text-white",
+      "address": "Làng rau Trà Quế, Cẩm Hà, Hội An",
+      "cost": "180.000đ / ng",
+      "image": "assets/img-stops/photo-f28970285.webp",
+      "desc": "Hái rau thơm tại vườn và dùng bữa trưa chia riêng nồi lẩu/Mì Quảng chay cho Minh.",
+      "lat": 15.9015,
+      "lng": 108.3372,
+      "transitFromPrev": {
+        "distance": "4.5 km",
+        "duration": "10 phút",
+        "mode": "Xe nhóm liên xã",
+        "haversineOk": false
+      },
+      "votesUp": 3,
+      "votesDown": 0,
+      "hearts": 2,
+      "voters": ["An", "Minh", "Huyền"],
+      "status": "VOTING_OPEN",
+      "isSlotConfirmed": false,
+      "candidates": [
+        {
+          "id": "cand-d2-2a",
+          "name": "Nhà hàng Vườn Trà Quế (Có bếp chay riêng)",
+          "categoryTag": "Ẩm thực vườn",
+          "categoryColor": "bg-moss text-white",
+          "address": "Trà Quế, Cẩm Hà, Hội An",
+          "cost": "180.000đ / ng",
+          "image": "assets/img-stops/photo-f28970285.webp",
+          "desc": "Không gian vườn rau mát, phục vụ Mì Quảng chay riêng và Tam Hữu mặn chung bàn.",
+          "lat": 15.9015,
+          "lng": 108.3372,
+          "matchedDesire": { "member": "Minh", "desire": "Mì Quảng đậu hũ chay không cay" },
+          "votes": ["An", "Minh", "Huyền"],
+          "hearts": 3
+        },
+        {
+          "id": "cand-d2-2b",
+          "name": "Quán Cơm Gà & Rau Vườn Cẩm Hà",
+          "categoryTag": "Đặc sản",
+          "categoryColor": "bg-terracotta text-white",
+          "address": "Hai Bà Trưng, Cẩm Hà, Hội An",
+          "cost": "110.000đ / ng",
+          "image": "assets/img-stops/photo-f39396148.webp",
+          "desc": "Món cơm gà nổi tiếng nhưng thực đơn chay khá ít lựa chọn.",
+          "lat": 15.8965,
+          "lng": 108.3350,
+          "votes": [],
+          "hearts": 0
+        }
+      ],
+      "dishes": [
+        { "name": "Mì Quảng Đậu Hũ Rau Hữu Cơ (Chay)", "price": "75.000đ", "note": "Nước dùng rau củ, không cay" },
+        { "name": "Mẹt Gỏi Xoài & Tam Hữu Trà Quế", "price": "115.000đ", "note": "Rau thơm hái tại vườn" }
+      ]
+    },
+    {
+      "id": "stop-d2-3",
+      "name": "Chiều: Hoàng Hôn Bãi Biển An Bàng",
+      "time": "16:00 - 18:30",
+      "category": "beach",
+      "categoryTag": "Thư giãn biển",
+      "categoryColor": "bg-navy text-white",
+      "address": "Bãi biển An Bàng, Cẩm An, Hội An",
+      "cost": "120.000đ / ng",
+      "image": "assets/img-stops/photo-f105753425.webp",
+      "desc": "Ngồi ghế lười bên bờ cát mịn đón gió biển mát và ngắm hoàng hôn dịu nhẹ.",
+      "lat": 15.9136,
+      "lng": 108.3422,
+      "transitFromPrev": {
+        "distance": "2.1 km",
+        "duration": "6 phút",
+        "mode": "Xe nhóm / Grab",
+        "haversineOk": true
+      },
+      "votesUp": 3,
+      "votesDown": 0,
+      "hearts": 3,
+      "voters": ["An", "Minh", "Huyền"],
+      "status": "VOTING_OPEN",
+      "isSlotConfirmed": false,
+      "candidates": [
+        {
+          "id": "cand-d2-3a",
+          "name": "Bãi Biển An Bàng · Khu Ghế Lười & Dừa Tươi",
+          "categoryTag": "Biển chiều",
+          "categoryColor": "bg-navy text-white",
+          "address": "An Bàng, Cẩm An, Hội An",
+          "cost": "120.000đ / ng",
+          "image": "assets/img-stops/photo-f105753425.webp",
+          "desc": "Khu bãi tắm sạch, sóng êm, có mái dù tránh nắng và nhiều quán nước sát biển.",
+          "lat": 15.9136,
+          "lng": 108.3422,
+          "matchedDesire": { "member": "Huyền", "desire": "Hóng gió biển & chụp ảnh chiều" },
+          "votes": ["An", "Minh", "Huyền"],
+          "hearts": 3
+        },
+        {
+          "id": "cand-d2-3b",
+          "name": "Biển Cửa Đại · Dạo Bờ Kè",
+          "categoryTag": "Bờ biển",
+          "categoryColor": "bg-navy text-white",
+          "address": "Cửa Đại, Hội An",
+          "cost": "80.000đ / ng",
+          "image": "assets/img/photo-f108162444.webp",
+          "desc": "Không gian yên tĩnh hơn An Bàng nhưng ít hàng quán sát bãi cát.",
+          "lat": 15.8911,
+          "lng": 108.3740,
+          "votes": [],
+          "hearts": 0
+        }
+      ]
+    }
+  ],
+  "day3Stops": [
+    {
+      "id": "stop-d3-1",
+      "name": "Sáng: Làng Gốm Thanh Hà & Cà Phê Phin",
+      "time": "08:30 - 10:30",
+      "category": "attraction",
+      "categoryTag": "Làng nghề",
+      "categoryColor": "bg-ochre text-white",
+      "address": "Phạm Phán, Thanh Hà, Hội An",
+      "cost": "85.000đ / ng",
+      "image": "assets/img-stops/photo-f154802554-960.webp",
+      "desc": "Ghé làng gốm 500 năm tuổi bên sông Thu Bồn buổi sáng vắng khách và thử chuốt gốm thủ công.",
+      "lat": 15.8752,
+      "lng": 108.3085,
+      "transitFromPrev": null,
+      "votesUp": 3,
+      "votesDown": 0,
+      "hearts": 2,
+      "voters": ["An", "Minh", "Huyền"],
+      "status": "VOTING_OPEN",
+      "isSlotConfirmed": false,
+      "candidates": [
+        {
+          "id": "cand-d3-1a",
+          "name": "Làng Gốm Thanh Hà · Thử Chuốt Gốm",
+          "categoryTag": "Làng nghề",
+          "categoryColor": "bg-ochre text-white",
+          "address": "Phạm Phán, Thanh Hà, Hội An",
+          "cost": "85.000đ / ng",
+          "image": "assets/img-stops/photo-f154802554-960.webp",
+          "desc": "Trải nghiệm làm gốm truyền thống cùng nghệ nhân và mang về kỷ niệm nhỏ gọn.",
+          "lat": 15.8752,
+          "lng": 108.3085,
+          "votes": ["An", "Minh", "Huyền"],
+          "hearts": 2
+        },
+        {
+          "id": "cand-d3-1b",
+          "name": "Ngồi Cà Phê Phố Cổ Đọc Sách Sáng",
+          "categoryTag": "Cà phê sáng",
+          "categoryColor": "bg-navy text-white",
+          "address": "Nguyễn Thái Học, Hội An",
+          "cost": "55.000đ / ng",
+          "image": "assets/img-stops/photo-f87360280.webp",
+          "desc": "Nghỉ ngơi thư giãn ở phố cổ nếu cả nhóm muốn ngủ nướng thêm buổi sáng cuối.",
+          "lat": 15.8768,
+          "lng": 108.3282,
+          "votes": [],
+          "hearts": 0
+        }
+      ]
+    },
+    {
+      "id": "stop-d3-2",
+      "name": "Trưa: Mua Quà Đèn Lồng Lụa & Trà Thảo Mộc",
+      "time": "11:00 - 12:30",
+      "category": "craft",
+      "categoryTag": "Mua quà & Ăn trưa",
+      "categoryColor": "bg-moss text-white",
+      "address": "Trần Phú & Phan Chu Trinh, Phố Cổ Hội An",
+      "cost": "250.000đ / ng",
+      "image": "assets/img-stops/photo-f67525416.webp",
+      "desc": "Chọn đèn lồng gấp gọn, trà thảo mộc làm quà rồi ăn trưa nhẹ trước giờ ra sân bay.",
+      "lat": 15.8778,
+      "lng": 108.3310,
+      "transitFromPrev": {
+        "distance": "3.2 km",
+        "duration": "10 phút",
+        "mode": "Xe điện / Grab về lại Phố Cổ",
+        "haversineOk": false
+      },
+      "votesUp": 3,
+      "votesDown": 0,
+      "hearts": 2,
+      "voters": ["An", "Minh", "Huyền"],
+      "status": "VOTING_OPEN",
+      "isSlotConfirmed": false,
+      "candidates": [
+        {
+          "id": "cand-d3-2a",
+          "name": "Phố Đèn Lồng & Tiệm Trà Mót Hội An",
+          "categoryTag": "Mua quà",
+          "categoryColor": "bg-moss text-white",
+          "address": "150 Trần Phú, Hội An",
+          "cost": "250.000đ / ng",
+          "image": "assets/img-stops/photo-f67525416.webp",
+          "desc": "Mua đèn lồng vải lụa xếp gọn vừa vali và uống trà thảo mộc mát họng.",
+          "lat": 15.8778,
+          "lng": 108.3310,
+          "votes": ["An", "Minh", "Huyền"],
+          "hearts": 2
+        }
+      ]
+    },
+    {
+      "id": "stop-d3-3",
+      "name": "Chiều: Xe Khởi Hành Về Sân Bay / Ga Đà Nẵng",
+      "time": "14:30 - 15:30",
+      "category": "transit",
+      "categoryTag": "Ra sân bay",
+      "categoryColor": "bg-navy text-white",
+      "address": "Sân bay Quốc tế Đà Nẵng",
+      "cost": "250.000đ / ng",
+      "image": "assets/img/photo-f108162444.webp",
+      "desc": "Khởi hành về lại Đà Nẵng, dự phòng dư 90 phút làm thủ tục chuyến bay chiều tối.",
+      "lat": 16.0544,
+      "lng": 108.2022,
+      "transitFromPrev": {
+        "distance": "28.5 km",
+        "duration": "45 phút",
+        "mode": "Xe riêng trả sân bay",
+        "haversineOk": false
+      },
+      "votesUp": 3,
+      "votesDown": 0,
+      "hearts": 1,
+      "voters": ["An", "Minh", "Huyền"],
+      "status": "SELECTED_AFTER_VOTE",
+      "isSlotConfirmed": true
+    }
+  ],
+  "demoScenarioSteps": [
+    {
+      "stepIndex": 1,
+      "badge": "1. Chia sẻ nhu cầu",
+      "label": "Nhóm nhắn nhu cầu & hỏi @TripMate",
+      "userPrompt": "Minh nhắc ăn chay không cay, An hỏi @TripMate gợi ý 3 hướng đi Hội An 3N2Đ.",
+      "title": "Bước 1 · Nhóm trò chuyện & @TripMate gợi ý hướng đi",
+      "actor": "Minh, An & @TripMate",
+      "desc": "Mọi người chia sẻ ngày đi, ngân sách ~4.5tr và món kiêng rồi gọi @TripMate lên 3 hướng đi khác nhau."
+    },
+    {
+      "stepIndex": 2,
+      "badge": "2. Chọn hướng đi",
+      "label": "Cả nhóm chọn hướng Phố Cổ & mở 3 ngày",
+      "userPrompt": "Huyền và Minh thấy hướng Phố Cổ hợp lý, An chốt hướng đi chính.",
+      "title": "Bước 2 · Chọn hướng đi chính & mở chi tiết 3 ngày",
+      "actor": "Huyền, Minh & An",
+      "desc": "Cả nhóm đồng thuận chọn hướng Di sản & Ẩm thực Phố Cổ để mở danh sách các điểm Ngày 1, Ngày 2, Ngày 3."
+    },
+    {
+      "stepIndex": 3,
+      "badge": "3. Bàn bữa sáng",
+      "label": "Chọn Bánh Mì Phượng & chốt sáng N1",
+      "userPrompt": "Huyền khen Bánh Mì Phượng, Minh đồng ý nếu tách ớt và có ổ chay.",
+      "title": "Bước 3 · Chọn phương án bữa sáng Ngày 1",
+      "actor": "Huyền, Minh & An",
+      "desc": "So sánh Bánh Mì Phượng và Madam Khánh, chọn phương án phù hợp rồi Trưởng nhóm chốt điểm này."
+    },
+    {
+      "stepIndex": 4,
+      "badge": "4. Hỏi @TripMate trưa",
+      "label": "Hội Quán & hỏi món chay Bếp Cuốn",
+      "userPrompt": "An rủ ghé Hội Quán rồi sang Bếp Cuốn; Huyền hỏi @TripMate khoảng cách & món chay.",
+      "title": "Bước 4 · Hỏi đáp @TripMate & chốt bữa trưa chung bàn",
+      "actor": "An, Huyền & @TripMate",
+      "desc": "@TripMate giải đáp khoảng cách đi bộ 800m và combo đậu hũ nấm chay ngồi chung bàn tại Bếp Cuốn."
+    },
+    {
+      "stepIndex": 5,
+      "badge": "5. Tranh luận chiều",
+      "label": "Ngồi Faifo Phố Cổ hay đi biển An Bàng",
+      "userPrompt": "Huyền muốn ra biển, An góp ý An Bàng cách 3.8km đi tối cập rập.",
+      "title": "Bước 5 · Cân đối khoảng cách buổi chiều Ngày 1",
+      "actor": "Huyền & An",
+      "desc": "Cả nhóm bàn khoảng cách, thống nhất ngồi Faifo chiều Ngày 1 và dời An Bàng sang chiều Ngày 2."
+    },
+    {
+      "stepIndex": 6,
+      "badge": "6. Chốt N2 & N3",
+      "label": "Thống nhất Hoa Đăng, Ngày 2 & Ngày 3",
+      "userPrompt": "Minh thấy Rừng Dừa - Trà Quế - An Bàng N2 và Thanh Hà N3 đều vừa sức.",
+      "title": "Bước 6 · Thống nhất Ngày 2 (Rừng Dừa, An Bàng) & Ngày 3 (Thanh Hà)",
+      "actor": "Minh & cả nhóm",
+      "desc": "Chốt trọn vẹn lịch trình 3 ngày với đầy đủ phương án ăn chay và thời gian di chuyển hợp lý."
+    },
+    {
+      "stepIndex": 7,
+      "badge": "7. Dự phòng mái che",
+      "label": "Nhờ @TripMate chuẩn bị điểm tránh nắng mưa",
+      "userPrompt": "Huyền lo chiều nắng hoặc mưa bất chợt, nhờ @TripMate giữ sẵn quán có mái che.",
+      "title": "Bước 7 · Giữ sẵn rổ điểm có mái che quanh khu đang đứng",
+      "actor": "Huyền, An & @TripMate",
+      "desc": "Lưu sẵn 3 điểm có mái che cách 300m cho khung chiều mà không làm thay đổi lịch chính."
+    },
+    {
+      "stepIndex": 8,
+      "badge": "8. Khóa lịch trình",
+      "label": "Trưởng nhóm khóa lịch & tải file lịch",
+      "userPrompt": "An xác nhận cả nhóm ổn hết để khóa bản chính thức trước giờ đi.",
+      "title": "Bước 8 · Khóa lịch trình chính thức & xuất PDF / .ics",
+      "actor": "Trưởng nhóm An",
+      "desc": "Khóa toàn bộ 3 ngày trước giờ khởi hành và mở nút tải lịch cá nhân (.ics) / in PDF."
+    },
+    {
+      "stepIndex": 9,
+      "badge": "9. Mưa 15:30",
+      "label": "Báo mưa 15:30 · đổi sang điểm mái che",
+      "userPrompt": "Huyền báo trời kéo mây đen lúc 15:30, Minh gọi @TripMate đổi sang quán có mái che.",
+      "title": "Bước 9 · Đổi sang Nhà Cổ Tấn Ký khi mưa dông 15:30",
+      "actor": "Huyền, Minh & @TripMate",
+      "desc": "@TripMate giữ lại lịch ban đầu để đối chiếu và chèn Nhà Cổ Tấn Ký (cách 300m, có mái che) cho cả nhóm."
+    }
+  ]
+}

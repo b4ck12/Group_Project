@@ -81,12 +81,12 @@
 ### 0.3 UI/UX Design System & Wireframes
 
 - [ ] **TASK-009** `[FE-B]` **Design Tokens & Design System Spec**
-  - **Mục tiêu**: Xây dựng bảng màu chuẩn (Primary Blue `#12305c`, Accent Teal `#186c8e`), typography, radius, shadow.
-  - **Target Files**: `docs/06-design/design-tokens.md`, `frontend/src/styles/theme.ts`, `frontend/tailwind.config.js`
-  - **Acceptance Criteria**: Chốt design tokens theo Proposal, cấu hình tương thích Tailwind CSS và shadcn/ui.
-- [ ] **TASK-010** `[FE-B]` **User Flows & Wireframes (Two-Stage Consensus & Living Itinerary)**
-  - **Mục tiêu**: Vẽ luồng giao diện cho 2 chốt chặn đồng thuận (Consensus 1 & 2), kịch bản 1-Click Swap và đổi điểm khi trời mưa.
-  - **Target Files**: `docs/06-design/user-flows.md`, `docs/06-design/wireframes/`
+  - **Mục tiêu**: Xây dựng bảng màu chuẩn Warm Linen (`#faf7f2`), Warm Sand (`#f4efe6`), Primary Navy (`#12305c`), Moss (`#264e41`), Terracotta (`#bf5431`), font `Geist` / `Geist Mono`, radius, shadow.
+  - **Target Files**: `docs/06-design/design-tokens.md`, `design/fe_demo/tailwind.config.js`, `frontend/src/styles/theme.ts`
+  - **Acceptance Criteria**: Chốt design tokens đồng bộ giữa Landing Page và Workspace, cấu hình tương thích Tailwind CSS và shadcn/ui.
+- [ ] **TASK-010** `[FE-B]` **User Flows & Wireframes (Ready Check, Two-Stage Consensus & Two-Way Sync)**
+  - **Mục tiêu**: Vẽ luồng giao diện cho bảng chuẩn bị hợp nhất (Ready Check), 2 chốt chặn đồng thuận (Consensus 1 & 2), mở tuần tự từng trạm, tương tác hai chiều Chat $\leftrightarrow$ Bảng giữa, và đổi điểm khi trời mưa (`v2 -> v3`).
+  - **Target Files**: `docs/06-design/README.md`, `design/DESIGN.md`
   - **Acceptance Criteria**: Flowchart và wireframe đầy đủ các trạng thái empty, loading, error, success.
 - [ ] **TASK-011** `[FE-B]` **Hi-fi Mockups, Thư Viện Component & WCAG AA**
   - **Mục tiêu**: Dựng mockup chi tiết cho Room Chat, Interactive Timeline, Stop Voting Cards.
@@ -228,7 +228,7 @@
 
 ### 2.3 Phase 1 Macro Planning State & Four-Tier Grounding Setup (AI Team)
 
-- [ ] **TASK-209** `[AI]` **Tier 1: Pydantic Schema Enforcement for Macro Drafting**
+- [x] **TASK-209** `[AI]` **Tier 1: Pydantic Schema Enforcement for Macro Drafting** *(Branch: `feature/TASK-209-macro-planner`)*
   - **Feature**: #19
   - **Target Files**: `backend/app/ai_agents/schemas.py`, `backend/app/ai_agents/nodes/macro_planner.py`
   - **Acceptance Criteria**: Ép đầu ra của LLM vào cấu trúc Pydantic nghiêm ngặt, soạn thảo số ngày, chủ đề và ma trận phân bổ ngân sách vĩ mô (bóc tách vé máy bay 25-35% và Land Budget: Lưu trú, Ẩm thực, Hoạt động, Đi lại & Sân bay) mà KHÔNG gọi API ngoài.

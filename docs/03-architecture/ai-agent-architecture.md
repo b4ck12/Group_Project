@@ -19,26 +19,28 @@ Trong phòng cộng tác, các thành viên liên tục trao đổi với nhau. 
    - **Hành vi xử lý**: Agent chạy luồng suy luận nhẹ (Lightweight Q&A Router), tra cứu thông tin du lịch và gợi ý các món ăn đặc trưng vùng miền cũng như món ăn cụ thể *bên trong quán/nhà hàng* dựa theo sở thích ăn uống của từng thành viên trong nhóm.
    - **Đầu ra**: Trả lời trực tiếp dạng tin nhắn hội thoại trong group chat, **tuyệt đối không can thiệp hay sửa đổi dữ liệu Plan**.
 
-3. **Chế Độ 2: Động Cơ Lập & Cập Nhật Lịch Trình (Planning Engine - `message_type = 'AGENT_TRIGGER'`)**:
-   - **Thời điểm kích hoạt**: Khi Host hoặc nhóm bấm nút **"Gợi Ý Lịch Trình" / "Tạo Lịch Trình"** trên giao diện, hoặc gửi lệnh rõ ràng như `@TripMate lên lịch trình 3 ngày 2 đêm đi Đà Nẵng...`.
-   - **Bộ Lọc Đầu Vào (Input Filter Check)**: Trước khi kích hoạt AI Agent Worker (OpenAI SDK), tin nhắn **bắt buộc phải vượt qua Bộ lọc đầu vào** tại Gateway:
-     - Phải có đủ **Location (Điểm đến)** và **Date (Thời gian / Ngày đi)**.
-     - Nếu thiếu thông tin cốt lõi, hệ thống nhắc người dùng bổ sung ngay trên giao diện mà không gọi LLM.
-   - **Hành vi xử lý**: Kích hoạt máy trạng thái 2 pha (Phase 1: Macro $\rightarrow$ Phase 2: Micro), sinh các điểm dừng `plan_stops` với đầy đủ thuộc tính bắt buộc và lưu trữ theo lịch sử 4 giai đoạn không ghi đè.
+3. **Chế Độ 2: Động Cơ Lập & Cập Nhật Lịch Trình Hai Chiều (Planning Engine - `message_type = 'AGENT_TRIGGER'`)**:
+   - **Hai Kênh Tiếp Cận Đồng Bộ (Chat $\leftrightarrow$ Bảng Giữa)**:
+     - **Kênh 1 (Từ Chat)**: Thành viên nhắn `@TripMate` (ví dụ: *"bắt đầu tìm lịch"*, *"đổi quán thoáng hơn"*, *"tìm vé máy bay"*). Agent đọc **đồng thời ngữ cảnh đoạn chat gần nhất** và **trạng thái Bảng giữa** (`planStage`, `prepState`, `readyMembers`, `proposals`, `activeDayTab`, `activeStopId`) để tự nhận biết nhóm đang ở bước nào / trạm nào, kể cả khi trong nhóm có 1 người chat và 2 người thao tác trực tiếp trên bảng giữa.
+     - **Kênh 2 (Từ Bảng giữa)**: Thành viên điền vào **1 bảng chuẩn bị duy nhất** (cho phép để trống điểm đến nếu chưa biết đi đâu, tự nhập thời gian đi, lịch rảnh và phong cách), bấm **Chốt ý kiến ban đầu (Ready Check)** đến khi đủ thành viên rồi gọi `@TripMate` tính ngày giờ phù hợp và gợi ý điểm đến / hướng đi; ở pha chi tiết, bấm **Thích / Không thích** hoặc gửi **Góp ý / Đề xuất quán khác cho `@TripMate`** xem xét bổ sung phương án mới.
+   - **Xử Lý Thiếu Thông Tin & Lịch Rảnh**: Thay vì chặn cứng báo lỗi form, nếu ô điểm đến để trống hoặc chat chưa đủ ý, `@TripMate` tự nhận biết nhóm chưa chốt nơi đi để đề xuất 3 điểm đến phù hợp kèm tính toán khung ngày giờ từ lịch rảnh; tìm vé máy bay, giờ bay và lưu ý ăn uống/sức khỏe được trao đổi tự nhiên ngay trong khung chat.
+   - **Hành vi xử lý**: Kích hoạt máy trạng thái 2 pha (Phase 1: Macro $\rightarrow$ Phase 2: Micro), mở tuần tự từng điểm dừng (`plan_stops`) theo tiến độ chốt và lưu trữ lịch sử không ghi đè (`v1 -> v2 -> v3`).
 
 ```mermaid
 flowchart TD
     MSG["Tin nhắn từ thành viên trong phòng Chat"] --> FILTER{"Bộ lọc Gateway (Input Filter)"}
     FILTER -- "Tán gẫu / Chém gió thường" --> CHAT["Lưu core.chat_messages (type='CHAT')<br/>Broadcast WebSocket tới nhóm<br/>(KHÔNG gọi AI)"]
     FILTER -- "Hỏi đáp du lịch / Gợi ý món ăn" --> QA["AI Assistant Mode (type='AGENT_QA')<br/>• Giải đáp thời tiết, văn hóa, kinh nghiệm<br/>• Gợi ý đặc sản & món ăn trong quán<br/>• Trả lời trực tiếp vào Chat (Không đổi Plan)"]
-    FILTER -- "Lệnh lập/đổi lịch trình" --> CORE_CHECK{"Đã đủ Location & Date?"}
-    CORE_CHECK -- "Thiếu thông tin cốt lõi" --> REJECT["Nhắc người dùng bổ sung Điểm đến & Ngày đi<br/>(Chặn gọi LLM tốn kém)"]
-    CORE_CHECK -- "Đầy đủ thông tin cốt lõi" --> WORKER["Kích hoạt AI Agent Worker (OpenAI SDK)<br/>(type='AGENT_TRIGGER')<br/>Chạy Two-Phase Planning State Machine"]
+    FILTER -- "Lệnh lập/đổi lịch trình hoặc thao tác Bảng giữa" --> READY_CHECK{"Đủ Ready Check / Đã có điểm đến?"}
+    READY_CHECK -- "Chưa đủ Ready" --> ASK_READY["Nhắc nhóm chốt Ready Check (hoặc @TripMate chốt luôn)"]
+    READY_CHECK -- "Chưa có điểm đến" --> SUGGEST_DEST["Tính ngày giờ rảnh & Gợi ý 3 điểm đến lên Bảng giữa"]
+    READY_CHECK -- "Đã đủ Ready & Điểm đến" --> WORKER["Kích hoạt AI Agent Worker (OpenAI SDK)<br/>(type='AGENT_TRIGGER')<br/>Đọc cả Chat + Bảng giữa -> Chạy Two-Phase State Machine"]
 
     style MSG fill:#f7f9fc,stroke:#12305c,stroke-width:1.5px;
     style CHAT fill:#e8f5e9,stroke:#2e7d32,stroke-width:1.5px;
     style QA fill:#fff3e0,stroke:#f57c00,stroke-width:1.5px;
-    style REJECT fill:#ffebee,stroke:#c62828,stroke-width:1.5px;
+    style ASK_READY fill:#ffebee,stroke:#c62828,stroke-width:1.5px;
+    style SUGGEST_DEST fill:#eef2f7,stroke:#12305c,stroke-width:1.5px;
     style WORKER fill:#e2f4f4,stroke:#186c8e,stroke-width:2px;
 ```
 
@@ -83,6 +85,7 @@ flowchart TD
   - `model_abstraction.py`: `LLMModelAbstraction` bọc `openai.AsyncOpenAI` (DeepSeek primary, fallback GPT-4o / Gemini), quản lý `LlmRequest` / `LlmResponse` và ghi nhận token/latency từ `response.usage`.
   - `tools.py`: `BaseTool`, `FunctionTool` và decorator `@tool` tự sinh JSON Schema (hỗ trợ `Optional[T]` và nested Pydantic `$defs`).
   - `state_machine.py`: `TwoPhaseStateMachine` điều phối Phase 1 (`tools=[]`) và Phase 2 (`think -> act` loop) dựa trên `macro_locked` / `final_locked` (Human-in-the-Loop, không bao giờ tự khóa), giới hạn tối đa `AI_MAX_STEPS_PER_SESSION = 15`.
+  - `schemas.py` & `nodes/macro_planner.py`: `MacroDraftOutput`, `classify_budget_tier()`, `build_budget_breakdown()` và `MacroPlannerNode` thực thi Phase 1 Macro Drafting với Tier-1 strict Pydantic schema và ma trận phân bổ ngân sách (không gọi API du lịch ngoài).
 
 ---
 

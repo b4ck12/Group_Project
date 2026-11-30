@@ -1,61 +1,69 @@
 @tailwind base;
 @tailwind components;
+
+/* Scoped Preflight resets ONLY for Workspace & Modals (keeps Landing kit untouched; :where ensures 0 specificity) */
+:where(.tm-workspace-header, .tm-workspace-shell, .tm-modal-scope) *,
+:where(.tm-workspace-header, .tm-workspace-shell, .tm-modal-scope) *::before,
+:where(.tm-workspace-header, .tm-workspace-shell, .tm-modal-scope) *::after {
+  box-sizing: border-box;
+  border-width: 0;
+  border-style: solid;
+  border-color: #e6dfd3;
+}
+
+:where(.tm-workspace-header, .tm-workspace-shell, .tm-modal-scope) button {
+  background-color: transparent;
+  background-image: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+:where(.tm-workspace-shell, .tm-modal-scope) .grid > * {
+  grid-column: auto;
+}
+
+.tm-workspace-header,
+.tm-workspace-shell,
+.tm-modal-scope {
+  font-family: var(--font-text, "Geist", system-ui, -apple-system, sans-serif);
+  -webkit-font-smoothing: antialiased;
+  color: #182230;
+}
+
+:where(.tm-workspace-shell, .tm-modal-scope) :is(h1, h2, h3, h4) {
+  font-family: var(--font-display, "Geist", system-ui, -apple-system, sans-serif);
+  letter-spacing: -0.02em;
+}
+
 @tailwind utilities;
 
-/* Clean, Fast Canvas Styling */
-body {
-  background-color: #faf7f2;
-  color: #182230;
-  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
-  overflow-x: hidden;
-  text-rendering: optimizeSpeed;
-  -webkit-font-smoothing: antialiased;
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
-/* GPU-Accelerated Paper Card */
-.torn-paper-box {
-  position: relative;
-  background: #ffffff;
-  box-shadow: 0 4px 14px rgba(14, 34, 56, 0.08);
-  transform: translateZ(0);
-  will-change: transform;
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+.tm-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #d6cfc2 transparent;
 }
-
-/* Jagged Torn Paper Top Edge (Optimized) */
-.torn-edge-mask {
-  clip-path: polygon(
-    0% 0%, 100% 0%, 100% 98%,
-    95% 100%, 90% 98%, 85% 100%, 80% 98%, 75% 100%, 70% 98%, 65% 100%, 60% 98%,
-    55% 100%, 50% 98%, 45% 100%, 40% 98%, 35% 100%, 30% 98%, 25% 100%, 20% 98%,
-    15% 100%, 10% 98%, 5% 100%, 0% 98%
-  );
+.tm-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
-
-/* Washi Tape Strip */
-.washi-tape {
-  position: absolute;
-  height: 20px;
-  width: 75px;
-  background: rgba(226, 216, 192, 0.85);
-  border-left: 2px dashed rgba(180, 165, 140, 0.3);
-  border-right: 2px dashed rgba(180, 165, 140, 0.3);
-  box-shadow: 0 2px 4px rgba(24, 34, 48, 0.06);
-  z-index: 20;
-  pointer-events: none;
+.tm-scroll::-webkit-scrollbar-track {
+  background: transparent;
 }
-
-/* Vintage Postmark Stamp */
-.vintage-stamp {
-  border: 1.5px solid #bf5431;
-  color: #bf5431;
-  text-transform: uppercase;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  transform: rotate(-6deg);
-  border-radius: 3px;
-  padding: 1px 5px;
-  opacity: 0.9;
+.tm-scroll::-webkit-scrollbar-thumb {
+  background: #d6cfc2;
+  border-radius: 999px;
+}
+.tm-scroll::-webkit-scrollbar-thumb:hover {
+  background: #bfb6a6;
 }
 
 /* Typing pulse for concierge stream indicator */

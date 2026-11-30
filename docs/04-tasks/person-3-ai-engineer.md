@@ -5,6 +5,7 @@
 > - **Tạ Quang Huy** (AI Integration Bridge: Data Access Layer DAL, Typed Checkpointing Bridge & Tool Calling)  
 > **Sở hữu**: Toàn bộ hệ thống AI Agent trên nền tảng Python AsyncIO + OpenAI Python SDK (`AsyncOpenAI`) và mô hình DeepSeek-V4 (theo [ADR-001](../03-architecture/adr/ADR-001-pure-openai-sdk-agent.md)). Chạy song song từ Sprint 1 bằng **mock fixtures JSON**, không phụ thuộc vào tiến độ database thật.  
 > **Quy định tracking bắt buộc**: Sau khi hoàn thành code và test mỗi task, đổi `[ ]` thành `[x]` kèm link PR, ngày hoàn thành và cập nhật tài liệu kỹ thuật tương ứng theo [post-task-documentation.md](../01-workflow/post-task-documentation.md).
+> **Đồng bộ hành vi với `design/fe_demo`**: Agent đọc đồng thời ngữ cảnh Chat và trạng thái Bảng giữa (`planStage`, `prepState`, `readyMembers`, `activeDayTab`, `activeStopId`), hỗ trợ Ready Check trước khi tìm, tự gợi ý điểm đến khi để trống, tính ngày giờ phù hợp từ lịch rảnh, xử lý vé máy bay/lưu ý trong chat và xem xét góp ý/đề xuất quán mới ở từng trạm.
 
 ---
 
@@ -14,10 +15,10 @@
 |:---:|:---:|:---:|:---:|:---:|
 | **Sprint 0** | 1 Task | Nguyễn Tùng Dương & Tạ Quang Huy | 1/1 | ✅ Done |
 | **Sprint 1** | 2 Tasks | Nguyễn Tùng Dương | 2/2 | ✅ Done |
-| **Sprint 2** | 3 Tasks | Nguyễn Tùng Dương | 0/3 | 🔲 To Do |
+| **Sprint 2** | 3 Tasks | Nguyễn Tùng Dương | 1/3 | 🟡 In Progress |
 | **Sprint 3** | 3 Tasks | Nguyễn Tùng Dương & Tạ Quang Huy | 0/3 | 🔲 To Do |
 | **Sprint 4** | 2 Tasks | Nguyễn Tùng Dương & Tạ Quang Huy | 0/2 | 🔲 To Do |
-| **Tổng cộng** | **11 Tasks** | 2 Thành viên | 3/11 | 🟡 In Progress |
+| **Tổng cộng** | **11 Tasks** | 2 Thành viên | 4/11 | 🟡 In Progress |
 
 ---
 
@@ -43,7 +44,7 @@
   - **Docs & Tracking**: Cập nhật `ai-agent-architecture.md` + tick `[x]`.
 
 ### Sprint 2 — Phase 1 Macro State & Four-Tier Grounding Setup
-- [ ] **`TASK-209`** `[AI - Nguyễn Tùng Dương]` **Tier 1: Pydantic Schema Enforcement for Macro Drafting**
+- [x] **`TASK-209`** `[AI - Nguyễn Tùng Dương]` **Tier 1: Pydantic Schema Enforcement for Macro Drafting** *(Branch: `feature/TASK-209-macro-planner` - 30/11/2026)*
   - **Feature**: #19
   - **Target Files**: `backend/app/ai_agents/schemas.py`, `backend/app/ai_agents/nodes/macro_planner.py`
   - **Acceptance Criteria**: Soạn thảo số ngày, chủ đề từng ngày và ma trận phân bổ ngân sách vĩ mô (bóc tách vé máy bay 25-35% và Land Budget: Lưu trú 30-35%, Ẩm thực 30-35%, Hoạt động 15-20%, Di chuyển nội địa & Sân bay 8-12%, Dự phòng 5-10%) mà KHÔNG gọi API ngoài. Ép đầu ra LLM vào schema Pydantic nghiêm ngặt, loại bỏ text tự do lan man.
