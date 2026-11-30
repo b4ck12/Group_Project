@@ -12,6 +12,7 @@ from app.ai_agents.model_abstraction import (
     LlmRequest,
     Message,
 )
+from app.ai_agents.nodes import MacroPlannerNode
 from app.ai_agents.state import AgentPhase, AgentState
 from app.ai_agents.state_machine import TwoPhaseStateMachine
 from app.ai_agents.tools import tool
@@ -138,3 +139,35 @@ async def test_live_deepseek_state_machine_phase2_micro_tool_calling():
     assert result.state.final_locked is False
     assert result.state.step_count >= 2
     assert isinstance(result.output, str) and "Reply 1988" in result.output
+
+
+@pytest.mark.asyncio
+async def test_live_deepseek_macro_planner_node():
+    provider = _build_live_deepseek_provider()
+    async with LLMModelAbstraction(providers=[provider], default_max_tokens=5000) as llm:
+        macro_node = MacroPlannerNode(model=llm, max_retries=2)
+        sm = TwoPhaseStateMachine(model=llm, macro_handler=macro_node)
+
+        state = AgentState(
+            event_id="evt_live_macro_209",
+            destination="Da Nang",
+            group_size=4,
+            user_desires={"max_budget_vnd": 16000000},
+            macro_locked=False,
+            final_locked=False,
+        )
+
+        result = await sm.run(
+            state,
+            user_input="Lên khung lịch trình 3 ngày 2 đêm đi Đà Nẵng cho 4 người, tổng ngân sách 16 triệu.",
+        )
+
+    assert result.status == "awaiting_macro_lock"
+    assert result.state.phase == AgentPhase.MACRO_PLANNING
+    assert result.state.macro_locked is False
+    assert result.state.step_count == 1
+    assert len(result.state.daily_themes) == 3
+    assert result.state.budget_breakdown is not None
+    assert result.state.budget_breakdown.total_budget > 0
+    assert result.state.transit_info is not None
+    assert len(macro_node.last_usage_records) >= 1
