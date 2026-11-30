@@ -1,33 +1,35 @@
 # 📌 Master Detailed Task Breakdown (TASKS.md)
+
 ## Dự án: TripMate AI — Intelligent Group Activity & Travel Planning Platform
+
 **Tech Stack & Cloud**: React 18 + TS (Vercel Edge CDN) · FastAPI (Render Web Service) · OpenAI SDK (Python) (Render Worker) · DeepSeek-V4 + Model Abstraction · Supabase PostgreSQL 16 (Supavisor port 6543) · Upstash Redis 7 (Streams & Pub/Sub) · PyBreaker · OpenTelemetry
 
 ---
 
 ## 📊 Quick Status Overview
 
-| Sprint | Trọng tâm Sprint | Số Micro-Tasks | Trạng thái |
-|---|---|:---:|:---:|
-| **Sprint 0** | Contract Session, Supabase Schemas, Two-Phase State DTOs, MSW Mocks, Design Tokens, Docker & CI/CD | 11 Tasks | 🔲 To Do |
-| **Sprint 1** | Supabase Auth, Upstash Redis & PyBreaker Base, AI Agent Skeleton, UI Base, Vercel Edge Deploy | 18 Tasks | 🔲 To Do |
-| **Sprint 2** | Room CRUD, External Travel APIs, Phase 1 Macro State, Four-Tier Grounding, Timeline, Render Deploy | 16 Tasks | 🔲 To Do |
-| **Sprint 3** | Two-Stage Consensus Engine, Stop Voting & 1-Click Swap, Phase 2 Micro State, PDF & .ics Export | 17 Tasks | 🟡 In Progress (1/17) |
-| **Sprint 4** | WebSocket Room Server, Token Streaming UI, Input Filter, Dish Recommendations, OpenTelemetry, Locust Load Test | 16 Tasks | 🔲 To Do |
-| **Tổng cộng** | 5 Sprint (Sprint 0 đến 4) | **78 Tasks** | 🔲 Sẵn sàng bắt tay vào làm |
+| Sprint        | Trọng tâm Sprint                                                                                               | Số Micro-Tasks |         Trạng thái          |
+| ------------- | -------------------------------------------------------------------------------------------------------------- | :------------: | :-------------------------: |
+| **Sprint 0**  | Contract Session, Supabase Schemas, Two-Phase State DTOs, MSW Mocks, Design Tokens, Docker & CI/CD             |    11 Tasks    |          🔲 To Do           |
+| **Sprint 1**  | Supabase Auth, Upstash Redis & PyBreaker Base, AI Agent Skeleton, UI Base, Vercel Edge Deploy                  |    18 Tasks    |          🔲 To Do           |
+| **Sprint 2**  | Room CRUD, External Travel APIs, Phase 1 Macro State, Four-Tier Grounding, Timeline, Render Deploy             |    16 Tasks    |          🔲 To Do           |
+| **Sprint 3**  | Two-Stage Consensus Engine, Stop Voting & 1-Click Swap, Phase 2 Micro State, PDF & .ics Export                 |    17 Tasks    |    🟡 In Progress (1/17)    |
+| **Sprint 4**  | WebSocket Room Server, Token Streaming UI, Input Filter, Dish Recommendations, OpenTelemetry, Locust Load Test |    16 Tasks    |          🔲 To Do           |
+| **Tổng cộng** | 5 Sprint (Sprint 0 đến 4)                                                                                      |  **78 Tasks**  | 🔲 Sẵn sàng bắt tay vào làm |
 
 ---
 
 ## 👥 Danh Sách 6 Thành Viên & Ký Hiệu Phân Công
 
-| Ký hiệu | Vai trò kỹ thuật theo Proposal | Thành viên phụ trách | File theo dõi cá nhân |
-|---|---|---|---|
-| `[BE-A]` / `[BE-Core]` | Backend Core Domain, Two-Stage Consensus & AI DAL Bridge | **Tạ Quang Huy** | [person-1-backend-core.md](04-tasks/person-1-backend-core.md) |
-| `[BE-B]` / `[BE-Platform]` | External Travel APIs, PyBreaker Circuit Breaker & Redis Cache | **Hà Đăng Huy** | [person-2-backend-platform.md](04-tasks/person-2-backend-platform.md) |
-| `[BE-Services]` | Supabase Auth, Invitations, Email SMTP, PDF/.ics Export, Input Filter & Plan History | **Phạm Đình Ánh Dương** | [person-2-backend-platform.md](04-tasks/person-2-backend-platform.md) |
-| `[FE-A]` / `[FE-Core]` | Frontend Core Flows UI (Auth, Room Dashboard, Timeline, Mapbox) | **Hà Đăng Huy** | [person-4-frontend-core.md](04-tasks/person-4-frontend-core.md) |
-| `[FE-B]` / `[FE-Growth]` | Frontend AI Chat UI, Stop Voting Cards (1-Click Swap), Dish Recommendations & Plan History UI | **Nguyễn Minh Đức** | [person-5-frontend-growth.md](04-tasks/person-5-frontend-growth.md) |
-| `[AI]` | AI Agent Lead (OpenAI SDK, DeepSeek-V4, Four-Tier Grounding) | **Nguyễn Tùng Dương** (Lead) & **Tạ Quang Huy** (Bridge) | [person-3-ai-engineer.md](04-tasks/person-3-ai-engineer.md) |
-| `[SEC/DEVOPS]` | Cyber Security & DevOps (Multi-Cloud, CI/CD, Tracing, Locust Test) | **Đinh Tiến Luân** | [person-6-security-devops.md](04-tasks/person-6-security-devops.md) |
+| Ký hiệu                    | Vai trò kỹ thuật theo Proposal                                                                | Thành viên phụ trách                                     | File theo dõi cá nhân                                                 |
+| -------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------- |
+| `[BE-A]` / `[BE-Core]`     | Backend Core Domain, Two-Stage Consensus & AI DAL Bridge                                      | **Tạ Quang Huy**                                         | [person-1-backend-core.md](04-tasks/person-1-backend-core.md)         |
+| `[BE-B]` / `[BE-Platform]` | External Travel APIs, PyBreaker Circuit Breaker & Redis Cache                                 | **Hà Đăng Huy**                                          | [person-2-backend-platform.md](04-tasks/person-2-backend-platform.md) |
+| `[BE-Services]`            | Supabase Auth, Invitations, Email SMTP, PDF/.ics Export, Input Filter & Plan History          | **Phạm Đình Ánh Dương**                                  | [person-2-backend-platform.md](04-tasks/person-2-backend-platform.md) |
+| `[FE-A]` / `[FE-Core]`     | Frontend Core Flows UI (Auth, Room Dashboard, Timeline, Mapbox)                               | **Hà Đăng Huy**                                          | [person-4-frontend-core.md](04-tasks/person-4-frontend-core.md)       |
+| `[FE-B]` / `[FE-Growth]`   | Frontend AI Chat UI, Stop Voting Cards (1-Click Swap), Dish Recommendations & Plan History UI | **Nguyễn Minh Đức**                                      | [person-5-frontend-growth.md](04-tasks/person-5-frontend-growth.md)   |
+| `[AI]`                     | AI Agent Lead (OpenAI SDK, DeepSeek-V4, Four-Tier Grounding)                                  | **Nguyễn Tùng Dương** (Lead) & **Tạ Quang Huy** (Bridge) | [person-3-ai-engineer.md](04-tasks/person-3-ai-engineer.md)           |
+| `[SEC/DEVOPS]`             | Cyber Security & DevOps (Multi-Cloud, CI/CD, Tracing, Locust Test)                            | **Đinh Tiến Luân**                                       | [person-6-security-devops.md](04-tasks/person-6-security-devops.md)   |
 
 > ⚠️ **Quy tắc bất biến khi thực hiện mọi task**:  
 > Sau khi hoàn thành code và test, người thực hiện **bắt buộc cập nhật tài liệu kỹ thuật liên quan** (`docs/02-standards/` hoặc `docs/03-architecture/`) và đổi `[ ]` thành `[x]` trong file task cá nhân và `docs/TASKS.md` theo chuẩn [post-task-documentation.md](01-workflow/post-task-documentation.md).
@@ -37,19 +39,20 @@
 ## 🛠️ Sprint 0 — Contract Session & Infrastructure Setup
 
 ### 0.1 Architecture & Contract Definition
+
 - [x] **TASK-001** `[BE-A]` **Thiết kế SQLAlchemy & Pydantic DB Schemas cho Supabase**
   - **Mục tiêu**: Chuẩn hóa mô hình dữ liệu cho Supabase PostgreSQL 16 phân tách 2 schema (`core`, `checkpoints`).
   - **Target Files**: `backend/app/models/` (`user.py`, `event.py`, `plan.py`, `stop.py`, `vote.py`, `chat_message.py`), `backend/app/schemas/`
   - **Acceptance Criteria**: Hỗ trợ đầy đủ `scope` (DAY_HANGOUT | VACATION), `macro_locked`, `final_locked`, quan hệ `Event` - `Plan` 1-to-N, `plan_stops` với `place_ref_id`, `transport_mode`, `recommended_dishes`, `candidate_options`, `backup_options` JSONB và lưu vết 4 giai đoạn không ghi đè. Cấu hình Supavisor Pooler port 6543. Migration Alembic sạch.
   - **Docs & Tracking**: Cập nhật `database-schema.md` + tick `[x]` task board.
-- [X] **TASK-002** `[BE-Services]` **FastAPI APIRouter Skeleton & Swagger Docs**
+- [x] **TASK-002** `[BE-Services]` **FastAPI APIRouter Skeleton & Swagger Docs**
   - **Mục tiêu**: Tạo khung các Router trả về `501 Not Implemented` khớp chuẩn OpenAPI spec.
   - **Target Files**: `backend/app/api/v1/` (`auth.py`, `events.py`, `chat.py`, `plans.py`, `votes.py`, `places.py`, `export.py`, `admin.py`)
   - **Acceptance Criteria**: Swagger hiển thị đầy đủ schema tại `http://localhost:8000/docs`, Pydantic DTOs khớp hợp đồng giao diện.
 - [x] **TASK-003** `[AI]` **Agent State Schema & Fixture Data Definition**
   - **Mục tiêu**: Định nghĩa `AgentState` cho 2 pha thực thi và tạo dữ liệu giả lập để test Two-Phase State Machine.
   - **Target Files**: `backend/app/ai_agents/state.py`, `backend/app/ai_agents/fixtures/` (`mock_places.json`, `mock_roadmaps.json`)
-feature/TASK-004-msw-core-mocks
+    feature/TASK-004-msw-core-mocks
   - **Acceptance Criteria**: Khai báo Pydantic `AgentState` chứa `phase`, `macro_locked`, `daily_themes`, `plan_stops`, `backup_options`. Dữ liệu mock validate pass 100% với DB models.
 - [x] **TASK-004** `[FE-A]` **MSW Mock Handlers Setup Cho Core APIs**
   - **Mục tiêu**: Dựng Mock Service Worker chặn các request API core để code UI song song.
@@ -65,7 +68,8 @@ feature/TASK-004-msw-core-mocks
   - **Acceptance Criteria**: `docker compose up -d` khởi chạy thành công toàn bộ service với health check pass.
 
 ### 0.2 CI/CD & Code Quality Rules
-- [X] **TASK-007** `[SEC/DEVOPS]` **GitHub Actions CI Pipeline Setup**
+
+- [x] **TASK-007** `[SEC/DEVOPS]` **GitHub Actions CI Pipeline Setup**
   - **Mục tiêu**: Tự động hóa kiểm tra code quality khi mở PR.
   - **Target Files**: `.github/workflows/ci.yml`
   - **Acceptance Criteria**: Pipeline chạy: `ruff check backend`, `pytest backend`, `pnpm run lint frontend`, `pnpm run test frontend`.
@@ -75,6 +79,7 @@ feature/TASK-004-msw-core-mocks
   - **Acceptance Criteria**: Chặn commit nếu Ruff hoặc Black phát hiện lỗi format.
 
 ### 0.3 UI/UX Design System & Wireframes
+
 - [ ] **TASK-009** `[FE-B]` **Design Tokens & Design System Spec**
   - **Mục tiêu**: Xây dựng bảng màu chuẩn (Primary Blue `#12305c`, Accent Teal `#186c8e`), typography, radius, shadow.
   - **Target Files**: `docs/06-design/design-tokens.md`, `frontend/src/styles/theme.ts`, `frontend/tailwind.config.js`
@@ -93,11 +98,12 @@ feature/TASK-004-msw-core-mocks
 ## 🔐 Sprint 1 — Auth, Infrastructure Baseline & Vercel Edge Deploy
 
 ### 1.1 Auth & Supabase Identity
+
 - [x] **TASK-101** `[BE-A]` **Supabase Core Database Models & Alembic Migration**
   - **Feature**: #1, #2
   - **Target Files**: `backend/app/models/user.py`, `backend/alembic/versions/`
   - **Acceptance Criteria**: Tạo bảng `core.users` và `core.event_members`, kết nối qua Supavisor pooler port 6543.
-- [X] **TASK-102** `[BE-Services]` **User Registration & Password Hashing**
+- [x] **TASK-102** `[BE-Services]` **User Registration & Password Hashing**
   - **Feature**: #2
   - **Target Files**: `backend/app/api/v1/auth.py`, `backend/app/services/auth_service.py`
   - **Acceptance Criteria**: `POST /auth/register` hash mật khẩu bằng `bcrypt` (cost $\ge 10$), trả về JWT tokens.
@@ -105,7 +111,7 @@ feature/TASK-004-msw-core-mocks
   - **Feature**: #1
   - **Target Files**: `backend/app/api/v1/auth.py`, `backend/app/core/oauth.py`
   - **Acceptance Criteria**: `POST /auth/login/google` đổi auth code lấy token, lưu user vào database Supabase.
-- [X] **TASK-104** `[BE-Services]` **JWT Access & Refresh Token Rotation**
+- [x] **TASK-104** `[BE-Services]` **JWT Access & Refresh Token Rotation**
   - **Feature**: #4
   - **Target Files**: `backend/app/core/security.py`, `backend/app/api/v1/auth.py`
   - **Acceptance Criteria**: Access token 15 phút, Refresh token 7 ngày trong httpOnly cookie.
@@ -113,32 +119,35 @@ feature/TASK-004-msw-core-mocks
   - **Feature**: #3
   - **Target Files**: `backend/app/api/v1/auth.py`, `backend/app/services/email_service.py`
   - **Acceptance Criteria**: `POST /auth/forgot-password` gửi email token 1 lần (TTL 15 phút) qua SMTP.
-- [X] **TASK-106** `[BE-Services]` **User Profile API (GET & PATCH)**
+- [x] **TASK-106** `[BE-Services]` **User Profile API (GET & PATCH)**
   - **Feature**: #5
   - **Target Files**: `backend/app/api/v1/users.py`, `backend/app/services/user_service.py`
   - **Acceptance Criteria**: `GET /users/me` và `PATCH /users/me` cập nhật họ tên, avatar URL.
 
 ### 1.2 Platform & Upstash Redis Cache Baseline
-- [x] **TASK-107** `[BE-B]` **HTTPX Async Client & Upstash Redis L2 Caching Service** *(Branch: `feature/TASK-107-108-redis-cache-places-api`)*
+
+- [x] **TASK-107** `[BE-B]` **HTTPX Async Client & Upstash Redis L2 Caching Service** _(Branch: `feature/TASK-107-108-redis-cache-places-api`)_
   - **Feature**: #27, #28
   - **Target Files**: `backend/app/core/redis.py`, `backend/app/services/cache_service.py`
   - **Acceptance Criteria**: Decorator `@cache_response(ttl=86400)` lưu và đọc kết quả POIs từ Upstash Redis qua giao thức TLS.
-- [x] **TASK-108** `[BE-B]` **Google Places API Base Service & PyBreaker Wrapper** *(Branch: `feature/TASK-107-108-redis-cache-places-api`)*
+- [x] **TASK-108** `[BE-B]` **Google Places API Base Service & PyBreaker Wrapper** _(Branch: `feature/TASK-107-108-redis-cache-places-api`)_
   - **Feature**: #24, #27
   - **Target Files**: `backend/app/services/places_service.py`
   - **Acceptance Criteria**: Truy vấn Google Places API New bằng `httpx.AsyncClient` bọc trong `PyBreaker` (timeout 2.5s).
 
 ### 1.3 AI Agent Two-Phase State Machine Baseline
-- [x] **TASK-109** `[AI]` **Two-Phase State Machine Skeleton (Pure OpenAI SDK)** *(Branch: `feature/TASK-109-state-machine`)*
+
+- [x] **TASK-109** `[AI]` **Two-Phase State Machine Skeleton (Pure OpenAI SDK)** _(Branch: `feature/TASK-109-state-machine`)_
   - **Feature**: #17
   - **Target Files**: `backend/app/ai_agents/state_machine.py`, `backend/app/ai_agents/tools.py`
   - **Acceptance Criteria**: Xây dựng máy trạng thái thuần Python AsyncIO + OpenAI SDK (`AsyncOpenAI`) gồm 2 pha (Phase 1 Macro State và Phase 2 Micro State), kiểm soát chuyển pha dựa trên cờ `macro_locked`, giới hạn `AI_MAX_STEPS_PER_SESSION = 15`.
-- [x] **TASK-110** `[AI]` **DeepSeek-V4 Provider & Model Abstraction Layer** *(Branch: `feature/TASK-110-model-abstraction`)*
+- [x] **TASK-110** `[AI]` **DeepSeek-V4 Provider & Model Abstraction Layer** _(Branch: `feature/TASK-110-model-abstraction`)_
   - **Feature**: #18
   - **Target Files**: `backend/app/ai_agents/model_abstraction.py`
   - **Acceptance Criteria**: Gọi mô hình chính `deepseek-v4`, tích hợp cơ chế tự động fallback sang GPT-4o / Claude khi DeepSeek gặp lỗi.
 
 ### 1.4 Frontend Foundations & Auth UI
+
 - [ ] **TASK-111** `[FE-A]` **Frontend Skeleton, Tailwind Theme & Layout**
   - **Feature**: #29
   - **Target Files**: `frontend/src/`, `frontend/tailwind.config.js`
@@ -161,6 +170,7 @@ feature/TASK-004-msw-core-mocks
   - **Acceptance Criteria**: Nút chuyển đổi ngôn ngữ trên Header đổi toàn bộ giao diện tức thì.
 
 ### 1.5 Security & Vercel Edge CDN Deploy
+
 - [ ] **TASK-116** `[SEC/DEVOPS]` **FastAPI Security Middlewares & Supabase RLS Audit**
   - **Feature**: #6
   - **Target Files**: `backend/app/main.py`, `docs/05-security/security-guidelines.md`
@@ -179,6 +189,7 @@ feature/TASK-004-msw-core-mocks
 ## 📅 Sprint 2 — Room Management, External APIs, Phase 1 Macro State & Render Deploy
 
 ### 2.1 Room & Member Management (Backend Core & Services)
+
 - [x] **TASK-201** `[BE-A]` **Event & Room Database Models (Day Hangouts & Vacations)**
   - **Feature**: #7
   - **Target Files**: `backend/app/models/event.py`, `backend/alembic/versions/`
@@ -197,6 +208,7 @@ feature/TASK-004-msw-core-mocks
   - **Acceptance Criteria**: Dependency `require_host` chặn các thao tác khóa kế hoạch nếu user không phải là Host (`403 Forbidden`).
 
 ### 2.2 External APIs & PyBreaker Resilience (Backend Platform)
+
 - [x] **TASK-205** `[BE-B]` **Google Places Search with Category & Hours Filter**
   - **Feature**: #24, #25
   - **Target Files**: `backend/app/api/v1/places.py`, `backend/app/services/places_service.py`
@@ -209,12 +221,13 @@ feature/TASK-004-msw-core-mocks
   - **Feature**: #26
   - **Target Files**: `backend/app/api/v1/utils.py`, `backend/app/services/weather_service.py`
   - **Acceptance Criteria**: `GET /weather?lat=&lng=` trả về thông tin nhiệt độ và cảnh báo mưa; cache 3 giờ trên Redis.
-- [ ] **TASK-208** `[BE-B]` **Currency Converter API & Redis TTL Store**
+- [x] **TASK-208** `[BE-B]` **Currency Converter API & Redis TTL Store**
   - **Feature**: #28
   - **Target Files**: `backend/app/api/v1/utils.py`, `backend/app/services/currency_service.py`
   - **Acceptance Criteria**: `GET /exchange-rate` trả về tỷ giá hối đoái cho các chuyến đi ASEAN; cache 12 giờ.
 
 ### 2.3 Phase 1 Macro Planning State & Four-Tier Grounding Setup (AI Team)
+
 - [ ] **TASK-209** `[AI]` **Tier 1: Pydantic Schema Enforcement for Macro Drafting**
   - **Feature**: #19
   - **Target Files**: `backend/app/ai_agents/schemas.py`, `backend/app/ai_agents/nodes/macro_planner.py`
@@ -229,6 +242,7 @@ feature/TASK-004-msw-core-mocks
   - **Acceptance Criteria**: Gom cụm các điểm dừng trong cùng nửa ngày vào bán kính $\le 2.5$\,km ($\le 20$\,phút di chuyển) bằng công thức Haversine.
 
 ### 2.4 UI Room Dashboard & Mapbox Route Canvas (Frontend Core)
+
 - [ ] **TASK-212** `[FE-A]` **Room Creation Modal & Dual Scope Selector**
   - **Feature**: #7
   - **Target Files**: `frontend/src/features/event/components/CreateRoomModal.tsx`
@@ -247,6 +261,7 @@ feature/TASK-004-msw-core-mocks
   - **Acceptance Criteria**: Hiển thị markers cho các điểm dừng, vẽ tuyến đường di chuyển tối ưu giữa các điểm.
 
 ### 2.5 Backend Deployment — Render.com (FastAPI Gateway + Anti-Sleep Ping)
+
 - [ ] **TASK-216** `[SEC/DEVOPS]` **Render Deploy Pipeline & Keep-Alive Ping Setup**
   - **Feature**: DevOps
   - **Target Files**: `render.yaml`, `backend/Dockerfile.prod`, `backend/app/api/healthz.py`, `.github/workflows/cd-backend.yml`
@@ -257,15 +272,16 @@ feature/TASK-004-msw-core-mocks
 ## 🗳️ Sprint 3 — Two-Stage Consensus Engine, Phase 2 Micro Curation & Exports
 
 ### 3.1 Two-Stage Consensus Engine (Backend Core)
+
 - [x] **TASK-301** `[BE-A]` **Normalized `plan_stops` & `plan_votes` Database Models**
   - **Feature**: #11
   - **Target Files**: `backend/app/models/plan.py`, `backend/app/models/stop.py`, `backend/alembic/versions/`
   - **Acceptance Criteria**: Bảng `plan_stops` hỗ trợ lưu Place ID, tọa độ lat/lng, backup options JSONB; bảng `plan_votes` có ràng buộc unique `(stop_id, user_id)`.
-- [ ] **TASK-302** `[BE-A]` **Macro Consensus Lock API (Consensus Checkpoint 1)**
+- [x] **TASK-302** `[BE-A]` **Macro Consensus Lock API (Consensus Checkpoint 1)**
   - **Feature**: #12
-  - **Target Files**: `backend/app/api/v1/plans.py` *(không tạo `consensus.py`)*
+  - **Target Files**: `backend/app/api/v1/plans.py` _(không tạo `consensus.py`)_
   - **Acceptance Criteria**: `POST /events/{id}/plans/{planId}/macro-lock` xác nhận khóa khung lộ trình vĩ mô (chỉ Host thực hiện), kích hoạt chuyển sang Phase 2.
-- [ ] **TASK-303** `[BE-A]` **Granular Stop Management & Ordering APIs**
+- [x] **TASK-303** `[BE-A]` **Granular Stop Management & Ordering APIs**
   - **Feature**: #11
   - **Target Files**: `backend/app/api/v1/plans.py`
   - **Acceptance Criteria**: Sắp xếp lại thứ tự điểm dừng, cập nhật thời lượng lưu lại và ghi chú điểm dừng.
@@ -279,14 +295,15 @@ feature/TASK-004-msw-core-mocks
   - **Acceptance Criteria**: Tự động chốt trạm khi đạt Quorum ($\ge 60\%\text{--}70\%$) và mở khóa trạm kế tiếp (`next_unlocked_stop_id`); `POST /events/{id}/plans/{planId}/stops/{stopId}/swap` hỗ trợ cả `target_backup_place_ref_id` lẫn `cycle_next: true`, đánh dấu stop cũ `REJECTED_IN_VOTE` + `replaced_by_stop_id`.
 - [ ] **TASK-306** `[BE-A]` **Final Plan Confirmation & Auto-Clone Snapshot API (Consensus Checkpoint 2)**
   - **Feature**: #15
-  - **Target Files**: `backend/app/api/v1/plans.py` *(không tạo `consensus.py`)*
+  - **Target Files**: `backend/app/api/v1/plans.py` _(không tạo `consensus.py`)_
   - **Acceptance Criteria**: `POST /events/{id}/plans/{planId}/final-lock` (chỉ Host): đóng băng `v1` (`is_active = False`), clone thành `Plan v2` (`FINALIZED`, `parent_plan_id = v1`) + `INSERT` mới các `PlanStop` đã chốt (`is_finalized_stop = True`), tuyệt đối không `UPDATE plan_id` của stop cũ, trả về `PlanResponse` của `v2`.
 - [ ] **TASK-307** `[BE-A]` **Living Itinerary Dynamic Adaptation & On-Trip Auto-Clone API**
   - **Feature**: #16
-  - **Target Files**: `backend/app/api/v1/plans.py` *(không tạo `consensus.py`)*
+  - **Target Files**: `backend/app/api/v1/plans.py` _(không tạo `consensus.py`)_
   - **Acceptance Criteria**: `POST /events/{id}/plans/{planId}/stops/{stopId}/adapt`: nếu đang ở `FINALIZED` (`v2`) tự clone `v2 → v3` (`ONGOING`, `parent_plan_id = v2`), giữ `v2` bất biến; trên `v3` đánh dấu stop cũ `SKIPPED_ON_TRIP` + `replaced_by_stop_id` sang stop mới (`ADAPTED_ON_TRIP`), trả kèm `cloned_plan_id` trong `StopAdaptationResponse`.
 
 ### 3.2 Phase 2 Micro Curation State & Typed Checkpointing (AI Team)
+
 - [ ] **TASK-308** `[AI]` **Phase 2: Micro Curation State & Backup Stops Pre-fetching**
   - **Feature**: #22
   - **Target Files**: `backend/app/ai_agents/nodes/micro_curator.py`
@@ -301,6 +318,7 @@ feature/TASK-004-msw-core-mocks
   - **Acceptance Criteria**: Xử lý yêu cầu khẩn cấp trong chuyến đi (tìm quán cafe trong nhà gần vị trí hiện tại khi trời mưa), sinh thay đổi cho 1 stop duy nhất.
 
 ### 3.3 Notifications, PDF & Calendar Export (Backend Services)
+
 - [ ] **TASK-311** `[BE-Services]` **Email Notification Service (SMTP)**
   - **Feature**: Notification
   - **Target Files**: `backend/app/services/notification_service.py`
@@ -315,6 +333,7 @@ feature/TASK-004-msw-core-mocks
   - **Acceptance Criteria**: `GET /events/{id}/export/calendar` tạo file `.ics` đồng bộ vào Google Calendar / Apple Calendar.
 
 ### 3.4 Interactive Timeline, Voting Cards & Packing Checklist UI (Frontend)
+
 - [ ] **TASK-314** `[FE-A]` **Interactive Timeline Component (Draggable Stop Cards)**
   - **Feature**: #33
   - **Target Files**: `frontend/src/features/plan/components/InteractiveTimeline.tsx`
@@ -337,6 +356,7 @@ feature/TASK-004-msw-core-mocks
 ## 🚀 Sprint 4 — Realtime Synchronization, Input Filter, Dish Recommendations, Load Benchmarks & Release
 
 ### 4.1 WebSocket Room Server & Redis Pub/Sub Sync (Backend Core)
+
 - [ ] **TASK-401** `[BE-A]` **FastAPI WebSocket Room Server**
   - **Feature**: Realtime Sync
   - **Target Files**: `backend/app/api/v1/ws.py`, `backend/app/services/room_socket_manager.py`
@@ -351,6 +371,7 @@ feature/TASK-004-msw-core-mocks
   - **Acceptance Criteria**: Ghi nhận `input_tokens`, `output_tokens`, `ttft_ms`, `total_duration_ms` cho mỗi lần gọi AI.
 
 ### 4.2 Gateway Input Filter & Multi-Stage Plan History (Backend Services)
+
 - [ ] **TASK-404** `[BE-Services]` **Bộ Lọc Đầu Vào Cốt Lõi (Gateway Input Filter & Core Parameter Validation)**
   - **Feature**: #38
   - **Target Files**: `backend/app/middleware/input_filter.py`, `backend/app/services/filter_service.py`
@@ -361,6 +382,7 @@ feature/TASK-004-msw-core-mocks
   - **Acceptance Criteria**: `GET /events/{id}/plans` và `GET /events/{id}/plans/{version}`; truy xuất dữ liệu 3 mốc (Initial do AI gợi ý `is_initial_stop = TRUE`, Finalized đã chốt `is_finalized_stop = TRUE`, và Ongoing thích ứng thực tế qua `replaced_by_stop_id` và `stop_status`); tuyệt đối không ghi đè mất dấu.
 
 ### 4.3 Realtime AI Chat, Dish Recommendations, Plan History & Admin UI (Frontend Growth)
+
 - [ ] **TASK-406** `[FE-B]` **Realtime Room Chat & Token Streaming UI**
   - **Feature**: #34
   - **Target Files**: `frontend/src/features/chat/pages/RoomChatPage.tsx`
@@ -383,6 +405,7 @@ feature/TASK-004-msw-core-mocks
   - **Acceptance Criteria**: Biểu đồ thống kê số phòng hoạt động, token tiêu thụ, cache hit rate và thời gian phản hồi API.
 
 ### 4.4 Security Pentest, Load Benchmarks & Production Validation
+
 - [ ] **TASK-411** `[SEC/DEVOPS]` **Input Sanitization & Prompt Injection Defense Audit**
   - **Feature**: Security
   - **Target Files**: `backend/app/ai_agents/`, `backend/app/schemas/`
