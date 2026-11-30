@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import inspect
 import json
 import logging
 import time
@@ -82,6 +83,7 @@ class LlmResponse(BaseModel):
 
     content: List[ContentItem] = Field(default_factory=list)
     error_message: Optional[str] = None
+    finish_reason: Optional[str] = None
     provider: Optional[str] = None
     model: Optional[str] = None
     usage_metadata: Dict[str, Any] = Field(default_factory=dict)
@@ -192,6 +194,7 @@ def _parse_completion(
 ) -> LlmResponse:
     """Convert an OpenAI ChatCompletion response into normalized LlmResponse."""
     choice = response.choices[0]
+    finish_reason = getattr(choice, "finish_reason", None)
     content_items: List[ContentItem] = []
 
     if choice.message.content:
@@ -220,6 +223,7 @@ def _parse_completion(
 
     return LlmResponse(
         content=content_items,
+        finish_reason=finish_reason,
         provider=provider_name,
         model=model_name,
         usage_metadata={
@@ -227,6 +231,7 @@ def _parse_completion(
             "output_tokens": output_tokens,
             "total_tokens": total_tokens,
             "duration_ms": duration_ms,
+            "finish_reason": finish_reason,
             "provider": provider_name,
             "model": model_name,
         },
@@ -396,3 +401,20 @@ class LLMModelAbstraction:
         cleaned = _strip_markdown_fences(raw_text)
         parsed_model = response_model.model_validate_json(cleaned)
         return parsed_model, llm_response
+
+    async def aclose(self) -> None:
+        """Close all cached AsyncOpenAI clients cleanly."""
+        for client in list(self._clients.values()):
+            close_fn = getattr(client, "close", None)
+            if close_fn is None:
+                continue
+            maybe_coro = close_fn()
+            if inspect.isawaitable(maybe_coro):
+                await maybe_coro
+        self._clients.clear()
+
+    async def __aenter__(self) -> LLMModelAbstraction:
+        return self
+
+    async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        await self.aclose()
