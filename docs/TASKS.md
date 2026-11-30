@@ -228,7 +228,7 @@
 
 ### 2.3 Phase 1 Macro Planning State & Four-Tier Grounding Setup (AI Team)
 
-- [ ] **TASK-209** `[AI]` **Tier 1: Pydantic Schema Enforcement for Macro Drafting**
+- [x] **TASK-209** `[AI]` **Tier 1: Pydantic Schema Enforcement for Macro Drafting** *(Branch: `feature/TASK-209-macro-planner`)*
   - **Feature**: #19
   - **Target Files**: `backend/app/ai_agents/schemas.py`, `backend/app/ai_agents/nodes/macro_planner.py`
   - **Acceptance Criteria**: Ép đầu ra của LLM vào cấu trúc Pydantic nghiêm ngặt, soạn thảo số ngày, chủ đề và ma trận phân bổ ngân sách vĩ mô (bóc tách vé máy bay 25-35% và Land Budget: Lưu trú, Ẩm thực, Hoạt động, Đi lại & Sân bay) mà KHÔNG gọi API ngoài.
