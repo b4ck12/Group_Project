@@ -10,6 +10,12 @@ from app.ai_agents.model_abstraction import (
     ToolCall,
     ToolResult,
 )
+from app.ai_agents.nodes import MacroDraftValidationError, MacroPlannerNode
+from app.ai_agents.schemas import (
+    MacroDraftOutput,
+    build_budget_breakdown,
+    classify_budget_tier,
+)
 from app.ai_agents.state import (
     AgentMessageDTO,
     AgentPhase,
@@ -37,11 +43,16 @@ __all__ = [
     "LLMProviderConfig",
     "LlmRequest",
     "LlmResponse",
+    "MacroDraftOutput",
+    "MacroDraftValidationError",
+    "MacroPlannerNode",
     "Message",
     "PlaceStopDTO",
     "ToolCall",
     "ToolResult",
     "TransitInfoDTO",
     "TwoPhaseStateMachine",
+    "build_budget_breakdown",
+    "classify_budget_tier",
     "tool",
 ]

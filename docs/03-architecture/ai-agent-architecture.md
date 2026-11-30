@@ -83,6 +83,7 @@ flowchart TD
   - `model_abstraction.py`: `LLMModelAbstraction` bọc `openai.AsyncOpenAI` (DeepSeek primary, fallback GPT-4o / Gemini), quản lý `LlmRequest` / `LlmResponse` và ghi nhận token/latency từ `response.usage`.
   - `tools.py`: `BaseTool`, `FunctionTool` và decorator `@tool` tự sinh JSON Schema (hỗ trợ `Optional[T]` và nested Pydantic `$defs`).
   - `state_machine.py`: `TwoPhaseStateMachine` điều phối Phase 1 (`tools=[]`) và Phase 2 (`think -> act` loop) dựa trên `macro_locked` / `final_locked` (Human-in-the-Loop, không bao giờ tự khóa), giới hạn tối đa `AI_MAX_STEPS_PER_SESSION = 15`.
+  - `schemas.py` & `nodes/macro_planner.py`: `MacroDraftOutput`, `classify_budget_tier()`, `build_budget_breakdown()` và `MacroPlannerNode` thực thi Phase 1 Macro Drafting với Tier-1 strict Pydantic schema và ma trận phân bổ ngân sách (không gọi API du lịch ngoài).
 
 ---
 
