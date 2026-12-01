@@ -15,7 +15,6 @@ from app.schemas.plan import (
     PlanCreate,
     PlanGenerateRequest,
     PlanResponse,
-    PlanStopCreate,
     PlanStopUpdateItem,
     PlanStopResponse,
     PlanStatusTransitionRequest,
