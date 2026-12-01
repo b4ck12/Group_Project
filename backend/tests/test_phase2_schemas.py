@@ -392,11 +392,7 @@ async def test_plan_endpoints_501_skeletons():
         r3 = await client.get("/api/v1/events/ev-1/plans/p-1")
         assert r3.status_code == 501
 
-        r4 = await client.patch(
-            "/api/v1/events/ev-1/plans/p-1/stops",
-            json=[{"order": 1, "place_name": "Test"}],
-        )
-        assert r4.status_code == 501
+        # PATCH /stops implemented in TASK-303; tested in test_stop_management_api.py
 
         r5 = await client.patch(
             "/api/v1/events/ev-1/plans/p-1/status",
