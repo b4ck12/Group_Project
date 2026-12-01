@@ -1,6 +1,7 @@
 import React from 'react';
 import { CURATED_DESTINATIONS } from '../data/mockData';
 import { Destination, TripScope } from '../types';
+import { TripMateLogo } from './TripMateLogo';
 
 interface NavbarProps {
   currentTab: 'landing' | 'room' | 'checklist' | 'admin';
@@ -55,7 +56,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
           >
-            <span className="mark" data-mark="stack" aria-hidden="true"></span>
+            <TripMateLogo size={24} />
             TripMate
           </a>
 
@@ -198,7 +199,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             onClick={() => setCurrentTab('landing')}
             title="Quay lại trang giới thiệu"
           >
-            <span className="mark" data-mark="stack" aria-hidden="true"></span>
+            <TripMateLogo size={24} />
             <div className="hidden sm:block">
               <span className="font-medium text-[15px] text-ink block leading-none tracking-tight">TripMate</span>
               <span className="text-[12px] text-muted">Lên lịch cùng nhóm</span>
