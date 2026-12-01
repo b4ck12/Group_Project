@@ -99,20 +99,28 @@ async def refresh_token(
 
     return _issue_token_response(user, response)
 
-@router.post("/forgot-password")
-async def forgot_password(payload: ForgotPasswordRequest):
-    """
-    API endpoint skeleton.
-    """
-    raise HTTPException(status_code=501, detail="Not Implemented")
+@router.post(
+    "/forgot-password", 
+    summary="Gửi email token đặt lại mật khẩu (tồn tại trong 15 phút)"
+)
+async def forgot_password(
+    payload: ForgotPasswordRequest, 
+    db:AsyncSession = Depends(get_db),
+):
+    message = await AuthService(db).request_password_reset(payload.email)
+    return {"message": message}
 
-@router.post("/reset-password")
-async def reset_password(payload: ResetPasswordRequest):
-    """
-    API endpoint skeleton.
-    """
-    raise HTTPException(status_code=501, detail="Not Implemented")
-
+@router.post(
+    "/reset-password",
+    summary="Đặt lại mật khẩu mới bằng token 1 lần"
+)
+async def reset_password(
+    payload: ResetPasswordRequest,
+    db:AsyncSession = Depends(get_db),
+):
+    await AuthService(db).reset_password(payload)
+    return{"message" : "Đặt lại mật khẩu thành công"}
+    
 
 @router.post("/login/google",response_model=TokenResponse)
 async def login_google(payload: GoogleLoginRequest):

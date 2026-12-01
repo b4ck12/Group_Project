@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator, field_validator
 from typing import Any, Dict, Optional
 from datetime import datetime
 from app.models.enums import SystemRole, AuthProvider
@@ -36,10 +36,18 @@ class ForgotPasswordRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 class ResetPasswordRequest(BaseModel):
-    token: str
+    token: str = Field(...,min_length=1, description="One-time password reset token")
     new_password: str = Field(..., min_length=8, max_length=128, description="New password must be 8-128 characters")
 
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("token")
+    @classmethod
+    def validate_token_not_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Token must not be blank")
+        return cleaned
 
 class GoogleLoginRequest(BaseModel):
     code: Optional[str] = None
