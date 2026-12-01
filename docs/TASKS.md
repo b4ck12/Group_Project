@@ -115,7 +115,7 @@
   - **Feature**: #4
   - **Target Files**: `backend/app/core/security.py`, `backend/app/api/v1/auth.py`
   - **Acceptance Criteria**: Access token 15 phút, Refresh token 7 ngày trong httpOnly cookie.
-- [ ] **TASK-105** `[BE-Services]` **Forgot & Reset Password Flow**
+- [x] **TASK-105** `[BE-Services]` **Forgot & Reset Password Flow**
   - **Feature**: #3
   - **Target Files**: `backend/app/api/v1/auth.py`, `backend/app/services/email_service.py`
   - **Acceptance Criteria**: `POST /auth/forgot-password` gửi email token 1 lần (TTL 15 phút) qua SMTP.
