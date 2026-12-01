@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X, Mail, Lock } from 'lucide-react';
+import { TripMateLogo } from './TripMateLogo';
 
 interface AuthModalProps {
   onClose: () => void;
@@ -31,7 +32,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess }) => {
 
         <div className="mb-6">
           <div className="flex items-center gap-2 mb-3">
-            <span className="mark" data-mark="stack" aria-hidden="true"></span>
+            <TripMateLogo size={24} />
             <span className="text-[15px] font-semibold tracking-tight text-ink">TripMate</span>
           </div>
           <h3 className="text-[22px] font-medium text-ink tracking-tight leading-snug">
