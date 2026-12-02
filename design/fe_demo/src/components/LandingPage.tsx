@@ -15,7 +15,7 @@ const TAB_SETS: { id: RegionFilter; label: string; ids: string[] }[] = [
   { id: 'featured', label: 'Nổi bật 3 vùng', ids: ['hoian', 'singapore', 'kyoto'] },
   { id: 'vn-north', label: 'Việt Nam (Bắc)', ids: ['halong', 'ninhbinh', 'taybac'] },
   { id: 'vn-central', label: 'Việt Nam (Trung)', ids: ['hoian', 'danang', 'hue'] },
-  { id: 'asean', label: 'ASEAN', ids: ['luangprabang', 'bali', 'chiangmai'] },
+  { id: 'asean', label: 'Đông Nam Á', ids: ['luangprabang', 'bali', 'chiangmai'] },
   { id: 'world-east', label: 'Châu Á & Địa Trung Hải', ids: ['kyoto', 'santorini', 'cappadocia'] },
   { id: 'world-eu', label: 'Châu Âu', ids: ['dolomites', 'positano', 'hallstatt'] },
 ];
@@ -25,6 +25,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onRunFilterGuardDemo,
 }) => {
   const [regionFilter, setRegionFilter] = useState<RegionFilter>('featured');
+  const [expandedDestId, setExpandedDestId] = useState<string | null>(null);
   const [barDest, setBarDest] = useState('Phố Cổ Hội An');
   const [barDuration, setBarDuration] = useState('3 ngày 2 đêm');
   const [barScope, setBarScope] = useState<TripScope>('VACATION');
@@ -54,7 +55,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="hero-text">
             <div className="hero__c">
               <p className="hero-notice">
-                <b>Việt Nam, ASEAN và Thế giới</b> — lập lịch trình nhóm đồng thuận
+                <b>Việt Nam, Đông Nam Á và Thế giới</b> — lập lịch trình nhóm đồng thuận
               </p>
               <h1>Chuyến đi vui bắt đầu từ lúc cả nhóm gật đầu</h1>
               <p className="hero__lead">
@@ -140,7 +141,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <div className="wrap">
           <div className="stack-5 tm-dest-head-wrap">
             <div className="section-head" style={{ marginBottom: 0 }}>
-              <h2>Điểm đến du lịch Việt Nam, ASEAN và Thế giới</h2>
+              <h2>Điểm đến du lịch Việt Nam, Đông Nam Á và Thế giới</h2>
               <p>
                 Từ Hội An, Hạ Long đến Singapore, Bali, Kyoto và Dolomites. Chọn một điểm đến để mở lịch trình mẫu.
               </p>
@@ -163,39 +164,63 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
 
           <div className="grid tm-dest-grid">
-            {visibleDestinations.map((dest) => (
-              <article key={dest.id} className="tile span-4">
-                <div className="tile__media">
-                  <img
-                    src={dest.image}
-                    srcSet={dest.srcset}
-                    sizes="(max-width: 639px) 88vw, (max-width: 1023px) 48vw, 410px"
-                    width={dest.width}
-                    height={dest.height}
-                    alt={dest.alt || dest.name}
-                    loading="lazy"
-                    decoding="async"
-                    data-source="stand-in"
-                    data-subject="stand-in"
-                  />
-                </div>
-                <div className="tm-tile-meta">
-                  <span>{dest.country}</span>
-                  <span>{dest.suggestedDuration}</span>
-                </div>
-                <div className="tile__head">
-                  <h3>Lịch trình {dest.name}</h3>
-                </div>
-                <p>{dest.desc}</p>
-                <button
-                  type="button"
-                  className="btn btn--secondary"
-                  onClick={() => handleSelectCard(dest)}
+            {visibleDestinations.map((dest) => {
+              const isExpanded = expandedDestId === dest.id;
+              return (
+                <article
+                  key={dest.id}
+                  className={`tile span-4 tm-dest-tile${isExpanded ? ' is-expanded' : ''}`}
+                  onClick={() => setExpandedDestId((prev) => (prev === dest.id ? null : dest.id))}
                 >
-                  Mở lịch mẫu
-                </button>
-              </article>
-            ))}
+                  <div className="tile__media tm-dest-media">
+                    <img
+                      src={dest.image}
+                      srcSet={dest.srcset}
+                      sizes="(max-width: 639px) 88vw, (max-width: 1023px) 48vw, 410px"
+                      width={dest.width}
+                      height={dest.height}
+                      alt={dest.alt || dest.name}
+                      loading="lazy"
+                      decoding="async"
+                      data-source="stand-in"
+                      data-subject="stand-in"
+                    />
+                    <div className="tm-dest-overlay">
+                      <p>{dest.desc}</p>
+                    </div>
+                  </div>
+                  <div className="tm-tile-meta">
+                    <span>{dest.country}</span>
+                    <span>{dest.suggestedDuration}</span>
+                  </div>
+                  <div className="tile__head">
+                    <h3>{dest.name}</h3>
+                  </div>
+                  <div className="tm-tile-actions">
+                    <button
+                      type="button"
+                      className="btn btn--secondary"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleSelectCard(dest);
+                      }}
+                    >
+                      Mở lịch mẫu
+                    </button>
+                    <button
+                      type="button"
+                      className="tm-dest-info-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setExpandedDestId((prev) => (prev === dest.id ? null : dest.id));
+                      }}
+                    >
+                      {isExpanded ? 'Thu gọn' : 'Chi tiết'}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </div>
       </section>
@@ -249,7 +274,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <span className="tm-visual-icon">
                 <ThumbsUp className="w-4 h-4" />
               </span>
-              <h3 className="t-card">Chốt Ready và chọn điểm trên bảng lịch trình</h3>
+              <h3 className="t-card">Xác nhận sẵn sàng và chọn điểm trên bảng lịch trình</h3>
               <p>
                 Xác nhận sẵn sàng trước khi tìm, sau đó góp ý trực tiếp ngay trên bảng lịch trình.
               </p>
@@ -370,7 +395,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <li className="tm-step-item">
                 <span className="step-num">01</span>
                 <h3 className="t-card">Mở phòng nhóm và chốt ý kiến ban đầu</h3>
-                <p>Nhập nơi muốn đi hoặc để trống, thêm ngày rảnh rồi cả nhóm cùng bấm Ready.</p>
+                <p>Nhập nơi muốn đi hoặc để trống, thêm ngày rảnh rồi cả nhóm cùng bấm Sẵn sàng.</p>
               </li>
               <li className="tm-step-item">
                 <span className="step-num">02</span>
