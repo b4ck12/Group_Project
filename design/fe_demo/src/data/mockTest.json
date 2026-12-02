@@ -751,73 +751,91 @@
     },
     {
       "stepIndex": 2,
-      "badge": "2. Chọn hướng đi",
+      "badge": "2. Tìm vé máy bay",
+      "label": "Tra chuyến bay khứ hồi khớp lịch rảnh",
+      "userPrompt": "An nhờ @TripMate tìm vé máy bay Hà Nội → Đà Nẵng sáng đi, chiều về cho cả nhóm.",
+      "title": "Bước 2 · @TripMate tìm & đối chiếu giờ bay phù hợp",
+      "actor": "An & @TripMate",
+      "desc": "Đối chiếu khung giờ bay sáng sớm (06:30–08:15) và chiều về (16:15–17:40) khớp xe đón ga/sân bay."
+    },
+    {
+      "stepIndex": 3,
+      "badge": "3. Tìm khách sạn",
+      "label": "Gợi ý khách sạn gần Phố Cổ & bữa sáng chay",
+      "userPrompt": "Huyền nhờ @TripMate tìm khách sạn đi bộ gần Phố Cổ có bữa sáng món chay.",
+      "title": "Bước 3 · @TripMate lọc 3 khách sạn gần Phố Cổ",
+      "actor": "Huyền, Minh & @TripMate",
+      "desc": "Sàng lọc chỗ ở cách trục đi bộ ≤ 600m, đủ 2 phòng tiêu chuẩn và có sẵn bữa sáng thực đơn chay."
+    },
+    {
+      "stepIndex": 4,
+      "badge": "4. Chọn hướng đi",
       "label": "Cả nhóm chọn hướng Phố Cổ & mở 3 ngày",
       "userPrompt": "Huyền và Minh thấy hướng Phố Cổ hợp lý, An chốt hướng đi chính.",
-      "title": "Bước 2 · Chọn hướng đi chính & mở chi tiết 3 ngày",
+      "title": "Bước 4 · Chọn hướng đi chính & mở chi tiết 3 ngày",
       "actor": "Huyền, Minh & An",
       "desc": "Cả nhóm đồng thuận chọn hướng Di sản & Ẩm thực Phố Cổ để mở danh sách các điểm Ngày 1, Ngày 2, Ngày 3."
     },
     {
-      "stepIndex": 3,
-      "badge": "3. Bàn bữa sáng",
+      "stepIndex": 5,
+      "badge": "5. Bàn bữa sáng",
       "label": "Chọn Bánh Mì Phượng & chốt sáng N1",
       "userPrompt": "Huyền khen Bánh Mì Phượng, Minh đồng ý nếu tách ớt và có ổ chay.",
-      "title": "Bước 3 · Chọn phương án bữa sáng Ngày 1",
+      "title": "Bước 5 · Chọn phương án bữa sáng Ngày 1",
       "actor": "Huyền, Minh & An",
       "desc": "So sánh Bánh Mì Phượng và Madam Khánh, chọn phương án phù hợp rồi Trưởng nhóm chốt điểm này."
     },
     {
-      "stepIndex": 4,
-      "badge": "4. Hỏi @TripMate trưa",
+      "stepIndex": 6,
+      "badge": "6. Hỏi @TripMate trưa",
       "label": "Hội Quán & hỏi món chay Bếp Cuốn",
       "userPrompt": "An rủ ghé Hội Quán rồi sang Bếp Cuốn; Huyền hỏi @TripMate khoảng cách & món chay.",
-      "title": "Bước 4 · Hỏi đáp @TripMate & chốt bữa trưa chung bàn",
+      "title": "Bước 6 · Hỏi đáp @TripMate & chốt bữa trưa chung bàn",
       "actor": "An, Huyền & @TripMate",
-      "desc": "@TripMate giải đáp khoảng cách đi bộ 800m và combo đậu hũ nấm chay ngồi chung bàn tại Bếp Cuốn."
+      "desc": "@TripMate giải đáp khoảng cách đi bộ 800m và suất đậu hũ nấm chay ngồi chung bàn tại Bếp Cuốn."
     },
     {
-      "stepIndex": 5,
-      "badge": "5. Tranh luận chiều",
+      "stepIndex": 7,
+      "badge": "7. Tranh luận chiều",
       "label": "Ngồi Faifo Phố Cổ hay đi biển An Bàng",
       "userPrompt": "Huyền muốn ra biển, An góp ý An Bàng cách 3.8km đi tối cập rập.",
-      "title": "Bước 5 · Cân đối khoảng cách buổi chiều Ngày 1",
+      "title": "Bước 7 · Cân đối khoảng cách buổi chiều Ngày 1",
       "actor": "Huyền & An",
       "desc": "Cả nhóm bàn khoảng cách, thống nhất ngồi Faifo chiều Ngày 1 và dời An Bàng sang chiều Ngày 2."
     },
     {
-      "stepIndex": 6,
-      "badge": "6. Chốt N2 & N3",
+      "stepIndex": 8,
+      "badge": "8. Chốt N2 & N3",
       "label": "Thống nhất Hoa Đăng, Ngày 2 & Ngày 3",
       "userPrompt": "Minh thấy Rừng Dừa - Trà Quế - An Bàng N2 và Thanh Hà N3 đều vừa sức.",
-      "title": "Bước 6 · Thống nhất Ngày 2 (Rừng Dừa, An Bàng) & Ngày 3 (Thanh Hà)",
+      "title": "Bước 8 · Thống nhất Ngày 2 (Rừng Dừa, An Bàng) & Ngày 3 (Thanh Hà)",
       "actor": "Minh & cả nhóm",
       "desc": "Chốt trọn vẹn lịch trình 3 ngày với đầy đủ phương án ăn chay và thời gian di chuyển hợp lý."
     },
     {
-      "stepIndex": 7,
-      "badge": "7. Dự phòng mái che",
+      "stepIndex": 9,
+      "badge": "9. Dự phòng mái che",
       "label": "Nhờ @TripMate chuẩn bị điểm tránh nắng mưa",
       "userPrompt": "Huyền lo chiều nắng hoặc mưa bất chợt, nhờ @TripMate giữ sẵn quán có mái che.",
-      "title": "Bước 7 · Giữ sẵn rổ điểm có mái che quanh khu đang đứng",
+      "title": "Bước 9 · Giữ sẵn rổ điểm có mái che quanh khu đang đứng",
       "actor": "Huyền, An & @TripMate",
       "desc": "Lưu sẵn 3 điểm có mái che cách 300m cho khung chiều mà không làm thay đổi lịch chính."
     },
     {
-      "stepIndex": 8,
-      "badge": "8. Khóa lịch trình",
-      "label": "Trưởng nhóm khóa lịch & tải file lịch",
+      "stepIndex": 10,
+      "badge": "10. Khóa lịch trình",
+      "label": "Trưởng nhóm khóa lịch & tải tệp lịch",
       "userPrompt": "An xác nhận cả nhóm ổn hết để khóa bản chính thức trước giờ đi.",
-      "title": "Bước 8 · Khóa lịch trình chính thức & xuất PDF / .ics",
+      "title": "Bước 10 · Khóa lịch trình chính thức & xuất tài liệu / tệp lịch",
       "actor": "Trưởng nhóm An",
-      "desc": "Khóa toàn bộ 3 ngày trước giờ khởi hành và mở nút tải lịch cá nhân (.ics) / in PDF."
+      "desc": "Khóa toàn bộ 3 ngày trước giờ khởi hành và mở nút lưu lịch cá nhân (.ics) / xuất PDF."
     },
     {
-      "stepIndex": 9,
-      "badge": "9. Mưa 15:30",
+      "stepIndex": 11,
+      "badge": "11. Mưa 15:30",
       "label": "Báo mưa 15:30 · đổi sang điểm mái che",
       "userPrompt": "Huyền báo trời kéo mây đen lúc 15:30, Minh gọi @TripMate đổi sang quán có mái che.",
-      "title": "Bước 9 · Đổi sang Nhà Cổ Tấn Ký khi mưa dông 15:30",
+      "title": "Bước 11 · Đổi sang Nhà Cổ Tấn Ký khi mưa dông 15:30",
       "actor": "Huyền, Minh & @TripMate",
       "desc": "@TripMate giữ lại lịch ban đầu để đối chiếu và chèn Nhà Cổ Tấn Ký (cách 300m, có mái che) cho cả nhóm."
     }
