@@ -25,10 +25,10 @@ export default {
         heart: '#e11d48'
       },
       fontFamily: {
-        serif: ['"Geist"', 'system-ui', 'sans-serif'],
-        display: ['"Geist"', 'system-ui', 'sans-serif'],
-        sans: ['"Geist"', 'system-ui', 'sans-serif'],
-        mono: ['"Geist Mono"', 'ui-monospace', 'monospace']
+        serif: ['"Be Vietnam Pro"', 'system-ui', 'sans-serif'],
+        display: ['"Be Vietnam Pro"', 'system-ui', 'sans-serif'],
+        sans: ['"Be Vietnam Pro"', 'system-ui', 'sans-serif'],
+        mono: ['"Be Vietnam Pro"', 'system-ui', 'sans-serif']
       }
     },
   },

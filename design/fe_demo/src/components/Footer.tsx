@@ -74,7 +74,7 @@ export const Footer: React.FC<FooterProps> = ({ onEnterDemo, variant = 'landing'
               <a href="terms.html">Điều khoản</a>
             </span>
             <a className="credits" href="credits.html">
-              Photographs via Wikimedia Commons
+              Ảnh minh họa từ Wikimedia Commons
             </a>
           </div>
         </div>

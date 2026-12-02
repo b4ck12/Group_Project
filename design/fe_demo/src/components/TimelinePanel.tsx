@@ -20,9 +20,10 @@ import {
   Plus,
   ThumbsUp,
   ThumbsDown,
-  Plane
+  Plane,
+  Building2
 } from 'lucide-react';
-import { Stop, ProposalOption, TripScope, FlightSelection, Destination } from '../types';
+import { Stop, ProposalOption, TripScope, FlightSelection, HotelSelection, Destination, MemberRole } from '../types';
 
 interface TimelinePanelProps {
   planStage: 'empty' | 'proposals' | 'detailed' | 'finalized';
@@ -63,6 +64,8 @@ interface TimelinePanelProps {
   onToggleReadyMember?: (memberName: string) => void;
   flightInfo?: FlightSelection;
   onUpdateFlightInfo?: (next: FlightSelection) => void;
+  hotelInfo?: HotelSelection;
+  onUpdateHotelInfo?: (next: HotelSelection) => void;
   suggestedDestinations?: Destination[];
   onSuggestDestinations?: (prefs: {
     vibe: string;
@@ -91,7 +94,8 @@ interface TimelinePanelProps {
   totalDay1?: number;
   totalDay2?: number;
   totalDay3?: number;
-  activeRole?: 'host' | 'member';
+  activeRole?: MemberRole;
+  onRequestJoin?: () => void;
   currentUser?: string;
   activeScope?: TripScope;
   planVersionLabel?: string;
@@ -116,6 +120,8 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   onToggleReadyMember,
   flightInfo,
   onUpdateFlightInfo,
+  hotelInfo,
+  onUpdateHotelInfo,
   suggestedDestinations = [],
   onSuggestDestinations,
   onSelectSuggestedDestination,
@@ -140,6 +146,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   totalDay2 = 3,
   totalDay3 = 3,
   activeRole = 'host',
+  onRequestJoin,
   currentUser = 'An',
   activeScope = 'VACATION',
   planVersionLabel = 'Đang bàn',
@@ -224,17 +231,33 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       <div className={`lg:col-span-5 min-h-0 bg-pureWhite rounded-2xl border border-[#dfd7c9] flex flex-col overflow-hidden ${className}`}>
         <div className="px-4 py-3 border-b border-ash bg-pureWhite flex items-center justify-between shrink-0">
           <div>
-            <h3 className="text-[14px] font-medium text-ink">Chuẩn bị cho chuyến đi</h3>
+            <h3 className="text-[14px] font-medium text-ink">Chuẩn bị chuyến đi</h3>
             <p className="text-[12px] text-muted">
-              Điền thông tin nhóm hoặc để trống điểm đến, chốt ý kiến ban đầu rồi gọi @TripMate
+              Nhập ý kiến hoặc để trống để @TripMate gợi ý
             </p>
           </div>
           <span className="px-2.5 py-0.5 rounded-full text-[12px] font-medium bg-canvas border border-ash text-muted">
-            Chờ chốt ({readyCount}/{totalReadyMembers})
+            {readyCount}/{totalReadyMembers} sẵn sàng
           </span>
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto tm-scroll p-4 bg-canvas/60 space-y-3.5">
+          {activeRole === 'viewer' && (
+            <div className="p-3 rounded-xl bg-pureWhite border border-ochre/40 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+              <span className="text-ink">
+                Đang ở chế độ <strong>Chỉ xem</strong> · Cần được duyệt để tham gia.
+              </span>
+              {onRequestJoin && (
+                <button
+                  type="button"
+                  onClick={onRequestJoin}
+                  className="px-2.5 py-1 rounded-lg bg-navy text-pureWhite font-medium"
+                >
+                  Xin vào nhóm
+                </button>
+              )}
+            </div>
+          )}
           <div className="p-4 rounded-xl bg-pureWhite border border-[#dfd7c9] space-y-3">
             <div>
               <label className="text-[12px] font-medium text-ink block mb-1">
@@ -315,10 +338,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             <div className="p-3 rounded-xl bg-canvas border border-ash space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[12px] font-medium text-ink">
-                  Trạng thái sẵn sàng (Ready Check)
+                  Trạng thái sẵn sàng của nhóm
                 </span>
                 <span className={`text-[12px] font-medium ${allMembersReady ? 'text-moss' : 'text-muted'}`}>
-                  {readyCount}/{totalReadyMembers} thành viên đã chốt
+                  {readyCount}/{totalReadyMembers} thành viên đã sẵn sàng
                 </span>
               </div>
 
@@ -336,7 +359,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                   >
                     {isReady ? <Check className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
                     <span>{member === currentUser ? `${member} (Bạn)` : member}</span>
-                    <span>· {isReady ? 'Đã chốt' : 'Chưa chốt'}</span>
+                    <span>· {isReady ? 'Sẵn sàng' : 'Đang đợi'}</span>
                   </button>
                 ))}
               </div>
@@ -344,23 +367,32 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                 <button
                   type="button"
+                  disabled={activeRole === 'viewer'}
                   onClick={() => handleToggleReady(currentUser)}
                   className={`h-10 rounded-xl text-[13px] font-medium flex items-center justify-center gap-1.5 border transition-colors ${
-                    isCurrentUserReady
+                    activeRole === 'viewer'
+                      ? 'bg-surface border-ash text-muted cursor-not-allowed'
+                      : isCurrentUserReady
                       ? 'bg-moss/10 border-moss/40 text-moss hover:bg-moss/15'
                       : 'bg-pureWhite border-navy text-navy hover:bg-surface'
                   }`}
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>{isCurrentUserReady ? 'Đã chốt ý kiến ban đầu ✓' : 'Chốt ý kiến ban đầu (Ready)'}</span>
+                  <span>
+                    {activeRole === 'viewer'
+                      ? 'Chỉ xem (Không thể chốt)'
+                      : isCurrentUserReady
+                      ? 'Đã xác nhận sẵn sàng'
+                      : 'Xác nhận sẵn sàng'}
+                  </span>
                 </button>
 
                 <button
                   type="button"
-                  disabled={!allMembersReady}
+                  disabled={!allMembersReady || activeRole === 'viewer'}
                   onClick={handleCallAgentAfterReady}
                   className={`h-10 rounded-xl text-[13px] font-medium flex items-center justify-center gap-1.5 transition-colors ${
-                    allMembersReady
+                    allMembersReady && activeRole !== 'viewer'
                       ? 'bg-navy hover:bg-navy/90 text-pureWhite cursor-pointer'
                       : 'bg-surface border border-ash text-muted cursor-not-allowed'
                   }`}
@@ -561,14 +593,14 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           <div>
             <div className="text-xs font-bold text-ink flex items-center gap-1.5">
               <ShieldCheck className={`w-4 h-4 ${isQuorumReached ? 'text-moss' : 'text-muted'}`} />
-              <span>Macro Lock (Đồng Thuận Vòng 1)</span>
+              <span>Chốt khung chính (Đồng thuận Vòng 1)</span>
             </div>
             <p className="text-[10px] text-graphite">
-              {activeRole === 'member'
-                ? 'Đang ở vai Thành viên (Minh) — Chỉ Trưởng phòng An có quyền bấm Khóa Khung.'
+              {activeRole !== 'host'
+                ? 'Chỉ Trưởng nhóm có quyền bấm Chốt Khung Chính.'
                 : isQuorumReached
-                ? `Đã đạt ${leadingVotes}/3 phiếu. Sẵn sàng khóa khung để mở lịch chi tiết.`
-                : 'Cần từ 2/3 phiếu ủng hộ trước khi khóa khung.'}
+                ? `Đã đạt ${leadingVotes}/3 phiếu. Sẵn sàng chốt khung để mở lịch chi tiết.`
+                : 'Cần từ 2/3 phiếu ủng hộ trước khi chốt khung.'}
             </p>
           </div>
 
@@ -592,18 +624,18 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
 
   // VIEW 3: DETAILED TIMELINE & FINAL LOCK + ON-TRIP ADAPTATION
   return (
-    <div className={`lg:col-span-5 min-h-0 bg-pureWhite rounded-2xl border border-ash flex flex-col overflow-hidden ${className}`}>
-      {/* Header Tabs + Version Status Bar */}
-      <div className="p-3 border-b border-ash bg-pureWhite space-y-2.5 shrink-0">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+    <div className={`lg:col-span-5 min-h-0 bg-pureWhite rounded-2xl border border-[#dfd7c9] flex flex-col overflow-hidden ${className}`}>
+      {/* Header Tabs + Version Status Bar — Editorial Underline Tabs aligned with Landing Page */}
+      <div className="px-4 pt-3 pb-2.5 border-b border-ash bg-pureWhite space-y-2.5 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ash pb-1">
+          <div className="flex items-center gap-4 overflow-x-auto no-scrollbar">
             <button
               type="button"
               onClick={() => setActiveDayTab('overview')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 shrink-0 ${
+              className={`pb-2 text-[13px] transition-colors flex items-center gap-1.5 shrink-0 border-b-2 -mb-[5px] ${
                 activeDayTab === 'overview'
-                  ? 'bg-navy text-pureWhite shadow-sm'
-                  : 'text-graphite hover:text-navy hover:bg-pureWhite/60'
+                  ? 'border-navy text-ink font-semibold'
+                  : 'border-transparent text-muted hover:text-ink font-medium'
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
@@ -613,10 +645,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             <button
               type="button"
               onClick={() => setActiveDayTab('day1')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 shrink-0 ${
+              className={`pb-2 text-[13px] transition-colors flex items-center gap-1.5 shrink-0 border-b-2 -mb-[5px] ${
                 activeDayTab === 'day1'
-                  ? 'bg-navy text-pureWhite shadow-sm'
-                  : 'text-graphite hover:text-navy hover:bg-pureWhite/60'
+                  ? 'border-navy text-ink font-semibold'
+                  : 'border-transparent text-muted hover:text-ink font-medium'
               }`}
             >
               <Clock className="w-3.5 h-3.5" />
@@ -628,10 +660,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveDayTab('day2')}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all shrink-0 ${
+                  className={`pb-2 text-[13px] transition-colors shrink-0 border-b-2 -mb-[5px] ${
                     activeDayTab === 'day2'
-                      ? 'bg-navy text-pureWhite shadow-sm'
-                      : 'text-graphite hover:text-navy hover:bg-pureWhite/60'
+                      ? 'border-navy text-ink font-semibold'
+                      : 'border-transparent text-muted hover:text-ink font-medium'
                   }`}
                 >
                   <span>Ngày 2 ({day2Count}/{totalDay2})</span>
@@ -639,10 +671,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveDayTab('day3')}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all shrink-0 ${
+                  className={`pb-2 text-[13px] transition-colors shrink-0 border-b-2 -mb-[5px] ${
                     activeDayTab === 'day3'
-                      ? 'bg-navy text-pureWhite shadow-sm'
-                      : 'text-graphite hover:text-navy hover:bg-pureWhite/60'
+                      ? 'border-navy text-ink font-semibold'
+                      : 'border-transparent text-muted hover:text-ink font-medium'
                   }`}
                 >
                   <span>Ngày 3 ({day3Count}/{totalDay3})</span>
@@ -654,7 +686,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           <button
             type="button"
             onClick={onOpenHistory}
-            className="px-2.5 py-1 rounded-lg bg-pureWhite border border-[#dfd7c9] text-[12px] font-medium text-ink hover:bg-surface flex items-center gap-1 shrink-0"
+            className="h-7 px-2.5 mb-1 rounded-lg bg-pureWhite border border-[#dfd7c9] text-[12px] font-medium text-ink hover:bg-surface flex items-center gap-1 shrink-0"
           >
             <History className="w-3.5 h-3.5 text-navy" />
             <span>Lịch sử</span>
@@ -662,12 +694,12 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         </div>
 
         {/* Lock / Export Action Bar */}
-        <div className="pt-2 border-t border-ash flex flex-wrap items-center justify-between gap-2 text-[12px]">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
           {isFinalLocked ? (
             <>
               <span className="font-medium text-moss flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4" />
-                <span>{planVersionLabel.includes('v3') || planVersionLabel.includes('mưa') ? 'Đã cập nhật điểm trú mưa 15:30' : 'Đã khóa lịch trình cuối'}</span>
+                <span>{planVersionLabel.includes('Bản 3') || planVersionLabel.includes('v3') || planVersionLabel.includes('mưa') ? 'Đã cập nhật điểm trú mưa 15:30' : 'Đã khóa lịch trình cuối'}</span>
               </span>
               <div className="flex items-center gap-1.5">
                 {onExportPdf && (
@@ -676,7 +708,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     onClick={onExportPdf}
                     className="px-2.5 py-1 rounded-lg bg-pureWhite border border-[#dfd7c9] text-ink font-medium hover:bg-surface flex items-center gap-1 text-[12px]"
                   >
-                    <Printer className="w-3.5 h-3.5" /> PDF
+                    <Printer className="w-3.5 h-3.5" /> Xuất PDF
                   </button>
                 )}
                 {onExportIcs && (
@@ -685,7 +717,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     onClick={onExportIcs}
                     className="px-2.5 py-1 rounded-lg bg-navy text-pureWhite font-medium hover:bg-navy/90 flex items-center gap-1 text-[12px]"
                   >
-                    <Download className="w-3.5 h-3.5" /> Tải .ics
+                    <Download className="w-3.5 h-3.5" /> Lưu lịch (.ics)
                   </button>
                 )}
               </div>
@@ -707,7 +739,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                   }`}
                 >
                   <Lock className="w-3.5 h-3.5" />
-                  <span>{activeRole === 'host' ? 'Khóa lịch trình' : 'Chỉ Host khóa'}</span>
+                  <span>{activeRole === 'host' ? 'Khóa lịch trình' : 'Chỉ Trưởng nhóm khóa'}</span>
                 </button>
               )}
             </>
@@ -717,7 +749,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
 
       {/* OVERVIEW TAB */}
       {activeDayTab === 'overview' ? (
-        <div className="flex-1 min-h-0 overflow-y-auto tm-scroll p-4 space-y-3.5 bg-canvas/60">
+        <div className="flex-1 min-h-0 overflow-y-auto tm-scroll p-4 space-y-3 bg-canvas/60">
           <div className="p-3.5 rounded-xl bg-pureWhite border border-[#dfd7c9] space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="px-2.5 py-0.5 rounded-full text-[12px] font-medium bg-moss/10 text-moss inline-flex items-center gap-1">
@@ -739,14 +771,33 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 </div>
                 <div className="min-w-0">
                   <span className="text-[12px] font-medium text-ink block truncate">
-                    Chuyến bay: {flightInfo.fromCity} → {flightInfo.toAirport}
+                    Vé máy bay: {flightInfo.fromCity} → {flightInfo.toAirport}
                   </span>
                   <span className="text-[11px] text-muted block truncate">
-                    Đi {flightInfo.departDate} ({flightInfo.departFlight}) · Về {flightInfo.returnDate}
+                    Đi {flightInfo.departDate} ({flightInfo.departFlight}) · Về {flightInfo.returnDate} ({flightInfo.returnFlight})
                   </span>
                 </div>
               </div>
               <span className="text-[12px] font-mono font-medium text-moss shrink-0">{flightInfo.estPrice}</span>
+            </div>
+          )}
+
+          {hotelInfo && (
+            <div className="p-3.5 rounded-xl bg-pureWhite border border-[#dfd7c9] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-surface border border-ash text-moss flex items-center justify-center shrink-0">
+                  <Building2 className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[12px] font-medium text-ink block truncate">
+                    Lưu trú: {hotelInfo.name} ({hotelInfo.distanceToCenter})
+                  </span>
+                  <span className="text-[11px] text-muted block truncate">
+                    {hotelInfo.area} · Nhận {hotelInfo.checkIn} – Trả {hotelInfo.checkOut} · {hotelInfo.amenities.join(', ')}
+                  </span>
+                </div>
+              </div>
+              <span className="text-[12px] font-mono font-medium text-navy shrink-0">{hotelInfo.perPersonEst}</span>
             </div>
           )}
 
@@ -892,40 +943,59 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                       )}
                       {isAdapted && (
                         <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-moss text-pureWhite flex items-center gap-1">
-                          <ShieldCheck className="w-3 h-3" /> Điểm thay thế có mái che (v3)
+                          <ShieldCheck className="w-3 h-3" /> Điểm thay thế có mái che (Bản 3)
                         </span>
                       )}
                       {stop.status === 'FINALIZED_LOCKED' && !isAdapted && !isSkipped && (
                         <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-surface border border-ash text-navy">
-                          Đã chốt v2
+                          Đã chốt Bản 2
                         </span>
                       )}
                     </div>
                     <span className="font-mono text-[12px] text-muted font-medium shrink-0">{stop.cost}</span>
                   </div>
 
-                  {/* Title & Desc */}
-                  <h4 className={`text-[14px] font-medium ${isSkipped ? 'line-through text-terracotta' : 'text-ink'}`}>
-                    {stop.name}
-                  </h4>
-                  <p className="mt-1 text-[13px] text-graphite leading-relaxed">{stop.desc}</p>
+                  {/* Title & Progressive Disclosure Desc (visible on click or hover) */}
+                  <div className="group/stop">
+                    <div className="flex items-start justify-between gap-2">
+                      <h4 className={`text-[14px] font-medium leading-snug ${isSkipped ? 'line-through text-terracotta' : 'text-ink'}`}>
+                        {stop.name}
+                      </h4>
+                      {!isActive && !isAdapted && !isSkipped && (
+                        <span className="text-[11px] text-muted shrink-0 group-hover/stop:text-navy">
+                          Chi tiết
+                        </span>
+                      )}
+                    </div>
+
+                    {(isActive || isAdapted || isSkipped || !stop.isSlotConfirmed) && (
+                      <p className="mt-1 text-[13px] text-graphite leading-relaxed">{stop.desc}</p>
+                    )}
+
+                    {/* Subtle hover summary when collapsed */}
+                    {!isActive && stop.isSlotConfirmed && !isAdapted && !isSkipped && (
+                      <p className="hidden group-hover/stop:block mt-1 text-[12px] text-muted leading-snug">
+                        {stop.desc}
+                      </p>
+                    )}
+                  </div>
 
                   {/* Agent live update banner in middle panel */}
                   {stop.agentUpdateNote && (
                     <div className="mt-2 p-2.5 rounded-xl bg-surface border border-[#dfd7c9] text-[12px] text-ink">
-                      <strong className="text-navy font-medium">@TripMate đã cập nhật: </strong>
+                      <strong className="text-navy font-medium">@TripMate: </strong>
                       {stop.agentUpdateNote.replace(/^@TripMate đã ghi nhận /, '')}
                     </div>
                   )}
 
                   {isAdapted && stop.replacedFromName && (
                     <div className="mt-2 p-2 rounded-lg bg-moss/10 border border-moss/30 text-[11px] text-moss">
-                      <strong>Lý do nhân bản v2 → v3:</strong> {stop.adaptationReason || `Thay cho ${stop.replacedFromName} để tránh mưa lớn.`}
+                      <strong>Bản 2 → Bản 3:</strong> {stop.adaptationReason || `Thay cho ${stop.replacedFromName} để tránh mưa lớn.`}
                     </div>
                   )}
 
-                  {stop.image && (
-                    <div className="mt-2.5 relative h-32 w-full rounded-lg overflow-hidden bg-surface border border-ash/50">
+                  {stop.image && (isActive || isAdapted) && (
+                    <div className="mt-2.5 relative h-28 w-full rounded-lg overflow-hidden bg-surface border border-ash/50">
                       <img src={stop.image} alt={stop.name} className="w-full h-full object-cover" />
                     </div>
                   )}
@@ -934,23 +1004,21 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     <div className="mt-2.5 p-2 rounded-lg bg-ochre/10 border border-ochre/30 text-[11px] text-ink flex items-start gap-1.5">
                       <AlertCircle className="w-4 h-4 text-ochre shrink-0 mt-0.5" />
                       <span>
-                        <strong>{stop.votesDown}/3 phiếu đề xuất đổi:</strong> thêm 1 phiếu nữa hoặc mở Rổ dự phòng để chọn điểm thay thế.
+                        <strong>{stop.votesDown}/3 phiếu đề xuất đổi:</strong> thêm 1 phiếu hoặc mở Rổ dự phòng.
                       </span>
                     </div>
                   )}
 
-                  {/* Candidates Voting + Images + Intros + User Add Custom Option */}
-                  {((stop.candidates && stop.candidates.length > 0) || onAddCustomCandidate) && !isSkipped && !isAdapted && (
-                    <div className="mt-3 pt-2.5 border-t border-ash">
+                  {/* Candidates Voting (shown cleanly when open or when active) */}
+                  {((stop.candidates && stop.candidates.length > 0) || onAddCustomCandidate) && !isSkipped && !isAdapted && (!stop.isSlotConfirmed || isActive) && (
+                    <div className="mt-2.5 pt-2.5 border-t border-ash">
                       {stop.isSlotConfirmed ? (
-                        <div className="p-2.5 rounded-xl bg-moss/10 border border-moss/25 flex items-center justify-between gap-2 text-[12px]">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <CheckCircle2 className="w-4 h-4 text-moss shrink-0" />
-                            <span className="truncate font-medium text-ink">
-                              Đã chốt: {stop.name}
-                            </span>
-                          </div>
-                          <span className="text-[11px] font-medium text-moss shrink-0">Đã chốt điểm</span>
+                        <div className="flex items-center justify-between gap-2 text-[12px] text-moss font-medium">
+                          <span className="inline-flex items-center gap-1.5">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Đã chốt điểm dừng này
+                          </span>
+                          <span className="text-[11px] text-muted font-normal">{stop.address}</span>
                         </div>
                       ) : (
                         <div className="space-y-2">
@@ -958,9 +1026,8 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                             <>
                               <div className="flex items-center justify-between text-[12px]">
                                 <span className="font-medium text-ink">
-                                  Các phương án cho điểm này ({stop.candidates.length}):
+                                  Chọn phương án ({stop.candidates.length})
                                 </span>
-                                <span className="text-[11px] text-muted">Chọn xong để mở chặng sau</span>
                               </div>
 
                               <div className="space-y-2">
@@ -977,7 +1044,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                         e.stopPropagation();
                                         onVoteCandidate?.(stop.id, cand.id);
                                       }}
-                                      className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer flex items-start gap-2.5 ${
+                                      className={`group/cand p-2.5 rounded-xl border text-left transition-colors cursor-pointer flex items-start gap-2.5 ${
                                         isWinning
                                           ? 'bg-surface border-navy'
                                           : 'bg-canvas border-ash hover:border-navy/40'
@@ -987,11 +1054,11 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                         <img
                                           src={cand.image}
                                           alt={cand.name}
-                                          className="w-16 h-14 rounded-lg object-cover shrink-0 border border-ash bg-surface"
+                                          className="w-14 h-12 rounded-lg object-cover shrink-0 border border-ash bg-surface"
                                         />
                                       )}
                                       <div className="flex-1 min-w-0">
-                                        <div className="flex items-center justify-between gap-2 mb-0.5">
+                                        <div className="flex items-center justify-between gap-2">
                                           <div className="flex items-center gap-1.5 min-w-0">
                                             <span className="text-[13px] font-medium text-ink truncate">{cand.name}</span>
                                             {cand.matchedDesire && (
@@ -1002,7 +1069,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                           </div>
                                           <span className="text-[11px] font-mono text-muted shrink-0">{cand.cost}</span>
                                         </div>
-                                        <p className="text-[12px] text-graphite leading-snug">{cand.desc}</p>
+                                        <p className={`text-[12px] text-graphite leading-snug mt-0.5 ${isWinning ? 'block' : 'hidden group-hover/cand:block'}`}>
+                                          {cand.desc}
+                                        </p>
                                         <div className="mt-2 pt-1.5 border-t border-ash flex flex-wrap items-center justify-between gap-2 text-[11px]">
                                           <span className="text-muted">
                                             {cand.votes.length > 0 ? `${cand.votes.join(', ')} thích` : 'Chưa có người chọn'}
@@ -1126,7 +1195,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                     }`}
                                   >
                                     <Check className="w-3.5 h-3.5" />
-                                    <span>{activeRole === 'host' ? 'Chốt điểm này' : 'Chỉ Host chốt'}</span>
+                                    <span>{activeRole === 'host' ? 'Chốt điểm này' : 'Chỉ Trưởng nhóm chốt'}</span>
                                   </button>
                                 )}
                               </div>

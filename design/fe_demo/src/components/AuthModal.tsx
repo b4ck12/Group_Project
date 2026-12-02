@@ -4,8 +4,14 @@ import { TripMateLogo } from './TripMateLogo';
 
 interface AuthModalProps {
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (account: { name: string; email: string }) => void;
 }
+
+const DEMO_ACCOUNTS = [
+  { name: 'An', email: 'an.nguyen@gmail.com', roleNote: 'Trưởng nhóm Hội An · Thành viên Đà Lạt' },
+  { name: 'Bảo', email: 'bao.tran@gmail.com', roleNote: 'Trưởng nhóm Đà Lạt' },
+  { name: 'Dương', email: 'duong.le@gmail.com', roleNote: 'Trưởng nhóm Phú Quốc' },
+];
 
 export const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess }) => {
   const [isSignUp, setIsSignUp] = useState(false);
@@ -15,38 +21,40 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess }) => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !password.trim()) return;
-    onSuccess();
+    const rawName = email.split('@')[0].split('.')[0] || 'An';
+    const cleanName = rawName.charAt(0).toUpperCase() + rawName.slice(1);
+    onSuccess({ name: cleanName, email: email.trim() });
   };
 
   return (
     <div className="tm-modal-scope fixed inset-0 z-50 bg-ink/35 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-pureWhite w-full max-w-[420px] rounded-2xl border border-[#dfd7c9] p-6 sm:p-7 relative">
+      <div className="bg-pureWhite w-full max-w-[440px] rounded-[16px] border border-[#dfd7c9] p-6 sm:p-7 relative">
         <button
           type="button"
           onClick={onClose}
           aria-label="Đóng đăng nhập"
-          className="absolute top-4 right-4 p-1.5 rounded-lg text-muted hover:text-ink hover:bg-surface transition-colors"
+          className="absolute top-4 right-4 p-1.5 rounded-[8px] text-muted hover:text-ink hover:bg-surface transition-colors"
         >
           <X className="w-4 h-4" />
         </button>
 
-        <div className="mb-6">
+        <div className="mb-5">
           <div className="flex items-center gap-2 mb-3">
             <TripMateLogo size={24} />
             <span className="text-[15px] font-semibold tracking-tight text-ink">TripMate</span>
           </div>
           <h3 className="text-[22px] font-medium text-ink tracking-tight leading-snug">
-            {isSignUp ? 'Tạo tài khoản nhóm' : 'Đăng nhập vào chuyến đi'}
+            {isSignUp ? 'Tạo tài khoản nhóm' : 'Đăng nhập vào bảng chuyến đi'}
           </h3>
           <p className="text-[13px] text-muted mt-1 leading-relaxed">
-            Lưu lại lịch trình nhóm, bình chọn điểm dừng và đồng bộ trên mọi thiết bị.
+            Sau khi đăng nhập, bạn vào thẳng bảng quản lý để tạo phòng làm Trưởng nhóm hoặc tham gia chuyến đi qua mã mời.
           </p>
         </div>
 
         <button
           type="button"
-          onClick={onSuccess}
-          className="w-full h-10 px-4 rounded-xl border border-[#dfd7c9] bg-canvas hover:bg-surface text-[13px] font-medium text-ink flex items-center justify-center gap-2.5 transition-colors"
+          onClick={() => onSuccess({ name: 'An', email: 'an.nguyen@gmail.com' })}
+          className="w-full h-10 px-4 rounded-[8px] border border-[#dfd7c9] bg-canvas hover:bg-surface text-[13px] font-medium text-ink flex items-center justify-center gap-2.5 transition-colors"
         >
           <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
             <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
@@ -54,14 +62,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess }) => {
             <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
             <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
           </svg>
-          <span>Tiếp tục với Google</span>
+          <span>Tiếp tục với Google (An)</span>
         </button>
 
-        <div className="relative my-4 text-center">
+        <div className="my-3.5 space-y-1.5">
+          <span className="text-[11px] font-medium text-muted block">Chọn nhanh tài khoản để kiểm tra vai trò thật:</span>
+          <div className="grid grid-cols-1 gap-1.5">
+            {DEMO_ACCOUNTS.map((acc) => (
+              <button
+                key={acc.name}
+                type="button"
+                onClick={() => onSuccess({ name: acc.name, email: acc.email })}
+                className="px-3 py-2 rounded-[8px] bg-canvas border border-ash hover:border-navy/40 text-left flex items-center justify-between gap-2 transition-colors"
+              >
+                <span className="text-[12px] font-medium text-ink">{acc.name}</span>
+                <span className="text-[11px] text-muted truncate">{acc.roleNote}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="relative my-3.5 text-center">
           <div className="absolute inset-0 flex items-center">
             <div className="w-full border-t border-ash"></div>
           </div>
-          <span className="relative px-3 bg-pureWhite text-[12px] text-muted">hoặc dùng email</span>
+          <span className="relative px-3 bg-pureWhite text-[12px] text-muted">hoặc email</span>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3">
@@ -74,7 +99,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess }) => {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="an.nguyen@gmail.com"
-                className="w-full h-10 pl-9 pr-3 rounded-xl bg-canvas border border-[#dfd7c9] text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-navy"
+                className="w-full h-10 pl-9 pr-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-navy"
               />
               <Mail className="w-4 h-4 text-muted absolute left-3 top-3" />
             </div>
@@ -89,7 +114,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess }) => {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full h-10 pl-9 pr-3 rounded-xl bg-canvas border border-[#dfd7c9] text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-navy"
+                className="w-full h-10 pl-9 pr-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-navy"
               />
               <Lock className="w-4 h-4 text-muted absolute left-3 top-3" />
             </div>
@@ -97,13 +122,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess }) => {
 
           <button
             type="submit"
-            className="w-full h-10 mt-1 rounded-xl bg-navy hover:bg-navy/90 text-pureWhite font-medium text-[13px] transition-colors flex items-center justify-center"
+            className="w-full h-10 mt-1 rounded-[8px] bg-navy hover:bg-navy/90 text-canvas font-medium text-[13px] transition-colors flex items-center justify-center"
           >
-            {isSignUp ? 'Tạo tài khoản & Vào phòng' : 'Đăng nhập vào phòng'}
+            {isSignUp ? 'Tạo tài khoản & Vào bảng chuyến đi' : 'Đăng nhập & Vào bảng chuyến đi'}
           </button>
         </form>
 
-        <div className="mt-5 pt-4 border-t border-ash text-center text-[13px] text-muted">
+        <div className="mt-4 pt-3 border-t border-ash text-center text-[13px] text-muted">
           <span>{isSignUp ? 'Đã có tài khoản?' : 'Chưa có tài khoản?'}</span>{' '}
           <button
             type="button"

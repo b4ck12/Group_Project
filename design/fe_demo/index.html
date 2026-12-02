@@ -16,7 +16,7 @@
 <meta name="page-type" content="software">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="assets/system.css">
 <link rel="stylesheet" href="assets/ui/cards.css">
 <link rel="stylesheet" href="assets/motion/motion.css">
@@ -35,12 +35,12 @@
     --p-inv-bg: #12305c; --p-inv-surface: #1b3d70; --p-inv-ink: #faf7f2; --p-inv-muted: #c8d2e0;
     --p-inv-accent: #d99726; --p-inv-accent-ink: #182230; --p-inv-action: #faf7f2; --p-inv-action-ink: #12305c;
     --ground-bg: #ebe3d5; --ground-surface: #f4efe6; --ground-ink: #182230; --ground-muted: #52606d; --ground-accent: #d99726;
-    --font-display: "Geist", system-ui, -apple-system, sans-serif;
-    --font-text: "Geist", system-ui, -apple-system, sans-serif;
-    --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    --display-weight: 500;
-    --display-tracking: -0.035em;
-    --display-tracking-xl: -0.045em;
+    --font-display: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+    --font-text: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+    --font-mono: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+    --display-weight: 600;
+    --display-tracking: -0.025em;
+    --display-tracking-xl: -0.03em;
   }
   main > section.g2 > .wrap:not(.grid),
   main > section.g2m > .wrap:not(.grid) {
@@ -316,9 +316,58 @@
     color: var(--muted);
   }
   #destinations .tile .btn {
-    width: 100%;
-    height: var(--btn-h);
+    flex: 1;
+    height: 38px;
     white-space: nowrap;
+  }
+  .tm-dest-tile {
+    cursor: pointer;
+  }
+  .tm-dest-media {
+    position: relative;
+  }
+  .tm-dest-overlay {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to top, rgba(18, 48, 92, 0.92) 0%, rgba(18, 48, 92, 0.65) 55%, rgba(18, 48, 92, 0.15) 100%);
+    color: #faf7f2;
+    padding: 14px;
+    display: flex;
+    align-items: flex-end;
+    opacity: 0;
+    transition: opacity 180ms cubic-bezier(.2, .8, .2, 1);
+    pointer-events: none;
+  }
+  .tm-dest-overlay p {
+    color: #faf7f2 !important;
+    font-size: 13px;
+    line-height: 1.45;
+    margin: 0;
+  }
+  .tm-dest-tile:hover .tm-dest-overlay,
+  .tm-dest-tile.is-expanded .tm-dest-overlay {
+    opacity: 1;
+  }
+  .tm-tile-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .tm-dest-info-btn {
+    height: 38px;
+    padding: 0 12px;
+    border-radius: var(--r-btn);
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .tm-dest-info-btn:hover {
+    color: var(--ink);
+    border-color: var(--line-strong);
   }
   #features .panel {
     --p-h: auto;

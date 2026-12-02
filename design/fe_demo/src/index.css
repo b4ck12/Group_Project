@@ -27,13 +27,18 @@
 .tm-workspace-header,
 .tm-workspace-shell,
 .tm-modal-scope {
-  font-family: var(--font-text, "Geist", system-ui, -apple-system, sans-serif);
+  font-family: var(--font-text, "Be Vietnam Pro", system-ui, -apple-system, sans-serif);
   -webkit-font-smoothing: antialiased;
   color: #182230;
 }
 
+:where(.tm-workspace-header, .tm-workspace-shell, .tm-modal-scope) .font-mono {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
 :where(.tm-workspace-shell, .tm-modal-scope) :is(h1, h2, h3, h4) {
-  font-family: var(--font-display, "Geist", system-ui, -apple-system, sans-serif);
+  font-family: var(--font-display, "Be Vietnam Pro", system-ui, -apple-system, sans-serif);
   letter-spacing: -0.02em;
 }
 

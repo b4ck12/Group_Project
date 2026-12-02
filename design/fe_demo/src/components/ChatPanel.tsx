@@ -9,9 +9,12 @@ import {
   ShieldCheck,
   ArrowRight,
   CloudRain,
-  Filter
+  Filter,
+  Plane,
+  Building2,
+  Check
 } from 'lucide-react';
-import { ChatMessage, ProposalOption } from '../types';
+import { AgentFlightOption, AgentHotelOption, ChatMessage, MemberRole, ProposalOption } from '../types';
 import { DemoStep, DEMO_SCENARIO_STEPS } from '../data/mockData';
 
 interface ChatPanelProps {
@@ -19,27 +22,32 @@ interface ChatPanelProps {
   inputMsg: string;
   setInputMsg: (v: string) => void;
   isConciergeTyping: boolean;
+  agentLiveStatus?: string;
+  showAgentTrace?: boolean;
   onSendChat: (e: React.FormEvent) => void;
   onSendPrompt: (text: string) => void;
   onApplyOption: (opt: ProposalOption) => void;
+  onSelectFlightOption?: (opt: AgentFlightOption) => void;
+  onSelectHotelOption?: (opt: AgentHotelOption) => void;
   currentStepIndex: number;
   nextStep: DemoStep | null;
   onExecuteNextStep: () => void;
   onResetDemo: () => void;
   isAutoPlaying: boolean;
   onToggleAutoPlay: () => void;
-  activeRole?: 'host' | 'member';
+  activeRole?: MemberRole;
+  onRequestJoin?: () => void;
   onTestMissingFilter?: () => void;
   onTriggerRainAdaptation?: () => void;
   className?: string;
 }
 
 const AGENT_PROMPT_CHIPS = [
-  '@TripMate Bắt đầu tìm lịch cho nhóm',
-  '@TripMate Tìm vé máy bay & giờ bay phù hợp?',
-  '@TripMate Tính ngày giờ đi hợp với lịch rảnh?',
-  '@TripMate Ghi nhận lưu ý ăn uống của nhóm',
-  '@TripMate Mưa lúc 15:30 đổi quán mái che!',
+  '@TripMate Tìm vé máy bay',
+  '@TripMate Tìm khách sạn',
+  '@TripMate Tính giờ đi hợp lý?',
+  '@TripMate Ghi nhận lưu ý nhóm',
+  '@TripMate Mưa 15:30 đổi điểm!',
 ];
 
 const getInitials = (name: string) => {
@@ -54,9 +62,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   inputMsg,
   setInputMsg,
   isConciergeTyping,
+  agentLiveStatus = 'Đang đọc ngữ cảnh nhóm & lọc phương án phù hợp...',
+  showAgentTrace = true,
   onSendChat,
   onSendPrompt,
   onApplyOption,
+  onSelectFlightOption,
+  onSelectHotelOption,
   currentStepIndex,
   nextStep,
   onExecuteNextStep,
@@ -64,6 +76,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   isAutoPlaying,
   onToggleAutoPlay,
   activeRole = 'host',
+  onRequestJoin,
   onTestMissingFilter,
   onTriggerRainAdaptation,
   className = ''
@@ -176,6 +189,23 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               >
                 <p>{renderMessageContent(m.text)}</p>
 
+                {/* Subtle Agent Activity Trace ("Chú thích nhỏ" showing what @TripMate did) */}
+                {isAgent && showAgentTrace && m.agentTrace && m.agentTrace.length > 0 && (
+                  <div className="mt-2 pt-2 border-t border-ash/70 space-y-1">
+                    <span className="text-[11px] font-medium text-muted block">
+                      Nhật ký tác vụ @TripMate:
+                    </span>
+                    <ul className="space-y-0.5 text-[11px] text-graphite pl-2.5 border-l-2 border-navy/25">
+                      {m.agentTrace.map((trace, idx) => (
+                        <li key={idx} className="flex items-start gap-1.5">
+                          <Check className="w-3 h-3 text-moss shrink-0 mt-0.5" />
+                          <span>{trace}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
                 {m.filterValidation && (
                   <div className="mt-2.5 flex flex-wrap gap-1.5 text-[12px]">
                     <span className="px-2.5 py-0.5 rounded-full bg-canvas border border-ash text-ink">
@@ -190,6 +220,74 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     <span className="px-2.5 py-0.5 rounded-full bg-moss/10 text-moss">
                       {m.filterValidation.constraints.join(', ')}
                     </span>
+                  </div>
+                )}
+
+                {m.flightOptions && m.flightOptions.length > 0 && (
+                  <div className="mt-2.5 space-y-1.5">
+                    {m.flightOptions.map((fl) => (
+                      <div
+                        key={fl.id}
+                        className="p-2.5 rounded-xl bg-canvas border border-[#dfd7c9] flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-[12px] font-medium text-ink">
+                            <Plane className="w-3.5 h-3.5 text-navy shrink-0" />
+                            <span className="truncate">{fl.airline} · {fl.code}</span>
+                          </div>
+                          <p className="text-[11px] text-graphite mt-0.5">
+                            {fl.departTime} · {fl.returnTime}
+                          </p>
+                          <p className="text-[11px] text-muted">{fl.note}</p>
+                        </div>
+                        <div className="text-right shrink-0 space-y-1">
+                          <span className="text-[11px] font-medium text-moss block">{fl.price}</span>
+                          {onSelectFlightOption && (
+                            <button
+                              type="button"
+                              onClick={() => onSelectFlightOption(fl)}
+                              className="h-7 px-2.5 rounded-lg bg-navy text-pureWhite text-[11px] font-medium hover:bg-navy/90"
+                            >
+                              Chọn vé này
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {m.hotelOptions && m.hotelOptions.length > 0 && (
+                  <div className="mt-2.5 space-y-1.5">
+                    {m.hotelOptions.map((ht) => (
+                      <div
+                        key={ht.id}
+                        className="p-2.5 rounded-xl bg-canvas border border-[#dfd7c9] flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-[12px] font-medium text-ink">
+                            <Building2 className="w-3.5 h-3.5 text-moss shrink-0" />
+                            <span className="truncate">{ht.name}</span>
+                          </div>
+                          <p className="text-[11px] text-graphite mt-0.5">
+                            {ht.distance} · {ht.amenities.join(' · ')}
+                          </p>
+                          <p className="text-[11px] text-muted">{ht.note}</p>
+                        </div>
+                        <div className="text-right shrink-0 space-y-1">
+                          <span className="text-[11px] font-medium text-navy block">{ht.perPersonEst}</span>
+                          {onSelectHotelOption && (
+                            <button
+                              type="button"
+                              onClick={() => onSelectHotelOption(ht)}
+                              className="h-7 px-2.5 rounded-lg bg-moss text-pureWhite text-[11px] font-medium hover:bg-moss/90"
+                            >
+                              Chọn phòng
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )}
 
@@ -234,7 +332,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                                 : 'bg-pureWhite border border-ash text-muted cursor-not-allowed'
                             }`}
                           >
-                            <span>{activeRole === 'host' ? 'Chốt hướng này' : 'Chỉ Host chốt'}</span>
+                            <span>{activeRole === 'host' ? 'Chốt hướng này' : 'Chỉ Trưởng nhóm chốt'}</span>
                             <ArrowRight className="w-3 h-3" />
                           </button>
                         </div>
@@ -248,14 +346,19 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         })}
 
         {isConciergeTyping && (
-          <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-pureWhite border border-ash w-fit">
-            <span className="text-[12px] font-medium text-navy">@TripMate</span>
-            <span className="text-[12px] text-muted">đang kiểm tra điểm gần nhau...</span>
-            <span className="flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-navy typing-dot"></span>
-              <span className="w-1.5 h-1.5 rounded-full bg-navy typing-dot"></span>
-              <span className="w-1.5 h-1.5 rounded-full bg-navy typing-dot"></span>
-            </span>
+          <div className="px-3 py-2.5 rounded-xl bg-pureWhite border border-[#dfd7c9] w-fit max-w-[92%] space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="text-[12px] font-medium text-navy">@TripMate</span>
+              <span className="text-[12px] text-graphite">{agentLiveStatus}</span>
+              <span className="flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-navy typing-dot"></span>
+                <span className="w-1.5 h-1.5 rounded-full bg-navy typing-dot"></span>
+                <span className="w-1.5 h-1.5 rounded-full bg-navy typing-dot"></span>
+              </span>
+            </div>
+            <p className="text-[11px] text-muted">
+              Chú thích trực tiếp: đang đọc lịch sử thảo luận, kiểm tra quãng đường và ràng buộc của từng thành viên.
+            </p>
           </div>
         )}
         <div ref={chatEndRef} />
@@ -268,7 +371,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between text-[12px] mb-1">
                 <span className="font-medium text-ink truncate">
-                  Tình huống {nextStep.stepIndex}/9 · {nextStep.label}
+                  Tình huống {nextStep.stepIndex}/{DEMO_SCENARIO_STEPS.length} · {nextStep.label}
                 </span>
                 <span className="font-mono text-[11px] text-muted ml-2 shrink-0">{progressPct}%</span>
               </div>
@@ -315,7 +418,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           <div className="px-3.5 py-2 bg-moss/10 border-b border-moss/25 flex items-center justify-between text-[12px] text-moss">
             <div className="flex items-center gap-1.5 font-medium">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>Đã xong 9/9 tình huống mẫu</span>
+              <span>Đã xong {DEMO_SCENARIO_STEPS.length}/{DEMO_SCENARIO_STEPS.length} tình huống mẫu</span>
             </div>
             <button type="button" onClick={onResetDemo} className="text-[12px] font-medium underline">
               Chạy lại
@@ -328,19 +431,19 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           <button
             type="button"
             onClick={insertAgentTag}
-            className="px-2.5 py-1 rounded-full bg-surface border border-[#dfd7c9] text-navy text-[12px] font-medium inline-flex items-center gap-1 hover:bg-ash/60"
+            className="px-2.5 py-1 rounded-[8px] bg-surface border border-[#dfd7c9] text-navy text-[12px] font-medium inline-flex items-center gap-1 hover:bg-ash/60"
           >
             <AtSign className="w-3 h-3" />
-            <span>gọi @TripMate</span>
+            <span>TripMate</span>
           </button>
           {onTestMissingFilter && (
             <button
               type="button"
               onClick={onTestMissingFilter}
-              className="px-2.5 py-1 rounded-full bg-canvas border border-[#dfd7c9] text-ink text-[12px] font-medium inline-flex items-center gap-1 hover:bg-surface"
+              className="px-2.5 py-1 rounded-[8px] bg-canvas border border-[#dfd7c9] text-ink text-[12px] font-medium inline-flex items-center gap-1 hover:bg-surface"
             >
               <Filter className="w-3 h-3" />
-              <span>Hỏi thử khi thiếu thông tin</span>
+              <span>Thử thiếu thông tin</span>
             </button>
           )}
           {AGENT_PROMPT_CHIPS.map((chip, idx) => (
@@ -348,7 +451,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               key={idx}
               type="button"
               onClick={() => onSendPrompt(chip)}
-              className="px-2.5 py-1 rounded-full bg-canvas border border-ash hover:bg-surface text-graphite text-[12px] transition-colors"
+              className="px-2.5 py-1 rounded-[8px] bg-canvas border border-ash hover:bg-surface text-graphite text-[12px] transition-colors"
             >
               {chip.replace('@TripMate ', '')}
             </button>
@@ -356,28 +459,45 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         </div>
 
         {/* Input Composer */}
-        <form onSubmit={onSendChat} className="p-3">
-          <div className="relative flex items-center">
-            <input
-              type="text"
-              value={inputMsg}
-              onChange={(e) => setInputMsg(e.target.value)}
-              placeholder={
-                nextStep
-                  ? `Nhắn thảo luận hoặc nhấn Chạy bước tiếp (${nextStep.stepIndex}/9)...`
-                  : 'Nhắn với nhóm hoặc gắn @TripMate...'
-              }
-              className="w-full h-10 pl-3.5 pr-11 rounded-xl bg-canvas border border-[#dfd7c9] text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-navy"
-            />
-            <button
-              type="submit"
-              className="absolute right-1.5 w-8 h-8 rounded-lg bg-navy text-pureWhite hover:bg-navy/90 transition-colors flex items-center justify-center"
-              title="Gửi tin nhắn"
-            >
-              <Send className="w-3.5 h-3.5" />
-            </button>
+        {activeRole === 'viewer' ? (
+          <div className="p-3 bg-canvas border-t border-ash flex items-center justify-between gap-2">
+            <span className="text-[12px] text-muted">
+              Chế độ <strong>Chỉ xem</strong> · Xin vào nhóm để thảo luận &amp; bình chọn
+            </span>
+            {onRequestJoin && (
+              <button
+                type="button"
+                onClick={onRequestJoin}
+                className="h-8 px-3 rounded-lg bg-navy text-pureWhite text-[12px] font-medium shrink-0"
+              >
+                Xin tham gia
+              </button>
+            )}
           </div>
-        </form>
+        ) : (
+          <form onSubmit={onSendChat} className="p-3">
+            <div className="relative flex items-center">
+              <input
+                type="text"
+                value={inputMsg}
+                onChange={(e) => setInputMsg(e.target.value)}
+                placeholder={
+                  nextStep
+                    ? `Nhắn thảo luận hoặc nhấn Chạy bước tiếp (${nextStep.stepIndex}/${DEMO_SCENARIO_STEPS.length})...`
+                    : 'Nhắn với nhóm hoặc gắn @TripMate...'
+                }
+                className="w-full h-10 pl-3.5 pr-11 rounded-xl bg-canvas border border-[#dfd7c9] text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-navy"
+              />
+              <button
+                type="submit"
+                className="absolute right-1.5 w-8 h-8 rounded-lg bg-navy text-pureWhite hover:bg-navy/90 transition-colors flex items-center justify-center"
+                title="Gửi tin nhắn"
+              >
+                <Send className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );
