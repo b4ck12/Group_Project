@@ -84,6 +84,61 @@ export interface FlightSelection {
   estPrice: string;
 }
 
+export interface HotelSelection {
+  name: string;
+  area: string;
+  distanceToCenter: string;
+  checkIn: string;
+  checkOut: string;
+  pricePerNight: string;
+  perPersonEst: string;
+  amenities: string[];
+}
+
+export interface AgentFlightOption {
+  id: string;
+  airline: string;
+  code: string;
+  route: string;
+  departTime: string;
+  returnTime: string;
+  price: string;
+  note: string;
+}
+
+export interface AgentHotelOption {
+  id: string;
+  name: string;
+  area: string;
+  distance: string;
+  pricePerNight: string;
+  perPersonEst: string;
+  note: string;
+  amenities: string[];
+}
+
+export interface UserProfile {
+  fullName: string;
+  shortName: string;
+  email: string;
+  homeCity: string;
+  emergencyContact: string;
+  dietaryTags: string[];
+  pacePreference: 'Nhẹ nhàng (đi bộ gần)' | 'Vừa phải' | 'Khám phá nhiều điểm';
+  transportPreference: 'Đi bộ & Xe nhóm' | 'Xe máy thuê' | 'Phương tiện công cộng';
+  defaultBudget: string;
+}
+
+export interface AppSettings {
+  showAgentTrace: boolean;
+  weatherRainAlert: boolean;
+  joinRequestAlert: boolean;
+  defaultInvitePolicy: 'APPROVAL_REQUIRED' | 'VIEWER_ONLY';
+  currencyLabel: 'VND (đ)' | 'USD ($)';
+  distanceUnit: 'km & phút đi bộ';
+  defaultExportFormat: 'Tệp lịch (.ics)' | 'Tài liệu PDF';
+}
+
 export interface Stop {
   id: string;
   name: string;
@@ -166,8 +221,11 @@ export interface ChatMessage {
   text: string;
   avatarColor?: string;
   isSystemEvent?: boolean;
+  agentTrace?: string[];
   filterValidation?: FilterValidation;
   options?: ProposalOption[];
+  flightOptions?: AgentFlightOption[];
+  hotelOptions?: AgentHotelOption[];
   actionType?: 'rain-swap' | 'filter-retry';
   actionText?: string;
 }
@@ -178,4 +236,81 @@ export interface ChecklistItem {
   category: string;
   assignedTo: string;
   done: boolean;
+}
+
+export type MemberRole = 'host' | 'member' | 'viewer';
+
+export interface RoomMember {
+  id: string;
+  name: string;
+  role: MemberRole;
+  note?: string;
+  joinedAt: string;
+}
+
+export interface JoinRequest {
+  id: string;
+  name: string;
+  note: string;
+  requestedAt: string;
+  status: 'pending' | 'approved' | 'rejected';
+}
+
+export interface MemoryComment {
+  id: string;
+  author: string;
+  text: string;
+  time: string;
+}
+
+export interface TripMemoryPost {
+  id: string;
+  title?: string;
+  locationArea?: string;
+  rating?: number;
+  author: string;
+  stopName: string;
+  dayLabel: string;
+  caption: string;
+  image: string;
+  createdAt: string;
+  likes: string[];
+  comments: MemoryComment[];
+}
+
+export interface TripSatisfactionVote {
+  id: string;
+  member: string;
+  rating: number;
+  favoriteStop: string;
+  review: string;
+  time: string;
+}
+
+export interface TripEvent {
+  id: string;
+  title: string;
+  destination: string;
+  startDate: string;
+  endDate: string;
+  duration: string;
+  scope: TripScope;
+  coverImage: string;
+  status: 'PLANNING' | 'FINALIZED' | 'COMPLETED';
+  invitePolicy: 'APPROVAL_REQUIRED' | 'VIEWER_ONLY';
+  members: RoomMember[];
+  joinRequests: JoinRequest[];
+  planStage: 'empty' | 'proposals' | 'detailed' | 'finalized';
+  selectedProposalKey: string;
+  planVersionLabel: string;
+  isFinalLocked: boolean;
+  flightInfo?: FlightSelection;
+  hotelInfo?: HotelSelection;
+  day1Stops: Stop[];
+  day2Stops: Stop[];
+  day3Stops: Stop[];
+  messages: ChatMessage[];
+  checklist: ChecklistItem[];
+  memories: TripMemoryPost[];
+  ratings: TripSatisfactionVote[];
 }
