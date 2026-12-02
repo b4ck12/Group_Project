@@ -73,7 +73,7 @@
   - **Target Files**: `backend/app/api/v1/plans.py`
   - **Acceptance Criteria**: `PATCH /events/{id}/plans/{planId}/stops` hỗ trợ đổi thứ tự điểm dừng và ghi chú.
   - **Docs & Tracking**: Cập nhật `api-design-guide.md` + tick `[x]`.
-- [ ] **`TASK-304`** **Candidate Stop Voting API (Multi-Choice Poll)**
+- [x] **`TASK-304`** **Candidate Stop Voting API (Multi-Choice Poll)**
   - **Mục tiêu**: Mở thẻ trạm hiển thị đồng thời danh sách `candidate_options` đạt chuẩn; thành viên bỏ phiếu chọn `candidate_id` với câu lệnh SQL an toàn, triệt tiêu race condition.
   - **Target Files**: `backend/app/api/v1/votes.py`, `backend/app/services/vote_service.py`
   - **Acceptance Criteria**: `POST /events/{id}/plans/{planId}/stops/{stopId}/vote` nhận `candidate_id`, lưu `plan_votes` (unique `stop_id, user_id`), trả về `StopVoteResponse` gồm danh sách ứng viên kèm số phiếu và danh sách `voters`.

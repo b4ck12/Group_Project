@@ -53,15 +53,7 @@ async def test_new_chat_plan_and_vote_501_skeletons():
         r_dishes = await client.get("/api/v1/events/ev-1/plans/p-1/stops/s-1/dishes")
         assert r_dishes.status_code == 501
 
-        # PR #35 Candidate Voting & Plan Votes list
-        r_vote = await client.post(
-            "/api/v1/events/ev-1/plans/p-1/stops/s-1/vote",
-            json={"candidate_id": "cand_hotel_001", "comment": "Great location"},
-        )
-        assert r_vote.status_code == 501
-
-        r_votes_list = await client.get("/api/v1/events/ev-1/plans/p-1/votes")
-        assert r_votes_list.status_code == 501
+        # PR #35 Candidate Voting & Plan Votes list implemented in TASK-304; tested in test_vote_api.py
 
 
 @pytest.mark.asyncio

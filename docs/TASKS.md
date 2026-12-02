@@ -285,7 +285,7 @@
   - **Feature**: #11
   - **Target Files**: `backend/app/api/v1/plans.py`
   - **Acceptance Criteria**: Sắp xếp lại thứ tự điểm dừng, cập nhật thời lượng lưu lại và ghi chú điểm dừng.
-- [ ] **TASK-304** `[BE-A]` **Candidate Stop Voting API (Multi-Choice Poll)**
+- [x] **TASK-304** `[BE-A]` **Candidate Stop Voting API (Multi-Choice Poll)**
   - **Feature**: #13
   - **Target Files**: `backend/app/api/v1/votes.py`, `backend/app/services/vote_service.py`
   - **Acceptance Criteria**: `POST /events/{id}/plans/{planId}/stops/{stopId}/vote` bỏ phiếu chọn `candidate_id` từ `candidate_options`, trả về `StopVoteResponse` với số phiếu và `voters`.
