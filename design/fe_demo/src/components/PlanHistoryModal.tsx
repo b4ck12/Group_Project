@@ -10,11 +10,17 @@ interface PlanHistoryModalProps {
 const statusLabelMap: Record<StopStatus, { label: string; style: string }> = {
   INITIAL_PROPOSED: { label: 'Đề xuất ban đầu', style: 'bg-surface text-muted border-ash' },
   VOTING_OPEN: { label: 'Đang bình chọn', style: 'bg-surface text-ink border-[#dfd7c9]' },
-  SELECTED_AFTER_VOTE: { label: 'Đã chọn (v1)', style: 'bg-moss/10 text-moss border-moss/25' },
-  FINALIZED_LOCKED: { label: 'Đã chốt (v2)', style: 'bg-navy text-pureWhite border-navy' },
+  SELECTED_AFTER_VOTE: { label: 'Đã chọn (Bản 1)', style: 'bg-moss/10 text-moss border-moss/25' },
+  FINALIZED_LOCKED: { label: 'Đã chốt (Bản 2)', style: 'bg-navy text-pureWhite border-navy' },
   ONGOING_ACTIVE: { label: 'Đang thực hiện', style: 'bg-surface text-navy border-[#dfd7c9]' },
-  ADAPTED_ON_TRIP: { label: 'Điểm thay thế (v3)', style: 'bg-moss text-pureWhite border-moss' },
+  ADAPTED_ON_TRIP: { label: 'Điểm thay thế (Bản 3)', style: 'bg-moss text-pureWhite border-moss' },
   SKIPPED_ON_TRIP: { label: 'Bỏ qua khi mưa', style: 'bg-terracotta/10 text-terracotta border-terracotta/25 line-through' },
+};
+
+const planStatusLabelMap: Record<PlanVersionSnapshot['status'], string> = {
+  VOTING: 'Đang chọn',
+  FINALIZED: 'Đã chốt',
+  ONGOING: 'Đang diễn ra',
 };
 
 export const PlanHistoryModal: React.FC<PlanHistoryModalProps> = ({ versions, onClose }) => {
@@ -57,7 +63,7 @@ export const PlanHistoryModal: React.FC<PlanHistoryModalProps> = ({ versions, on
                         : 'bg-moss/15 text-moss border border-moss/30'
                     }`}
                   >
-                    Plan {ver.version} · {ver.status}
+                    Lịch trình {ver.version} · {planStatusLabelMap[ver.status]}
                   </span>
                   <h4 className="text-[14px] font-medium text-ink">{ver.stageLabel}</h4>
                 </div>
