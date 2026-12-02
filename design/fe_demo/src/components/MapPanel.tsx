@@ -93,7 +93,7 @@ export const MapPanel: React.FC<MapPanelProps> = ({
               display: flex;
               align-items: center;
               justify-content: center;
-              font-family: 'Geist Mono', monospace;
+              font-family: 'Be Vietnam Pro', system-ui, sans-serif;
               font-size: 11px;
               font-weight: 700;
               opacity: ${isSkipped ? 0.55 : 1};
@@ -118,11 +118,11 @@ export const MapPanel: React.FC<MapPanelProps> = ({
         const badgeNote = isSkipped
           ? '<div style="font-size:10px;font-weight:700;color:#bf5431;">Bỏ qua do mưa 15:30</div>'
           : isAdapted
-          ? '<div style="font-size:10px;font-weight:700;color:#264e41;">Điểm thích ứng trong nhà (v3)</div>'
+          ? '<div style="font-size:10px;font-weight:700;color:#264e41;">Điểm thích ứng trong nhà (Bản 3)</div>'
           : '';
 
         marker.bindPopup(`
-          <div style="font-family: 'Geist', sans-serif; padding: 4px; max-width: 210px;">
+          <div style="font-family: 'Be Vietnam Pro', system-ui, sans-serif; padding: 4px; max-width: 210px;">
             ${badgeNote}
             <div style="font-size: 10px; font-weight: 700; color: #d99726; text-transform: uppercase;">Trạm ${index + 1} · ${stop.time}</div>
             <div style="font-size: 12px; font-weight: 700; color: #182230; margin-top: 2px;">${stop.name}</div>
@@ -230,7 +230,7 @@ export const MapPanel: React.FC<MapPanelProps> = ({
               <div className="min-w-0">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-ochre font-mono block">
                   Đang xem Trạm #{stops.findIndex((s) => s.id === activeStop.id) + 1}
-                  {activeStop.status === 'SKIPPED_ON_TRIP' ? ' · Đã bỏ qua (v3)' : activeStop.status === 'ADAPTED_ON_TRIP' ? ' · Thích ứng mới (v3)' : ''}
+                  {activeStop.status === 'SKIPPED_ON_TRIP' ? ' · Đã bỏ qua (Bản 3)' : activeStop.status === 'ADAPTED_ON_TRIP' ? ' · Thích ứng mới (Bản 3)' : ''}
                 </span>
                 <h5 className={`font-bold text-xs mt-0.5 line-clamp-1 ${activeStop.status === 'SKIPPED_ON_TRIP' ? 'line-through text-terracotta' : 'text-ink'}`}>
                   {activeStop.name}
