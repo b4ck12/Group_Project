@@ -1,0 +1,442 @@
+import React, { useState, useMemo } from 'react';
+import {
+  Search,
+  MapPin,
+  Calendar,
+  Plus,
+  ArrowRight,
+  KeyRound,
+  BookOpen,
+} from 'lucide-react';
+import { MemberRole, TripEvent } from '../types';
+
+interface TripsViewProps {
+  trips: TripEvent[];
+  activeTripId: string;
+  currentUser: string;
+  onSelectTrip: (tripId: string, targetTab?: 'room' | 'memories' | 'checklist') => void;
+  onCreateTrip: (input: {
+    title: string;
+    destination: string;
+    startDate: string;
+    endDate: string;
+    duration: string;
+  }) => void;
+  onJoinByCode: (code: string, asRoleIntent: 'member' | 'request') => void;
+}
+
+const ROLE_BADGE: Record<MemberRole, string> = {
+  host: 'Bạn là Trưởng nhóm',
+  member: 'Bạn là Thành viên',
+  viewer: 'Chỉ xem',
+};
+
+export const TripsView: React.FC<TripsViewProps> = ({
+  trips,
+  activeTripId,
+  currentUser,
+  onSelectTrip,
+  onCreateTrip,
+  onJoinByCode,
+}) => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [locationFilter, setLocationFilter] = useState('ALL');
+  const [roleFilter, setRoleFilter] = useState<'ALL' | 'HOST' | 'MEMBER'>('ALL');
+  const [dateFilter, setDateFilter] = useState('');
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [showJoinForm, setShowJoinForm] = useState(false);
+
+  const [joinCode, setJoinCode] = useState('');
+  const [joinNotice, setJoinNotice] = useState<string | null>(null);
+
+  const [newTitle, setNewTitle] = useState('');
+  const [newDest, setNewDest] = useState('');
+  const [newStart, setNewStart] = useState('2027-02-14');
+  const [newEnd, setNewEnd] = useState('2027-02-16');
+  const [newDuration, setNewDuration] = useState('3 ngày 2 đêm');
+
+  const locations = useMemo(
+    () => Array.from(new Set(trips.map((t) => t.destination).filter(Boolean))),
+    [trips]
+  );
+
+  const getUserRoleInTrip = (trip: TripEvent): MemberRole | 'guest' => {
+    const found = trip.members.find((m) => m.name.startsWith(currentUser));
+    return found ? found.role : 'guest';
+  };
+
+  const filteredTrips = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return trips.filter((trip) => {
+      const myRole = getUserRoleInTrip(trip);
+      const matchesRole =
+        roleFilter === 'ALL' ||
+        (roleFilter === 'HOST' && myRole === 'host') ||
+        (roleFilter === 'MEMBER' && (myRole === 'member' || myRole === 'viewer'));
+      const matchesQuery =
+        !q ||
+        trip.title.toLowerCase().includes(q) ||
+        trip.destination.toLowerCase().includes(q);
+      const matchesLocation =
+        locationFilter === 'ALL' || trip.destination === locationFilter;
+      const matchesDate =
+        !dateFilter ||
+        trip.startDate.includes(dateFilter) ||
+        trip.endDate.includes(dateFilter) ||
+        (dateFilter >= trip.startDate && dateFilter <= trip.endDate);
+      return matchesRole && matchesQuery && matchesLocation && matchesDate;
+    });
+  }, [trips, searchQuery, locationFilter, roleFilter, dateFilter, currentUser]);
+
+  const handleCreateSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTitle.trim() && !newDest.trim()) return;
+    onCreateTrip({
+      title: newTitle.trim() || `${newDest.trim()} · ${newDuration}`,
+      destination: newDest.trim() || 'Chưa chốt điểm đến',
+      startDate: newStart,
+      endDate: newEnd,
+      duration: newDuration.trim() || '3 ngày 2 đêm',
+    });
+    setNewTitle('');
+    setNewDest('');
+    setShowCreateForm(false);
+  };
+
+  const handleJoinSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = joinCode.trim();
+    if (!cleaned) return;
+    onJoinByCode(cleaned, 'request');
+    setJoinNotice(`Đã xử lý mã "${cleaned}" cho tài khoản ${currentUser}.`);
+    setJoinCode('');
+    setShowJoinForm(false);
+    setTimeout(() => setJoinNotice(null), 3000);
+  };
+
+  return (
+    <div className="max-w-[1280px] w-full mx-auto px-5 sm:px-8 lg:px-20 py-10 space-y-7">
+      {/* Editorial Dashboard Header */}
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-[#dfd7c9]">
+        <div>
+          <h2 className="text-[28px] lg:text-[34px] font-semibold text-ink tracking-[-0.025em] leading-tight">
+            Bảng chuyến đi của {currentUser} ({trips.length})
+          </h2>
+          <p className="text-[15px] text-muted mt-1">
+            Tạo chuyến mới để làm Trưởng nhóm hoặc nhập mã mời để tham gia phòng nhóm khác.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setShowJoinForm((v) => !v);
+              setShowCreateForm(false);
+            }}
+            className="h-11 px-4 rounded-[8px] border border-[#182230]/20 bg-transparent hover:bg-surface text-ink text-[14px] font-medium inline-flex items-center gap-2 transition-colors"
+          >
+            <KeyRound className="w-4 h-4 text-navy" />
+            <span>Tham gia bằng mã mời</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowCreateForm((v) => !v);
+              setShowJoinForm(false);
+            }}
+            className="h-11 px-5 rounded-[8px] bg-navy hover:bg-navy/90 text-canvas text-[14px] font-medium inline-flex items-center gap-2 transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Tạo chuyến đi (Trưởng nhóm)</span>
+          </button>
+        </div>
+      </div>
+
+      {joinNotice && (
+        <div className="p-3 rounded-[8px] bg-moss/10 border border-moss/30 text-moss text-[14px] font-medium">
+          {joinNotice}
+        </div>
+      )}
+
+      {/* Join by Invite Code Form */}
+      {showJoinForm && (
+        <form
+          onSubmit={handleJoinSubmit}
+          className="p-5 rounded-[12px] bg-pureWhite border border-[#dfd7c9] flex flex-col sm:flex-row items-end gap-3"
+        >
+          <div className="flex-1 w-full">
+            <label className="text-[13px] font-medium text-ink block mb-1.5">
+              Mã phòng / Link mời (VD: PHUQUOC-2027, DALAT-4N3D hoặc tên địa điểm bất kỳ)
+            </label>
+            <input
+              type="text"
+              value={joinCode}
+              onChange={(e) => setJoinCode(e.target.value)}
+              placeholder="Nhập mã mời hoặc link tham gia..."
+              className="w-full h-11 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
+            />
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowJoinForm(false)}
+              className="h-11 px-3.5 rounded-[8px] border border-[#dfd7c9] text-[13px] font-medium text-muted hover:text-ink"
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              className="h-11 px-5 rounded-[8px] bg-navy text-canvas text-[14px] font-medium"
+            >
+              Gửi yêu cầu tham gia
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Create New Trip Form (User becomes Host) */}
+      {showCreateForm && (
+        <form
+          onSubmit={handleCreateSubmit}
+          className="p-5 rounded-[12px] bg-pureWhite border border-[#dfd7c9] space-y-4"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div>
+              <label className="text-[13px] font-medium text-ink block mb-1.5">Tên chuyến đi</label>
+              <input
+                type="text"
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder="VD: Sa Pa Săn Mây"
+                className="w-full h-11 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
+              />
+            </div>
+            <div>
+              <label className="text-[13px] font-medium text-ink block mb-1.5">Điểm đến</label>
+              <input
+                type="text"
+                value={newDest}
+                onChange={(e) => setNewDest(e.target.value)}
+                placeholder="VD: Sa Pa, Nha Trang"
+                className="w-full h-11 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
+              />
+            </div>
+            <div>
+              <label className="text-[13px] font-medium text-ink block mb-1.5">Ngày đi · Ngày về</label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="date"
+                  value={newStart}
+                  onChange={(e) => setNewStart(e.target.value)}
+                  className="w-full h-11 px-2.5 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink"
+                />
+                <input
+                  type="date"
+                  value={newEnd}
+                  onChange={(e) => setNewEnd(e.target.value)}
+                  className="w-full h-11 px-2.5 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="text-[13px] font-medium text-ink block mb-1.5">Thời lượng</label>
+              <input
+                type="text"
+                value={newDuration}
+                onChange={(e) => setNewDuration(e.target.value)}
+                placeholder="VD: 3 ngày 2 đêm"
+                className="w-full h-11 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
+              />
+            </div>
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowCreateForm(false)}
+              className="h-9 px-3.5 rounded-[8px] border border-[#dfd7c9] text-[13px] font-medium text-muted hover:text-ink"
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              className="h-9 px-4 rounded-[8px] bg-navy text-canvas text-[13px] font-medium"
+            >
+              Tạo phòng làm Trưởng nhóm
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Search + Role Filter + Location/Date Filter */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { id: 'ALL', label: 'Tất cả phòng' },
+            { id: 'HOST', label: 'Tôi làm Trưởng nhóm' },
+            { id: 'MEMBER', label: 'Tham gia / Chỉ xem' },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setRoleFilter(item.id as 'ALL' | 'HOST' | 'MEMBER')}
+              className={`h-9 px-4 rounded-[8px] text-[13px] font-medium border transition-colors ${
+                roleFilter === item.id
+                  ? 'bg-ink text-canvas border-ink'
+                  : 'bg-transparent border-[#182230]/15 text-muted hover:text-ink'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+          <div className="md:col-span-5 relative">
+            <Search className="w-4 h-4 text-muted absolute left-3.5 top-3.5" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm tên chuyến đi..."
+              aria-label="Tìm kiếm theo tên chuyến đi"
+              className="w-full h-11 pl-10 pr-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
+            />
+          </div>
+
+          <div className="md:col-span-4 relative">
+            <MapPin className="w-4 h-4 text-muted absolute left-3.5 top-3.5" />
+            <select
+              value={locationFilter}
+              onChange={(e) => setLocationFilter(e.target.value)}
+              aria-label="Lọc theo địa điểm"
+              className="w-full h-11 pl-10 pr-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
+            >
+              <option value="ALL">Tất cả địa điểm</option>
+              {locations.map((loc) => (
+                <option key={loc} value={loc}>
+                  {loc}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="md:col-span-3 flex items-center gap-2">
+            <div className="relative flex-1">
+              <Calendar className="w-4 h-4 text-muted absolute left-3.5 top-3.5 pointer-events-none" />
+              <input
+                type="month"
+                value={dateFilter}
+                onChange={(e) => setDateFilter(e.target.value)}
+                aria-label="Lọc theo tháng"
+                className="w-full h-11 pl-10 pr-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
+              />
+            </div>
+            {(searchQuery || locationFilter !== 'ALL' || roleFilter !== 'ALL' || dateFilter) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setLocationFilter('ALL');
+                  setRoleFilter('ALL');
+                  setDateFilter('');
+                }}
+                className="h-11 px-3 rounded-[8px] border border-[#dfd7c9] text-[13px] font-medium text-ink hover:bg-surface shrink-0"
+              >
+                Đặt lại
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Minimal Editorial Tiles Grid */}
+      {filteredTrips.length === 0 ? (
+        <div className="py-12 text-center border-t border-[#dfd7c9] space-y-1">
+          <p className="text-[16px] font-medium text-ink">Không có chuyến đi khớp bộ lọc</p>
+          <p className="text-[14px] text-muted">Thử đổi từ khóa, vai trò hoặc địa điểm.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filteredTrips.map((trip) => {
+            const isActive = trip.id === activeTripId;
+            const myRole = getUserRoleInTrip(trip);
+            const pendingCount = trip.joinRequests.filter((r) => r.status === 'pending').length;
+            const totalStops =
+              trip.day1Stops.length + trip.day2Stops.length + trip.day3Stops.length;
+
+            return (
+              <article key={trip.id} className="group flex flex-col gap-3">
+                <div
+                  onClick={() => onSelectTrip(trip.id, 'room')}
+                  className={`relative aspect-[16/10] rounded-[12px] overflow-hidden bg-surface cursor-pointer ${
+                    isActive ? 'ring-2 ring-navy' : ''
+                  }`}
+                >
+                  <img
+                    src={trip.coverImage}
+                    alt={trip.title}
+                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                  />
+
+                  <div className="absolute top-3 left-3 flex items-center gap-1.5">
+                    <span className="px-2.5 py-0.5 rounded-[6px] bg-pureWhite/95 text-[12px] font-medium text-ink">
+                      {myRole === 'guest' ? 'Khách mời' : ROLE_BADGE[myRole]}
+                    </span>
+                    {myRole === 'host' && pendingCount > 0 && (
+                      <span className="px-2.5 py-0.5 rounded-[6px] bg-terracotta text-pureWhite text-[12px] font-medium">
+                        {pendingCount} xin vào
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="absolute inset-x-0 bottom-0 p-3.5 bg-gradient-to-t from-[#182230]/85 via-[#182230]/45 to-transparent text-canvas opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none">
+                    <p className="text-[12px]">
+                      {trip.messages.length} tin nhắn · {totalStops} điểm dừng · {trip.memories.length} bài viết
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[13px] text-muted">
+                    <span>{trip.destination}</span>
+                    <span>
+                      {trip.startDate} · {trip.members.length} người
+                    </span>
+                  </div>
+                  <h3 className="text-[18px] font-medium text-ink tracking-[-0.015em] leading-snug">
+                    {trip.title}
+                  </h3>
+                </div>
+
+                <div className="flex items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => onSelectTrip(trip.id, 'room')}
+                    className={`flex-1 h-10 px-3.5 rounded-[8px] text-[14px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
+                      isActive
+                        ? 'bg-navy text-canvas'
+                        : 'border border-[#182230]/15 bg-transparent text-ink hover:border-[#182230]/35 hover:bg-surface'
+                    }`}
+                  >
+                    <span>{isActive ? 'Mở phòng nhóm' : 'Vào phòng'}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectTrip(trip.id, 'memories')}
+                    className="h-10 px-3.5 rounded-[8px] border border-[#182230]/15 text-[14px] font-medium text-ink hover:border-[#182230]/35 hover:bg-surface inline-flex items-center gap-1.5"
+                    title="Nhật ký hành trình"
+                  >
+                    <BookOpen className="w-4 h-4 text-navy" />
+                    <span>Nhật ký</span>
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
