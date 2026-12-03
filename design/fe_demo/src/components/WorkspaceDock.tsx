@@ -92,7 +92,7 @@ export const PaneHeaderControls: React.FC<{
       {children}
       <div
         className={`flex items-center gap-0.5 transition-opacity ${
-          ctx.isFloating ? 'opacity-100' : 'opacity-0 group-hover/hdr:opacity-100 focus-within:opacity-100'
+          ctx.isFloating ? 'opacity-100' : 'opacity-75 group-hover/hdr:opacity-100 focus-within:opacity-100'
         }`}
       >
         {ctx.tabGroup.length > 1 && ctx.onUnstackTab && (

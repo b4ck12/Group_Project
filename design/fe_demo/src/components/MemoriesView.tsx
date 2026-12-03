@@ -7,8 +7,8 @@ import {
   Send,
   Upload,
   Search,
-  LayoutList,
-  LayoutGrid,
+  SlidersHorizontal,
+  X,
   Image as ImageIcon,
 } from 'lucide-react';
 import { TripEvent, TripMemoryPost, TripSatisfactionVote, MemberRole } from '../types';
@@ -31,7 +31,7 @@ interface MemoriesViewProps {
     rating: Omit<TripSatisfactionVote, 'id' | 'time'>
   ) => void;
   onRequestJoin?: () => void;
-  onBackToRoom: () => void;
+  onBackToRoom?: () => void;
 }
 
 const SAMPLE_PHOTOS = [
@@ -44,7 +44,6 @@ const SAMPLE_PHOTOS = [
 export const MemoriesView: React.FC<MemoriesViewProps> = ({
   trips,
   activeTripId,
-  initialFilterTripId = 'ALL',
   currentUser,
   activeRole,
   onAddMemory,
@@ -52,12 +51,12 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
   onAddMemoryComment,
   onSubmitRating,
   onRequestJoin,
-  onBackToRoom,
 }) => {
-  const [tripFilter, setTripFilter] = useState<string>(initialFilterTripId);
-  const [locationFilter, setLocationFilter] = useState<string>('ALL');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [viewMode, setViewMode] = useState<'feed' | 'grid'>('feed');
+  const [tripFilter, setTripFilter] = useState<string>('ALL');
+  const [locationFilter, setLocationFilter] = useState<string>('ALL');
   const [composerOpen, setComposerOpen] = useState(false);
 
   // Composer fields
@@ -71,10 +70,6 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
   // Facebook-style comment & like UI state
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [likedComments, setLikedComments] = useState<Record<string, boolean>>({});
-
-  useEffect(() => {
-    setTripFilter(initialFilterTripId);
-  }, [initialFilterTripId]);
 
   useEffect(() => {
     setTargetTripId(activeTripId);
@@ -177,82 +172,91 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
 
   return (
     <div className="max-w-[1100px] w-full mx-auto px-5 sm:px-8 py-9 space-y-6">
-      {/* Simple Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
+      {/* Simple Header + Facebook-style Collapsible Search */}
+      <div className="max-w-[780px] mx-auto space-y-3">
+        <div className="flex items-center justify-between gap-4">
           <h2 className="text-[28px] lg:text-[34px] font-semibold text-ink tracking-[-0.025em] leading-tight">
             Nhật ký chuyến đi
           </h2>
-        </div>
 
-        <button
-          type="button"
-          onClick={onBackToRoom}
-          className="h-10 px-4 rounded-[8px] border border-[#182230]/15 text-[14px] font-medium text-ink hover:bg-surface"
-        >
-          Về phòng nhóm
-        </button>
-      </div>
-
-      {/* Single Clean Filter + Layout Switch Strip */}
-      <div className="flex flex-wrap items-center gap-2.5">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="w-4 h-4 text-muted absolute left-3 top-3" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm bài viết, địa điểm..."
-            className="w-full h-10 pl-9 pr-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
-          />
-        </div>
-
-        <CustomSelect
-          value={tripFilter}
-          onChange={setTripFilter}
-          ariaLabel="Lọc theo chuyến đi"
-          options={[
-            { value: 'ALL', label: `Tất cả chuyến đi (${allPosts.length})` },
-            ...trips.map((t) => ({ value: t.id, label: `${t.title} (${t.memories.length})` })),
-          ]}
-          className="min-w-[200px]"
-        />
-
-        <CustomSelect
-          value={locationFilter}
-          onChange={setLocationFilter}
-          ariaLabel="Lọc theo địa điểm"
-          options={[
-            { value: 'ALL', label: 'Tất cả địa điểm' },
-            ...uniqueLocations.map((loc) => ({ value: loc, label: loc })),
-          ]}
-          className="min-w-[170px]"
-        />
-
-        <div className="flex items-center bg-pureWhite border border-[#dfd7c9] rounded-[8px] p-0.5">
           <button
             type="button"
-            onClick={() => setViewMode('feed')}
-            className={`h-8 px-2.5 rounded-[6px] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors ${
-              viewMode === 'feed' ? 'bg-navy text-canvas' : 'text-muted hover:text-ink'
+            onClick={() => {
+              if (searchOpen) {
+                setSearchOpen(false);
+                setFilterOpen(false);
+                setSearchQuery('');
+                setTripFilter('ALL');
+                setLocationFilter('ALL');
+              } else {
+                setSearchOpen(true);
+              }
+            }}
+            aria-label="Tìm kiếm bài viết"
+            title={searchOpen ? 'Đóng tìm kiếm' : 'Tìm kiếm bài viết'}
+            className={`w-10 h-10 rounded-full border flex items-center justify-center transition-colors shrink-0 ${
+              searchOpen
+                ? 'bg-navy text-canvas border-navy'
+                : 'bg-pureWhite border-[#dfd7c9] text-ink hover:bg-surface'
             }`}
-            title="Xem dạng dòng thời gian (Blog)"
           >
-            <LayoutList className="w-4 h-4" />
-            <span>Hàng dọc</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('grid')}
-            className={`h-8 px-2.5 rounded-[6px] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors ${
-              viewMode === 'grid' ? 'bg-navy text-canvas' : 'text-muted hover:text-ink'
-            }`}
-            title="Xem dạng lưới ảnh"
-          >
-            <LayoutGrid className="w-4 h-4" />
-            <span>Dạng lưới</span>
+            {searchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
           </button>
         </div>
+
+        {searchOpen && (
+          <div className="bg-pureWhite border border-[#dfd7c9] rounded-[12px] p-3 space-y-2.5">
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-muted absolute left-3 top-3" />
+                <input
+                  type="text"
+                  autoFocus
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Tìm bài viết theo từ khóa, địa điểm, người đăng..."
+                  className="w-full h-10 pl-9 pr-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13.5px] text-ink focus:outline-none focus:border-navy"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setFilterOpen((v) => !v)}
+                title="Bộ lọc nâng cao"
+                className={`h-10 px-3 rounded-[8px] border text-[13px] font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors ${
+                  filterOpen || tripFilter !== 'ALL' || locationFilter !== 'ALL'
+                    ? 'bg-navy/10 border-navy text-navy'
+                    : 'bg-canvas border-[#dfd7c9] text-graphite hover:text-ink'
+                }`}
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+                <span className="hidden sm:inline">Lọc</span>
+              </button>
+            </div>
+
+            {filterOpen && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-ash">
+                <CustomSelect
+                  value={tripFilter}
+                  onChange={setTripFilter}
+                  ariaLabel="Lọc theo chuyến đi"
+                  options={[
+                    { value: 'ALL', label: `Tất cả chuyến đi (${allPosts.length})` },
+                    ...trips.map((t) => ({ value: t.id, label: `${t.title} (${t.memories.length})` })),
+                  ]}
+                />
+                <CustomSelect
+                  value={locationFilter}
+                  onChange={setLocationFilter}
+                  ariaLabel="Lọc theo địa điểm"
+                  options={[
+                    { value: 'ALL', label: 'Tất cả địa điểm' },
+                    ...uniqueLocations.map((loc) => ({ value: loc, label: loc })),
+                  ]}
+                />
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Facebook-style Post Box */}
@@ -384,57 +388,11 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
         </div>
       )}
 
-      {/* BLOG POSTS: VERTICAL FEED OR YOUTUBE-STYLE FLAT GRID */}
+      {/* BLOG POSTS: CLEAN VERTICAL FEED */}
       {filteredPosts.length === 0 ? (
         <div className="max-w-[780px] mx-auto py-14 text-center space-y-1">
-          <p className="text-[16px] font-medium text-ink">Chưa có bài viết nào khớp bộ lọc</p>
-          <p className="text-[14px] text-muted">Thử chọn "Tất cả chuyến đi" hoặc viết bài đầu tiên ở trên.</p>
-        </div>
-      ) : viewMode === 'grid' ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredPosts.map((post) => (
-            <article
-              key={post.id}
-              onClick={() => {
-                setTripFilter(post.tripId);
-                setViewMode('feed');
-              }}
-              className="group cursor-pointer flex flex-col gap-2.5"
-            >
-              {post.image ? (
-                <div className="aspect-[16/10] rounded-[10px] bg-surface overflow-hidden">
-                  <img
-                    src={post.image}
-                    alt={post.title || post.stopName}
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                  />
-                </div>
-              ) : (
-                <div className="aspect-[16/10] rounded-[10px] bg-surface/80 flex items-center justify-center px-4 text-center text-[13px] text-muted">
-                  {post.stopName}
-                </div>
-              )}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[12px] text-muted">
-                  <span className="text-navy font-medium truncate">{post.resolvedLocation}</span>
-                  {post.rating && (
-                    <span className="inline-flex items-center gap-0.5 text-ink font-medium shrink-0">
-                      <Star className="w-3 h-3 fill-[#d99726] text-[#d99726]" />
-                      {post.rating}/5
-                    </span>
-                  )}
-                </div>
-                <h4 className="text-[16px] font-semibold text-ink leading-snug line-clamp-2 group-hover:text-navy transition-colors">
-                  {post.title || post.stopName}
-                </h4>
-                <p className="text-[13px] text-graphite line-clamp-2">{post.caption}</p>
-                <div className="flex items-center justify-between text-[12px] text-muted pt-0.5">
-                  <span>{post.author} · {post.createdAt}</span>
-                  <span>{post.likes.length} thích · {post.comments.length} bình luận</span>
-                </div>
-              </div>
-            </article>
-          ))}
+          <p className="text-[16px] font-medium text-ink">Không tìm thấy bài viết phù hợp</p>
+          <p className="text-[14px] text-muted">Thử từ khóa khác hoặc đóng bộ lọc để xem toàn bộ nhật ký.</p>
         </div>
       ) : (
         <div className="max-w-[780px] mx-auto space-y-5">
@@ -457,26 +415,17 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
                       <div className="flex flex-wrap items-center gap-x-1.5 text-[14px]">
                         <strong className="font-semibold text-ink">{post.author}</strong>
                         <span className="text-muted">đã chia sẻ tại</span>
-                        <button
-                          type="button"
-                          onClick={() => setTripFilter(post.tripId)}
-                          className="font-medium text-navy hover:underline truncate"
-                          title="Bấm để lọc chỉ xem blog của chuyến đi này"
-                        >
+                        <span className="font-medium text-navy truncate">
                           {post.stopName}
-                        </button>
+                        </span>
                       </div>
                       <div className="flex items-center gap-2 text-[12px] text-muted">
                         <span>{post.createdAt}</span>
                         <span>·</span>
-                        <button
-                          type="button"
-                          onClick={() => setTripFilter(post.tripId)}
-                          className="hover:text-navy inline-flex items-center gap-1"
-                        >
+                        <span className="inline-flex items-center gap-1">
                           <MapPin className="w-3 h-3" />
                           <span>{post.tripTitle}</span>
-                        </button>
+                        </span>
                       </div>
                     </div>
                   </div>

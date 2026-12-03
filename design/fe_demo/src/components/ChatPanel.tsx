@@ -6,15 +6,15 @@ import {
   Play,
   Pause,
   RotateCcw,
-  ArrowRight,
   CloudRain,
-  Filter,
-  Plane,
-  Building2,
   Check,
-  ChevronRight
+  ChevronRight,
+  Crown,
+  Smile,
+  ClipboardList,
+  X
 } from 'lucide-react';
-import { AgentFlightOption, AgentHotelOption, ChatMessage, MemberRole, ProposalOption } from '../types';
+import { ChatMessage, MemberRole } from '../types';
 import { DemoStep, DEMO_SCENARIO_STEPS } from '../data/mockData';
 import { PaneHeaderContext, PaneHeaderControls, PaneHeaderTitleGroup } from './WorkspaceDock';
 
@@ -27,9 +27,6 @@ interface ChatPanelProps {
   showAgentTrace?: boolean;
   onSendChat: (e: React.FormEvent) => void;
   onSendPrompt: (text: string) => void;
-  onApplyOption: (opt: ProposalOption) => void;
-  onSelectFlightOption?: (opt: AgentFlightOption) => void;
-  onSelectHotelOption?: (opt: AgentHotelOption) => void;
   currentStepIndex: number;
   nextStep: DemoStep | null;
   onExecuteNextStep: () => void;
@@ -37,22 +34,31 @@ interface ChatPanelProps {
   isAutoPlaying: boolean;
   onToggleAutoPlay: () => void;
   activeRole?: MemberRole;
+  currentUser?: string;
+  userAvatar?: string;
   onRequestJoin?: () => void;
-  onTestMissingFilter?: () => void;
   onTriggerRainAdaptation?: () => void;
-  tokenBalance?: number;
-  onOpenBilling?: () => void;
+  prepState?: {
+    dest: string;
+    days: string;
+    budget: string;
+    theme: string;
+    availableWindow?: string;
+    note?: string;
+  };
+  onSubmitTripPrep?: (input: {
+    destination: string;
+    duration: string;
+    availableWindow?: string;
+    budget: string;
+    theme: string;
+    note?: string;
+  }) => void;
   dockHeader?: PaneHeaderContext;
   className?: string;
 }
 
-const AGENT_PROMPT_CHIPS = [
-  '@TripMate Tìm vé máy bay',
-  '@TripMate Tìm khách sạn',
-  '@TripMate Tính giờ đi hợp lý?',
-  '@TripMate Ghi nhận lưu ý nhóm',
-  '@TripMate Mưa 15:30 đổi điểm!',
-];
+const CHAT_EMOJIS = ['😄', '😍', '👍', '❤️', '🙏', '🔥', '🎉', '😋', '🍜', '☕', '🏖️', '🌧️', '📸', '🚗', '🧳', '✨'];
 
 const getInitials = (name: string) => {
   if (name.includes('Minh')) return { code: 'MN', cls: 'bg-[#d8e8dc] text-[#1d4b37]' };
@@ -70,9 +76,6 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   showAgentTrace = true,
   onSendChat,
   onSendPrompt,
-  onApplyOption,
-  onSelectFlightOption,
-  onSelectHotelOption,
   currentStepIndex,
   nextStep,
   onExecuteNextStep,
@@ -80,22 +83,27 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   isAutoPlaying,
   onToggleAutoPlay,
   activeRole = 'host',
+  currentUser = 'An',
+  userAvatar,
   onRequestJoin,
-  onTestMissingFilter,
   onTriggerRainAdaptation,
-  tokenBalance,
-  onOpenBilling,
+  prepState,
+  onSubmitTripPrep,
   dockHeader,
   className = ''
 }) => {
   const chatEndRef = useRef<HTMLDivElement>(null);
   const [expandedTraces, setExpandedTraces] = useState<Record<number, boolean>>({});
-  const [expandedChatOpts, setExpandedChatOpts] = useState<Record<string, boolean>>({});
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [showPrepForm, setShowPrepForm] = useState(false);
+  const [prepDest, setPrepDest] = useState(prepState?.dest || 'Phố Cổ Hội An');
+  const [prepDays, setPrepDays] = useState(prepState?.days || '3 ngày 2 đêm');
+  const [prepWindow, setPrepWindow] = useState(prepState?.availableWindow || '');
+  const [prepBudget, setPrepBudget] = useState(prepState?.budget || '~4.5tr/ng');
+  const [prepTheme, setPrepTheme] = useState(prepState?.theme || 'Vừa sức · Ăn chay không cay');
 
   const toggleTrace = (id: number) =>
     setExpandedTraces((prev) => ({ ...prev, [id]: !prev[id] }));
-  const toggleChatOpt = (key: string) =>
-    setExpandedChatOpts((prev) => ({ ...prev, [key]: !prev[key] }));
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -145,8 +153,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         />
 
         <div className="flex items-center gap-2 shrink-0">
-          <div className="hidden sm:flex -space-x-1.5 shrink-0">
-            <span className="w-6 h-6 rounded-full bg-[#f1dcd5] text-[#7c341f] border-2 border-pureWhite text-[10px] font-medium flex items-center justify-center" title="An (Trưởng phòng)">
+          <div className="hidden sm:flex -space-x-1.5 shrink-0 pt-1">
+            <span className="relative w-6 h-6 rounded-full bg-[#f1dcd5] text-[#7c341f] border-2 border-pureWhite text-[10px] font-medium flex items-center justify-center" title="An">
+              <Crown className="w-3 h-3 text-ochre fill-ochre absolute -top-2 left-1/2 -translate-x-1/2 drop-shadow-xs" />
               AN
             </span>
             <span className="w-6 h-6 rounded-full bg-[#d8e8dc] text-[#1d4b37] border-2 border-pureWhite text-[10px] font-medium flex items-center justify-center" title="Minh (Thành viên)">
@@ -177,23 +186,58 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
           const isAgent = m.sender === 'concierge';
           const isUser = m.sender === 'user';
-          const badge = getInitials(m.name);
+          const isHostMsg = m.name.includes('Trưởng nhóm') || m.name.includes('Trưởng phòng') || (!isAgent && (m.name === 'An' || (isUser && activeRole === 'host')));
+          const displayName = isAgent
+            ? '@TripMate'
+            : m.name.replace(/\s*\((?:Trưởng nhóm|Trưởng phòng)\)\s*/gi, '').trim();
+          const badge = getInitials(displayName);
           const isTraceOpen = Boolean(expandedTraces[m.id]);
+          const isSticker = m.text.startsWith('[STICKER]');
+          const stickerContent = isSticker ? m.text.replace('[STICKER]', '').trim() : '';
+
+          const renderAvatar = () => {
+            const useCustomAvatar = isUser && userAvatar;
+            return (
+              <span className="relative inline-flex shrink-0 mt-0.5">
+                {isHostMsg && (
+                  <Crown
+                    className="w-3 h-3 text-ochre fill-ochre absolute -top-2 left-1/2 -translate-x-1/2"
+                    aria-label="Trưởng nhóm"
+                  />
+                )}
+                <span className={`w-5 h-5 rounded-full text-[10px] font-semibold flex items-center justify-center overflow-hidden ${badge.cls}`}>
+                  {useCustomAvatar ? (
+                    userAvatar.startsWith('data:') || userAvatar.startsWith('http') || userAvatar.startsWith('assets/') ? (
+                      <img src={userAvatar} alt={displayName} className="w-full h-full object-cover" />
+                    ) : (
+                      <span className="text-[12px] leading-none">{userAvatar}</span>
+                    )
+                  ) : isUser ? (
+                    currentUser.slice(0, 2).toUpperCase()
+                  ) : (
+                    badge.code
+                  )}
+                </span>
+              </span>
+            );
+          };
 
           return (
             <div key={m.id} className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
               <div className="flex items-center gap-1.5 mb-1">
-                {!isUser && (
-                  <span className={`w-5 h-5 rounded-full text-[10px] font-semibold flex items-center justify-center ${badge.cls}`}>
-                    {badge.code}
-                  </span>
-                )}
+                {!isUser && renderAvatar()}
                 <span className="text-[12.5px] font-semibold text-ink">
-                  {isAgent ? '@TripMate' : m.name}
+                  {displayName}
                 </span>
                 <span className="text-[12px] text-muted">{m.time}</span>
+                {isUser && renderAvatar()}
               </div>
 
+              {isSticker ? (
+                <div className="px-3.5 py-2 rounded-[12px] bg-surface/80 border border-[#dfd7c9] text-[15px] font-medium text-ink">
+                  {stickerContent}
+                </div>
+              ) : (
               <div
                 className={`max-w-[94%] px-3.5 py-2.5 rounded-[10px] text-[13.5px] leading-[1.55] ${
                   isUser
@@ -238,94 +282,6 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   </div>
                 )}
 
-                {/* Compact collapsible flight options — click row to expand times/notes */}
-                {m.flightOptions && m.flightOptions.length > 0 && (
-                  <div className="mt-2.5 space-y-1">
-                    {m.flightOptions.map((fl) => {
-                      const optKey = `fl-${m.id}-${fl.id}`;
-                      const isExpanded = Boolean(expandedChatOpts[optKey]);
-                      return (
-                        <div
-                          key={fl.id}
-                          onClick={() => toggleChatOpt(optKey)}
-                          className="py-1.5 px-2.5 -mx-1 rounded-[8px] hover:bg-pureWhite/80 cursor-pointer transition-colors"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 min-w-0 text-[13px] font-medium text-ink">
-                              <Plane className="w-3.5 h-3.5 text-navy shrink-0" />
-                              <span className="truncate">{fl.airline} · {fl.code}</span>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span className="text-[12.5px] font-medium text-moss">{fl.price}</span>
-                              {onSelectFlightOption && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onSelectFlightOption(fl);
-                                  }}
-                                  className="h-7 px-2.5 rounded-[6px] bg-navy text-pureWhite text-[12px] font-medium hover:bg-navy/90"
-                                >
-                                  Chọn
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                          {isExpanded && (
-                            <p className="text-[12px] text-muted mt-1 pl-5">
-                              {fl.departTime} · {fl.returnTime} — {fl.note}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* Compact collapsible hotel options — click row to expand details */}
-                {m.hotelOptions && m.hotelOptions.length > 0 && (
-                  <div className="mt-2.5 space-y-1">
-                    {m.hotelOptions.map((ht) => {
-                      const optKey = `ht-${m.id}-${ht.id}`;
-                      const isExpanded = Boolean(expandedChatOpts[optKey]);
-                      return (
-                        <div
-                          key={ht.id}
-                          onClick={() => toggleChatOpt(optKey)}
-                          className="py-1.5 px-2.5 -mx-1 rounded-[8px] hover:bg-pureWhite/80 cursor-pointer transition-colors"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 min-w-0 text-[13px] font-medium text-ink">
-                              <Building2 className="w-3.5 h-3.5 text-moss shrink-0" />
-                              <span className="truncate">{ht.name}</span>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span className="text-[12.5px] font-medium text-navy">{ht.perPersonEst}</span>
-                              {onSelectHotelOption && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onSelectHotelOption(ht);
-                                  }}
-                                  className="h-7 px-2.5 rounded-[6px] bg-moss text-pureWhite text-[12px] font-medium hover:bg-moss/90"
-                                >
-                                  Chọn
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                          {isExpanded && (
-                            <p className="text-[12px] text-muted mt-1 pl-5">
-                              {ht.distance} · {ht.amenities.join(' · ')} — {ht.note}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
                 {m.actionType === 'rain-swap' && onTriggerRainAdaptation && (
                   <button
                     type="button"
@@ -336,53 +292,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     <span>Đổi sang Nhà Cổ Tấn Ký (có mái che)</span>
                   </button>
                 )}
-
-                {/* Compact collapsible proposal options inside chat */}
-                {m.options && (
-                  <div className="mt-2.5 space-y-1">
-                    {m.options.map((opt) => {
-                      const optKey = `opt-${m.id}-${opt.key}`;
-                      const isExpanded = Boolean(expandedChatOpts[optKey]);
-                      return (
-                        <div
-                          key={opt.key}
-                          onClick={() => toggleChatOpt(optKey)}
-                          className="py-1.5 px-2.5 -mx-1 rounded-[8px] hover:bg-pureWhite/80 cursor-pointer transition-colors"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[13px] font-medium text-ink truncate">
-                              {opt.key}. {opt.title}
-                            </span>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span className="text-[12px] text-muted">{opt.estCost}</span>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onApplyOption(opt);
-                                }}
-                                className={`h-7 px-2.5 rounded-[6px] text-[12px] font-medium transition-colors inline-flex items-center gap-1 ${
-                                  activeRole === 'host'
-                                    ? 'bg-navy text-pureWhite hover:bg-navy/90'
-                                    : 'bg-surface text-muted cursor-not-allowed'
-                                }`}
-                              >
-                                <span>{activeRole === 'host' ? 'Chốt' : 'Chỉ Host'}</span>
-                                <ArrowRight className="w-3 h-3" />
-                              </button>
-                            </div>
-                          </div>
-                          {isExpanded && (
-                            <p className="text-[12px] text-muted mt-1">
-                              {opt.vibe}{opt.totalTripEst ? ` · ${opt.totalTripEst}` : ''} · {opt.votes?.length || 0}/3 phiếu
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
+              )}
             </div>
           );
         })}
@@ -468,56 +379,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </div>
         )}
 
-        {/* Quick Prompts — sleek single-line ghost row + live token pill */}
-        <div className="px-3.5 pt-2 flex items-center justify-between gap-2">
-          <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar">
-            <button
-              type="button"
-              onClick={insertAgentTag}
-              className="px-2 py-1 rounded-[6px] text-navy bg-surface/80 hover:bg-surface text-[12px] font-medium inline-flex items-center gap-1 shrink-0"
-            >
-              <AtSign className="w-3 h-3" />
-              <span>TripMate</span>
-            </button>
-            {onTestMissingFilter && (
-              <button
-                type="button"
-                onClick={onTestMissingFilter}
-                className="px-2 py-1 rounded-[6px] text-muted hover:text-ink hover:bg-canvas text-[12px] inline-flex items-center gap-1 shrink-0"
-              >
-                <Filter className="w-3 h-3" />
-                <span>Thử thiếu thông tin</span>
-              </button>
-            )}
-            {AGENT_PROMPT_CHIPS.map((chip, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => onSendPrompt(chip)}
-                className="px-2 py-1 rounded-[6px] text-muted hover:text-ink hover:bg-canvas text-[12px] transition-colors shrink-0"
-              >
-                {chip.replace('@TripMate ', '')}
-              </button>
-            ))}
-          </div>
-
-          {typeof tokenBalance === 'number' && onOpenBilling && (
-            <button
-              type="button"
-              onClick={onOpenBilling}
-              title="Số dư Token sử dụng @TripMate · Bấm để nạp thêm"
-              className={`px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums shrink-0 transition-colors ${
-                tokenBalance < 10000
-                  ? 'bg-terracotta/15 text-terracotta hover:bg-terracotta/25'
-                  : 'bg-canvas text-muted hover:text-navy hover:bg-surface'
-              }`}
-            >
-              {tokenBalance < 1000 ? `${tokenBalance} token` : `${Math.round(tokenBalance / 1000)}K token`}
-            </button>
-          )}
-        </div>
-
-        {/* Input Composer */}
+        {/* Emoji & Sticker Popover + Input Composer */}
         {activeRole === 'guest' ? (
           <div className="p-3 bg-canvas border-t border-ash flex items-center justify-between gap-2">
             <span className="text-[12px] text-muted">
@@ -534,28 +396,174 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             )}
           </div>
         ) : (
-          <form onSubmit={onSendChat} className="p-3">
-            <div className="relative flex items-center">
-              <input
-                type="text"
-                value={inputMsg}
-                onChange={(e) => setInputMsg(e.target.value)}
-                placeholder={
-                  nextStep
-                    ? `Nhắn thảo luận hoặc nhấn Chạy bước tiếp (${nextStep.stepIndex}/${DEMO_SCENARIO_STEPS.length})...`
-                    : 'Nhắn với nhóm hoặc gắn @TripMate...'
-                }
-                className="w-full h-10 pl-3.5 pr-11 rounded-xl bg-canvas border border-[#dfd7c9] text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-navy"
-              />
-              <button
-                type="submit"
-                className="absolute right-1.5 w-8 h-8 rounded-lg bg-navy text-pureWhite hover:bg-navy/90 transition-colors flex items-center justify-center"
-                title="Gửi tin nhắn"
+          <div className="relative">
+            {showPrepForm && onSubmitTripPrep && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  onSubmitTripPrep({
+                    destination: prepDest,
+                    duration: prepDays,
+                    availableWindow: prepWindow,
+                    budget: prepBudget,
+                    theme: prepTheme,
+                  });
+                  setShowPrepForm(false);
+                }}
+                className="mx-3 mt-2 p-3 rounded-xl bg-canvas border border-[#dfd7c9] shadow-sm space-y-2.5"
               >
-                <Send className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </form>
+                <div className="flex items-center justify-between">
+                  <span className="text-[12.5px] font-semibold text-ink inline-flex items-center gap-1.5">
+                    <ClipboardList className="w-3.5 h-3.5 text-navy" />
+                    <span>Phụ lục · Chuẩn bị chuyến đi</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowPrepForm(false)}
+                    className="p-1 rounded-md text-muted hover:text-ink hover:bg-surface"
+                    aria-label="Đóng biểu mẫu chuẩn bị"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={prepDest}
+                    onChange={(e) => setPrepDest(e.target.value)}
+                    placeholder="Điểm đến (VD: Hội An, Đà Lạt)"
+                    className="h-9 px-2.5 rounded-lg bg-pureWhite border border-[#dfd7c9] text-[12.5px] text-ink focus:outline-none focus:border-navy"
+                  />
+                  <input
+                    type="text"
+                    value={prepDays}
+                    onChange={(e) => setPrepDays(e.target.value)}
+                    placeholder="Thời lượng (VD: 3 ngày 2 đêm)"
+                    className="h-9 px-2.5 rounded-lg bg-pureWhite border border-[#dfd7c9] text-[12.5px] text-ink focus:outline-none focus:border-navy"
+                  />
+                  <input
+                    type="text"
+                    value={prepWindow}
+                    onChange={(e) => setPrepWindow(e.target.value)}
+                    placeholder="Thời gian rảnh (VD: Cuối tuần 12–14/12)"
+                    className="h-9 px-2.5 rounded-lg bg-pureWhite border border-[#dfd7c9] text-[12.5px] text-ink focus:outline-none focus:border-navy"
+                  />
+                  <input
+                    type="text"
+                    value={prepBudget}
+                    onChange={(e) => setPrepBudget(e.target.value)}
+                    placeholder="Ngân sách / người (VD: ~4.5tr/ng)"
+                    className="h-9 px-2.5 rounded-lg bg-pureWhite border border-[#dfd7c9] text-[12.5px] text-ink focus:outline-none focus:border-navy"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={prepTheme}
+                    onChange={(e) => setPrepTheme(e.target.value)}
+                    placeholder="Sở thích & lưu ý (VD: ăn chay, đi nhẹ nhàng...)"
+                    className="flex-1 h-9 px-2.5 rounded-lg bg-pureWhite border border-[#dfd7c9] text-[12.5px] text-ink focus:outline-none focus:border-navy"
+                  />
+                  <button
+                    type="submit"
+                    className="h-9 px-3 rounded-lg bg-navy text-pureWhite text-[12px] font-medium hover:bg-navy/90 shrink-0"
+                  >
+                    Gửi vào chat
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {showEmojiPicker && (
+              <div className="mx-3 mt-2 p-2.5 rounded-xl bg-canvas border border-[#dfd7c9] shadow-sm">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-[12px] font-medium text-ink px-1">Biểu tượng cảm xúc</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowEmojiPicker(false)}
+                    className="text-[11.5px] text-muted hover:text-ink px-1.5"
+                  >
+                    Đóng
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-8 gap-1">
+                  {CHAT_EMOJIS.map((em) => (
+                    <button
+                      key={em}
+                      type="button"
+                      onClick={() => setInputMsg(`${inputMsg}${em}`)}
+                      className="h-8 rounded-lg hover:bg-surface text-[18px] flex items-center justify-center transition-colors"
+                    >
+                      {em}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={onSendChat} className="p-3">
+              <div className="flex items-center gap-1.5">
+                {onSubmitTripPrep && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowEmojiPicker(false);
+                      setShowPrepForm((v) => !v);
+                    }}
+                    title="Phụ lục: Chuẩn bị chuyến đi"
+                    className={`h-10 w-9 rounded-xl border inline-flex items-center justify-center shrink-0 transition-colors ${
+                      showPrepForm
+                        ? 'bg-navy text-pureWhite border-navy'
+                        : 'bg-canvas border-[#dfd7c9] text-navy hover:bg-surface'
+                    }`}
+                  >
+                    <ClipboardList className="w-4 h-4" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={insertAgentTag}
+                  title="Gắn @TripMate"
+                  className="h-10 w-9 rounded-xl bg-surface hover:bg-ash/70 text-navy text-[12px] font-medium inline-flex items-center justify-center shrink-0"
+                >
+                  <AtSign className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowEmojiPicker((p) => !p)}
+                  title="Biểu tượng cảm xúc"
+                  className={`h-10 w-9 rounded-xl border text-graphite hover:text-ink inline-flex items-center justify-center shrink-0 transition-colors ${
+                    showEmojiPicker ? 'bg-surface border-navy text-navy' : 'bg-canvas border-[#dfd7c9]'
+                  }`}
+                >
+                  <Smile className="w-4 h-4" />
+                </button>
+                <div className="relative flex-1 flex items-center">
+                  <input
+                    type="text"
+                    value={inputMsg}
+                    onChange={(e) => setInputMsg(e.target.value)}
+                    placeholder={
+                      nextStep
+                        ? `Nhắn thảo luận hoặc nhấn Chạy bước tiếp (${nextStep.stepIndex}/${DEMO_SCENARIO_STEPS.length})...`
+                        : 'Nhắn với nhóm hoặc gắn @TripMate...'
+                    }
+                    className="w-full h-10 pl-3.5 pr-11 rounded-xl bg-canvas border border-[#dfd7c9] text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-navy"
+                  />
+                  <button
+                    type="submit"
+                    className="absolute right-1.5 w-8 h-8 rounded-lg bg-navy text-pureWhite hover:bg-navy/90 transition-colors flex items-center justify-center"
+                    title="Gửi tin nhắn"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
         )}
       </div>
     </div>

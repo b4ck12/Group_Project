@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Stop } from '../types';
-import { ZoomIn, ZoomOut, Maximize2, CloudRain, Sun } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, CloudRain, Sun, Map as MapIcon } from 'lucide-react';
 import { PaneHeaderContext, PaneHeaderControls, PaneHeaderTitleGroup } from './WorkspaceDock';
 
 interface MapPanelProps {
@@ -181,7 +181,11 @@ export const MapPanel: React.FC<MapPanelProps> = ({
       <div className="h-[48px] px-3.5 border-b border-ash bg-pureWhite flex items-center justify-between gap-2 shrink-0">
         <PaneHeaderTitleGroup
           ctx={dockHeader}
-          title={<h3 className="text-[14px] font-semibold text-ink truncate" title={tripTitle}>Bản đồ</h3>}
+          title={
+            <span className="inline-flex items-center justify-center text-navy" title={tripTitle}>
+              <MapIcon className="w-4 h-4" />
+            </span>
+          }
           badge={
             weatherAlert ? (
               <span className="text-[11px] font-medium text-terracotta inline-flex items-center gap-1 shrink-0">
@@ -226,27 +230,6 @@ export const MapPanel: React.FC<MapPanelProps> = ({
             <Maximize2 className="w-4 h-4" />
           </button>
         </div>
-      </div>
-
-      {/* Flat flush status strip (no overlapping floating overlay box on top of map pins) */}
-      <div className="h-[36px] px-3.5 border-t border-ash bg-pureWhite flex items-center justify-between gap-2 text-[12px] shrink-0">
-        {activeStop ? (
-          <>
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="font-mono font-semibold text-navy shrink-0">
-                #{stops.findIndex((s) => s.id === activeStop.id) + 1}
-              </span>
-              <span className={`font-medium truncate ${activeStop.status === 'SKIPPED_ON_TRIP' ? 'line-through text-terracotta' : 'text-ink'}`}>
-                {activeStop.name}
-              </span>
-            </div>
-            <span className="text-[11px] font-mono text-muted shrink-0">
-              {activeStop.time.split(/\s*[—-]\s*/)[0]}
-            </span>
-          </>
-        ) : (
-          <span className="text-[11px] text-muted truncate">Đà Nẵng — Hội An</span>
-        )}
       </div>
     </div>
   );

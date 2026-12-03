@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { MessageSquare, CalendarDays, MapPin } from 'lucide-react';
 import { Navbar, AppTab } from './components/Navbar';
 import { LandingPage } from './components/LandingPage';
 import { Footer } from './components/Footer';
@@ -14,7 +15,6 @@ import {
 } from './components/WorkspaceDock';
 import { ChecklistView } from './components/ChecklistView';
 import { FriendsView } from './components/FriendsView';
-import { BillingView } from './components/BillingView';
 import { AdminView } from './components/AdminView';
 import { TripsView } from './components/TripsView';
 import { MemoriesView } from './components/MemoriesView';
@@ -42,8 +42,6 @@ import {
   SAMPLE_HOTEL_OPTIONS,
   DEFAULT_HOIAN_HOTEL,
   INITIAL_FRIENDS,
-  INITIAL_WALLET_STATE,
-  TOKEN_RATE_PER_1000_VND,
   getDestinationSamplePreset,
 } from './data/mockData';
 import {
@@ -65,10 +63,6 @@ import {
   MemberRole,
   InvitePolicy,
   FriendContact,
-  WalletState,
-  BillingTransaction,
-  PaymentGatewayId,
-  PlanTier,
   TripEvent,
   ChecklistItem,
   TripMemoryPost,
@@ -91,6 +85,7 @@ export function App() {
 
   // Modals
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<'login' | 'signup'>('login');
   const [selectedFoodStop, setSelectedFoodStop] = useState<Stop | null>(null);
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
@@ -98,7 +93,7 @@ export function App() {
   const [backupModalStop, setBackupModalStop] = useState<Stop | null>(null);
 
   // Room Planning State
-  const [planStage, setPlanStage] = useState<'empty' | 'proposals' | 'detailed' | 'finalized'>('empty');
+  const [planStage, setPlanStage] = useState<'empty' | 'proposals' | 'detailed' | 'finalized'>('proposals');
   const [proposals, setProposals] = useState<ProposalOption[]>(Object.values(PROPOSALS));
   const [selectedProposalKey, setSelectedProposalKey] = useState<string>('A');
   const [activeDayTab, setActiveDayTab] = useState<'overview' | 'day1' | 'day2' | 'day3'>('overview');
@@ -125,40 +120,8 @@ export function App() {
   const [userProfile, setUserProfile] = useState<UserProfile>(DEFAULT_USER_PROFILE);
   const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
   const [friends, setFriends] = useState<FriendContact[]>(INITIAL_FRIENDS);
-  const [wallet, setWallet] = useState<WalletState>(INITIAL_WALLET_STATE);
 
-  const consumeAgentTokens = (used: number) => {
-    setWallet((prev) => {
-      let nextBalance = Math.max(0, prev.tokenBalance - used);
-      const nextUsed = prev.monthlyUsedTokens + used;
-      let nextTransactions = prev.transactions;
-
-      if (prev.payAsYouGoEnabled && nextBalance < 10000) {
-        const addedTokens = Math.round((prev.autoTopUpAmountVnd / 1000) * TOKEN_RATE_PER_1000_VND);
-        nextBalance += addedTokens;
-        nextTransactions = [
-          {
-            id: `tx-auto-${Date.now()}`,
-            title: `Tự động nạp Pay-as-you-go (${prev.autoTopUpAmountVnd.toLocaleString('vi-VN')}đ)`,
-            type: 'pay_as_you_go',
-            amountVnd: prev.autoTopUpAmountVnd,
-            tokensAdded: addedTokens,
-            gateway: prev.preferredGateway,
-            status: 'success',
-            createdAt: 'Vừa xong',
-          },
-          ...prev.transactions,
-        ];
-      }
-
-      return {
-        ...prev,
-        tokenBalance: nextBalance,
-        monthlyUsedTokens: nextUsed,
-        transactions: nextTransactions,
-      };
-    });
-  };
+  const consumeAgentTokens = (_used: number) => {};
 
   // Flight, Hotel & "Not sure where to go" state
   const [flightInfo, setFlightInfo] = useState<FlightSelection>({
@@ -338,7 +301,7 @@ export function App() {
         { id: `mem-${Date.now()}`, name: currentUser, role: 'member', note: `Tham gia bằng mã ${code}`, joinedAt: 'Vừa xong' },
       ],
       joinRequests: [],
-      planStage: 'empty',
+      planStage: 'proposals',
       selectedProposalKey: 'A',
       planVersionLabel: 'Bản 1 · Đang bình chọn',
       isFinalLocked: false,
@@ -458,7 +421,7 @@ export function App() {
         },
       ],
       joinRequests: [],
-      planStage: 'empty',
+      planStage: 'proposals',
       selectedProposalKey: 'A',
       planVersionLabel: 'Đang chuẩn bị',
       isFinalLocked: false,
@@ -2587,9 +2550,6 @@ export function App() {
           showAgentTrace={appSettings.showAgentTrace}
           onSendChat={handleSendChat}
           onSendPrompt={handleSendPrompt}
-          onApplyOption={handleConfirmProposal}
-          onSelectFlightOption={handleSelectFlightOption}
-          onSelectHotelOption={handleSelectHotelOption}
           currentStepIndex={scriptStepIndex}
           nextStep={nextStepObj}
           onExecuteNextStep={() => executeScenarioStep(scriptStepIndex)}
@@ -2597,14 +2557,25 @@ export function App() {
           isAutoPlaying={isAutoPlaying}
           onToggleAutoPlay={() => setIsAutoPlaying((prev) => !prev)}
           activeRole={activeRole}
+          currentUser={currentUser}
+          userAvatar={userProfile.avatar}
           onRequestJoin={() => {
             handleSimulateJoinRequest(currentUser, 'Xin tham gia thành viên để cùng bình chọn và thảo luận.');
             setIsInviteModalOpen(true);
           }}
-          onTestMissingFilter={handleTestMissingFilter}
           onTriggerRainAdaptation={triggerRainAdaptation}
-          tokenBalance={wallet.tokenBalance}
-          onOpenBilling={() => setCurrentTab('billing')}
+          prepState={prepState}
+          onSubmitTripPrep={(input) => {
+            setPrepState((prev) => ({
+              ...prev,
+              dest: input.destination,
+              days: input.duration,
+              availableWindow: input.availableWindow || '',
+              budget: input.budget,
+              theme: input.theme,
+            }));
+            handleCreateMacroProposals(input);
+          }}
           dockHeader={dockHeader}
         />
       );
@@ -2714,6 +2685,7 @@ export function App() {
         isLoggedIn={isLoggedIn}
         userEmail={userEmail}
         userName={userProfile.shortName}
+        userAvatar={userProfile.avatar}
         activeTripTitle={tripTitle}
         trips={trips}
         activeTripId={activeTripId}
@@ -2723,7 +2695,10 @@ export function App() {
             currentTab === 'memories' || currentTab === 'checklist' ? currentTab : 'room'
           )
         }
-        onOpenAuth={() => setIsAuthModalOpen(true)}
+        onOpenAuth={(mode = 'login') => {
+          setAuthModalMode(mode);
+          setIsAuthModalOpen(true);
+        }}
         onLogout={() => {
           setIsLoggedIn(false);
           setHasSelectedRoom(false);
@@ -2751,8 +2726,6 @@ export function App() {
         pendingRequestCount={pendingRequestCount}
         friendsCount={friends.filter((f) => f.status === 'accepted').length}
         pendingFriendRequestsCount={friends.filter((f) => f.status === 'pending_incoming').length}
-        tokenBalance={wallet.tokenBalance}
-        planTier={wallet.planTier}
         checklistCount={checklistItems.length}
         memoriesCount={trips.reduce((sum, t) => sum + t.memories.length, 0)}
         onOpenHistory={() => setIsHistoryModalOpen(true)}
@@ -2802,29 +2775,7 @@ export function App() {
       )}
 
       {currentTab === 'room' && (
-        <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] lg:h-[calc(100dvh-60px)] lg:overflow-hidden flex flex-col">
-          {/* Mobile Pane Switcher (< 1024px) */}
-          <div className="lg:hidden px-3 pt-2.5 pb-2 flex items-center gap-1.5 bg-pureWhite border-b border-ash shrink-0">
-            {[
-              { id: 'chat', label: 'Thảo luận (@TripMate)' },
-              { id: 'timeline', label: 'Lịch trình & Chọn' },
-              { id: 'map', label: 'Bản đồ cụm' },
-            ].map((pane) => (
-              <button
-                key={pane.id}
-                type="button"
-                onClick={() => setMobileRoomPane(pane.id as 'chat' | 'timeline' | 'map')}
-                className={`flex-1 py-2 px-2 rounded-lg text-xs font-semibold transition-colors ${
-                  mobileRoomPane === pane.id
-                    ? 'bg-navy text-pureWhite'
-                    : 'bg-surface border border-ash text-graphite'
-                }`}
-              >
-                {pane.label}
-              </button>
-            ))}
-          </div>
-
+        <div className="tm-workspace-shell bg-canvas text-ink h-[calc(100dvh-60px)] overflow-hidden flex flex-col">
           {/* Desktop Interactive Dock / Split / Merge-Tabs / Float Workspace */}
           <div className="hidden lg:flex flex-1 min-h-0">
             <WorkspaceDock
@@ -2835,9 +2786,39 @@ export function App() {
           </div>
 
           {/* Mobile Single-Pane View (< 1024px) */}
-          <div className="lg:hidden flex-1 min-h-0 flex flex-col bg-pureWhite">
+          <div className="lg:hidden flex-1 min-h-0 flex flex-col bg-pureWhite overflow-hidden">
             {renderWorkspacePane(mobileRoomPane)}
           </div>
+
+          {/* Persistent Mobile Bottom 3-Tab Switcher (< 1024px) */}
+          <nav
+            aria-label="Chuyển bảng làm việc"
+            className="lg:hidden shrink-0 border-t border-ash bg-pureWhite px-2 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] flex items-center gap-1.5 z-30 shadow-[0_-2px_10px_rgba(24,34,48,0.06)]"
+          >
+            {[
+              { id: 'chat', label: 'Thảo luận', icon: MessageSquare },
+              { id: 'timeline', label: 'Lịch trình', icon: CalendarDays },
+              { id: 'map', label: 'Bản đồ', icon: MapPin },
+            ].map((pane) => {
+              const Icon = pane.icon;
+              const isActive = mobileRoomPane === pane.id;
+              return (
+                <button
+                  key={pane.id}
+                  type="button"
+                  onClick={() => setMobileRoomPane(pane.id as 'chat' | 'timeline' | 'map')}
+                  className={`flex-1 py-2 px-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                    isActive
+                      ? 'bg-navy text-pureWhite'
+                      : 'bg-surface/80 text-graphite hover:text-ink'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{pane.label}</span>
+                </button>
+              );
+            })}
+          </nav>
         </div>
       )}
 
@@ -2870,52 +2851,6 @@ export function App() {
             items={checklistItems}
             onChangeItems={setChecklistItems}
             onGoToRoom={() => setCurrentTab('room')}
-          />
-          <Footer variant="compact" onEnterDemo={() => setCurrentTab('room')} />
-        </div>
-      )}
-
-      {currentTab === 'billing' && (
-        <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
-          <BillingView
-            wallet={wallet}
-            onSelectGateway={(gateway: PaymentGatewayId) =>
-              setWallet((w) => ({
-                ...w,
-                preferredGateway: gateway,
-                payAsYouGoEnabled:
-                  gateway === 'card' || gateway === 'momo' ? w.payAsYouGoEnabled : false,
-              }))
-            }
-            onTogglePayAsYouGo={(enabled: boolean) =>
-              setWallet((w) => {
-                const ok = w.preferredGateway === 'card' || w.preferredGateway === 'momo';
-                return { ...w, payAsYouGoEnabled: ok ? enabled : false };
-              })
-            }
-            onUpdateAutoTopUp={(amountVnd: number, capVnd: number) =>
-              setWallet((w) => ({ ...w, autoTopUpAmountVnd: amountVnd, payAsYouGoCapVnd: capVnd }))
-            }
-            onCompleteCheckout={(
-              tx: Omit<BillingTransaction, 'id' | 'createdAt' | 'status'>,
-              upgradeTier?: PlanTier
-            ) =>
-              setWallet((w) => ({
-                ...w,
-                planTier: upgradeTier || w.planTier,
-                tokenBalance: w.tokenBalance + tx.tokensAdded,
-                transactions: [
-                  {
-                    ...tx,
-                    id: `tx-${Date.now()}`,
-                    status: 'success',
-                    createdAt: 'Vừa xong',
-                  },
-                  ...w.transactions,
-                ],
-              }))
-            }
-            onOpenPaymentSettings={() => setCurrentTab('payment')}
           />
           <Footer variant="compact" onEnterDemo={() => setCurrentTab('room')} />
         </div>
@@ -2960,24 +2895,12 @@ export function App() {
         </div>
       )}
 
-      {(currentTab === 'profile' ||
-        currentTab === 'settings' ||
-        currentTab === 'payment' ||
-        currentTab === 'history') && (
+      {(currentTab === 'profile' || currentTab === 'settings') && (
         <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
           <ProfileSettingsView
-            initialSection={
-              currentTab === 'payment'
-                ? 'payment'
-                : currentTab === 'history'
-                ? 'history'
-                : currentTab === 'settings'
-                ? 'settings'
-                : 'profile'
-            }
+            initialSection={currentTab === 'settings' ? 'settings' : 'profile'}
             profile={userProfile}
             settings={appSettings}
-            wallet={wallet}
             tripsCount={trips.length}
             memoriesCount={trips.reduce((sum, t) => sum + t.memories.length, 0)}
             onSaveProfile={(next) => {
@@ -2985,14 +2908,6 @@ export function App() {
               setUserEmail(next.email);
             }}
             onSaveSettings={setAppSettings}
-            onSelectPaymentMethod={(gw) =>
-              setWallet((w) => ({
-                ...w,
-                preferredGateway: gw,
-                payAsYouGoEnabled: gw === 'card' || gw === 'momo' ? w.payAsYouGoEnabled : false,
-              }))
-            }
-            onOpenBilling={() => setCurrentTab('billing')}
             onBackToRoom={() => setCurrentTab('room')}
           />
           <Footer variant="compact" onEnterDemo={() => setCurrentTab('room')} />
@@ -3001,6 +2916,7 @@ export function App() {
 
       {isAuthModalOpen && (
         <AuthModal
+          initialMode={authModalMode}
           onClose={() => setIsAuthModalOpen(false)}
           onSuccess={(account) => {
             setIsLoggedIn(true);

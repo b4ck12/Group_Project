@@ -121,6 +121,7 @@ export interface UserProfile {
   fullName: string;
   shortName: string;
   email: string;
+  avatar?: string;
   homeCity: string;
   emergencyContact: string;
   dietaryTags: string[];
