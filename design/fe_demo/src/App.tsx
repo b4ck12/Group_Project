@@ -5,7 +5,16 @@ import { Footer } from './components/Footer';
 import { ChatPanel } from './components/ChatPanel';
 import { TimelinePanel } from './components/TimelinePanel';
 import { MapPanel } from './components/MapPanel';
+import {
+  WorkspaceDock,
+  WorkspaceLayoutState,
+  PaneId,
+  PaneHeaderContext,
+  createDefaultWorkspaceLayout,
+} from './components/WorkspaceDock';
 import { ChecklistView } from './components/ChecklistView';
+import { FriendsView } from './components/FriendsView';
+import { BillingView } from './components/BillingView';
 import { AdminView } from './components/AdminView';
 import { TripsView } from './components/TripsView';
 import { MemoriesView } from './components/MemoriesView';
@@ -32,6 +41,9 @@ import {
   SAMPLE_FLIGHT_OPTIONS,
   SAMPLE_HOTEL_OPTIONS,
   DEFAULT_HOIAN_HOTEL,
+  INITIAL_FRIENDS,
+  INITIAL_WALLET_STATE,
+  TOKEN_RATE_PER_1000_VND,
   getDestinationSamplePreset,
 } from './data/mockData';
 import {
@@ -50,6 +62,12 @@ import {
   AppSettings,
   Destination,
   MemberRole,
+  InvitePolicy,
+  FriendContact,
+  WalletState,
+  BillingTransaction,
+  PaymentGatewayId,
+  PlanTier,
   TripEvent,
   ChecklistItem,
   TripMemoryPost,
@@ -59,6 +77,7 @@ import {
 export function App() {
   const [currentTab, setCurrentTab] = useState<AppTab>('landing');
   const [mobileRoomPane, setMobileRoomPane] = useState<'chat' | 'timeline' | 'map'>('timeline');
+  const [workspaceLayout, setWorkspaceLayout] = useState<WorkspaceLayoutState>(createDefaultWorkspaceLayout);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [userEmail, setUserEmail] = useState('an.nguyen@gmail.com');
   const [activeScope, setActiveScope] = useState<TripScope>('VACATION');
@@ -103,6 +122,41 @@ export function App() {
   // Profile & Workspace Settings state
   const [userProfile, setUserProfile] = useState<UserProfile>(DEFAULT_USER_PROFILE);
   const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  const [friends, setFriends] = useState<FriendContact[]>(INITIAL_FRIENDS);
+  const [wallet, setWallet] = useState<WalletState>(INITIAL_WALLET_STATE);
+
+  const consumeAgentTokens = (used: number) => {
+    setWallet((prev) => {
+      let nextBalance = Math.max(0, prev.tokenBalance - used);
+      const nextUsed = prev.monthlyUsedTokens + used;
+      let nextTransactions = prev.transactions;
+
+      if (prev.payAsYouGoEnabled && nextBalance < 10000) {
+        const addedTokens = Math.round((prev.autoTopUpAmountVnd / 1000) * TOKEN_RATE_PER_1000_VND);
+        nextBalance += addedTokens;
+        nextTransactions = [
+          {
+            id: `tx-auto-${Date.now()}`,
+            title: `Tự động nạp Pay-as-you-go (${prev.autoTopUpAmountVnd.toLocaleString('vi-VN')}đ)`,
+            type: 'pay_as_you_go',
+            amountVnd: prev.autoTopUpAmountVnd,
+            tokensAdded: addedTokens,
+            gateway: prev.preferredGateway,
+            status: 'success',
+            createdAt: 'Vừa xong',
+          },
+          ...prev.transactions,
+        ];
+      }
+
+      return {
+        ...prev,
+        tokenBalance: nextBalance,
+        monthlyUsedTokens: nextUsed,
+        transactions: nextTransactions,
+      };
+    });
+  };
 
   // Flight, Hotel & "Not sure where to go" state
   const [flightInfo, setFlightInfo] = useState<FlightSelection>({
@@ -130,7 +184,7 @@ export function App() {
   });
 
   const handleToggleReadyMember = (memberName: string) => {
-    if (activeRole === 'viewer') return;
+    if (activeRole === 'guest') return;
     setReadyMembers((prev) => {
       const next = { ...prev, [memberName]: !prev[memberName] };
       const readyCount = Object.values(next).filter(Boolean).length;
@@ -157,7 +211,7 @@ export function App() {
   const currentUser = userProfile.shortName || 'An';
   const activeTrip = trips.find((t) => t.id === activeTripId) || trips[0];
   const activeRole: MemberRole =
-    activeTrip.members.find((m) => m.name.startsWith(currentUser))?.role || 'viewer';
+    activeTrip.members.find((m) => m.name.startsWith(currentUser))?.role || 'guest';
   const pendingRequestCount = activeTrip.joinRequests.filter((r) => r.status === 'pending').length;
 
   const handleSwitchAccount = (accountName: 'An' | 'Bảo' | 'Dương') => {
@@ -194,7 +248,42 @@ export function App() {
 
     if (matched) {
       const exists = matched.members.find((m) => m.name.startsWith(currentUser));
-      if (!exists) {
+      const hostMember = matched.members.find((m) => m.role === 'host');
+      const isFriendWithHost =
+        matched.invitePolicy === 'OPEN_FRIENDS' ||
+        friends.some((f) => f.status === 'accepted' && hostMember?.name.startsWith(f.name));
+
+      if (matched.invitePolicy === 'OPEN_FRIENDS' && isFriendWithHost) {
+        updateTripById(matched.id, (t) => {
+          const already = t.members.find((m) => m.name.startsWith(currentUser));
+          return {
+            ...t,
+            members: already
+              ? t.members.map((m) => (m.id === already.id && m.role === 'guest' ? { ...m, role: 'member', note: 'Bạn bè tự vào phòng' } : m))
+              : [
+                  ...t.members,
+                  {
+                    id: `mem-${Date.now()}`,
+                    name: currentUser,
+                    role: 'member',
+                    note: `Bạn bè tự vào qua mã ${code}`,
+                    joinedAt: 'Vừa xong',
+                  },
+                ],
+            messages: [
+              ...t.messages,
+              {
+                id: Date.now(),
+                sender: 'concierge',
+                name: '@TripMate',
+                time: 'Vừa xong',
+                isSystemEvent: true,
+                text: `${currentUser} (Bạn bè) vừa tự vào phòng qua chế độ Phòng mở.`,
+              },
+            ],
+          };
+        });
+      } else if (!exists) {
         updateTripById(matched.id, (t) => ({
           ...t,
           joinRequests: [
@@ -207,16 +296,18 @@ export function App() {
             },
             ...t.joinRequests,
           ],
-          members: [
-            ...t.members,
-            {
-              id: `mem-${Date.now()}`,
-              name: currentUser,
-              role: 'viewer',
-              note: `Tham gia qua mã ${code} (Chờ duyệt Thành viên)`,
-              joinedAt: 'Vừa xong',
-            },
-          ],
+          members: t.allowGuestPreview
+            ? [
+                ...t.members,
+                {
+                  id: `mem-${Date.now()}`,
+                  name: currentUser,
+                  role: 'guest',
+                  note: `Đang xem qua · chờ Trưởng nhóm duyệt (${code})`,
+                  joinedAt: 'Vừa xong',
+                },
+              ]
+            : t.members,
         }));
       }
       handleSelectTrip(matched.id, 'room');
@@ -239,6 +330,7 @@ export function App() {
       coverImage: 'assets/img/photo-f67525414.webp',
       status: 'PLANNING',
       invitePolicy: 'APPROVAL_REQUIRED',
+      allowGuestPreview: true,
       members: [
         { id: `host-${Date.now()}`, name: 'Trưởng nhóm phòng', role: 'host', note: 'Chủ phòng tạo mã mời', joinedAt: 'Hôm qua' },
         { id: `mem-${Date.now()}`, name: currentUser, role: 'member', note: `Tham gia bằng mã ${code}`, joinedAt: 'Vừa xong' },
@@ -352,7 +444,8 @@ export function App() {
       scope: 'VACATION',
       coverImage: 'assets/img/photo-f137548489.webp',
       status: 'PLANNING',
-      invitePolicy: 'APPROVAL_REQUIRED',
+      invitePolicy: appSettings.defaultInvitePolicy,
+      allowGuestPreview: appSettings.defaultAllowGuestPreview,
       members: [
         {
           id: `host-${Date.now()}`,
@@ -431,24 +524,29 @@ export function App() {
     ]);
   };
 
-  const handleApproveRequest = (reqId: string, grantRole: 'member' | 'viewer') => {
+  const handleApproveRequest = (reqId: string) => {
     if (activeRole !== 'host') return;
     const req = activeTrip.joinRequests.find((r) => r.id === reqId);
     if (!req) return;
-    updateActiveTrip((t) => ({
-      ...t,
-      joinRequests: t.joinRequests.map((r) => (r.id === reqId ? { ...r, status: 'approved' } : r)),
-      members: [
-        ...t.members,
-        {
-          id: `mem-${Date.now()}`,
-          name: req.name,
-          role: grantRole,
-          note: req.note,
-          joinedAt: 'Vừa duyệt',
-        },
-      ],
-    }));
+    updateActiveTrip((t) => {
+      const existingGuest = t.members.find((m) => m.name.startsWith(req.name));
+      return {
+        ...t,
+        joinRequests: t.joinRequests.map((r) => (r.id === reqId ? { ...r, status: 'approved' } : r)),
+        members: existingGuest
+          ? t.members.map((m) => (m.id === existingGuest.id ? { ...m, role: 'member', note: req.note, joinedAt: 'Vừa duyệt' } : m))
+          : [
+              ...t.members,
+              {
+                id: `mem-${Date.now()}`,
+                name: req.name,
+                role: 'member',
+                note: req.note,
+                joinedAt: 'Vừa duyệt',
+              },
+            ],
+      };
+    });
     setMessages((prev) => [
       ...prev,
       {
@@ -457,17 +555,83 @@ export function App() {
         name: '@TripMate',
         time: 'Vừa xong',
         isSystemEvent: true,
-        text: `Trưởng nhóm đã duyệt ${req.name} vào phòng với quyền ${grantRole === 'member' ? 'Thành viên' : 'Chỉ xem'}.`,
+        text: `Trưởng nhóm đã xác nhận ${req.name} vào phòng với quyền Thành viên.`,
       },
     ]);
   };
 
   const handleRejectRequest = (reqId: string) => {
     if (activeRole !== 'host') return;
+    const req = activeTrip.joinRequests.find((r) => r.id === reqId);
     updateActiveTrip((t) => ({
       ...t,
       joinRequests: t.joinRequests.map((r) => (r.id === reqId ? { ...r, status: 'rejected' } : r)),
+      members: req ? t.members.filter((m) => !(m.name.startsWith(req.name) && m.role === 'guest')) : t.members,
     }));
+  };
+
+  const handleAcceptFriend = (friendId: string) => {
+    setFriends((prev) =>
+      prev.map((f) => (f.id === friendId ? { ...f, status: 'accepted', online: true } : f))
+    );
+  };
+
+  const handleRemoveFriend = (friendId: string) => {
+    setFriends((prev) => prev.filter((f) => f.id !== friendId));
+  };
+
+  const handleAddFriend = (name: string, note?: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    const exists = friends.some((f) => f.name.toLowerCase() === clean.toLowerCase());
+    if (exists) return;
+    setFriends((prev) => [
+      {
+        id: `fr-${Date.now()}`,
+        name: clean,
+        note: note?.trim() || 'Bạn mới kết nối trên TripMate',
+        mutualCount: 1,
+        status: 'accepted',
+        online: true,
+      },
+      ...prev,
+    ]);
+  };
+
+  const handleInviteFriendToRoom = (friendId: string, targetTripId?: string) => {
+    const friend = friends.find((f) => f.id === friendId && f.status === 'accepted');
+    const tripId = targetTripId || activeTripId;
+    const targetTrip = trips.find((t) => t.id === tripId);
+    if (!friend || !targetTrip) return;
+    const already = targetTrip.members.find((m) => m.name.startsWith(friend.name));
+    if (already && already.role !== 'guest') return;
+    const inviteMsg: ChatMessage = {
+      id: Date.now(),
+      sender: 'concierge',
+      name: '@TripMate',
+      time: 'Vừa xong',
+      isSystemEvent: true,
+      text: `${currentUser} đã mời ${friend.name} (Bạn bè) vào phòng · đã tham gia Thành viên.`,
+    };
+    updateTripById(tripId, (t) => ({
+      ...t,
+      members: already
+        ? t.members.map((m) => (m.id === already.id ? { ...m, role: 'member', joinedAt: 'Vừa mời' } : m))
+        : [
+            ...t.members,
+            {
+              id: `mem-${Date.now()}`,
+              name: friend.name,
+              role: 'member',
+              note: friend.note || 'Được mời từ danh sách bạn bè',
+              joinedAt: 'Vừa mời',
+            },
+          ],
+      messages: [...t.messages, inviteMsg],
+    }));
+    if (tripId === activeTripId) {
+      setMessages((prev) => [...prev, inviteMsg]);
+    }
   };
 
   const handleChangeMemberRole = (memberId: string, role: MemberRole) => {
@@ -874,7 +1038,7 @@ export function App() {
   };
 
   const handleVoteProposal = (key: string) => {
-    if (activeRole === 'viewer') return;
+    if (activeRole === 'guest') return;
     setProposals((prev) =>
       prev.map((p) => {
         if (p.key !== key) return p;
@@ -978,7 +1142,7 @@ export function App() {
   };
 
   const handleReactCandidate = (stopId: string, candidateId: string, reaction: 'like' | 'dislike') => {
-    if (activeRole === 'viewer') return;
+    if (activeRole === 'guest') return;
     if (reaction === 'like') {
       setCurrentStopsForActiveDay((prev) =>
         prev.map((stop) => {
@@ -1347,6 +1511,7 @@ export function App() {
   // Strict 11-step chronological scenario (Needs -> Flights -> Hotels -> Macro -> Day1..3 Voting -> Backups -> Finalize -> Rain Adapt)
   const executeScenarioStep = (stepNum: number) => {
     if (stepNum > DEMO_SCENARIO_STEPS.length) return;
+    consumeAgentTokens(750);
 
     if (stepNum === 1) {
       setMessages((prev) => [
@@ -1809,6 +1974,7 @@ export function App() {
     ]);
 
     if (mentionsAgent) {
+      consumeAgentTokens(900);
       const readyCount = Object.values(readyMembers).filter(Boolean).length;
       const totalReady = Object.keys(readyMembers).length;
       const allReady = readyCount === totalReady;
@@ -2092,6 +2258,239 @@ export function App() {
 
   const nextStepObj = DEMO_SCENARIO_STEPS.find((s) => s.stepIndex === scriptStepIndex) || null;
 
+  const handleTogglePaneVisibility = (paneId: PaneId) => {
+    setWorkspaceLayout((prev) => {
+      const isHidden = prev.hiddenIds.includes(paneId);
+      if (isHidden) {
+        const nextHidden = prev.hiddenIds.filter((id) => id !== paneId);
+        const alreadyDocked = prev.columns.some((c) => c.rows.some((r) => r.panes.includes(paneId)));
+        const cols = alreadyDocked
+          ? prev.columns
+          : [
+              ...prev.columns,
+              {
+                id: `col-${paneId}-${Date.now()}`,
+                width: 30,
+                rows: [{ id: `row-${paneId}-${Date.now()}`, height: 100, panes: [paneId], activeTab: paneId }],
+              },
+            ];
+        const totalW = cols.reduce((acc, c) => acc + c.width, 0) || 100;
+        return {
+          ...prev,
+          columns: cols.map((c) => ({ ...c, width: (c.width / totalW) * 100 })),
+          hiddenIds: nextHidden,
+        };
+      }
+
+      const nextFloating = { ...prev.floating };
+      delete nextFloating[paneId];
+      const cleaned = prev.columns
+        .map((c) => ({
+          ...c,
+          rows: c.rows
+            .map((r) => {
+              const p = r.panes.filter((x) => x !== paneId);
+              return { ...r, panes: p, activeTab: p.includes(r.activeTab) ? r.activeTab : p[0] || r.activeTab };
+            })
+            .filter((r) => r.panes.length > 0),
+        }))
+        .filter((c) => c.rows.length > 0);
+      const totalW = cleaned.reduce((acc, c) => acc + c.width, 0) || 100;
+      return {
+        ...prev,
+        columns: cleaned.map((c) => ({ ...c, width: (c.width / totalW) * 100 })),
+        hiddenIds: [...prev.hiddenIds, paneId],
+        floating: nextFloating,
+      };
+    });
+  };
+
+  const handleTogglePaneFloat = (paneId: PaneId) => {
+    setWorkspaceLayout((prev) => {
+      if (prev.floating[paneId]) {
+        const nextFloating = { ...prev.floating };
+        delete nextFloating[paneId];
+        const cols = [
+          ...prev.columns,
+          {
+            id: `col-${paneId}-${Date.now()}`,
+            width: 30,
+            rows: [{ id: `row-${paneId}-${Date.now()}`, height: 100, panes: [paneId], activeTab: paneId }],
+          },
+        ];
+        const totalW = cols.reduce((acc, c) => acc + c.width, 0) || 100;
+        return {
+          ...prev,
+          columns: cols.map((c) => ({ ...c, width: (c.width / totalW) * 100 })),
+          floating: nextFloating,
+        };
+      }
+      const cleaned = prev.columns
+        .map((c) => ({
+          ...c,
+          rows: c.rows
+            .map((r) => {
+              const p = r.panes.filter((x) => x !== paneId);
+              return { ...r, panes: p, activeTab: p.includes(r.activeTab) ? r.activeTab : p[0] || r.activeTab };
+            })
+            .filter((r) => r.panes.length > 0),
+        }))
+        .filter((c) => c.rows.length > 0);
+      const totalW = cleaned.reduce((acc, c) => acc + c.width, 0) || 100;
+      const nextZ = prev.topZ + 1;
+      const offset = Object.keys(prev.floating).length * 28;
+      return {
+        ...prev,
+        columns: cleaned.map((c) => ({ ...c, width: (c.width / totalW) * 100 })),
+        floating: { ...prev.floating, [paneId]: { x: 260 + offset, y: 40 + offset, w: 460, h: 520, z: nextZ } },
+        topZ: nextZ,
+      };
+    });
+  };
+
+  const handleApplyLayoutPreset = (preset: 'default' | 'stacked' | 'focus') => {
+    if (preset === 'default') {
+      setWorkspaceLayout(createDefaultWorkspaceLayout());
+      return;
+    }
+    if (preset === 'focus') {
+      setWorkspaceLayout({
+        columns: [
+          { id: 'col-chat', width: 34, rows: [{ id: 'row-chat', height: 100, panes: ['chat'], activeTab: 'chat' }] },
+          { id: 'col-timeline', width: 66, rows: [{ id: 'row-timeline', height: 100, panes: ['timeline'], activeTab: 'timeline' }] },
+        ],
+        hiddenIds: ['map'],
+        floating: {},
+        topZ: 30,
+      });
+      return;
+    }
+    setWorkspaceLayout({
+      columns: [
+        { id: 'col-left', width: 38, rows: [{ id: 'row-stack', height: 100, panes: ['chat', 'map'], activeTab: 'chat' }] },
+        { id: 'col-timeline', width: 62, rows: [{ id: 'row-timeline', height: 100, panes: ['timeline'], activeTab: 'timeline' }] },
+      ],
+      hiddenIds: [],
+      floating: {},
+      topZ: 30,
+    });
+  };
+
+  const renderWorkspacePane = (paneId: PaneId, dockHeader?: PaneHeaderContext) => {
+    if (paneId === 'chat') {
+      return (
+        <ChatPanel
+          messages={messages}
+          inputMsg={inputMsg}
+          setInputMsg={setInputMsg}
+          isConciergeTyping={isConciergeTyping}
+          agentLiveStatus={agentLiveStatus}
+          showAgentTrace={appSettings.showAgentTrace}
+          onSendChat={handleSendChat}
+          onSendPrompt={handleSendPrompt}
+          onApplyOption={handleConfirmProposal}
+          onSelectFlightOption={handleSelectFlightOption}
+          onSelectHotelOption={handleSelectHotelOption}
+          currentStepIndex={scriptStepIndex}
+          nextStep={nextStepObj}
+          onExecuteNextStep={() => executeScenarioStep(scriptStepIndex)}
+          onResetDemo={() => resetToDemoRoom()}
+          isAutoPlaying={isAutoPlaying}
+          onToggleAutoPlay={() => setIsAutoPlaying((prev) => !prev)}
+          activeRole={activeRole}
+          onRequestJoin={() => {
+            handleSimulateJoinRequest(currentUser, 'Xin tham gia thành viên để cùng bình chọn và thảo luận.');
+            setIsInviteModalOpen(true);
+          }}
+          onTestMissingFilter={handleTestMissingFilter}
+          onTriggerRainAdaptation={triggerRainAdaptation}
+          dockHeader={dockHeader}
+        />
+      );
+    }
+
+    if (paneId === 'timeline') {
+      return (
+        <TimelinePanel
+          planStage={planStage}
+          proposals={proposals}
+          selectedProposalKey={selectedProposalKey}
+          onSelectProposal={setSelectedProposalKey}
+          onVoteProposal={handleVoteProposal}
+          onConfirmProposal={handleConfirmProposal}
+          onCreateMacroProposals={handleCreateMacroProposals}
+          onAddCustomCandidate={handleAddCustomCandidate}
+          onReactCandidate={handleReactCandidate}
+          prepState={prepState}
+          onUpdatePrepState={setPrepState}
+          readyMembers={readyMembers}
+          onToggleReadyMember={handleToggleReadyMember}
+          flightInfo={flightInfo}
+          onUpdateFlightInfo={(next) => {
+            setFlightInfo(next);
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: Date.now(),
+                sender: 'concierge',
+                name: '@TripMate',
+                time: 'Vừa xong',
+                text: `Đã cập nhật vé máy bay ${next.fromCity} → ${next.toAirport} (${next.departFlight} · ngày ${next.departDate} – ${next.returnDate}) vào bảng lịch trình nhóm.`,
+              },
+            ]);
+          }}
+          hotelInfo={hotelInfo}
+          onUpdateHotelInfo={setHotelInfo}
+          suggestedDestinations={suggestedDestinations}
+          onSuggestDestinations={handleSuggestDestinations}
+          onSelectSuggestedDestination={handleSelectSuggestedDestination}
+          stops={currentStops}
+          activeStopId={activeStopId}
+          setActiveStopId={setActiveStopId}
+          onVote={handleVote}
+          onVoteCandidate={voteCandidateInList}
+          onConfirmStop={confirmStopInList}
+          onOpenFoodModal={setSelectedFoodStop}
+          onOpenBackupModal={setBackupModalStop}
+          onOpenHistory={() => setIsHistoryModalOpen(true)}
+          onFinalLock={handleFinalLock}
+          onExportIcs={handleExportIcs}
+          onExportPdf={handleExportPdf}
+          activeDayTab={activeDayTab}
+          setActiveDayTab={setActiveDayTab}
+          day1Count={day1Stops.length}
+          day2Count={day2Stops.length}
+          day3Count={day3Stops.length}
+          totalDay1={ALL_DAY_1_STOPS.length}
+          totalDay2={ALL_DAY_2_STOPS.length}
+          totalDay3={ALL_DAY_3_STOPS.length}
+          activeRole={activeRole}
+          onRequestJoin={() => {
+            handleSimulateJoinRequest(currentUser, 'Xin tham gia thành viên để cùng bình chọn và chốt lịch.');
+            setIsInviteModalOpen(true);
+          }}
+          currentUser={currentUser}
+          activeScope={activeScope}
+          planVersionLabel={planVersionLabel}
+          isFinalLocked={isFinalLocked}
+          tripTitle={tripTitle}
+          dockHeader={dockHeader}
+        />
+      );
+    }
+
+    return (
+      <MapPanel
+        stops={currentStops}
+        activeStopId={activeStopId}
+        setActiveStopId={setActiveStopId}
+        weatherAlert={weatherAlert}
+        tripTitle={tripTitle}
+        dockHeader={dockHeader}
+      />
+    );
+  };
+
   return (
     <>
       <Navbar
@@ -2130,10 +2529,18 @@ export function App() {
         planVersionLabel={planVersionLabel}
         tripsCount={trips.length}
         pendingRequestCount={pendingRequestCount}
+        friendsCount={friends.filter((f) => f.status === 'accepted').length}
+        pendingFriendRequestsCount={friends.filter((f) => f.status === 'pending_incoming').length}
+        tokenBalance={wallet.tokenBalance}
+        planTier={wallet.planTier}
         checklistCount={checklistItems.length}
         memoriesCount={trips.reduce((sum, t) => sum + t.memories.length, 0)}
         onOpenHistory={() => setIsHistoryModalOpen(true)}
         onOpenInvite={() => setIsInviteModalOpen(true)}
+        workspaceLayout={workspaceLayout}
+        onTogglePaneVisibility={handleTogglePaneVisibility}
+        onTogglePaneFloat={handleTogglePaneFloat}
+        onApplyLayoutPreset={handleApplyLayoutPreset}
       />
 
       {currentTab === 'landing' && (
@@ -2174,9 +2581,6 @@ export function App() {
                 <h2 className="text-[28px] lg:text-[32px] font-semibold text-ink tracking-[-0.025em]">
                   Chọn phòng chuyến đi
                 </h2>
-                <p className="text-[15px] text-muted mt-1">
-                  Hãy chọn một chuyến đi bên dưới để mở không gian thảo luận và lịch trình của nhóm đó.
-                </p>
               </div>
               <button
                 type="button"
@@ -2187,32 +2591,32 @@ export function App() {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {trips.map((trip) => {
                 const role =
-                  trip.members.find((m) => m.name.startsWith(currentUser))?.role || 'viewer';
+                  trip.members.find((m) => m.name.startsWith(currentUser))?.role || 'guest';
                 const roleText =
                   role === 'host'
                     ? 'Bạn là Trưởng nhóm'
                     : role === 'member'
                     ? 'Bạn là Thành viên'
-                    : 'Chỉ xem';
+                    : 'Đang xem qua';
                 return (
                   <button
                     key={trip.id}
                     type="button"
                     onClick={() => handleSelectTrip(trip.id, 'room')}
-                    className="text-left bg-pureWhite rounded-[12px] border border-[#dfd7c9] hover:border-navy overflow-hidden transition-colors flex flex-col"
+                    className="group text-left flex flex-col focus:outline-none"
                   >
-                    <div className="aspect-[16/10] w-full bg-surface overflow-hidden">
-                      <img src={trip.coverImage} alt={trip.title} className="w-full h-full object-cover" />
+                    <div className="aspect-[16/10] w-full rounded-[10px] bg-surface overflow-hidden">
+                      <img src={trip.coverImage} alt={trip.title} className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
                     </div>
-                    <div className="p-4 space-y-1.5">
+                    <div className="pt-2.5 space-y-1">
                       <div className="flex items-center justify-between text-[12px] text-muted">
                         <span>{trip.destination}</span>
                         <span className="text-navy font-medium">{roleText}</span>
                       </div>
-                      <h3 className="text-[17px] font-semibold text-ink leading-snug">{trip.title}</h3>
+                      <h3 className="text-[16px] font-semibold text-ink leading-snug group-hover:text-navy transition-colors">{trip.title}</h3>
                       <p className="text-[13px] text-muted">
                         {trip.startDate} · {trip.members.length} thành viên
                       </p>
@@ -2250,109 +2654,18 @@ export function App() {
             ))}
           </div>
 
-          <div className="w-full p-3 lg:p-4 flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3.5 lg:overflow-hidden">
-            <ChatPanel
-              messages={messages}
-              inputMsg={inputMsg}
-              setInputMsg={setInputMsg}
-              isConciergeTyping={isConciergeTyping}
-              agentLiveStatus={agentLiveStatus}
-              showAgentTrace={appSettings.showAgentTrace}
-              onSendChat={handleSendChat}
-              onSendPrompt={handleSendPrompt}
-              onApplyOption={handleConfirmProposal}
-              onSelectFlightOption={handleSelectFlightOption}
-              onSelectHotelOption={handleSelectHotelOption}
-              currentStepIndex={scriptStepIndex}
-              nextStep={nextStepObj}
-              onExecuteNextStep={() => executeScenarioStep(scriptStepIndex)}
-              onResetDemo={() => resetToDemoRoom()}
-              isAutoPlaying={isAutoPlaying}
-              onToggleAutoPlay={() => setIsAutoPlaying((prev) => !prev)}
-              activeRole={activeRole}
-              onRequestJoin={() => {
-                handleSimulateJoinRequest('Khách Chỉ xem', 'Xin tham gia thành viên để cùng bình chọn và thảo luận.');
-                setIsInviteModalOpen(true);
-              }}
-              onTestMissingFilter={handleTestMissingFilter}
-              onTriggerRainAdaptation={triggerRainAdaptation}
-              className={`${mobileRoomPane === 'chat' ? 'flex h-[calc(100dvh-124px)] min-h-[420px]' : 'hidden'} lg:flex lg:h-full min-h-0`}
+          {/* Desktop Interactive Dock / Split / Merge-Tabs / Float Workspace */}
+          <div className="hidden lg:flex flex-1 min-h-0">
+            <WorkspaceDock
+              layout={workspaceLayout}
+              onChangeLayout={setWorkspaceLayout}
+              renderPane={(paneId, headerCtx) => renderWorkspacePane(paneId, headerCtx)}
             />
+          </div>
 
-            <TimelinePanel
-              planStage={planStage}
-              proposals={proposals}
-              selectedProposalKey={selectedProposalKey}
-              onSelectProposal={setSelectedProposalKey}
-              onVoteProposal={handleVoteProposal}
-              onConfirmProposal={handleConfirmProposal}
-              onCreateMacroProposals={handleCreateMacroProposals}
-              onAddCustomCandidate={handleAddCustomCandidate}
-              onReactCandidate={handleReactCandidate}
-              prepState={prepState}
-              onUpdatePrepState={setPrepState}
-              readyMembers={readyMembers}
-              onToggleReadyMember={handleToggleReadyMember}
-              flightInfo={flightInfo}
-              onUpdateFlightInfo={(next) => {
-                setFlightInfo(next);
-                setMessages((prev) => [
-                  ...prev,
-                  {
-                    id: Date.now(),
-                    sender: 'concierge',
-                    name: '@TripMate',
-                    time: 'Vừa xong',
-                    text: `Đã cập nhật vé máy bay ${next.fromCity} → ${next.toAirport} (${next.departFlight} · ngày ${next.departDate} – ${next.returnDate}) vào bảng lịch trình nhóm.`,
-                  },
-                ]);
-              }}
-              hotelInfo={hotelInfo}
-              onUpdateHotelInfo={setHotelInfo}
-              suggestedDestinations={suggestedDestinations}
-              onSuggestDestinations={handleSuggestDestinations}
-              onSelectSuggestedDestination={handleSelectSuggestedDestination}
-              stops={currentStops}
-              activeStopId={activeStopId}
-              setActiveStopId={setActiveStopId}
-              onVote={handleVote}
-              onVoteCandidate={voteCandidateInList}
-              onConfirmStop={confirmStopInList}
-              onOpenFoodModal={setSelectedFoodStop}
-              onOpenBackupModal={setBackupModalStop}
-              onOpenHistory={() => setIsHistoryModalOpen(true)}
-              onFinalLock={handleFinalLock}
-              onExportIcs={handleExportIcs}
-              onExportPdf={handleExportPdf}
-              activeDayTab={activeDayTab}
-              setActiveDayTab={setActiveDayTab}
-              day1Count={day1Stops.length}
-              day2Count={day2Stops.length}
-              day3Count={day3Stops.length}
-              totalDay1={ALL_DAY_1_STOPS.length}
-              totalDay2={ALL_DAY_2_STOPS.length}
-              totalDay3={ALL_DAY_3_STOPS.length}
-              activeRole={activeRole}
-              onRequestJoin={() => {
-                handleSimulateJoinRequest('Khách Chỉ xem', 'Xin tham gia thành viên để cùng bình chọn và chốt lịch.');
-                setIsInviteModalOpen(true);
-              }}
-              currentUser={currentUser}
-              activeScope={activeScope}
-              planVersionLabel={planVersionLabel}
-              isFinalLocked={isFinalLocked}
-              tripTitle={tripTitle}
-              className={`${mobileRoomPane === 'timeline' ? 'flex min-h-[540px]' : 'hidden'} lg:flex lg:h-full min-h-0`}
-            />
-
-            <MapPanel
-              stops={currentStops}
-              activeStopId={activeStopId}
-              setActiveStopId={setActiveStopId}
-              weatherAlert={weatherAlert}
-              tripTitle={tripTitle}
-              className={`${mobileRoomPane === 'map' ? 'flex h-[calc(100dvh-124px)] min-h-[400px]' : 'hidden'} lg:flex lg:h-full min-h-0`}
-            />
+          {/* Mobile Single-Pane View (< 1024px) */}
+          <div className="lg:hidden flex-1 min-h-0 flex flex-col bg-pureWhite">
+            {renderWorkspacePane(mobileRoomPane)}
           </div>
         </div>
       )}
@@ -2370,7 +2683,7 @@ export function App() {
             onAddMemoryComment={handleAddMemoryComment}
             onSubmitRating={handleSubmitRating}
             onRequestJoin={() => {
-              handleSimulateJoinRequest('Khách Chỉ xem', 'Xin quyền Thành viên để viết bài nhật ký.');
+              handleSimulateJoinRequest(currentUser, 'Xin quyền Thành viên để viết bài nhật ký.');
               setIsInviteModalOpen(true);
             }}
             onBackToRoom={() => setCurrentTab('room')}
@@ -2391,30 +2704,101 @@ export function App() {
         </div>
       )}
 
+      {currentTab === 'billing' && (
+        <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
+          <BillingView
+            wallet={wallet}
+            onSelectGateway={(gateway: PaymentGatewayId) =>
+              setWallet((w) => ({ ...w, preferredGateway: gateway }))
+            }
+            onTogglePayAsYouGo={(enabled: boolean) =>
+              setWallet((w) => ({ ...w, payAsYouGoEnabled: enabled }))
+            }
+            onUpdateAutoTopUp={(amountVnd: number, capVnd: number) =>
+              setWallet((w) => ({ ...w, autoTopUpAmountVnd: amountVnd, payAsYouGoCapVnd: capVnd }))
+            }
+            onCompleteCheckout={(
+              tx: Omit<BillingTransaction, 'id' | 'createdAt' | 'status'>,
+              upgradeTier?: PlanTier
+            ) =>
+              setWallet((w) => ({
+                ...w,
+                planTier: upgradeTier || w.planTier,
+                tokenBalance: w.tokenBalance + tx.tokensAdded,
+                transactions: [
+                  {
+                    ...tx,
+                    id: `tx-${Date.now()}`,
+                    status: 'success',
+                    createdAt: 'Vừa xong',
+                  },
+                  ...w.transactions,
+                ],
+              }))
+            }
+            onOpenPaymentSettings={() => setCurrentTab('payment')}
+          />
+          <Footer variant="compact" onEnterDemo={() => setCurrentTab('room')} />
+        </div>
+      )}
+
+      {currentTab === 'friends' && (
+        <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
+          <FriendsView
+            friends={friends}
+            trips={trips}
+            friendRequestPolicy={appSettings.friendRequestPolicy}
+            onChangeFriendRequestPolicy={(next) =>
+              setAppSettings((s) => ({ ...s, friendRequestPolicy: next }))
+            }
+            onAcceptFriend={handleAcceptFriend}
+            onRemoveFriend={handleRemoveFriend}
+            onAddFriend={handleAddFriend}
+            onInviteFriendToRoom={handleInviteFriendToRoom}
+          />
+          <Footer variant="compact" onEnterDemo={() => setCurrentTab('room')} />
+        </div>
+      )}
+
       {currentTab === 'admin' && (
         <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
           <AdminView
             trips={trips}
             activeTrip={activeTrip}
             activeRole={activeRole}
+            friends={friends}
             onSelectTrip={(id) => handleSelectTrip(id, 'admin')}
-            onChangeInvitePolicy={(next) => updateActiveTrip((t) => ({ ...t, invitePolicy: next }))}
+            onChangeInvitePolicy={(next: InvitePolicy) => updateActiveTrip((t) => ({ ...t, invitePolicy: next }))}
+            onToggleGuestPreview={(next: boolean) => updateActiveTrip((t) => ({ ...t, allowGuestPreview: next }))}
             onApproveRequest={handleApproveRequest}
             onRejectRequest={handleRejectRequest}
             onChangeMemberRole={handleChangeMemberRole}
             onKickMember={handleKickMember}
+            onInviteFriendToRoom={handleInviteFriendToRoom}
             onGoToRoom={() => handleSelectTrip(activeTrip.id, 'room')}
           />
           <Footer variant="compact" onEnterDemo={() => setCurrentTab('room')} />
         </div>
       )}
 
-      {(currentTab === 'profile' || currentTab === 'settings') && (
+      {(currentTab === 'profile' ||
+        currentTab === 'settings' ||
+        currentTab === 'payment' ||
+        currentTab === 'history') && (
         <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
           <ProfileSettingsView
-            initialSection={currentTab === 'settings' ? 'settings' : 'profile'}
+            initialSection={
+              currentTab === 'payment'
+                ? 'payment'
+                : currentTab === 'history'
+                ? 'history'
+                : currentTab === 'settings'
+                ? 'settings'
+                : 'profile'
+            }
             profile={userProfile}
             settings={appSettings}
+            wallet={wallet}
             tripsCount={trips.length}
             memoriesCount={trips.reduce((sum, t) => sum + t.memories.length, 0)}
             onSaveProfile={(next) => {
@@ -2422,6 +2806,10 @@ export function App() {
               setUserEmail(next.email);
             }}
             onSaveSettings={setAppSettings}
+            onSelectPaymentMethod={(gw) =>
+              setWallet((w) => ({ ...w, preferredGateway: gw }))
+            }
+            onOpenBilling={() => setCurrentTab('billing')}
             onBackToRoom={() => setCurrentTab('room')}
           />
           <Footer variant="compact" onEnterDemo={() => setCurrentTab('room')} />
@@ -2469,16 +2857,25 @@ export function App() {
       {isInviteModalOpen && (
         <InviteModal
           roomTitle={tripTitle}
+          activeTripId={activeTrip.id}
+          trips={trips}
           members={activeTrip.members}
           joinRequests={activeTrip.joinRequests}
           invitePolicy={activeTrip.invitePolicy}
+          allowGuestPreview={activeTrip.allowGuestPreview}
           activeRole={activeRole}
-          onChangeInvitePolicy={(next) => updateActiveTrip((t) => ({ ...t, invitePolicy: next }))}
+          friends={friends}
+          onChangeInvitePolicy={(next: InvitePolicy) => updateActiveTrip((t) => ({ ...t, invitePolicy: next }))}
+          onToggleGuestPreview={(next: boolean) => updateActiveTrip((t) => ({ ...t, allowGuestPreview: next }))}
           onSimulateJoinRequest={handleSimulateJoinRequest}
           onApproveRequest={handleApproveRequest}
           onRejectRequest={handleRejectRequest}
           onChangeMemberRole={handleChangeMemberRole}
           onKickMember={handleKickMember}
+          onAcceptFriend={handleAcceptFriend}
+          onRemoveFriend={handleRemoveFriend}
+          onAddFriend={handleAddFriend}
+          onInviteFriendToRoom={handleInviteFriendToRoom}
           onClose={() => setIsInviteModalOpen(false)}
         />
       )}
