@@ -44,11 +44,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess }) => {
             <span className="text-[15px] font-semibold tracking-tight text-ink">TripMate</span>
           </div>
           <h3 className="text-[22px] font-medium text-ink tracking-tight leading-snug">
-            {isSignUp ? 'Tạo tài khoản nhóm' : 'Đăng nhập vào bảng chuyến đi'}
+            {isSignUp ? 'Tạo tài khoản' : 'Đăng nhập'}
           </h3>
-          <p className="text-[13px] text-muted mt-1 leading-relaxed">
-            Sau khi đăng nhập, bạn vào thẳng bảng quản lý để tạo phòng làm Trưởng nhóm hoặc tham gia chuyến đi qua mã mời.
-          </p>
         </div>
 
         <button
@@ -65,18 +62,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess }) => {
           <span>Tiếp tục với Google (An)</span>
         </button>
 
-        <div className="my-3.5 space-y-1.5">
-          <span className="text-[11px] font-medium text-muted block">Chọn nhanh tài khoản để kiểm tra vai trò thật:</span>
-          <div className="grid grid-cols-1 gap-1.5">
+        <div className="my-4 space-y-1.5">
+          <span className="text-[11px] font-medium text-muted block">Tài khoản thử nghiệm:</span>
+          <div className="space-y-1">
             {DEMO_ACCOUNTS.map((acc) => (
               <button
                 key={acc.name}
                 type="button"
                 onClick={() => onSuccess({ name: acc.name, email: acc.email })}
-                className="px-3 py-2 rounded-[8px] bg-canvas border border-ash hover:border-navy/40 text-left flex items-center justify-between gap-2 transition-colors"
+                className="w-full py-2 px-2.5 rounded-[8px] hover:bg-canvas text-left flex items-center justify-between gap-2 transition-colors"
               >
-                <span className="text-[12px] font-medium text-ink">{acc.name}</span>
-                <span className="text-[11px] text-muted truncate">{acc.roleNote}</span>
+                <span className="text-[13px] font-medium text-ink">{acc.name}</span>
+                <span className="text-[12px] text-muted truncate">{acc.roleNote}</span>
               </button>
             ))}
           </div>
