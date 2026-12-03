@@ -9,24 +9,76 @@
       "daysOverview": [
         {
           "day": 1,
-          "title": "Ngày 1 · Phố Cổ Hội An & Đêm Hoa Đăng",
-          "desc": "Đón Đà Nẵng → Bánh mì Phố Cổ → Hội quán Quảng Đông → Bếp Cuốn (Mặn & Chay) → Cà phê chiều → Thuyền hoa đăng"
+          "title": "Ngày 1 · Nhập cuộc Phố Cổ & Đêm Hoa Đăng",
+          "desc": "Nhiệm vụ chính: Đón đoàn về trung tâm, dùng bữa dọc phố (tách món chay không cay), tham quan di sản và dạo sông Hoài.",
+          "selectedThemeId": "a-d1-opt1",
+          "themeOptions": [
+            {
+              "id": "a-d1-opt1",
+              "themeTitle": "Di sản Phố Cổ & Thả đèn sông Hoài",
+              "mainMission": "Nhiệm vụ chính: Check-in trung tâm, đi bộ cụm di tích cổ bán kính gần, ăn trưa chung bàn có suất chay và đi thuyền hoa đăng tối.",
+              "votes": ["An", "Minh"],
+              "dislikes": []
+            },
+            {
+              "id": "a-d1-opt2",
+              "themeTitle": "Nghỉ trưa hồi sức & Dạo chợ đêm",
+              "mainMission": "Nhiệm vụ chính: Nhận phòng nghỉ ngơi buổi sáng, chiều tham quan nhẹ nhàng và tối tự do khám phá chợ đêm ven sông.",
+              "votes": [],
+              "dislikes": []
+            }
+          ]
         },
         {
           "day": 2,
-          "title": "Ngày 2 · Rừng Dừa, Trà Quế & Biển An Bàng",
-          "desc": "Thuyền thúng Cẩm Thanh → Nấu ăn vườn rau Trà Quế → Hoàng hôn bãi biển An Bàng"
+          "title": "Ngày 2 · Sinh thái Rừng Dừa, Làng Rau & Biển",
+          "desc": "Nhiệm vụ chính: Trải nghiệm sông nước buổi sáng, nấu ăn trưa tại làng rau (có bếp chay riêng) và đón hoàng hôn biển.",
+          "selectedThemeId": "a-d2-opt1",
+          "themeOptions": [
+            {
+              "id": "a-d2-opt1",
+              "themeTitle": "Rừng Dừa, Làng Rau Trà Quế & Biển An Bàng",
+              "mainMission": "Nhiệm vụ chính: Đi thuyền thúng sáng, trải nghiệm nấu ăn vườn rau (mâm chay riêng cho Minh) và hóng gió biển chiều.",
+              "votes": ["An", "Huyền"],
+              "dislikes": []
+            },
+            {
+              "id": "a-d2-opt2",
+              "themeTitle": "Đạp xe làng quê & Cafe đồng lúa",
+              "mainMission": "Nhiệm vụ chính: Nhịp chậm đạp xe qua vùng ngoại ô yên tĩnh, ghé xưởng thủ công và ngồi cafe ngắm đồng lúa.",
+              "votes": [],
+              "dislikes": []
+            }
+          ]
         },
         {
           "day": 3,
-          "title": "Ngày 3 · Làng Gốm Thanh Hà & Trở Về",
-          "desc": "Chuốt gốm Thanh Hà → Mua đèn lồng & trà thảo mộc → Xe trả sân bay Đà Nẵng"
+          "title": "Ngày 3 · Làng Gốm Truyền Thống & Tiễn Đoàn",
+          "desc": "Nhiệm vụ chính: Trải nghiệm chuốt gốm thủ công, mua quà lưu niệm và xe đưa đoàn ra sân bay đúng giờ.",
+          "selectedThemeId": "a-d3-opt1",
+          "themeOptions": [
+            {
+              "id": "a-d3-opt1",
+              "themeTitle": "Làng Gốm Thanh Hà & Mua quà Phố Cổ",
+              "mainMission": "Nhiệm vụ chính: Thăm làng gốm ven sông buổi sáng, mua đặc sản nhẹ và trả phòng ra sân bay chiều.",
+              "votes": ["An", "Minh", "Huyền"],
+              "dislikes": []
+            },
+            {
+              "id": "a-d3-opt2",
+              "themeTitle": "Cà phê ven sông & Chợ sáng Hội An",
+              "mainMission": "Nhiệm vụ chính: Thư giãn uống cà phê sáng, dạo chợ mua quà bản địa và thu xếp hành lý về sớm.",
+              "votes": [],
+              "dislikes": []
+            }
+          ]
         }
       ],
       "estCost": "3.200.000đ / người (ăn uống & vé)",
       "totalTripEst": "~5.600.000đ / người gồm xe & khách sạn",
-      "vibe": "Đi bộ quanh phố cổ, nhiều quán ăn chung bàn có cả món mặn và món chay không cay.",
-      "votes": ["An", "Minh", "Huyền"]
+      "vibe": "Đi bộ quanh phố cổ, nhịp vừa sức và dễ chọn quán có cả món mặn lẫn món chay không cay.",
+      "votes": ["An", "Minh", "Huyền"],
+      "dislikes": []
     },
     "B": {
       "key": "B",
@@ -36,24 +88,55 @@
       "daysOverview": [
         {
           "day": 1,
-          "title": "Ngày 1 · Đảo Cù Lao Chàm",
-          "desc": "Cano cao tốc ra đảo → Lặn ngắm san hô Bãi Ông → Ăn trưa hải sản & đậu hũ"
+          "title": "Ngày 1 · Đảo Cù Lao Chàm ngoài trời",
+          "desc": "Nhiệm vụ chính: Đi cano ra đảo buổi sáng, lặn ngắm san hô và dùng bữa trên đảo (đặt riêng phần chay).",
+          "selectedThemeId": "b-d1-opt1",
+          "themeOptions": [
+            {
+              "id": "b-d1-opt1",
+              "themeTitle": "Cano ra đảo & Lặn san hô",
+              "mainMission": "Nhiệm vụ chính: Xuất phát sớm bến Cửa Đại, lặn ngắm san hô Bãi Ông và ăn trưa trên đảo.",
+              "votes": [],
+              "dislikes": []
+            }
+          ]
         },
         {
           "day": 2,
-          "title": "Ngày 2 · Biển An Bàng & Phố Đèn Lồng",
-          "desc": "Tắm biển sáng → Làng mộc Kim Bồng → Dạo phố cổ buổi tối"
+          "title": "Ngày 2 · Biển An Bàng & Làng Mộc",
+          "desc": "Nhiệm vụ chính: Tắm biển buổi sáng, tham quan làng nghề mộc truyền thống và dạo phố đèn lồng tối.",
+          "selectedThemeId": "b-d2-opt1",
+          "themeOptions": [
+            {
+              "id": "b-d2-opt1",
+              "themeTitle": "Biển sáng & Làng mộc Kim Bồng",
+              "mainMission": "Nhiệm vụ chính: Dạo biển sớm rồi qua làng mộc buổi chiều, tối tự do ăn uống trung tâm.",
+              "votes": [],
+              "dislikes": []
+            }
+          ]
         },
         {
           "day": 3,
-          "title": "Ngày 3 · Chợ Hội An & Về Đà Nẵng",
-          "desc": "Chợ sáng ven sông → Cà phê sáng → Xe ra sân bay"
+          "title": "Ngày 3 · Chợ Sông & Tiễn Sân Bay",
+          "desc": "Nhiệm vụ chính: Tham quan chợ sáng, mua đặc sản và di chuyển về Đà Nẵng.",
+          "selectedThemeId": "b-d3-opt1",
+          "themeOptions": [
+            {
+              "id": "b-d3-opt1",
+              "themeTitle": "Chợ ven sông & Cafe sáng",
+              "mainMission": "Nhiệm vụ chính: Dạo chợ sáng gần cầu, nghỉ uống nước và xe đưa thẳng ra sân bay.",
+              "votes": [],
+              "dislikes": []
+            }
+          ]
         }
       ],
       "estCost": "3.850.000đ / người (ăn uống & cano)",
       "totalTripEst": "~6.200.000đ / người gồm xe & phòng",
-      "vibe": "Hợp nhóm thích đi biển, di chuyển cano và các hoạt động ngoài trời.",
-      "votes": []
+      "vibe": "Hợp nhóm thích vận động biển đảo, đi cano và hoạt động ngoài trời nhiều giờ.",
+      "votes": [],
+      "dislikes": []
     },
     "C": {
       "key": "C",
@@ -64,23 +147,54 @@
         {
           "day": 1,
           "title": "Ngày 1 · Nhận Villa & Làm Đèn Lồng",
-          "desc": "Check-in sân vườn → Workshop làm đèn lồng lụa → Ăn tối thực đơn hữu cơ"
+          "desc": "Nhiệm vụ chính: Nghỉ ngơi tại villa vườn, tham gia workshop thủ công chiều và dùng bữa tối hữu cơ.",
+          "selectedThemeId": "c-d1-opt1",
+          "themeOptions": [
+            {
+              "id": "c-d1-opt1",
+              "themeTitle": "Check-in Villa & Workshop lụa",
+              "mainMission": "Nhiệm vụ chính: Tránh nắng trong không gian riêng tư, tự làm đèn lồng mang về và ăn tối nhẹ nhàng.",
+              "votes": [],
+              "dislikes": []
+            }
+          ]
         },
         {
           "day": 2,
-          "title": "Ngày 2 · Đạp Xe Làng Quê & Spa Thảo Dược",
-          "desc": "Đạp xe 3km đường làng → Tắm lá thảo dược → Dạo phố cổ vắng người"
+          "title": "Ngày 2 · Đạp Xe & Spa Thảo Dược",
+          "desc": "Nhiệm vụ chính: Đạp xe đường làng buổi sáng, thư giãn spa thảo dược và tản bộ phố cổ tối.",
+          "selectedThemeId": "c-d2-opt1",
+          "themeOptions": [
+            {
+              "id": "c-d2-opt1",
+              "themeTitle": "Đạp xe 3km & Thư giãn Spa",
+              "mainMission": "Nhiệm vụ chính: Vận động nhẹ buổi sáng rồi phục hồi sức khỏe tại villa trước khi dạo phố tối.",
+              "votes": [],
+              "dislikes": []
+            }
+          ]
         },
         {
           "day": 3,
           "title": "Ngày 3 · Điểm Tâm Vườn & Trở Về",
-          "desc": "Thư giãn hồ bơi → Ăn trưa nhẹ → Xe đón thẳng ra sân bay"
+          "desc": "Nhiệm vụ chính: Thư giãn hồ bơi, dùng bữa trưa nhẹ và xe đón thẳng ra sân bay.",
+          "selectedThemeId": "c-d3-opt1",
+          "themeOptions": [
+            {
+              "id": "c-d3-opt1",
+              "themeTitle": "Hồ bơi & Trả phòng muộn",
+              "mainMission": "Nhiệm vụ chính: Không di chuyển nhiều, nghỉ tại villa đến sát giờ bay chiều.",
+              "votes": [],
+              "dislikes": []
+            }
+          ]
         }
       ],
       "estCost": "4.800.000đ / người (workshop & spa)",
       "totalTripEst": "~7.800.000đ / người gồm villa trọn gói",
       "vibe": "Nhịp rất chậm, ưu tiên nghỉ ngơi tại villa riêng và trải nghiệm thủ công.",
-      "votes": []
+      "votes": [],
+      "dislikes": []
     }
   },
   "day1Stops": [
@@ -742,12 +856,12 @@
   "demoScenarioSteps": [
     {
       "stepIndex": 1,
-      "badge": "1. Chia sẻ nhu cầu",
-      "label": "Nhóm nhắn nhu cầu & hỏi @TripMate",
-      "userPrompt": "Minh nhắc ăn chay không cay, An hỏi @TripMate gợi ý 3 hướng đi Hội An 3N2Đ.",
-      "title": "Bước 1 · Nhóm trò chuyện & @TripMate gợi ý hướng đi",
-      "actor": "Minh, An & @TripMate",
-      "desc": "Mọi người chia sẻ ngày đi, ngân sách ~4.5tr và món kiêng rồi gọi @TripMate lên 3 hướng đi khác nhau."
+      "badge": "1. Thông tin & Chủ đề",
+      "label": "Chốt thông tin cơ bản & Gợi ý chủ đề ngày",
+      "userPrompt": "Minh và Huyền chốt sở thích ăn chay, phong cách vừa sức và thời gian 12/12–14/12; @TripMate mở Macro Plan theo chủ đề từng ngày.",
+      "title": "Bước 1 · Chốt thông tin cơ bản & Gợi ý chủ đề từng ngày",
+      "actor": "Minh, Huyền, An & @TripMate",
+      "desc": "Sau khi có đủ điểm đến, thời gian, ngân sách (~4.5tr) và phong cách, @TripMate tạo 3 hướng tổng thể kèm Chủ đề & Nhiệm vụ chính cho từng ngày."
     },
     {
       "stepIndex": 2,
@@ -769,12 +883,12 @@
     },
     {
       "stepIndex": 4,
-      "badge": "4. Chọn hướng đi",
-      "label": "Cả nhóm chọn hướng Phố Cổ & mở 3 ngày",
-      "userPrompt": "Huyền và Minh thấy hướng Phố Cổ hợp lý, An chốt hướng đi chính.",
-      "title": "Bước 4 · Chọn hướng đi chính & mở chi tiết 3 ngày",
+      "badge": "4. Chốt Chủ đề ngày",
+      "label": "Chọn chủ đề từng ngày & Mở 3 ngày",
+      "userPrompt": "Huyền và Minh thống nhất hướng Phố Cổ và chủ đề nhiệm vụ chính từng ngày, An chốt khung.",
+      "title": "Bước 4 · Chọn chủ đề từng ngày & mở chọn quán chi tiết",
       "actor": "Huyền, Minh & An",
-      "desc": "Cả nhóm đồng thuận chọn hướng Di sản & Ẩm thực Phố Cổ để mở danh sách các điểm Ngày 1, Ngày 2, Ngày 3."
+      "desc": "Cả nhóm chọn chủ đề và nhiệm vụ chính cho Ngày 1, Ngày 2, Ngày 3 để mở bước chọn quán ăn, điểm dừng chi tiết."
     },
     {
       "stepIndex": 5,

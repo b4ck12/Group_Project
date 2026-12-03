@@ -50,6 +50,7 @@ import {
   Stop,
   ChatMessage,
   ProposalOption,
+  MacroDayThemeOption,
   BackupOption,
   PlanVersionSnapshot,
   PlanningLaunchPayload,
@@ -1046,9 +1047,198 @@ export function App() {
         const votes = p.votes || [];
         const exists = votes.includes(currentUser);
         const nextVotes = exists ? votes.filter((v) => v !== currentUser) : [...votes, currentUser];
-        return { ...p, votes: nextVotes };
+        return {
+          ...p,
+          votes: nextVotes,
+          dislikes: exists ? p.dislikes : (p.dislikes || []).filter((v) => v !== currentUser),
+        };
       })
     );
+  };
+
+  const handleDislikeProposal = (key: string) => {
+    if (activeRole === 'guest') return;
+    setProposals((prev) =>
+      prev.map((p) => {
+        if (p.key !== key) return p;
+        const dislikes = p.dislikes || [];
+        const exists = dislikes.includes(currentUser);
+        return {
+          ...p,
+          dislikes: exists ? dislikes.filter((v) => v !== currentUser) : [...dislikes, currentUser],
+          votes: exists ? p.votes : (p.votes || []).filter((v) => v !== currentUser),
+        };
+      })
+    );
+  };
+
+  const handleReactDayTheme = (
+    proposalKey: string,
+    dayNum: number,
+    themeId: string,
+    reaction: 'like' | 'dislike'
+  ) => {
+    if (activeRole === 'guest') return;
+    setProposals((prev) =>
+      prev.map((p) => {
+        if (p.key !== proposalKey || !p.daysOverview) return p;
+        return {
+          ...p,
+          daysOverview: p.daysOverview.map((d) => {
+            if (d.day !== dayNum || !d.themeOptions) return d;
+            const updatedOpts = d.themeOptions.map((opt) => {
+              if (opt.id !== themeId) {
+                return reaction === 'like'
+                  ? { ...opt, votes: opt.votes.filter((v) => v !== currentUser) }
+                  : opt;
+              }
+              if (reaction === 'like') {
+                const nextVotes = opt.votes.includes(currentUser)
+                  ? opt.votes
+                  : [...opt.votes, currentUser];
+                return {
+                  ...opt,
+                  votes: nextVotes,
+                  dislikes: (opt.dislikes || []).filter((v) => v !== currentUser),
+                };
+              }
+              return {
+                ...opt,
+                votes: opt.votes.filter((v) => v !== currentUser),
+                dislikes: [...new Set([...(opt.dislikes || []), currentUser])],
+              };
+            });
+            const winner = updatedOpts.find((o) => o.id === themeId);
+            return {
+              ...d,
+              themeOptions: updatedOpts,
+              selectedThemeId: reaction === 'like' ? themeId : d.selectedThemeId,
+              title:
+                reaction === 'like' && winner
+                  ? `Ngày ${d.day} · ${winner.themeTitle}`
+                  : d.title,
+              desc:
+                reaction === 'like' && winner ? winner.mainMission : d.desc,
+            };
+          }),
+        };
+      })
+    );
+  };
+
+  const handleSuggestMacroOption = (feedback: string) => {
+    const raw = feedback.trim();
+    if (!raw || activeRole === 'guest') return;
+    const base =
+      proposals.find((p) => p.key === selectedProposalKey) || proposals[0];
+    const nextKey = `C${proposals.length + 1}`;
+    const isModification =
+      /sửa|đổi|thêm|giảm|nhẹ|rẻ|biển|chay|nghỉ|muốn|thích|không|ưu tiên/i.test(raw);
+    const title = isModification
+      ? `Hướng ${nextKey}: Điều chỉnh theo ý ${currentUser}`
+      : `Hướng ${nextKey}: ${raw}`;
+    const vibe = `@TripMate đã xem xét góp ý của ${currentUser} ("${raw}") — tạo thêm phương án cân bằng nhịp đi, chi phí và điểm dừng để cả nhóm bình chọn.`;
+
+    const newProposal: ProposalOption = {
+      key: nextKey,
+      title,
+      tag: '@TripMate bổ sung',
+      image: base?.image,
+      stopsCount: base?.stopsCount || 6,
+      highlights: [
+        `Điều chỉnh theo góp ý: "${raw}"`,
+        ...(base?.highlights?.slice(0, 2) || ['Giữ nhịp di chuyển hợp lý cho cả nhóm']),
+      ],
+      daysOverview: base?.daysOverview?.map((d) => ({
+        ...d,
+        themeOptions: d.themeOptions ? [...d.themeOptions] : undefined,
+      })),
+      estCost: base?.estCost || '~1.1tr/ngày',
+      totalTripEst: base?.totalTripEst || '~3.1tr / ng',
+      vibe,
+      votes: [currentUser],
+      dislikes: [],
+    };
+
+    setProposals((prev) => [...prev, newProposal]);
+    setSelectedProposalKey(nextKey);
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: Date.now(),
+        sender: 'user',
+        name: currentUser,
+        time: 'Vừa xong',
+        text: `@TripMate Góp ý hướng đi: ${raw}`,
+      },
+      {
+        id: Date.now() + 1,
+        sender: 'concierge',
+        name: '@TripMate',
+        time: 'Vừa xong',
+        text: `${vibe} Mình đã thêm "${title}" vào danh sách hướng đi tổng thể để cả nhóm vote nhé!`,
+      },
+    ]);
+  };
+
+  const handleSuggestDayTheme = (
+    proposalKey: string,
+    dayNum: number,
+    feedback: string
+  ) => {
+    const raw = feedback.trim();
+    if (!raw || activeRole === 'guest') return;
+    const isModification =
+      /sửa|đổi|thêm|giảm|nhẹ|rẻ|biển|chay|nghỉ|muốn|thích|không|ưu tiên/i.test(raw);
+    const themeTitle = isModification
+      ? `Chủ đề theo ý ${currentUser}`
+      : raw;
+    const mainMission = `@TripMate đã xem xét góp ý của ${currentUser} ("${raw}") — điều chỉnh chủ đề & nhịp tham quan Ngày ${dayNum} phù hợp hơn để cả nhóm bình chọn.`;
+
+    const newTheme: MacroDayThemeOption = {
+      id: `theme-ai-${dayNum}-${Date.now()}`,
+      themeTitle,
+      mainMission,
+      votes: [currentUser],
+      dislikes: [],
+    };
+
+    setProposals((prev) =>
+      prev.map((p) => {
+        if (p.key !== proposalKey || !p.daysOverview) return p;
+        return {
+          ...p,
+          daysOverview: p.daysOverview.map((d) => {
+            if (d.day !== dayNum) return d;
+            return {
+              ...d,
+              themeOptions: [...(d.themeOptions || []), newTheme],
+              selectedThemeId: newTheme.id,
+              title: `Ngày ${dayNum} · ${themeTitle}`,
+              desc: mainMission,
+            };
+          }),
+        };
+      })
+    );
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: Date.now(),
+        sender: 'user',
+        name: currentUser,
+        time: 'Vừa xong',
+        text: `@TripMate Góp ý Ngày ${dayNum}: ${raw}`,
+      },
+      {
+        id: Date.now() + 1,
+        sender: 'concierge',
+        name: '@TripMate',
+        time: 'Vừa xong',
+        text: `${mainMission} Mình đã thêm lựa chọn này vào Ngày ${dayNum} để cả nhóm vote tiếp nhé!`,
+      },
+    ]);
   };
 
   const handleConfirmProposal = (opt: ProposalOption) => {
@@ -1515,6 +1705,14 @@ export function App() {
     consumeAgentTokens(750);
 
     if (stepNum === 1) {
+      setPrepState({
+        dest: 'Phố Cổ Hội An',
+        days: '3 ngày 2 đêm',
+        availableWindow: '12/12 – 14/12',
+        budget: '~4.5 triệu / người',
+        theme: 'Di sản & Ẩm thực · Chay không cay · Dễ đi bộ',
+      });
+      setReadyMembers({ An: true, Minh: true, 'Huyền': true });
       setMessages((prev) => [
         ...prev,
         {
@@ -1522,17 +1720,17 @@ export function App() {
           sender: 'friend',
           name: 'Minh',
           time: '09:01',
-          text: 'Cuối tuần tới nhóm mình chốt Hội An 3N2Đ đi nha. Nhắc trước là tớ ăn chay trường với không ăn được cay, mọi người đừng xếp mấy quán cách xa nhau quá nha.',
+          text: 'Chốt thông tin cơ bản Hội An 3N2Đ (12/12–14/12), ngân sách ~4.5tr nhé. Tớ ăn chay trường không cay và thích nhịp vừa sức, đi bộ gần nhau.',
         },
         {
           id: Date.now() + 1,
           sender: 'user',
           name: 'An (Trưởng nhóm)',
           time: '09:02',
-          text: '@TripMate Nhóm tớ 3 người đi Hội An 3 ngày 2 đêm (12/12–14/12), ăn chơi tầm 4.5tr/người, có bạn Minh ăn chay không cay. Gợi ý giúp 3 hướng đi để tụi tớ bàn nhé.',
+          text: '@TripMate Đã có đủ thời gian, ngân sách và sở thích phong cách của cả nhóm rồi. Gợi ý giúp 3 hướng tổng thể và chủ đề nhiệm vụ chính từng ngày nhé!',
         },
       ]);
-      setAgentLiveStatus('Đang lọc nhu cầu 3 thành viên & kiểm tra ràng buộc ăn uống...');
+      setAgentLiveStatus('Đang đọc thông tin cơ bản & chia chủ đề nhiệm vụ chính từng ngày...');
       setIsConciergeTyping(true);
       setTimeout(() => {
         setIsConciergeTyping(false);
@@ -1544,17 +1742,17 @@ export function App() {
             sender: 'concierge',
             name: '@TripMate',
             time: '09:02',
-            text: 'Mình đã tổng hợp nhu cầu của cả nhóm và lên sẵn 3 hướng đi phù hợp quanh Hội An. Mọi người xem giới thiệu rồi chọn hướng ưng ý nhất nhé:',
+            text: 'Dựa trên thời gian (12/12–14/12), ngân sách ~4.5tr và lưu ý món chay không cay, mình đã lên 3 hướng tổng thể kèm chủ đề nhiệm vụ chính cho Ngày 1–3 ở bảng giữa để cả nhóm bình chọn trước khi chọn quán:',
             agentTrace: [
-              'Đọc ngữ cảnh 3 thành viên (An, Minh, Huyền) · thời lượng 3 ngày 2 đêm',
-              'Ghi nhận ràng buộc bắt buộc: món chay trường không cay, cụm đi bộ ≤ 2.5km',
-              'Tạo 3 hướng hành trình kèm dự toán chi phí tách riêng vé & phòng nghỉ',
+              'Đọc thông tin cơ bản: Phố Cổ Hội An · 3N2Đ (12/12–14/12) · ~4.5tr/ng',
+              'Áp dụng ràng buộc phong cách: đi bộ vừa sức, có thực đơn chay tách gia vị cay',
+              'Tạo Macro Plan gồm 3 hướng tổng thể và phương án chủ đề cho Ngày 1, Ngày 2, Ngày 3',
             ],
             filterValidation: {
               location: 'Phố Cổ Hội An',
               duration: '3 Ngày 2 Đêm',
               budget: '4.5tr / ng',
-              constraints: ['Chay không cay · Dễ đi bộ'],
+              constraints: ['12/12 – 14/12', 'Chay không cay · Dễ đi bộ'],
             },
             options: Object.values(PROPOSALS),
           },
@@ -1645,14 +1843,14 @@ export function App() {
           sender: 'friend',
           name: 'Huyền',
           time: '09:05',
-          text: 'Vé bay VN163 với khách sạn Little Riverside ngay gần Chùa Cầu ổn quá! Tớ thấy hướng Di sản Phố Cổ & Ẩm thực hợp lý nhất đó.',
+          text: 'Hướng Di sản Phố Cổ chuẩn gu rồi! Ngày 1 đi Phố Cổ & Hoa Đăng, Ngày 2 Rừng Dừa - Trà Quế - An Bàng, Ngày 3 Làng Gốm Thanh Hà là đủ trải nghiệm.',
         },
         {
           id: Date.now() + 1,
           sender: 'friend',
           name: 'Minh',
           time: '09:05',
-          text: 'Tớ cũng chốt hướng Phố Cổ luôn nhé An, vừa giữ đúng nhịp vừa tách sẵn phần chay dễ ngồi chung bàn.',
+          text: 'Tớ đồng ý hết chủ đề 3 ngày đó nha An. Chốt khung luôn để chuyển sang chọn quán ăn & điểm dừng chi tiết nhé!',
         },
       ]);
       setTimeout(() => {
@@ -1668,7 +1866,7 @@ export function App() {
             name: '@TripMate',
             time: '09:06',
             isSystemEvent: true,
-            text: 'Cả nhóm đã thống nhất hướng Phố Cổ (3/3 đồng ý) · Mở Tổng quan kèm Vé máy bay, Khách sạn & chi tiết 3 ngày.',
+            text: 'Cả nhóm đã chốt hướng Phố Cổ & Chủ đề 3 ngày (3/3 đồng ý) · Mở Tổng quan và danh sách điểm dừng chi tiết để chọn từng quán.',
           },
         ]);
       }, 600);
@@ -2420,10 +2618,21 @@ export function App() {
           selectedProposalKey={selectedProposalKey}
           onSelectProposal={setSelectedProposalKey}
           onVoteProposal={handleVoteProposal}
+          onDislikeProposal={handleDislikeProposal}
+          onReactDayTheme={handleReactDayTheme}
           onConfirmProposal={handleConfirmProposal}
           onCreateMacroProposals={handleCreateMacroProposals}
           onAddCustomCandidate={handleAddCustomCandidate}
           onReactCandidate={handleReactCandidate}
+          onSuggestMacroOption={handleSuggestMacroOption}
+          onSuggestDayTheme={handleSuggestDayTheme}
+          showAllPlanDetails={appSettings.showAllPlanDetails}
+          onToggleShowAllDetails={() =>
+            setAppSettings((prev) => ({
+              ...prev,
+              showAllPlanDetails: !prev.showAllPlanDetails,
+            }))
+          }
           prepState={prepState}
           onUpdatePrepState={setPrepState}
           readyMembers={readyMembers}

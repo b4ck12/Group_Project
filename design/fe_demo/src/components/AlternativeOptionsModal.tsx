@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, RefreshCw, Plus, MapPin, ShieldCheck } from 'lucide-react';
+import { X, RefreshCw, Plus, MapPin, ShieldCheck, ExternalLink } from 'lucide-react';
 import { BackupOption } from '../types';
 
 interface AlternativeOptionsModalProps {
@@ -66,8 +66,20 @@ export const AlternativeOptionsModal: React.FC<AlternativeOptionsModalProps> = (
                 </div>
                 <h4 className="text-[14px] font-medium text-ink">{opt.name}</h4>
                 <p className="text-[13px] text-graphite">{opt.reason}</p>
-                <p className="text-[12px] text-muted flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-terracotta shrink-0" /> {opt.address}
+                <p className="text-[12px] text-muted flex flex-wrap items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-terracotta shrink-0" />
+                  <span>{opt.address}</span>
+                  {opt.address && (
+                    <a
+                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([opt.name, opt.address].filter(Boolean).join(', '))}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-navy hover:underline font-medium ml-1"
+                    >
+                      <span>Google Maps</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
                 </p>
               </div>
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Utensils, X } from 'lucide-react';
+import { Utensils, X, MapPin, ExternalLink } from 'lucide-react';
 import { Stop } from '../types';
 
 interface FoodModalProps {
@@ -24,7 +24,21 @@ export const FoodModal: React.FC<FoodModalProps> = ({ stop, onClose }) => {
           <span>Món gợi ý cho nhóm</span>
         </div>
         <h3 className="text-lg font-medium text-ink tracking-tight">{stop.name}</h3>
-        <p className="text-[13px] text-muted mt-0.5">{stop.address}</p>
+        <p className="text-[13px] text-muted mt-0.5 flex flex-wrap items-center gap-2">
+          <span>{stop.address}</span>
+          {stop.address && (
+            <a
+              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([stop.name, stop.address].filter(Boolean).join(', '))}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-[12px] font-medium text-navy hover:underline"
+            >
+              <MapPin className="w-3 h-3" />
+              <span>Google Maps</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
+        </p>
 
         <div className="my-5 border-y border-ash divide-y divide-ash">
           {stop.dishes && stop.dishes.map((dish, i) => (
