@@ -129,11 +129,40 @@ export interface UserProfile {
   defaultBudget: string;
 }
 
+export type InvitePolicy = 'OPEN_FRIENDS' | 'APPROVAL_REQUIRED';
+export type FriendRequestPolicy = 'MANUAL_CONFIRM' | 'AUTO_IN_ROOM' | 'NO_NEW_REQUESTS';
+export type PlanTier = 'free' | 'vip' | 'team';
+export type PaymentGatewayId = 'vietqr' | 'momo' | 'vnpay' | 'card';
+
+export interface BillingTransaction {
+  id: string;
+  title: string;
+  type: 'vip_plan' | 'token_pack' | 'pay_as_you_go';
+  amountVnd: number;
+  tokensAdded: number;
+  gateway: PaymentGatewayId;
+  status: 'success' | 'pending';
+  createdAt: string;
+}
+
+export interface WalletState {
+  planTier: PlanTier;
+  tokenBalance: number;
+  monthlyUsedTokens: number;
+  payAsYouGoEnabled: boolean;
+  payAsYouGoCapVnd: number;
+  autoTopUpAmountVnd: number;
+  preferredGateway: PaymentGatewayId;
+  transactions: BillingTransaction[];
+}
+
 export interface AppSettings {
   showAgentTrace: boolean;
   weatherRainAlert: boolean;
   joinRequestAlert: boolean;
-  defaultInvitePolicy: 'APPROVAL_REQUIRED' | 'VIEWER_ONLY';
+  defaultInvitePolicy: InvitePolicy;
+  defaultAllowGuestPreview: boolean;
+  friendRequestPolicy: FriendRequestPolicy;
   currencyLabel: 'VND (đ)' | 'USD ($)';
   distanceUnit: 'km & phút đi bộ';
   defaultExportFormat: 'Tệp lịch (.ics)' | 'Tài liệu PDF';
@@ -238,7 +267,17 @@ export interface ChecklistItem {
   done: boolean;
 }
 
-export type MemberRole = 'host' | 'member' | 'viewer';
+export type MemberRole = 'host' | 'member' | 'guest';
+
+export interface FriendContact {
+  id: string;
+  name: string;
+  note?: string;
+  mutualCount?: number;
+  status: 'accepted' | 'pending_incoming' | 'pending_outgoing';
+  requestedAt?: string;
+  online?: boolean;
+}
 
 export interface RoomMember {
   id: string;
@@ -297,7 +336,8 @@ export interface TripEvent {
   scope: TripScope;
   coverImage: string;
   status: 'PLANNING' | 'FINALIZED' | 'COMPLETED';
-  invitePolicy: 'APPROVAL_REQUIRED' | 'VIEWER_ONLY';
+  invitePolicy: InvitePolicy;
+  allowGuestPreview: boolean;
   members: RoomMember[];
   joinRequests: JoinRequest[];
   planStage: 'empty' | 'proposals' | 'detailed' | 'finalized';

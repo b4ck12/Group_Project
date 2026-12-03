@@ -92,13 +92,13 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
         </button>
       </form>
 
-      <div className="divide-y divide-[#dfd7c9] bg-pureWhite rounded-[12px] border border-[#dfd7c9]">
+      <div className="space-y-1">
         {items.map((item) => (
           <div
             key={item.id}
             onClick={() => toggleItem(item.id)}
-            className={`px-4 py-3.5 transition-colors cursor-pointer flex items-center justify-between gap-3 ${
-              item.done ? 'text-muted line-through' : 'hover:bg-canvas/50 text-ink'
+            className={`px-4 py-3 rounded-[10px] transition-colors cursor-pointer flex items-center justify-between gap-3 ${
+              item.done ? 'text-muted line-through hover:bg-pureWhite/60' : 'hover:bg-pureWhite text-ink'
             }`}
           >
             <div className="flex items-center gap-3 min-w-0">

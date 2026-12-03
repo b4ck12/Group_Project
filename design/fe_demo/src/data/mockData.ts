@@ -11,6 +11,9 @@ import {
   HotelSelection,
   UserProfile,
   AppSettings,
+  FriendContact,
+  WalletState,
+  PlanTier,
 } from '../types';
 import hoiAnMock from './mockTest.json';
 
@@ -31,10 +34,129 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   weatherRainAlert: true,
   joinRequestAlert: true,
   defaultInvitePolicy: 'APPROVAL_REQUIRED',
+  defaultAllowGuestPreview: true,
+  friendRequestPolicy: 'MANUAL_CONFIRM',
   currencyLabel: 'VND (đ)',
   distanceUnit: 'km & phút đi bộ',
   defaultExportFormat: 'Tệp lịch (.ics)',
 };
+
+export const TOKEN_RATE_PER_1000_VND = 2500;
+
+export interface SubscriptionPlanSpec {
+  id: PlanTier;
+  name: string;
+  priceVnd: number;
+  monthlyTokens: number;
+  badge?: string;
+  summary: string;
+  features: string[];
+}
+
+export const SUBSCRIPTION_PLANS: SubscriptionPlanSpec[] = [
+  {
+    id: 'free',
+    name: 'Miễn phí',
+    priceVnd: 0,
+    monthlyTokens: 50000,
+    summary: 'Khởi tạo phòng nhóm & dùng thử @TripMate.',
+    features: [
+      '50.000 token dùng thử @TripMate',
+      'Tối đa 3 phòng nhóm đang mở',
+      'Bản đồ cụm & bình chọn cơ bản',
+    ],
+  },
+  {
+    id: 'vip',
+    name: 'VIP Cá nhân',
+    priceVnd: 79000,
+    monthlyTokens: 500000,
+    badge: 'Phổ biến',
+    summary: 'Duy trì server tốc độ cao cho trưởng nhóm đi thường xuyên.',
+    features: [
+      '500.000 token Agent mỗi tháng',
+      'Không giới hạn số phòng & thành viên',
+      'Ưu tiên xử lý tuyến & cảnh báo thời tiết thực',
+    ],
+  },
+  {
+    id: 'team',
+    name: 'Team Pro',
+    priceVnd: 199000,
+    monthlyTokens: 1800000,
+    summary: 'Quỹ token dùng chung cho nhóm lớn & câu lạc bộ.',
+    features: [
+      '1.800.000 token dùng chung cả nhóm',
+      'Đồng bộ lịch sử phiên bản không giới hạn',
+      'Hỗ trợ Pay-as-you-go liên tục không ngắt quãng',
+    ],
+  },
+];
+
+export const TOKEN_PACKS = [
+  {
+    id: 'pack-50k',
+    label: '50.000 token',
+    tokens: 50000,
+    priceVnd: 25000,
+    note: '~100 lượt hỏi đáp & gợi ý điểm cùng @TripMate',
+  },
+  {
+    id: 'pack-200k',
+    label: '200.000 token',
+    tokens: 200000,
+    priceVnd: 89000,
+    note: 'Tiết kiệm 11% · Đủ cho cả nhóm đi nhiều chặng',
+  },
+  {
+    id: 'pack-1m',
+    label: '1.000.000 token',
+    tokens: 1000000,
+    priceVnd: 390000,
+    note: 'Tiết kiệm 22% · Token cộng dồn không hết hạn',
+  },
+];
+
+export const INITIAL_WALLET_STATE: WalletState = {
+  planTier: 'free',
+  tokenBalance: 125000,
+  monthlyUsedTokens: 18500,
+  payAsYouGoEnabled: false,
+  payAsYouGoCapVnd: 200000,
+  autoTopUpAmountVnd: 20000,
+  preferredGateway: 'vietqr',
+  transactions: [
+    {
+      id: 'tx-2',
+      title: 'Nạp gói 50.000 token (+ thưởng mở tài khoản)',
+      type: 'token_pack',
+      amountVnd: 25000,
+      tokensAdded: 75000,
+      gateway: 'vietqr',
+      status: 'success',
+      createdAt: 'Hôm qua · 14:20',
+    },
+    {
+      id: 'tx-1',
+      title: 'Kích hoạt gói Miễn phí · Tặng 50.000 token đầu tiên',
+      type: 'vip_plan',
+      amountVnd: 0,
+      tokensAdded: 50000,
+      gateway: 'vietqr',
+      status: 'success',
+      createdAt: '10/11 · 09:00',
+    },
+  ],
+};
+
+export const INITIAL_FRIENDS: FriendContact[] = [
+  { id: 'fr-1', name: 'Minh', note: 'Ăn chay không cay, đi bộ gần', mutualCount: 4, status: 'accepted', online: true },
+  { id: 'fr-2', name: 'Huyền', note: 'Cafe thoáng mát, hóng gió', mutualCount: 3, status: 'accepted', online: true },
+  { id: 'fr-3', name: 'Bảo', note: 'Nhóm Đà Lạt · điều phối xe 7 chỗ', mutualCount: 5, status: 'accepted', online: true },
+  { id: 'fr-4', name: 'Dương', note: 'Nhóm Phú Quốc · Nam Đảo', mutualCount: 2, status: 'accepted', online: false },
+  { id: 'fr-req-1', name: 'Ngọc Hà', note: 'Bạn chung nhóm Đà Lạt với Linh', mutualCount: 3, status: 'pending_incoming', requestedAt: '2 giờ trước' },
+  { id: 'fr-req-2', name: 'Khánh Duy', note: 'Cùng nhóm chạy bộ Hồ Tây', mutualCount: 1, status: 'pending_incoming', requestedAt: 'Hôm qua' },
+];
 
 export const SAMPLE_FLIGHT_OPTIONS: AgentFlightOption[] = [
   {
@@ -635,6 +757,7 @@ export const INITIAL_TRIP_EVENTS: TripEvent[] = [
     coverImage: 'assets/img/photo-f196906146.webp',
     status: 'PLANNING',
     invitePolicy: 'APPROVAL_REQUIRED',
+    allowGuestPreview: true,
     members: [
       { id: 'm1', name: 'An (Bạn)', role: 'host', note: 'Chụp ảnh Phố Cổ, thử Cao Lầu', joinedAt: '08:50' },
       { id: 'm2', name: 'Minh', role: 'member', note: 'Ăn chay không cay, đi bộ gần', joinedAt: '08:55' },
@@ -712,13 +835,14 @@ export const INITIAL_TRIP_EVENTS: TripEvent[] = [
     scope: 'VACATION',
     coverImage: 'assets/img/photo-f105606766-960.webp',
     status: 'COMPLETED',
-    invitePolicy: 'VIEWER_ONLY',
+    invitePolicy: 'OPEN_FRIENDS',
+    allowGuestPreview: true,
     members: [
       { id: 'dl1', name: 'Bảo', role: 'host', note: 'Trưởng nhóm điều phối xe 7 chỗ', joinedAt: '10/11' },
       { id: 'dl2', name: 'An (Bạn)', role: 'member', note: 'Chụp ảnh & tổng hợp nhật ký', joinedAt: '10/11' },
       { id: 'dl3', name: 'Linh', role: 'member', note: 'Thích cafe view thung lũng', joinedAt: '11/11' },
       { id: 'dl4', name: 'Huy', role: 'member', note: 'Lẩu gà lá é buổi tối', joinedAt: '11/11' },
-      { id: 'dl5', name: 'Trang', role: 'viewer', note: 'Chỉ xem lịch trình cùng nhóm', joinedAt: '12/11' },
+      { id: 'dl5', name: 'Trang', role: 'member', note: 'Đi cùng lịch trình nhóm', joinedAt: '12/11' },
     ],
     joinRequests: [],
     planStage: 'finalized',
@@ -806,9 +930,10 @@ export const INITIAL_TRIP_EVENTS: TripEvent[] = [
     coverImage: 'assets/img/photo-f108162444.webp',
     status: 'PLANNING',
     invitePolicy: 'APPROVAL_REQUIRED',
+    allowGuestPreview: true,
     members: [
       { id: 'pq1', name: 'Dương', role: 'host', note: 'Trưởng nhóm đặt phòng biển Nam Đảo', joinedAt: 'Hôm qua' },
-      { id: 'pq2', name: 'An (Bạn)', role: 'viewer', note: 'Khách xem trước lịch trình', joinedAt: 'Hôm nay' },
+      { id: 'pq2', name: 'An (Bạn)', role: 'guest', note: 'Đang xem qua lịch trình', joinedAt: 'Hôm nay' },
       { id: 'pq3', name: 'Hà', role: 'member', note: 'Ngắm hoàng hôn bãi biển', joinedAt: 'Hôm qua' },
       { id: 'pq4', name: 'Khánh', role: 'member', note: 'Bún quậy Kiến Xây', joinedAt: 'Hôm qua' },
       { id: 'pq5', name: 'Lan', role: 'member', note: 'Đi cáp treo Hòn Thơm', joinedAt: 'Hôm nay' },
