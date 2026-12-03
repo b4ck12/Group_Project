@@ -357,6 +357,20 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
               </label>
 
               <label className="flex items-start justify-between gap-3 cursor-pointer">
+                <span className="text-[14px] text-ink">
+                  Luôn mở hết chi tiết phương án (Macro Plan &amp; PlanStop)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={draftSettings.showAllPlanDetails}
+                  onChange={(e) =>
+                    setDraftSettings((s) => ({ ...s, showAllPlanDetails: e.target.checked }))
+                  }
+                  className="mt-1 h-4 w-4 accent-[#12305c]"
+                />
+              </label>
+
+              <label className="flex items-start justify-between gap-3 cursor-pointer">
                 <span className="text-[14px] text-ink">Cảnh báo mưa &amp; gợi ý đổi điểm mái che</span>
                 <input
                   type="checkbox"
