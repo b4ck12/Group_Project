@@ -1,36 +1,21 @@
-import React, { useState, useEffect } from 'react';
-import { Check, CreditCard, Plus, RotateCcw } from 'lucide-react';
-import { AppSettings, PaymentGatewayId, UserProfile, WalletState } from '../types';
+import React, { useState, useEffect, useRef } from 'react';
+import { Check, RotateCcw, Camera } from 'lucide-react';
+import { AppSettings, UserProfile } from '../types';
 import { DEFAULT_APP_SETTINGS, DEFAULT_USER_PROFILE } from '../data/mockData';
 import { CustomSelect } from './CustomSelect';
 
+const AVATAR_PRESETS = ['🧭', '🎒', '🏖️', '🍜', '📸', '🌿', '✈️', '🦊'];
+
 interface ProfileSettingsViewProps {
-  initialSection?: 'profile' | 'settings' | 'payment' | 'history';
+  initialSection?: 'profile' | 'settings';
   profile: UserProfile;
   settings: AppSettings;
-  wallet: WalletState;
   tripsCount: number;
   memoriesCount: number;
   onSaveProfile: (next: UserProfile) => void;
   onSaveSettings: (next: AppSettings) => void;
-  onSelectPaymentMethod: (gw: PaymentGatewayId) => void;
-  onOpenBilling: () => void;
   onBackToRoom: () => void;
 }
-
-const PAYMENT_METHOD_LIST: { id: PaymentGatewayId; label: string; detail: string }[] = [
-  { id: 'card', label: 'Thẻ Visa •••• 4242', detail: 'Hết hạn 08/29 · Nguyễn Minh An' },
-  { id: 'vietqr', label: 'Chuyển khoản ngân hàng (VietQR)', detail: 'MB Bank · Miễn phí giao dịch 24/7' },
-  { id: 'momo', label: 'Ví điện tử MoMo', detail: 'Tài khoản liên kết 0912 ••• 678' },
-  { id: 'vnpay', label: 'VNPay QR', detail: 'Thanh toán qua hơn 40 ngân hàng nội địa' },
-];
-
-const METHOD_SHORT: Record<PaymentGatewayId, string> = {
-  card: 'Visa •••• 4242',
-  vietqr: 'Chuyển khoản VietQR',
-  momo: 'Ví MoMo',
-  vnpay: 'VNPay QR',
-};
 
 const DIETARY_PRESETS = [
   'Không giới hạn',
@@ -44,23 +29,33 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
   initialSection = 'profile',
   profile,
   settings,
-  wallet,
   tripsCount,
   memoriesCount,
   onSaveProfile,
   onSaveSettings,
-  onSelectPaymentMethod,
-  onOpenBilling,
   onBackToRoom,
 }) => {
-  const [activeSection, setActiveSection] = useState<'profile' | 'settings' | 'payment' | 'history'>(initialSection);
+  const [activeSection, setActiveSection] = useState<'profile' | 'settings'>(initialSection);
   const [draftProfile, setDraftProfile] = useState<UserProfile>(profile);
   const [draftSettings, setDraftSettings] = useState<AppSettings>(settings);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
-  const [showAddCard, setShowAddCard] = useState(false);
-  const [newCardNumber, setNewCardNumber] = useState('');
-  const [newCardExp, setNewCardExp] = useState('');
-  const [extraCards, setExtraCards] = useState<{ last4: string; exp: string }[]>([]);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+
+  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        const next = { ...draftProfile, avatar: reader.result };
+        setDraftProfile(next);
+        onSaveProfile(next);
+        setSavedNotice('Đã cập nhật ảnh đại diện.');
+        setTimeout(() => setSavedNotice(null), 2400);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   useEffect(() => {
     setActiveSection(initialSection);
@@ -129,15 +124,13 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
             {[
               { id: 'profile', label: 'Hồ sơ' },
               { id: 'settings', label: 'Tùy chỉnh' },
-              { id: 'payment', label: 'Phương thức thanh toán' },
-              { id: 'history', label: 'Lịch sử giao dịch' },
             ].map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 role="tab"
                 aria-selected={activeSection === tab.id}
-                onClick={() => setActiveSection(tab.id as 'profile' | 'settings' | 'payment' | 'history')}
+                onClick={() => setActiveSection(tab.id as 'profile' | 'settings')}
                 className={`h-9 px-3.5 rounded-[8px] text-[13.5px] font-medium border transition-colors ${
                   activeSection === tab.id
                     ? 'bg-ink text-canvas border-ink'
@@ -170,12 +163,76 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
           {/* Open Identity Column */}
           <aside className="lg:col-span-4 space-y-5">
             <div className="flex items-center gap-3.5">
-              <div className="w-14 h-14 rounded-full bg-navy text-canvas text-lg font-semibold flex items-center justify-center shrink-0">
-                {draftProfile.shortName.slice(0, 2).toUpperCase()}
+              <div className="relative shrink-0">
+                <div className="w-16 h-16 rounded-full bg-navy text-canvas text-lg font-semibold flex items-center justify-center overflow-hidden border-2 border-[#dfd7c9]">
+                  {draftProfile.avatar ? (
+                    draftProfile.avatar.startsWith('data:') || draftProfile.avatar.startsWith('http') || draftProfile.avatar.startsWith('assets/') ? (
+                      <img src={draftProfile.avatar} alt={draftProfile.fullName} className="w-full h-full object-cover" />
+                    ) : (
+                      <span className="text-[28px] leading-none">{draftProfile.avatar}</span>
+                    )
+                  ) : (
+                    draftProfile.shortName.slice(0, 2).toUpperCase()
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  title="Tải ảnh đại diện"
+                  className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-pureWhite border border-[#dfd7c9] text-ink hover:bg-surface flex items-center justify-center shadow-sm"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                </button>
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleAvatarUpload}
+                  className="hidden"
+                />
               </div>
               <div className="min-w-0">
                 <h3 className="text-[18px] font-medium text-ink truncate">{draftProfile.fullName}</h3>
                 <p className="text-[14px] text-muted truncate">{draftProfile.email}</p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-medium text-muted">Chọn nhanh biểu tượng</span>
+                {draftProfile.avatar && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = { ...draftProfile, avatar: undefined };
+                      setDraftProfile(next);
+                      onSaveProfile(next);
+                    }}
+                    className="text-[11.5px] text-navy hover:underline"
+                  >
+                    Dùng chữ cái
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {AVATAR_PRESETS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => {
+                      const next = { ...draftProfile, avatar: emoji };
+                      setDraftProfile(next);
+                      onSaveProfile(next);
+                    }}
+                    className={`w-9 h-9 rounded-full border text-[18px] flex items-center justify-center transition-colors ${
+                      draftProfile.avatar === emoji
+                        ? 'bg-navy/10 border-navy'
+                        : 'bg-pureWhite border-[#dfd7c9] hover:bg-surface'
+                    }`}
+                  >
+                    {emoji}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -488,180 +545,6 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
             </button>
           </div>
         </form>
-      )}
-
-      {activeSection === 'payment' && (
-        <div className="max-w-3xl bg-pureWhite border border-[#dfd7c9] rounded-[12px] p-6 space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-[16px] font-semibold text-ink inline-flex items-center gap-2">
-                <CreditCard className="w-4 h-4 text-navy" />
-                <span>Phương thức thanh toán đã lưu</span>
-              </h3>
-              <p className="text-[12.5px] text-muted mt-0.5">
-                Dùng cho gia hạn gói VIP, mua thêm Token và tự động nạp Pay-as-you-go.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowAddCard((v) => !v)}
-              className="h-9 px-3.5 rounded-[8px] bg-surface hover:bg-ash/60 text-ink text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Thêm thẻ mới</span>
-            </button>
-          </div>
-
-          {showAddCard && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const digits = newCardNumber.replace(/\D/g, '');
-                if (digits.length < 4) return;
-                setExtraCards((prev) => [
-                  ...prev,
-                  { last4: digits.slice(-4), exp: newCardExp.trim() || '12/30' },
-                ]);
-                onSelectPaymentMethod('card');
-                setNewCardNumber('');
-                setNewCardExp('');
-                setShowAddCard(false);
-                setSavedNotice('Đã lưu thẻ thanh toán mới.');
-                setTimeout(() => setSavedNotice(null), 2400);
-              }}
-              className="flex flex-wrap items-center gap-2.5 pb-4 border-b border-ash"
-            >
-              <input
-                type="text"
-                value={newCardNumber}
-                onChange={(e) => setNewCardNumber(e.target.value)}
-                placeholder="Số thẻ (VD: 5412 7512 3412 8899)"
-                className="flex-1 min-w-[210px] h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] font-mono text-ink focus:outline-none focus:border-navy"
-              />
-              <input
-                type="text"
-                value={newCardExp}
-                onChange={(e) => setNewCardExp(e.target.value)}
-                placeholder="MM/YY"
-                className="w-24 h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] font-mono text-ink focus:outline-none focus:border-navy"
-              />
-              <button
-                type="submit"
-                className="h-10 px-4 rounded-[8px] bg-navy text-pureWhite text-[13px] font-medium"
-              >
-                Lưu thẻ
-              </button>
-            </form>
-          )}
-
-          <div role="radiogroup" aria-label="Phương thức thanh toán mặc định" className="space-y-1.5">
-            {PAYMENT_METHOD_LIST.map((pm) => {
-              const selected = wallet.preferredGateway === pm.id;
-              return (
-                <button
-                  key={pm.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => {
-                    onSelectPaymentMethod(pm.id);
-                    setSavedNotice(`Đã chọn ${pm.label} làm phương thức mặc định.`);
-                    setTimeout(() => setSavedNotice(null), 2200);
-                  }}
-                  className={`w-full text-left px-3.5 py-3 -mx-3.5 rounded-[10px] flex items-center justify-between gap-3 transition-colors ${
-                    selected ? 'bg-navy/[0.06]' : 'hover:bg-canvas'
-                  }`}
-                >
-                  <span className="flex items-start gap-3 min-w-0">
-                    <span
-                      className={`mt-0.5 w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                        selected ? 'border-navy' : 'border-graphite/35'
-                      }`}
-                    >
-                      {selected && <span className="w-2 h-2 rounded-full bg-navy" />}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-[14px] font-semibold text-ink">{pm.label}</span>
-                      <span className="block text-[12.5px] text-muted mt-0.5">{pm.detail}</span>
-                    </span>
-                  </span>
-                  {selected && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-navy/10 text-navy text-[11.5px] font-semibold shrink-0">
-                      Mặc định
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-
-            {extraCards.map((c, i) => (
-              <div
-                key={`${c.last4}-${i}`}
-                className="px-3.5 py-3 -mx-3.5 rounded-[10px] hover:bg-canvas flex items-center justify-between gap-3"
-              >
-                <div className="pl-7">
-                  <span className="block text-[14px] font-semibold text-ink">Thẻ •••• {c.last4}</span>
-                  <span className="block text-[12.5px] text-muted">Hết hạn {c.exp}</span>
-                </div>
-                <span className="text-[12px] text-muted">Đã liên kết</span>
-              </div>
-            ))}
-          </div>
-
-          <div className="pt-2 flex items-center justify-end">
-            <button
-              type="button"
-              onClick={onOpenBilling}
-              className="h-9 px-4 rounded-[8px] bg-navy text-pureWhite text-[13px] font-medium"
-            >
-              Mở Gói VIP &amp; Nạp Token
-            </button>
-          </div>
-        </div>
-      )}
-
-      {activeSection === 'history' && (
-        <div className="max-w-4xl bg-pureWhite border border-[#dfd7c9] rounded-[12px] p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-ash">
-            <div>
-              <h3 className="text-[16px] font-semibold text-ink">Lịch sử giao dịch</h3>
-              <p className="text-[12.5px] text-muted mt-0.5 tabular-nums">
-                Số dư hiện tại: <strong className="text-ink">{wallet.tokenBalance.toLocaleString('vi-VN')} token</strong> · Đã dùng tháng này: {wallet.monthlyUsedTokens.toLocaleString('vi-VN')} token
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onOpenBilling}
-              className="h-9 px-4 rounded-[8px] bg-navy text-pureWhite text-[13px] font-medium"
-            >
-              Mua thêm Token
-            </button>
-          </div>
-
-          <div className="space-y-1">
-            {wallet.transactions.map((tx) => (
-              <div
-                key={tx.id}
-                className="px-3 py-3 -mx-3 rounded-[8px] hover:bg-canvas/75 transition-colors flex flex-wrap items-center justify-between gap-3"
-              >
-                <div className="min-w-0">
-                  <span className="text-[14px] font-medium text-ink block truncate">{tx.title}</span>
-                  <span className="text-[12.5px] text-muted">
-                    {tx.createdAt} · {METHOD_SHORT[tx.gateway]}
-                  </span>
-                </div>
-                <div className="text-right shrink-0">
-                  <span className="text-[13.5px] font-semibold text-moss block tabular-nums">
-                    +{tx.tokensAdded.toLocaleString('vi-VN')} token
-                  </span>
-                  <span className="text-[12.5px] text-muted tabular-nums">
-                    {tx.amountVnd === 0 ? 'Miễn phí' : `${tx.amountVnd.toLocaleString('vi-VN')}đ`}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
       )}
     </div>
   );
