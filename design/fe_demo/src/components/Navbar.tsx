@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { History, Settings, Users, User, LogOut, LayoutGrid, Eye, EyeOff, Maximize2, Minimize2, RotateCcw, CreditCard, ChevronsUpDown, Check } from 'lucide-react';
+import { History, Settings, Users, User, LogOut, LayoutGrid, Eye, EyeOff, Maximize2, Minimize2, RotateCcw, ChevronsUpDown, Check } from 'lucide-react';
 import { CURATED_DESTINATIONS } from '../data/mockData';
-import { Destination, MemberRole, PlanTier, TripEvent, TripScope } from '../types';
+import { Destination, MemberRole, TripEvent, TripScope } from '../types';
 import { TripMateLogo } from './TripMateLogo';
 import { PaneId, PANE_LABELS, WorkspaceLayoutState } from './WorkspaceDock';
 
@@ -12,12 +12,9 @@ export type AppTab =
   | 'memories'
   | 'checklist'
   | 'friends'
-  | 'billing'
   | 'admin'
   | 'profile'
-  | 'settings'
-  | 'payment'
-  | 'history';
+  | 'settings';
 
 interface NavbarProps {
   currentTab: AppTab;
@@ -25,11 +22,12 @@ interface NavbarProps {
   isLoggedIn: boolean;
   userEmail: string;
   userName?: string;
+  userAvatar?: string;
   activeTripTitle?: string;
   trips?: TripEvent[];
   activeTripId?: string;
   onSwitchRoom?: (tripId: string) => void;
-  onOpenAuth: () => void;
+  onOpenAuth: (mode?: 'login' | 'signup') => void;
   onLogout: () => void;
   onEnterDemo: () => void;
   onQuickSelectDestination?: (dest: Destination) => void;
@@ -42,8 +40,6 @@ interface NavbarProps {
   pendingRequestCount?: number;
   friendsCount?: number;
   pendingFriendRequestsCount?: number;
-  tokenBalance?: number;
-  planTier?: PlanTier;
   checklistCount?: number;
   memoriesCount?: number;
   onOpenHistory?: () => void;
@@ -66,6 +62,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   isLoggedIn,
   userEmail,
   userName = 'An',
+  userAvatar,
   activeTripTitle,
   trips = [],
   activeTripId,
@@ -81,8 +78,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   pendingRequestCount = 0,
   friendsCount = 0,
   pendingFriendRequestsCount = 0,
-  tokenBalance = 125000,
-  planTier = 'free',
   checklistCount = 4,
   memoriesCount = 0,
   onOpenHistory,
@@ -528,9 +523,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={() => setAccountMenuOpen((o) => !o)}
                 aria-label={`Tài khoản ${userName}`}
                 title={`${userName} · Mở menu tài khoản`}
-                className="relative w-9 h-9 rounded-full bg-navy text-canvas text-[12px] font-semibold flex items-center justify-center hover:bg-navy/90 transition-colors"
+                className="relative w-9 h-9 rounded-full bg-navy text-canvas text-[12px] font-semibold flex items-center justify-center hover:bg-navy/90 transition-colors overflow-visible"
               >
-                {userName.slice(0, 2).toUpperCase()}
+                {userAvatar ? (
+                  userAvatar.startsWith('data:') || userAvatar.startsWith('http') || userAvatar.startsWith('assets/') ? (
+                    <img src={userAvatar} alt={userName} className="w-full h-full rounded-full object-cover" />
+                  ) : (
+                    <span className="text-[16px] leading-none">{userAvatar}</span>
+                  )
+                ) : (
+                  userName.slice(0, 2).toUpperCase()
+                )}
                 {pendingFriendRequestsCount > 0 && (
                   <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-terracotta text-pureWhite text-[10px] font-semibold flex items-center justify-center ring-2 ring-pureWhite">
                     {pendingFriendRequestsCount}
@@ -589,29 +592,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                     type="button"
                     onClick={() => {
                       setAccountMenuOpen(false);
-                      setCurrentTab('billing');
-                    }}
-                    className={`w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center justify-between gap-2 ${
-                      currentTab === 'billing' ? 'bg-surface text-navy font-medium' : 'text-ink hover:bg-canvas'
-                    }`}
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <CreditCard className="w-3.5 h-3.5 text-navy" />
-                      <span>Gói VIP &amp; Nạp Token</span>
-                    </span>
-                    <span className="text-[11px] font-medium text-navy tabular-nums">
-                      {planTier === 'vip' ? 'VIP' : planTier === 'team' ? 'Pro' : `${Math.round(tokenBalance / 1000)}K`}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAccountMenuOpen(false);
                       setCurrentTab('settings');
                     }}
                     className={`w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center gap-2 ${
-                      currentTab === 'settings' || currentTab === 'payment' || currentTab === 'history'
+                      currentTab === 'settings'
                         ? 'bg-surface text-navy font-medium'
                         : 'text-ink hover:bg-canvas'
                     }`}
@@ -663,13 +647,22 @@ export const Navbar: React.FC<NavbarProps> = ({
               )}
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={onOpenAuth}
-              className="h-9 px-4 rounded-[8px] bg-navy text-canvas text-[13px] font-medium hover:bg-navy/90 transition-colors"
-            >
-              Đăng nhập
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onOpenAuth('signup')}
+                className="h-9 px-3.5 rounded-[8px] border border-[#dfd7c9] bg-pureWhite text-ink text-[13px] font-medium hover:bg-surface transition-colors"
+              >
+                Đăng ký
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenAuth('login')}
+                className="h-9 px-4 rounded-[8px] bg-navy text-canvas text-[13px] font-medium hover:bg-navy/90 transition-colors"
+              >
+                Đăng nhập
+              </button>
+            </div>
           )}
         </div>
       </div>
