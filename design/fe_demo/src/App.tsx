@@ -50,6 +50,7 @@ import {
   Stop,
   ChatMessage,
   ProposalOption,
+  MacroDayThemeOption,
   BackupOption,
   PlanVersionSnapshot,
   PlanningLaunchPayload,
@@ -1123,6 +1124,121 @@ export function App() {
         };
       })
     );
+  };
+
+  const handleSuggestMacroOption = (feedback: string) => {
+    const raw = feedback.trim();
+    if (!raw || activeRole === 'guest') return;
+    const base =
+      proposals.find((p) => p.key === selectedProposalKey) || proposals[0];
+    const nextKey = `C${proposals.length + 1}`;
+    const isModification =
+      /sửa|đổi|thêm|giảm|nhẹ|rẻ|biển|chay|nghỉ|muốn|thích|không|ưu tiên/i.test(raw);
+    const title = isModification
+      ? `Hướng ${nextKey}: Điều chỉnh theo ý ${currentUser}`
+      : `Hướng ${nextKey}: ${raw}`;
+    const vibe = `@TripMate đã xem xét góp ý của ${currentUser} ("${raw}") — tạo thêm phương án cân bằng nhịp đi, chi phí và điểm dừng để cả nhóm bình chọn.`;
+
+    const newProposal: ProposalOption = {
+      key: nextKey,
+      title,
+      tag: '@TripMate bổ sung',
+      image: base?.image,
+      stopsCount: base?.stopsCount || 6,
+      highlights: [
+        `Điều chỉnh theo góp ý: "${raw}"`,
+        ...(base?.highlights?.slice(0, 2) || ['Giữ nhịp di chuyển hợp lý cho cả nhóm']),
+      ],
+      daysOverview: base?.daysOverview?.map((d) => ({
+        ...d,
+        themeOptions: d.themeOptions ? [...d.themeOptions] : undefined,
+      })),
+      estCost: base?.estCost || '~1.1tr/ngày',
+      totalTripEst: base?.totalTripEst || '~3.1tr / ng',
+      vibe,
+      votes: [currentUser],
+      dislikes: [],
+    };
+
+    setProposals((prev) => [...prev, newProposal]);
+    setSelectedProposalKey(nextKey);
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: Date.now(),
+        sender: 'user',
+        name: currentUser,
+        time: 'Vừa xong',
+        text: `@TripMate Góp ý hướng đi: ${raw}`,
+      },
+      {
+        id: Date.now() + 1,
+        sender: 'concierge',
+        name: '@TripMate',
+        time: 'Vừa xong',
+        text: `${vibe} Mình đã thêm "${title}" vào danh sách hướng đi tổng thể để cả nhóm vote nhé!`,
+      },
+    ]);
+  };
+
+  const handleSuggestDayTheme = (
+    proposalKey: string,
+    dayNum: number,
+    feedback: string
+  ) => {
+    const raw = feedback.trim();
+    if (!raw || activeRole === 'guest') return;
+    const isModification =
+      /sửa|đổi|thêm|giảm|nhẹ|rẻ|biển|chay|nghỉ|muốn|thích|không|ưu tiên/i.test(raw);
+    const themeTitle = isModification
+      ? `Chủ đề theo ý ${currentUser}`
+      : raw;
+    const mainMission = `@TripMate đã xem xét góp ý của ${currentUser} ("${raw}") — điều chỉnh chủ đề & nhịp tham quan Ngày ${dayNum} phù hợp hơn để cả nhóm bình chọn.`;
+
+    const newTheme: MacroDayThemeOption = {
+      id: `theme-ai-${dayNum}-${Date.now()}`,
+      themeTitle,
+      mainMission,
+      votes: [currentUser],
+      dislikes: [],
+    };
+
+    setProposals((prev) =>
+      prev.map((p) => {
+        if (p.key !== proposalKey || !p.daysOverview) return p;
+        return {
+          ...p,
+          daysOverview: p.daysOverview.map((d) => {
+            if (d.day !== dayNum) return d;
+            return {
+              ...d,
+              themeOptions: [...(d.themeOptions || []), newTheme],
+              selectedThemeId: newTheme.id,
+              title: `Ngày ${dayNum} · ${themeTitle}`,
+              desc: mainMission,
+            };
+          }),
+        };
+      })
+    );
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: Date.now(),
+        sender: 'user',
+        name: currentUser,
+        time: 'Vừa xong',
+        text: `@TripMate Góp ý Ngày ${dayNum}: ${raw}`,
+      },
+      {
+        id: Date.now() + 1,
+        sender: 'concierge',
+        name: '@TripMate',
+        time: 'Vừa xong',
+        text: `${mainMission} Mình đã thêm lựa chọn này vào Ngày ${dayNum} để cả nhóm vote tiếp nhé!`,
+      },
+    ]);
   };
 
   const handleConfirmProposal = (opt: ProposalOption) => {
@@ -2508,6 +2624,15 @@ export function App() {
           onCreateMacroProposals={handleCreateMacroProposals}
           onAddCustomCandidate={handleAddCustomCandidate}
           onReactCandidate={handleReactCandidate}
+          onSuggestMacroOption={handleSuggestMacroOption}
+          onSuggestDayTheme={handleSuggestDayTheme}
+          showAllPlanDetails={appSettings.showAllPlanDetails}
+          onToggleShowAllDetails={() =>
+            setAppSettings((prev) => ({
+              ...prev,
+              showAllPlanDetails: !prev.showAllPlanDetails,
+            }))
+          }
           prepState={prepState}
           onUpdatePrepState={setPrepState}
           readyMembers={readyMembers}
