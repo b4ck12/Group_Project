@@ -1,18 +1,36 @@
 import React, { useState, useEffect } from 'react';
-import { Check, RotateCcw } from 'lucide-react';
-import { AppSettings, UserProfile } from '../types';
+import { Check, CreditCard, Plus, RotateCcw } from 'lucide-react';
+import { AppSettings, PaymentGatewayId, UserProfile, WalletState } from '../types';
 import { DEFAULT_APP_SETTINGS, DEFAULT_USER_PROFILE } from '../data/mockData';
+import { CustomSelect } from './CustomSelect';
 
 interface ProfileSettingsViewProps {
-  initialSection?: 'profile' | 'settings';
+  initialSection?: 'profile' | 'settings' | 'payment' | 'history';
   profile: UserProfile;
   settings: AppSettings;
+  wallet: WalletState;
   tripsCount: number;
   memoriesCount: number;
   onSaveProfile: (next: UserProfile) => void;
   onSaveSettings: (next: AppSettings) => void;
+  onSelectPaymentMethod: (gw: PaymentGatewayId) => void;
+  onOpenBilling: () => void;
   onBackToRoom: () => void;
 }
+
+const PAYMENT_METHOD_LIST: { id: PaymentGatewayId; label: string; detail: string }[] = [
+  { id: 'card', label: 'Thẻ Visa •••• 4242', detail: 'Hết hạn 08/29 · Nguyễn Minh An' },
+  { id: 'vietqr', label: 'Chuyển khoản ngân hàng (VietQR)', detail: 'MB Bank · Miễn phí giao dịch 24/7' },
+  { id: 'momo', label: 'Ví điện tử MoMo', detail: 'Tài khoản liên kết 0912 ••• 678' },
+  { id: 'vnpay', label: 'VNPay QR', detail: 'Thanh toán qua hơn 40 ngân hàng nội địa' },
+];
+
+const METHOD_SHORT: Record<PaymentGatewayId, string> = {
+  card: 'Visa •••• 4242',
+  vietqr: 'Chuyển khoản VietQR',
+  momo: 'Ví MoMo',
+  vnpay: 'VNPay QR',
+};
 
 const DIETARY_PRESETS = [
   'Không giới hạn',
@@ -26,16 +44,23 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
   initialSection = 'profile',
   profile,
   settings,
+  wallet,
   tripsCount,
   memoriesCount,
   onSaveProfile,
   onSaveSettings,
+  onSelectPaymentMethod,
+  onOpenBilling,
   onBackToRoom,
 }) => {
-  const [activeSection, setActiveSection] = useState<'profile' | 'settings'>(initialSection);
+  const [activeSection, setActiveSection] = useState<'profile' | 'settings' | 'payment' | 'history'>(initialSection);
   const [draftProfile, setDraftProfile] = useState<UserProfile>(profile);
   const [draftSettings, setDraftSettings] = useState<AppSettings>(settings);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [showAddCard, setShowAddCard] = useState(false);
+  const [newCardNumber, setNewCardNumber] = useState('');
+  const [newCardExp, setNewCardExp] = useState('');
+  const [extraCards, setExtraCards] = useState<{ last4: string; exp: string }[]>([]);
 
   useEffect(() => {
     setActiveSection(initialSection);
@@ -95,42 +120,38 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
       <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-[#dfd7c9]">
         <div>
           <h2 className="text-[28px] lg:text-[34px] font-semibold text-ink tracking-[-0.025em] leading-tight">
-            Hồ sơ &amp; Cài đặt
+            Cài đặt cá nhân
           </h2>
-          <p className="text-[15px] text-muted mt-1">
-            Đồng bộ thông tin cho @TripMate gợi ý chính xác hơn.
-          </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <div className="flex items-center gap-1.5" role="tablist">
-            <button
-              type="button"
-              onClick={() => setActiveSection('profile')}
-              className={`h-9 px-4 rounded-[8px] text-[14px] font-medium border transition-colors ${
-                activeSection === 'profile'
-                  ? 'bg-ink text-canvas border-ink'
-                  : 'bg-transparent border-[#182230]/15 text-muted hover:text-ink'
-              }`}
-            >
-              Hồ sơ
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveSection('settings')}
-              className={`h-9 px-4 rounded-[8px] text-[14px] font-medium border transition-colors ${
-                activeSection === 'settings'
-                  ? 'bg-ink text-canvas border-ink'
-                  : 'bg-transparent border-[#182230]/15 text-muted hover:text-ink'
-              }`}
-            >
-              Cài đặt
-            </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5" role="tablist">
+            {[
+              { id: 'profile', label: 'Hồ sơ' },
+              { id: 'settings', label: 'Tùy chỉnh' },
+              { id: 'payment', label: 'Phương thức thanh toán' },
+              { id: 'history', label: 'Lịch sử giao dịch' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeSection === tab.id}
+                onClick={() => setActiveSection(tab.id as 'profile' | 'settings' | 'payment' | 'history')}
+                className={`h-9 px-3.5 rounded-[8px] text-[13.5px] font-medium border transition-colors ${
+                  activeSection === tab.id
+                    ? 'bg-ink text-canvas border-ink'
+                    : 'bg-transparent border-[#182230]/15 text-muted hover:text-ink'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
           <button
             type="button"
             onClick={onBackToRoom}
-            className="h-9 px-4 rounded-[8px] border border-[#182230]/15 text-[14px] font-medium text-ink hover:bg-surface"
+            className="h-9 px-4 rounded-[8px] border border-[#182230]/15 text-[13.5px] font-medium text-ink hover:bg-surface"
           >
             Quay lại
           </button>
@@ -144,7 +165,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
         </div>
       )}
 
-      {activeSection === 'profile' ? (
+      {activeSection === 'profile' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Open Identity Column */}
           <aside className="lg:col-span-4 space-y-5">
@@ -170,10 +191,10 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
             </dl>
           </aside>
 
-          {/* Clean Form */}
+          {/* Outer framed form card directly on canvas — zero inner nested cards */}
           <form
             onSubmit={handleSaveProfileSubmit}
-            className="lg:col-span-8 bg-pureWhite p-6 rounded-[12px] border border-[#dfd7c9] space-y-4"
+            className="lg:col-span-8 bg-pureWhite border border-[#dfd7c9] rounded-[12px] p-6 space-y-4"
           >
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -182,7 +203,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                   type="text"
                   value={draftProfile.fullName}
                   onChange={(e) => setDraftProfile((p) => ({ ...p, fullName: e.target.value }))}
-                  className="w-full h-11 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
+                  className="w-full h-11 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
                 />
               </div>
               <div>
@@ -191,7 +212,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                   type="text"
                   value={draftProfile.shortName}
                   onChange={(e) => setDraftProfile((p) => ({ ...p, shortName: e.target.value }))}
-                  className="w-full h-11 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
+                  className="w-full h-11 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
                 />
               </div>
               <div>
@@ -200,7 +221,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                   type="email"
                   value={draftProfile.email}
                   onChange={(e) => setDraftProfile((p) => ({ ...p, email: e.target.value }))}
-                  className="w-full h-11 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
+                  className="w-full h-11 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
                 />
               </div>
               <div>
@@ -209,55 +230,58 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                   type="text"
                   value={draftProfile.emergencyContact}
                   onChange={(e) => setDraftProfile((p) => ({ ...p, emergencyContact: e.target.value }))}
-                  className="w-full h-11 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
+                  className="w-full h-11 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
                 />
               </div>
               <div>
                 <label className="text-[13px] font-medium text-ink block mb-1.5">Xuất phát mặc định</label>
-                <select
+                <CustomSelect
                   value={draftProfile.homeCity}
-                  onChange={(e) => setDraftProfile((p) => ({ ...p, homeCity: e.target.value }))}
-                  className="w-full h-11 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[14px] text-ink"
-                >
-                  <option value="Hà Nội">Hà Nội</option>
-                  <option value="TP. Hồ Chí Minh">TP. Hồ Chí Minh</option>
-                  <option value="Đà Nẵng">Đà Nẵng</option>
-                  <option value="Cần Thơ">Cần Thơ</option>
-                </select>
+                  onChange={(val) => setDraftProfile((p) => ({ ...p, homeCity: val }))}
+                  options={[
+                    { value: 'Hà Nội', label: 'Hà Nội' },
+                    { value: 'TP. Hồ Chí Minh', label: 'TP. Hồ Chí Minh' },
+                    { value: 'Đà Nẵng', label: 'Đà Nẵng' },
+                    { value: 'Cần Thơ', label: 'Cần Thơ' },
+                  ]}
+                  className="[&>button]:h-11"
+                />
               </div>
               <div>
                 <label className="text-[13px] font-medium text-ink block mb-1.5">Phương tiện ưu tiên</label>
-                <select
+                <CustomSelect
                   value={draftProfile.transportPreference}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setDraftProfile((p) => ({
                       ...p,
-                      transportPreference: e.target.value as UserProfile['transportPreference'],
+                      transportPreference: val as UserProfile['transportPreference'],
                     }))
                   }
-                  className="w-full h-11 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[14px] text-ink"
-                >
-                  <option value="Đi bộ & Xe nhóm">Đi bộ &amp; Xe nhóm</option>
-                  <option value="Xe máy thuê">Xe máy thuê</option>
-                  <option value="Phương tiện công cộng">Phương tiện công cộng</option>
-                </select>
+                  options={[
+                    { value: 'Đi bộ & Xe nhóm', label: 'Đi bộ & Xe nhóm' },
+                    { value: 'Xe máy thuê', label: 'Xe máy thuê' },
+                    { value: 'Phương tiện công cộng', label: 'Phương tiện công cộng' },
+                  ]}
+                  className="[&>button]:h-11"
+                />
               </div>
               <div>
                 <label className="text-[13px] font-medium text-ink block mb-1.5">Nhịp độ lịch trình</label>
-                <select
+                <CustomSelect
                   value={draftProfile.pacePreference}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setDraftProfile((p) => ({
                       ...p,
-                      pacePreference: e.target.value as UserProfile['pacePreference'],
+                      pacePreference: val as UserProfile['pacePreference'],
                     }))
                   }
-                  className="w-full h-11 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[14px] text-ink"
-                >
-                  <option value="Nhẹ nhàng (đi bộ gần)">Nhẹ nhàng (đi bộ gần)</option>
-                  <option value="Vừa phải">Vừa phải</option>
-                  <option value="Khám phá nhiều điểm">Khám phá nhiều điểm</option>
-                </select>
+                  options={[
+                    { value: 'Nhẹ nhàng (đi bộ gần)', label: 'Nhẹ nhàng (đi bộ gần)' },
+                    { value: 'Vừa phải', label: 'Vừa phải' },
+                    { value: 'Khám phá nhiều điểm', label: 'Khám phá nhiều điểm' },
+                  ]}
+                  className="[&>button]:h-11"
+                />
               </div>
               <div>
                 <label className="text-[13px] font-medium text-ink block mb-1.5">Ngân sách mỗi chuyến</label>
@@ -293,7 +317,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
               </div>
             </div>
 
-            <div className="pt-4 border-t border-ash flex items-center justify-between gap-2">
+            <div className="pt-4 flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={handleResetDefaults}
@@ -311,14 +335,16 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
             </div>
           </form>
         </div>
-      ) : (
+      )}
+
+      {activeSection === 'settings' && (
         <form
           onSubmit={handleSaveSettingsSubmit}
-          className="bg-pureWhite p-6 rounded-[12px] border border-[#dfd7c9] space-y-5"
+          className="bg-pureWhite border border-[#dfd7c9] rounded-[12px] p-6 space-y-6"
         >
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
             <div className="space-y-4">
-              <h3 className="text-[16px] font-medium text-ink pb-2 border-b border-ash">Trợ lý &amp; Thông báo</h3>
+              <h3 className="text-[16px] font-semibold text-ink">Trợ lý &amp; Thông báo</h3>
 
               <label className="flex items-start justify-between gap-3 cursor-pointer">
                 <span className="text-[14px] text-ink">Hiện chú thích nhật ký tác vụ của @TripMate</span>
@@ -352,64 +378,86 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
             </div>
 
             <div className="space-y-4">
-              <h3 className="text-[16px] font-medium text-ink pb-2 border-b border-ash">Quyền riêng tư &amp; Đơn vị</h3>
+              <h3 className="text-[16px] font-semibold text-ink">Quyền riêng tư &amp; Đơn vị</h3>
 
               <div>
                 <label className="text-[13px] font-medium text-ink block mb-1.5">Link mời mặc định</label>
-                <select
+                <CustomSelect
                   value={draftSettings.defaultInvitePolicy}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setDraftSettings((s) => ({
                       ...s,
-                      defaultInvitePolicy: e.target.value as AppSettings['defaultInvitePolicy'],
+                      defaultInvitePolicy: val as AppSettings['defaultInvitePolicy'],
                     }))
                   }
-                  className="w-full h-11 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[14px] text-ink"
-                >
-                  <option value="APPROVAL_REQUIRED">Phải được Trưởng nhóm duyệt</option>
-                  <option value="VIEWER_ONLY">Mặc định Chỉ xem</option>
-                </select>
+                  options={[
+                    { value: 'OPEN_FRIENDS', label: 'Phòng mở · Bạn bè tự vào' },
+                    { value: 'APPROVAL_REQUIRED', label: 'Phòng kín · Cần duyệt khi vào' },
+                  ]}
+                  className="[&>button]:h-11"
+                />
+              </div>
+
+              <div>
+                <label className="text-[13px] font-medium text-ink block mb-1.5">Chế độ kết bạn</label>
+                <CustomSelect
+                  value={draftSettings.friendRequestPolicy}
+                  onChange={(val) =>
+                    setDraftSettings((s) => ({
+                      ...s,
+                      friendRequestPolicy: val as AppSettings['friendRequestPolicy'],
+                    }))
+                  }
+                  options={[
+                    { value: 'MANUAL_CONFIRM', label: 'Cần bạn xác nhận lời mời' },
+                    { value: 'AUTO_IN_ROOM', label: 'Tự động kết bạn khi chung phòng' },
+                    { value: 'NO_NEW_REQUESTS', label: 'Tạm tắt nhận lời mời kết bạn' },
+                  ]}
+                  className="[&>button]:h-11"
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-[13px] font-medium text-ink block mb-1.5">Tiền tệ</label>
-                  <select
+                  <CustomSelect
                     value={draftSettings.currencyLabel}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setDraftSettings((s) => ({
                         ...s,
-                        currencyLabel: e.target.value as AppSettings['currencyLabel'],
+                        currencyLabel: val as AppSettings['currencyLabel'],
                       }))
                     }
-                    className="w-full h-11 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[14px] text-ink"
-                  >
-                    <option value="VND (đ)">VND (đ)</option>
-                    <option value="USD ($)">USD ($)</option>
-                  </select>
+                    options={[
+                      { value: 'VND (đ)', label: 'VND (đ)' },
+                      { value: 'USD ($)', label: 'USD ($)' },
+                    ]}
+                    className="[&>button]:h-11"
+                  />
                 </div>
 
                 <div>
                   <label className="text-[13px] font-medium text-ink block mb-1.5">Xuất lịch</label>
-                  <select
+                  <CustomSelect
                     value={draftSettings.defaultExportFormat}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setDraftSettings((s) => ({
                         ...s,
-                        defaultExportFormat: e.target.value as AppSettings['defaultExportFormat'],
+                        defaultExportFormat: val as AppSettings['defaultExportFormat'],
                       }))
                     }
-                    className="w-full h-11 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[14px] text-ink"
-                  >
-                    <option value="Tệp lịch (.ics)">Tệp lịch (.ics)</option>
-                    <option value="Tài liệu PDF">Tài liệu PDF</option>
-                  </select>
+                    options={[
+                      { value: 'Tệp lịch (.ics)', label: 'Tệp lịch (.ics)' },
+                      { value: 'Tài liệu PDF', label: 'Tài liệu PDF' },
+                    ]}
+                    className="[&>button]:h-11"
+                  />
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="pt-4 border-t border-ash flex items-center justify-between gap-2">
+          <div className="pt-4 flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={handleResetDefaults}
@@ -426,6 +474,180 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
             </button>
           </div>
         </form>
+      )}
+
+      {activeSection === 'payment' && (
+        <div className="max-w-3xl bg-pureWhite border border-[#dfd7c9] rounded-[12px] p-6 space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-[16px] font-semibold text-ink inline-flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-navy" />
+                <span>Phương thức thanh toán đã lưu</span>
+              </h3>
+              <p className="text-[12.5px] text-muted mt-0.5">
+                Dùng cho gia hạn gói VIP, mua thêm Token và tự động nạp Pay-as-you-go.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAddCard((v) => !v)}
+              className="h-9 px-3.5 rounded-[8px] bg-surface hover:bg-ash/60 text-ink text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Thêm thẻ mới</span>
+            </button>
+          </div>
+
+          {showAddCard && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const digits = newCardNumber.replace(/\D/g, '');
+                if (digits.length < 4) return;
+                setExtraCards((prev) => [
+                  ...prev,
+                  { last4: digits.slice(-4), exp: newCardExp.trim() || '12/30' },
+                ]);
+                onSelectPaymentMethod('card');
+                setNewCardNumber('');
+                setNewCardExp('');
+                setShowAddCard(false);
+                setSavedNotice('Đã lưu thẻ thanh toán mới.');
+                setTimeout(() => setSavedNotice(null), 2400);
+              }}
+              className="flex flex-wrap items-center gap-2.5 pb-4 border-b border-ash"
+            >
+              <input
+                type="text"
+                value={newCardNumber}
+                onChange={(e) => setNewCardNumber(e.target.value)}
+                placeholder="Số thẻ (VD: 5412 7512 3412 8899)"
+                className="flex-1 min-w-[210px] h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] font-mono text-ink focus:outline-none focus:border-navy"
+              />
+              <input
+                type="text"
+                value={newCardExp}
+                onChange={(e) => setNewCardExp(e.target.value)}
+                placeholder="MM/YY"
+                className="w-24 h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] font-mono text-ink focus:outline-none focus:border-navy"
+              />
+              <button
+                type="submit"
+                className="h-10 px-4 rounded-[8px] bg-navy text-pureWhite text-[13px] font-medium"
+              >
+                Lưu thẻ
+              </button>
+            </form>
+          )}
+
+          <div role="radiogroup" aria-label="Phương thức thanh toán mặc định" className="space-y-1.5">
+            {PAYMENT_METHOD_LIST.map((pm) => {
+              const selected = wallet.preferredGateway === pm.id;
+              return (
+                <button
+                  key={pm.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => {
+                    onSelectPaymentMethod(pm.id);
+                    setSavedNotice(`Đã chọn ${pm.label} làm phương thức mặc định.`);
+                    setTimeout(() => setSavedNotice(null), 2200);
+                  }}
+                  className={`w-full text-left px-3.5 py-3 -mx-3.5 rounded-[10px] flex items-center justify-between gap-3 transition-colors ${
+                    selected ? 'bg-navy/[0.06]' : 'hover:bg-canvas'
+                  }`}
+                >
+                  <span className="flex items-start gap-3 min-w-0">
+                    <span
+                      className={`mt-0.5 w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                        selected ? 'border-navy' : 'border-graphite/35'
+                      }`}
+                    >
+                      {selected && <span className="w-2 h-2 rounded-full bg-navy" />}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-[14px] font-semibold text-ink">{pm.label}</span>
+                      <span className="block text-[12.5px] text-muted mt-0.5">{pm.detail}</span>
+                    </span>
+                  </span>
+                  {selected && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-navy/10 text-navy text-[11.5px] font-semibold shrink-0">
+                      Mặc định
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+
+            {extraCards.map((c, i) => (
+              <div
+                key={`${c.last4}-${i}`}
+                className="px-3.5 py-3 -mx-3.5 rounded-[10px] hover:bg-canvas flex items-center justify-between gap-3"
+              >
+                <div className="pl-7">
+                  <span className="block text-[14px] font-semibold text-ink">Thẻ •••• {c.last4}</span>
+                  <span className="block text-[12.5px] text-muted">Hết hạn {c.exp}</span>
+                </div>
+                <span className="text-[12px] text-muted">Đã liên kết</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="pt-2 flex items-center justify-end">
+            <button
+              type="button"
+              onClick={onOpenBilling}
+              className="h-9 px-4 rounded-[8px] bg-navy text-pureWhite text-[13px] font-medium"
+            >
+              Mở Gói VIP &amp; Nạp Token
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeSection === 'history' && (
+        <div className="max-w-4xl bg-pureWhite border border-[#dfd7c9] rounded-[12px] p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-ash">
+            <div>
+              <h3 className="text-[16px] font-semibold text-ink">Lịch sử giao dịch</h3>
+              <p className="text-[12.5px] text-muted mt-0.5 tabular-nums">
+                Số dư hiện tại: <strong className="text-ink">{wallet.tokenBalance.toLocaleString('vi-VN')} token</strong> · Đã dùng tháng này: {wallet.monthlyUsedTokens.toLocaleString('vi-VN')} token
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenBilling}
+              className="h-9 px-4 rounded-[8px] bg-navy text-pureWhite text-[13px] font-medium"
+            >
+              Mua thêm Token
+            </button>
+          </div>
+
+          <div className="space-y-1">
+            {wallet.transactions.map((tx) => (
+              <div
+                key={tx.id}
+                className="px-3 py-3 -mx-3 rounded-[8px] hover:bg-canvas/75 transition-colors flex flex-wrap items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <span className="text-[14px] font-medium text-ink block truncate">{tx.title}</span>
+                  <span className="text-[12.5px] text-muted">
+                    {tx.createdAt} · {METHOD_SHORT[tx.gateway]}
+                  </span>
+                </div>
+                <div className="text-right shrink-0">
+                  <span className="text-[13.5px] font-semibold text-moss block tabular-nums">
+                    +{tx.tokensAdded.toLocaleString('vi-VN')} token
+                  </span>
+                  <span className="text-[12.5px] text-muted tabular-nums">
+                    {tx.amountVnd === 0 ? 'Miễn phí' : `${tx.amountVnd.toLocaleString('vi-VN')}đ`}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   );
