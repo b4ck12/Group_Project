@@ -12,7 +12,6 @@ import {
   ShieldCheck,
   Check,
   Lock,
-  History,
   Download,
   Printer,
   RefreshCw,
@@ -24,6 +23,7 @@ import {
   Building2
 } from 'lucide-react';
 import { Stop, ProposalOption, TripScope, FlightSelection, HotelSelection, Destination, MemberRole } from '../types';
+import { PaneHeaderContext, PaneHeaderControls, PaneHeaderTitleGroup } from './WorkspaceDock';
 
 interface TimelinePanelProps {
   planStage: 'empty' | 'proposals' | 'detailed' | 'finalized';
@@ -101,6 +101,7 @@ interface TimelinePanelProps {
   planVersionLabel?: string;
   isFinalLocked?: boolean;
   tripTitle?: string;
+  dockHeader?: PaneHeaderContext;
   className?: string;
 }
 
@@ -152,6 +153,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   planVersionLabel = 'Đang bàn',
   isFinalLocked = false,
   tripTitle = 'Phố Cổ Hội An · 3 ngày 2 đêm',
+  dockHeader,
   className = '',
 }) => {
   const [localPrepDest, setLocalPrepDest] = useState('');
@@ -185,6 +187,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
 
   const [addingForStopId, setAddingForStopId] = useState<string | null>(null);
   const [customName, setCustomName] = useState('');
+  const [expandedStopId, setExpandedStopId] = useState<string | null>(null);
+  const [collapsedPendingIds, setCollapsedPendingIds] = useState<Record<string, boolean>>({});
+  const [expandedCandId, setExpandedCandId] = useState<string | null>(null);
 
   const readyCount = Object.values(readyMembers).filter(Boolean).length;
   const totalReadyMembers = Object.keys(readyMembers).length;
@@ -228,59 +233,61 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   // VIEW 1: UNIFIED PREPARATION FORM + READY-TO-FIND LOBBY
   if (planStage === 'empty') {
     return (
-      <div className={`lg:col-span-5 min-h-0 bg-pureWhite rounded-2xl border border-[#dfd7c9] flex flex-col overflow-hidden ${className}`}>
-        <div className="px-4 py-3 border-b border-ash bg-pureWhite flex items-center justify-between shrink-0">
-          <div>
-            <h3 className="text-[14px] font-medium text-ink">Chuẩn bị chuyến đi</h3>
-            <p className="text-[12px] text-muted">
-              Nhập ý kiến hoặc để trống để @TripMate gợi ý
-            </p>
-          </div>
-          <span className="px-2.5 py-0.5 rounded-full text-[12px] font-medium bg-canvas border border-ash text-muted">
-            {readyCount}/{totalReadyMembers} sẵn sàng
-          </span>
+      <div className={`h-full w-full min-h-0 bg-pureWhite flex flex-col overflow-hidden ${className}`}>
+        {/* Unified 48px Pane Header */}
+        <div className="h-[48px] px-3.5 border-b border-ash bg-pureWhite flex items-center justify-between gap-2 shrink-0">
+          <PaneHeaderTitleGroup
+            ctx={dockHeader}
+            title={<h3 className="text-[14px] font-semibold text-ink truncate">Chuẩn bị chuyến đi</h3>}
+            badge={
+              <span className="text-[12px] font-mono text-muted shrink-0">
+                · {readyCount}/{totalReadyMembers} sẵn sàng
+              </span>
+            }
+          />
+          <PaneHeaderControls ctx={dockHeader} />
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto tm-scroll p-4 bg-canvas/60 space-y-3.5">
-          {activeRole === 'viewer' && (
-            <div className="p-3 rounded-xl bg-pureWhite border border-ochre/40 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+        <div className="flex-1 min-h-0 overflow-y-auto tm-scroll px-5 py-4 bg-pureWhite space-y-5">
+          {activeRole === 'guest' && (
+            <div className="pb-3 border-b border-ash flex flex-wrap items-center justify-between gap-2 text-[12px]">
               <span className="text-ink">
-                Đang ở chế độ <strong>Chỉ xem</strong> · Cần được duyệt để tham gia.
+                Bạn đang <strong>xem qua lịch trình</strong> · Cần được duyệt để cùng chọn điểm.
               </span>
               {onRequestJoin && (
                 <button
                   type="button"
                   onClick={onRequestJoin}
-                  className="px-2.5 py-1 rounded-lg bg-navy text-pureWhite font-medium"
+                  className="px-2.5 py-1 rounded-[7px] bg-navy text-pureWhite font-medium"
                 >
                   Xin vào nhóm
                 </button>
               )}
             </div>
           )}
-          <div className="p-4 rounded-xl bg-pureWhite border border-[#dfd7c9] space-y-3">
+          <div className="space-y-3.5">
             <div>
               <label className="text-[12px] font-medium text-ink block mb-1">
-                Muốn đi đâu? <span className="text-muted font-normal">(Để trống nếu chưa biết đi đâu)</span>
+                Điểm đến
               </label>
               <input
                 type="text"
                 value={prepDest}
                 onChange={(e) => setPrepDest(e.target.value)}
-                placeholder="Để trống để @TripMate tự gợi ý, hoặc nhập VD: Phố Cổ Hội An, Đà Lạt..."
-                className="w-full h-10 px-3 rounded-xl bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
+                placeholder="VD: Phố Cổ Hội An, Đà Lạt (hoặc để trống)..."
+                className="w-full h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-[12px] font-medium text-ink block mb-1">Thời gian đi (tự nhập)</label>
+                <label className="text-[12px] font-medium text-ink block mb-1">Thời lượng</label>
                 <input
                   type="text"
                   value={prepDays}
                   onChange={(e) => setPrepDays(e.target.value)}
                   placeholder="VD: 3 ngày 2 đêm, cuối tuần..."
-                  className="w-full h-10 px-3 rounded-xl bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
+                  className="w-full h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
                 />
               </div>
               <div>
@@ -290,7 +297,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                   value={prepBudget}
                   onChange={(e) => setPrepBudget(e.target.value)}
                   placeholder="VD: ~4.5 triệu / người"
-                  className="w-full h-10 px-3 rounded-xl bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
+                  className="w-full h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
                 />
               </div>
             </div>
@@ -304,7 +311,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 value={prepAvailableWindow}
                 onChange={(e) => setPrepAvailableWindow(e.target.value)}
                 placeholder="VD: 12/12 - 15/12 hoặc rảnh thứ 6 - CN hàng tuần..."
-                className="w-full h-10 px-3 rounded-xl bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
+                className="w-full h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
               />
             </div>
 
@@ -316,7 +323,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     key={theme}
                     type="button"
                     onClick={() => setPrepTheme(theme)}
-                    className={`px-3 py-1.5 rounded-full text-[12px] font-medium border transition-colors ${
+                    className={`px-3 py-1 rounded-[7px] text-[12px] font-medium border transition-colors ${
                       prepTheme === theme
                         ? 'bg-navy text-pureWhite border-navy'
                         : 'bg-canvas border-[#dfd7c9] text-graphite hover:bg-surface'
@@ -331,11 +338,11 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 value={prepTheme}
                 onChange={(e) => setPrepTheme(e.target.value)}
                 placeholder="Hoặc tự gõ phong cách riêng (VD: Chụp ảnh, đi chill, cafe...)"
-                className="w-full h-10 px-3 rounded-xl bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
+                className="w-full h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
               />
             </div>
 
-            <div className="p-3 rounded-xl bg-canvas border border-ash space-y-2.5">
+            <div className="pt-4 border-t border-ash space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[12px] font-medium text-ink">
                   Trạng thái sẵn sàng của nhóm
@@ -351,10 +358,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     key={member}
                     type="button"
                     onClick={() => handleToggleReady(member)}
-                    className={`px-2.5 py-1 rounded-full text-[12px] font-medium border flex items-center gap-1 transition-colors ${
+                    className={`px-2.5 py-1 rounded-[7px] text-[12px] font-medium border flex items-center gap-1 transition-colors ${
                       isReady
                         ? 'bg-moss/10 border-moss/30 text-moss'
-                        : 'bg-pureWhite border-[#dfd7c9] text-muted'
+                        : 'bg-canvas border-[#dfd7c9] text-muted'
                     }`}
                   >
                     {isReady ? <Check className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
@@ -367,10 +374,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                 <button
                   type="button"
-                  disabled={activeRole === 'viewer'}
+                  disabled={activeRole === 'guest'}
                   onClick={() => handleToggleReady(currentUser)}
-                  className={`h-10 rounded-xl text-[13px] font-medium flex items-center justify-center gap-1.5 border transition-colors ${
-                    activeRole === 'viewer'
+                  className={`h-10 rounded-[8px] text-[13px] font-medium flex items-center justify-center gap-1.5 border transition-colors ${
+                    activeRole === 'guest'
                       ? 'bg-surface border-ash text-muted cursor-not-allowed'
                       : isCurrentUserReady
                       ? 'bg-moss/10 border-moss/40 text-moss hover:bg-moss/15'
@@ -379,8 +386,8 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>
-                    {activeRole === 'viewer'
-                      ? 'Chỉ xem (Không thể chốt)'
+                    {activeRole === 'guest'
+                      ? 'Cần tham gia để xác nhận'
                       : isCurrentUserReady
                       ? 'Đã xác nhận sẵn sàng'
                       : 'Xác nhận sẵn sàng'}
@@ -389,10 +396,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
 
                 <button
                   type="button"
-                  disabled={!allMembersReady || activeRole === 'viewer'}
+                  disabled={!allMembersReady || activeRole === 'guest'}
                   onClick={handleCallAgentAfterReady}
-                  className={`h-10 rounded-xl text-[13px] font-medium flex items-center justify-center gap-1.5 transition-colors ${
-                    allMembersReady && activeRole !== 'viewer'
+                  className={`h-10 rounded-[8px] text-[13px] font-medium flex items-center justify-center gap-1.5 transition-colors ${
+                    allMembersReady && activeRole !== 'guest'
                       ? 'bg-navy hover:bg-navy/90 text-pureWhite cursor-pointer'
                       : 'bg-surface border border-ash text-muted cursor-not-allowed'
                   }`}
@@ -407,51 +414,46 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               </div>
             </div>
 
-            <p className="text-[11px] text-muted">
-              Vé máy bay, tìm giờ bay &amp; lưu ý ăn uống/sức khỏe trao đổi trực tiếp trong khung chat bên trái.
-            </p>
           </div>
 
           {/* Suggested Destinations when destination was left blank */}
           {suggestedDestinations.length > 0 && (
-            <div className="space-y-2.5">
-              <p className="text-[12px] font-medium text-ink">
-                @TripMate nhận thấy nhóm chưa có điểm đến — Chọn 1 nơi gợi ý bên dưới:
+            <div className="pt-4 border-t border-ash">
+              <p className="text-[12px] font-medium text-ink mb-2">
+                Gợi ý điểm đến từ @TripMate:
               </p>
-              {suggestedDestinations.map((dest) => (
-                <div
-                  key={dest.id}
-                  className="p-3 rounded-xl bg-pureWhite border border-[#dfd7c9] flex items-start gap-3"
-                >
-                  <img
-                    src={dest.image}
-                    alt={dest.name}
-                    className="w-20 h-16 rounded-lg object-cover shrink-0 border border-ash"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <h4 className="text-[13px] font-medium text-ink truncate">{dest.name}</h4>
-                      <span className="text-[11px] text-muted shrink-0">{dest.country}</span>
+              <div className="divide-y divide-ash">
+                {suggestedDestinations.map((dest) => (
+                  <div
+                    key={dest.id}
+                    className="py-3 flex items-start gap-3"
+                  >
+                    <img
+                      src={dest.image}
+                      alt={dest.name}
+                      className="w-20 h-16 rounded-[8px] object-cover shrink-0 bg-surface"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <h4 className="text-[13px] font-medium text-ink truncate">{dest.name}</h4>
+                        <span className="text-[11px] text-muted shrink-0">{dest.country}</span>
+                      </div>
+                      <p className="text-[12px] text-graphite line-clamp-2 mt-0.5">{dest.desc}</p>
+                      {onSelectSuggestedDestination && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectSuggestedDestination(dest)}
+                          className="mt-2 h-8 px-3 rounded-[7px] bg-navy text-pureWhite text-[12px] font-medium"
+                        >
+                          Chọn &amp; Lên lịch
+                        </button>
+                      )}
                     </div>
-                    <p className="text-[12px] text-graphite line-clamp-2 mt-0.5">{dest.desc}</p>
-                    {onSelectSuggestedDestination && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectSuggestedDestination(dest)}
-                        className="mt-2 h-8 px-3 rounded-lg bg-navy text-pureWhite text-[12px] font-medium"
-                      >
-                        Chọn nơi này &amp; Lên lịch
-                      </button>
-                    )}
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           )}
-
-          <p className="text-[12px] text-muted text-center">
-            Hoặc nhắn tự nhiên ở khung chat bên trái và nhấn <strong className="text-ink font-medium">Chạy bước tiếp</strong> để xem nhóm Hội An bàn bạc.
-          </p>
         </div>
       </div>
     );
@@ -469,37 +471,35 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     const isQuorumReached = leadingVotes >= 2;
 
     return (
-      <div className={`lg:col-span-5 min-h-0 bg-pureWhite rounded-2xl border border-[#dfd7c9] flex flex-col overflow-hidden ${className}`}>
-        <div className="px-4 py-3 border-b border-ash bg-pureWhite shrink-0">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h3 className="text-[14px] font-medium text-ink">Chọn hướng đi chính cho chuyến đi</h3>
-              <p className="text-[12px] text-muted">
-                Cả nhóm xem giới thiệu từng hướng rồi chọn hướng phù hợp nhất để mở chi tiết từng ngày.
-              </p>
-            </div>
-            <span className="px-2.5 py-0.5 rounded-full text-[12px] font-medium bg-surface border border-ash text-ink shrink-0">
-              3 gợi ý
-            </span>
-          </div>
-
-          <div className="mt-2.5 pt-2 border-t border-ash space-y-1.5">
-            <div className="flex items-center justify-between text-[12px]">
-              <span className="font-medium text-graphite">Mức độ đồng ý:</span>
-              <span className={`font-mono font-medium ${isQuorumReached ? 'text-moss' : 'text-terracotta'}`}>
-                {leadingVotes}/{totalMembers} ({leadingPercent}%) chọn {leadingProp.title}
+      <div className={`h-full w-full min-h-0 bg-pureWhite flex flex-col overflow-hidden ${className}`}>
+        {/* Unified 48px Pane Header */}
+        <div className="h-[48px] px-3.5 border-b border-ash bg-pureWhite flex items-center justify-between gap-2 shrink-0">
+          <PaneHeaderTitleGroup
+            ctx={dockHeader}
+            title={<h3 className="text-[14px] font-semibold text-ink truncate">Chọn hướng đi chính</h3>}
+            badge={
+              <span className={`text-[12px] font-mono font-medium shrink-0 ${isQuorumReached ? 'text-moss' : 'text-terracotta'}`}>
+                · {leadingVotes}/{totalMembers} chọn
               </span>
-            </div>
-            <div className="w-full h-1.5 bg-ash rounded-full overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all duration-500 ${isQuorumReached ? 'bg-moss' : 'bg-ochre'}`}
-                style={{ width: `${leadingPercent}%` }}
-              ></div>
-            </div>
+            }
+          />
+          <PaneHeaderControls ctx={dockHeader} />
+        </div>
+
+        <div className="px-5 py-2 border-b border-ash bg-canvas/40 space-y-1 shrink-0">
+          <div className="flex items-center justify-between text-[11px] text-muted">
+            <span>Đồng ý nhiều nhất: <strong className="text-ink font-medium">{leadingProp.title}</strong></span>
+            <span className="font-mono">{leadingPercent}%</span>
+          </div>
+          <div className="w-full h-1 bg-ash rounded-full overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-500 ${isQuorumReached ? 'bg-moss' : 'bg-ochre'}`}
+              style={{ width: `${leadingPercent}%` }}
+            ></div>
           </div>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto tm-scroll p-3 space-y-3 bg-canvas/60">
+        <div className="flex-1 min-h-0 overflow-y-auto tm-scroll p-3 space-y-2 bg-pureWhite">
           {proposals.map((prop) => {
             const isSelected = selectedProposalKey === prop.key;
             const hasUserVoted = prop.votes?.includes(currentUser);
@@ -508,14 +508,14 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               <div
                 key={prop.key}
                 onClick={() => onSelectProposal(prop.key)}
-                className={`p-3.5 rounded-xl border transition-colors cursor-pointer ${
+                className={`p-3.5 rounded-[10px] transition-colors cursor-pointer ${
                   isSelected
-                    ? 'border-navy bg-pureWhite'
-                    : 'border-[#dfd7c9] hover:border-navy/40 bg-pureWhite'
+                    ? 'bg-canvas ring-1 ring-navy/35'
+                    : 'hover:bg-canvas/60'
                 }`}
               >
                 {prop.image && (
-                  <div className="mb-2.5 h-28 w-full rounded-lg overflow-hidden bg-surface border border-ash">
+                  <div className="mb-2.5 h-28 w-full rounded-[8px] overflow-hidden bg-surface">
                     <img src={prop.image} alt={prop.title} className="w-full h-full object-cover" />
                   </div>
                 )}
@@ -623,157 +623,164 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   }
 
   // VIEW 3: DETAILED TIMELINE & FINAL LOCK + ON-TRIP ADAPTATION
-  return (
-    <div className={`lg:col-span-5 min-h-0 bg-pureWhite rounded-2xl border border-[#dfd7c9] flex flex-col overflow-hidden ${className}`}>
-      {/* Header Tabs + Version Status Bar — Editorial Underline Tabs aligned with Landing Page */}
-      <div className="px-4 pt-3 pb-2.5 border-b border-ash bg-pureWhite space-y-2.5 shrink-0">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ash pb-1">
-          <div className="flex items-center gap-4 overflow-x-auto no-scrollbar">
-            <button
-              type="button"
-              onClick={() => setActiveDayTab('overview')}
-              className={`pb-2 text-[13px] transition-colors flex items-center gap-1.5 shrink-0 border-b-2 -mb-[5px] ${
-                activeDayTab === 'overview'
-                  ? 'border-navy text-ink font-semibold'
-                  : 'border-transparent text-muted hover:text-ink font-medium'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Tổng Quan</span>
-            </button>
+  const dayTabsInline = (
+    <div className="flex items-center gap-3.5 h-full overflow-x-auto no-scrollbar">
+      <button
+        type="button"
+        onClick={() => setActiveDayTab('overview')}
+        className={`h-full text-[13px] transition-colors inline-flex items-center gap-1 shrink-0 border-b-2 ${
+          activeDayTab === 'overview'
+            ? 'border-navy text-ink font-semibold'
+            : 'border-transparent text-muted hover:text-ink font-medium'
+        }`}
+      >
+        <Layers className="w-3.5 h-3.5" />
+        <span>Tổng Quan</span>
+      </button>
 
-            <button
-              type="button"
-              onClick={() => setActiveDayTab('day1')}
-              className={`pb-2 text-[13px] transition-colors flex items-center gap-1.5 shrink-0 border-b-2 -mb-[5px] ${
-                activeDayTab === 'day1'
-                  ? 'border-navy text-ink font-semibold'
-                  : 'border-transparent text-muted hover:text-ink font-medium'
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5" />
-              <span>Ngày 1 ({day1Count}/{totalDay1})</span>
-            </button>
+      <button
+        type="button"
+        onClick={() => setActiveDayTab('day1')}
+        className={`h-full text-[13px] transition-colors inline-flex items-center gap-1 shrink-0 border-b-2 ${
+          activeDayTab === 'day1'
+            ? 'border-navy text-ink font-semibold'
+            : 'border-transparent text-muted hover:text-ink font-medium'
+        }`}
+      >
+        <Clock className="w-3.5 h-3.5" />
+        <span>Ngày 1 ({day1Count}/{totalDay1})</span>
+      </button>
 
-            {activeScope !== 'DAY_HANGOUT' && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setActiveDayTab('day2')}
-                  className={`pb-2 text-[13px] transition-colors shrink-0 border-b-2 -mb-[5px] ${
-                    activeDayTab === 'day2'
-                      ? 'border-navy text-ink font-semibold'
-                      : 'border-transparent text-muted hover:text-ink font-medium'
-                  }`}
-                >
-                  <span>Ngày 2 ({day2Count}/{totalDay2})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveDayTab('day3')}
-                  className={`pb-2 text-[13px] transition-colors shrink-0 border-b-2 -mb-[5px] ${
-                    activeDayTab === 'day3'
-                      ? 'border-navy text-ink font-semibold'
-                      : 'border-transparent text-muted hover:text-ink font-medium'
-                  }`}
-                >
-                  <span>Ngày 3 ({day3Count}/{totalDay3})</span>
-                </button>
-              </>
-            )}
-          </div>
-
+      {activeScope !== 'DAY_HANGOUT' && (
+        <>
           <button
             type="button"
-            onClick={onOpenHistory}
-            className="h-7 px-2.5 mb-1 rounded-lg bg-pureWhite border border-[#dfd7c9] text-[12px] font-medium text-ink hover:bg-surface flex items-center gap-1 shrink-0"
+            onClick={() => setActiveDayTab('day2')}
+            className={`h-full text-[13px] transition-colors shrink-0 border-b-2 inline-flex items-center ${
+              activeDayTab === 'day2'
+                ? 'border-navy text-ink font-semibold'
+                : 'border-transparent text-muted hover:text-ink font-medium'
+            }`}
           >
-            <History className="w-3.5 h-3.5 text-navy" />
-            <span>Lịch sử</span>
+            <span>Ngày 2 ({day2Count}/{totalDay2})</span>
           </button>
-        </div>
+          <button
+            type="button"
+            onClick={() => setActiveDayTab('day3')}
+            className={`h-full text-[13px] transition-colors shrink-0 border-b-2 inline-flex items-center ${
+              activeDayTab === 'day3'
+                ? 'border-navy text-ink font-semibold'
+                : 'border-transparent text-muted hover:text-ink font-medium'
+            }`}
+          >
+            <span>Ngày 3 ({day3Count}/{totalDay3})</span>
+          </button>
+        </>
+      )}
+    </div>
+  );
 
-        {/* Lock / Export Action Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-          {isFinalLocked ? (
-            <>
-              <span className="font-medium text-moss flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4" />
-                <span>{planVersionLabel.includes('Bản 3') || planVersionLabel.includes('v3') || planVersionLabel.includes('mưa') ? 'Đã cập nhật điểm trú mưa 15:30' : 'Đã khóa lịch trình cuối'}</span>
-              </span>
-              <div className="flex items-center gap-1.5">
-                {onExportPdf && (
-                  <button
-                    type="button"
-                    onClick={onExportPdf}
-                    className="px-2.5 py-1 rounded-lg bg-pureWhite border border-[#dfd7c9] text-ink font-medium hover:bg-surface flex items-center gap-1 text-[12px]"
-                  >
-                    <Printer className="w-3.5 h-3.5" /> Xuất PDF
-                  </button>
-                )}
-                {onExportIcs && (
-                  <button
-                    type="button"
-                    onClick={onExportIcs}
-                    className="px-2.5 py-1 rounded-lg bg-navy text-pureWhite font-medium hover:bg-navy/90 flex items-center gap-1 text-[12px]"
-                  >
-                    <Download className="w-3.5 h-3.5" /> Lưu lịch (.ics)
-                  </button>
-                )}
-              </div>
-            </>
-          ) : (
-            <>
-              <span className="text-graphite">
-                Chọn xong các điểm có thể <strong className="text-ink font-medium">Khóa lịch trình</strong> trước giờ đi.
-              </span>
-              {onFinalLock && (
-                <button
-                  type="button"
-                  disabled={activeRole !== 'host'}
-                  onClick={onFinalLock}
-                  className={`px-3 py-1 rounded-lg text-[12px] font-medium flex items-center gap-1 ${
-                    activeRole === 'host'
-                      ? 'bg-moss text-pureWhite hover:bg-moss/90'
-                      : 'bg-surface border border-ash text-muted cursor-not-allowed'
-                  }`}
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>{activeRole === 'host' ? 'Khóa lịch trình' : 'Chỉ Trưởng nhóm khóa'}</span>
-                </button>
-              )}
-            </>
+  const isMultiPaneTabs = Boolean(dockHeader && dockHeader.tabGroup.length > 1);
+
+  return (
+    <div className={`h-full w-full min-h-0 bg-pureWhite flex flex-col overflow-hidden ${className}`}>
+      {/* Unified 48px Pane Header */}
+      <div className="h-[48px] px-3.5 border-b border-ash bg-pureWhite flex items-center justify-between gap-2 shrink-0">
+        {isMultiPaneTabs ? (
+          <PaneHeaderTitleGroup
+            ctx={dockHeader}
+            title={<h3 className="text-[14px] font-semibold text-ink">Lịch trình</h3>}
+          />
+        ) : (
+          <PaneHeaderTitleGroup
+            ctx={dockHeader}
+            title={dayTabsInline}
+          />
+        )}
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {!isFinalLocked && onFinalLock && (
+            <button
+              type="button"
+              disabled={activeRole !== 'host'}
+              onClick={onFinalLock}
+              className={`h-7 px-2.5 rounded-[6px] text-[12px] font-medium inline-flex items-center gap-1 ${
+                activeRole === 'host'
+                  ? 'bg-moss text-pureWhite hover:bg-moss/90'
+                  : 'bg-surface text-muted cursor-not-allowed'
+              }`}
+              title={activeRole === 'host' ? 'Khóa lịch trình cuối' : 'Chỉ Trưởng nhóm được khóa'}
+            >
+              <Lock className="w-3 h-3" />
+              <span className="hidden sm:inline">{activeRole === 'host' ? 'Khóa lịch' : 'Chỉ Host'}</span>
+            </button>
           )}
+          <PaneHeaderControls ctx={dockHeader} />
         </div>
       </div>
 
-      {/* OVERVIEW TAB */}
+      {/* Sub-tabs row ONLY when merged with another pane's tab header */}
+      {isMultiPaneTabs && (
+        <div className="h-[38px] px-4 border-b border-ash bg-canvas/40 flex items-center justify-between gap-2 shrink-0">
+          {dayTabsInline}
+        </div>
+      )}
+
+      {/* Compact Export / Rain Status strip ONLY when finalized/locked */}
+      {isFinalLocked && (
+        <div className="px-4 py-2 border-b border-ash bg-moss/5 flex flex-wrap items-center justify-between gap-2 text-[12px] shrink-0">
+          <span className="font-medium text-moss flex items-center gap-1.5">
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>{planVersionLabel.includes('Bản 3') || planVersionLabel.includes('v3') || planVersionLabel.includes('mưa') ? 'Đã cập nhật điểm trú mưa 15:30' : 'Đã khóa lịch trình cuối'}</span>
+          </span>
+          <div className="flex items-center gap-2">
+            {onExportPdf && (
+              <button
+                type="button"
+                onClick={onExportPdf}
+                className="text-[12px] font-medium text-ink hover:text-navy inline-flex items-center gap-1"
+              >
+                <Printer className="w-3.5 h-3.5" /> Xuất PDF
+              </button>
+            )}
+            {onExportIcs && (
+              <button
+                type="button"
+                onClick={onExportIcs}
+                className="h-7 px-2.5 rounded-[6px] bg-navy text-pureWhite font-medium hover:bg-navy/90 inline-flex items-center gap-1 text-[12px]"
+              >
+                <Download className="w-3.5 h-3.5" /> Lưu lịch (.ics)
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* OVERVIEW TAB — Clean borderless rows like YouTube/Facebook */}
       {activeDayTab === 'overview' ? (
-        <div className="flex-1 min-h-0 overflow-y-auto tm-scroll p-4 space-y-3 bg-canvas/60">
-          <div className="p-3.5 rounded-xl bg-pureWhite border border-[#dfd7c9] space-y-1.5">
+        <div className="flex-1 min-h-0 overflow-y-auto tm-scroll px-5 py-4 space-y-3 bg-pureWhite">
+          <div className="pb-2 space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="px-2.5 py-0.5 rounded-full text-[12px] font-medium bg-moss/10 text-moss inline-flex items-center gap-1">
+              <span className="text-[12px] font-medium text-moss inline-flex items-center gap-1">
                 <CheckCircle2 className="w-3.5 h-3.5" /> Đã chọn hướng Phố Cổ
               </span>
               <span className="text-[12px] font-mono text-muted">~3.2tr ăn chơi / ng</span>
             </div>
-            <h3 className="text-sm font-bold text-ink">{tripTitle}</h3>
+            <h3 className="text-[15px] font-semibold text-ink">{tripTitle}</h3>
             <p className="text-[13px] text-graphite leading-relaxed">
               Các điểm ăn uống và tham quan đều được xếp gần nhau dễ đi bộ, có sẵn phần chay không cay và phương án có mái che khi trời mưa.
             </p>
           </div>
 
           {flightInfo && (
-            <div className="p-3.5 rounded-xl bg-pureWhite border border-[#dfd7c9] flex items-center justify-between gap-3">
+            <div className="px-3.5 py-2.5 rounded-[10px] bg-canvas/70 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-surface border border-ash text-navy flex items-center justify-center shrink-0">
-                  <Plane className="w-4 h-4" />
-                </div>
+                <Plane className="w-4 h-4 text-navy shrink-0" />
                 <div className="min-w-0">
-                  <span className="text-[12px] font-medium text-ink block truncate">
+                  <span className="text-[13px] font-medium text-ink block truncate">
                     Vé máy bay: {flightInfo.fromCity} → {flightInfo.toAirport}
                   </span>
-                  <span className="text-[11px] text-muted block truncate">
+                  <span className="text-[12px] text-muted block truncate">
                     Đi {flightInfo.departDate} ({flightInfo.departFlight}) · Về {flightInfo.returnDate} ({flightInfo.returnFlight})
                   </span>
                 </div>
@@ -783,16 +790,14 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           )}
 
           {hotelInfo && (
-            <div className="p-3.5 rounded-xl bg-pureWhite border border-[#dfd7c9] flex items-center justify-between gap-3">
+            <div className="px-3.5 py-2.5 rounded-[10px] bg-canvas/70 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-surface border border-ash text-moss flex items-center justify-center shrink-0">
-                  <Building2 className="w-4 h-4" />
-                </div>
+                <Building2 className="w-4 h-4 text-moss shrink-0" />
                 <div className="min-w-0">
-                  <span className="text-[12px] font-medium text-ink block truncate">
+                  <span className="text-[13px] font-medium text-ink block truncate">
                     Lưu trú: {hotelInfo.name} ({hotelInfo.distanceToCenter})
                   </span>
-                  <span className="text-[11px] text-muted block truncate">
+                  <span className="text-[12px] text-muted block truncate">
                     {hotelInfo.area} · Nhận {hotelInfo.checkIn} – Trả {hotelInfo.checkOut} · {hotelInfo.amenities.join(', ')}
                   </span>
                 </div>
@@ -801,28 +806,28 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             </div>
           )}
 
-          <div className="p-3.5 rounded-xl bg-pureWhite border border-[#dfd7c9] flex items-center justify-between gap-3">
+          <div className="px-3.5 py-3 rounded-[10px] bg-surface/65 flex items-center justify-between gap-3">
             <div>
-              <span className="text-[12px] font-medium text-moss block">Bình chọn từng quán</span>
+              <span className="text-[11px] font-medium text-moss block">Bình chọn từng quán</span>
               <h4 className="text-[13px] font-medium text-ink mt-0.5">Mở Ngày 1 để bỏ phiếu các điểm dừng</h4>
             </div>
             <button
               type="button"
               onClick={() => setActiveDayTab('day1')}
-              className="h-9 px-3 rounded-xl text-[12px] font-medium bg-navy text-pureWhite hover:bg-navy/90 flex items-center gap-1 shrink-0"
+              className="h-8 px-3 rounded-[7px] text-[12px] font-medium bg-navy text-pureWhite hover:bg-navy/90 flex items-center gap-1 shrink-0"
             >
               <span>Xem Ngày 1</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          <div className="space-y-2.5">
+          <div className="space-y-1 pt-1">
             <div
               onClick={() => setActiveDayTab('day1')}
-              className="p-3.5 rounded-xl bg-pureWhite border border-[#dfd7c9] hover:border-navy/50 cursor-pointer transition-colors"
+              className="px-3.5 py-3 rounded-[10px] hover:bg-canvas cursor-pointer transition-colors"
             >
               <div className="flex items-center justify-between mb-1">
-                <span className="text-[13px] font-medium text-ink">Ngày 1 · Di sản &amp; Phố Đèn Lồng</span>
+                <span className="text-[13px] font-semibold text-ink">Ngày 1 · Di sản &amp; Phố Đèn Lồng</span>
                 <span className="text-[12px] font-mono text-moss">{day1Count}/{totalDay1} điểm</span>
               </div>
               <p className="text-[12px] text-graphite">
@@ -834,10 +839,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               <>
                 <div
                   onClick={() => setActiveDayTab('day2')}
-                  className="p-3.5 rounded-xl bg-pureWhite border border-[#dfd7c9] hover:border-navy/50 cursor-pointer transition-colors"
+                  className="px-3.5 py-3 rounded-[10px] hover:bg-canvas cursor-pointer transition-colors"
                 >
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-[13px] font-medium text-ink">Ngày 2 · Rừng Dừa, Trà Quế &amp; Biển An Bàng</span>
+                    <span className="text-[13px] font-semibold text-ink">Ngày 2 · Rừng Dừa, Trà Quế &amp; Biển An Bàng</span>
                     <span className="text-[12px] font-mono text-navy">{day2Count}/{totalDay2} điểm</span>
                   </div>
                   <p className="text-[12px] text-graphite">
@@ -847,10 +852,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
 
                 <div
                   onClick={() => setActiveDayTab('day3')}
-                  className="p-3.5 rounded-xl bg-pureWhite border border-[#dfd7c9] hover:border-navy/50 cursor-pointer transition-colors"
+                  className="px-3.5 py-3 rounded-[10px] hover:bg-canvas cursor-pointer transition-colors"
                 >
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-[13px] font-medium text-ink">Ngày 3 · Làng Gốm Thanh Hà &amp; Trở Về</span>
+                    <span className="text-[13px] font-semibold text-ink">Ngày 3 · Làng Gốm Thanh Hà &amp; Trở Về</span>
                     <span className="text-[12px] font-mono text-navy">{day3Count}/{totalDay3} điểm</span>
                   </div>
                   <p className="text-[12px] text-graphite">
@@ -862,383 +867,324 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           </div>
         </div>
       ) : (
-        /* DETAILED DAY STOPS LIST */
-        <div className="flex-1 min-h-0 overflow-y-auto tm-scroll p-3 space-y-3.5 bg-canvas/55">
-          <div className="flex items-center justify-between px-1 text-[11px]">
+        /* DETAILED DAY STOPS LIST — Calm collapsed rows, click to expand details & menu/backup */
+        <div className="flex-1 min-h-0 overflow-y-auto tm-scroll px-3.5 py-3 space-y-1.5 bg-pureWhite">
+          <div className="px-2 pb-1.5 flex items-center justify-between text-[12.5px]">
             <button
               type="button"
               onClick={() => setActiveDayTab('overview')}
-              className="text-navy font-bold hover:underline"
+              className="text-navy font-medium hover:underline"
             >
               ← Tổng quan lịch trình
             </button>
-            <span className="text-muted font-mono">
-              {activeDayTab === 'day1' && `Ngày 1: ${stops.length}/${totalDay1} chặng`}
-              {activeDayTab === 'day2' && `Ngày 2: ${stops.length}/${totalDay2} chặng`}
-              {activeDayTab === 'day3' && `Ngày 3: ${stops.length}/${totalDay3} chặng`}
+            <span className="text-muted">
+              {activeDayTab === 'day1' && `Ngày 1 · ${stops.length}/${totalDay1} điểm`}
+              {activeDayTab === 'day2' && `Ngày 2 · ${stops.length}/${totalDay2} điểm`}
+              {activeDayTab === 'day3' && `Ngày 3 · ${stops.length}/${totalDay3} điểm`}
             </span>
           </div>
 
           {stops.map((stop, index) => {
-            const isActive = stop.id === activeStopId;
             const isSkipped = stop.status === 'SKIPPED_ON_TRIP';
             const isAdapted = stop.status === 'ADAPTED_ON_TRIP';
+            const isPendingVote = !stop.isSlotConfirmed && !isSkipped && !isAdapted;
+            const isExpanded = isPendingVote
+              ? !collapsedPendingIds[stop.id]
+              : expandedStopId === stop.id;
             const isProposalActive = stop.votesDown >= 2 && !stop.isSwapped && !isSkipped;
 
             return (
-              <div key={stop.id} className="relative">
-                {/* Transit Connector */}
-                {stop.transitFromPrev && (
-                  <div className="my-2 ml-5 pl-3.5 border-l-2 border-dashed border-ash py-1 flex flex-wrap items-center gap-2 text-[12px] text-muted">
-                    <Navigation className="w-3.5 h-3.5 text-navy rotate-90 shrink-0" />
-                    <span>{stop.transitFromPrev.mode}</span>
-                    <span className="font-mono font-medium text-ink">
-                      ({stop.transitFromPrev.distance} · {stop.transitFromPrev.duration})
+              <div
+                key={stop.id}
+                onClick={() => {
+                  setActiveStopId(stop.id);
+                  if (isPendingVote) {
+                    setCollapsedPendingIds((prev) => ({ ...prev, [stop.id]: !prev[stop.id] }));
+                  } else {
+                    setExpandedStopId((cur) => (cur === stop.id ? null : stop.id));
+                  }
+                }}
+                className={`px-3.5 py-3 rounded-[10px] transition-colors cursor-pointer ${
+                  isSkipped
+                    ? 'bg-surface/40 opacity-75'
+                    : isAdapted
+                    ? 'bg-moss/8'
+                    : isExpanded
+                    ? 'bg-canvas'
+                    : 'hover:bg-canvas/65'
+                }`}
+              >
+                {/* Collapsed Single-Line Clean Summary */}
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`w-5 h-5 rounded-full text-[11px] font-semibold flex items-center justify-center shrink-0 ${
+                        isSkipped ? 'bg-muted text-pureWhite' : isAdapted ? 'bg-moss text-pureWhite' : 'bg-navy text-pureWhite'
+                      }`}
+                    >
+                      {index + 1}
                     </span>
-                    {stop.transitFromPrev.haversineOk ? (
-                      <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-moss/10 text-moss">
-                        Đi bộ gần
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-full text-[11px] bg-surface border border-ash text-graphite">
-                        Chặng ngoài phố cổ
+                    {stop.isSlotConfirmed && (
+                      <span className="text-[13px] text-muted shrink-0">
+                        {stop.time.split(/\s*[—-]\s*/)[0]}
                       </span>
                     )}
-                  </div>
-                )}
-
-                {/* Stop Card */}
-                <div
-                  onClick={() => setActiveStopId(stop.id)}
-                  className={`p-3.5 rounded-xl border transition-colors cursor-pointer ${
-                    isSkipped
-                      ? 'bg-surface/60 border-terracotta/30 opacity-75'
-                      : isAdapted
-                      ? 'bg-moss/5 border-moss'
-                      : isActive
-                      ? 'border-navy bg-pureWhite'
-                      : 'border-[#dfd7c9] hover:border-navy/40 bg-pureWhite'
-                  }`}
-                >
-                  {/* Top Metadata Line */}
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span
-                        className={`w-5 h-5 rounded-full font-mono text-[11px] font-medium flex items-center justify-center ${
-                          isSkipped ? 'bg-muted text-pureWhite' : isAdapted ? 'bg-moss text-pureWhite' : 'bg-navy text-pureWhite'
-                        }`}
-                      >
-                        {index + 1}
+                    <h4 className={`text-[13.5px] font-medium truncate ${isSkipped ? 'line-through text-terracotta' : 'text-ink'}`}>
+                      {stop.name}
+                    </h4>
+                    {isSkipped && (
+                      <span className="text-[12px] text-terracotta shrink-0 inline-flex items-center gap-1">
+                        <CloudRain className="w-3.5 h-3.5" /> Bỏ qua
                       </span>
-                      <span className="font-mono text-[12px] font-medium text-ink">{stop.time}</span>
-                      {!isAdapted && !isSkipped && (
-                        <span className="px-2 py-0.5 text-[11px] font-medium rounded-full bg-canvas border border-ash text-graphite">
-                          {stop.categoryTag}
-                        </span>
-                      )}
-                      {isSkipped && (
-                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-terracotta/15 text-terracotta flex items-center gap-1">
-                          <CloudRain className="w-3 h-3" /> Bỏ qua do mưa 15:30
-                        </span>
-                      )}
-                      {isAdapted && (
-                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-moss text-pureWhite flex items-center gap-1">
-                          <ShieldCheck className="w-3 h-3" /> Điểm thay thế có mái che (Bản 3)
-                        </span>
-                      )}
-                      {stop.status === 'FINALIZED_LOCKED' && !isAdapted && !isSkipped && (
-                        <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-surface border border-ash text-navy">
-                          Đã chốt Bản 2
-                        </span>
-                      )}
-                    </div>
-                    <span className="font-mono text-[12px] text-muted font-medium shrink-0">{stop.cost}</span>
-                  </div>
-
-                  {/* Title & Progressive Disclosure Desc (visible on click or hover) */}
-                  <div className="group/stop">
-                    <div className="flex items-start justify-between gap-2">
-                      <h4 className={`text-[14px] font-medium leading-snug ${isSkipped ? 'line-through text-terracotta' : 'text-ink'}`}>
-                        {stop.name}
-                      </h4>
-                      {!isActive && !isAdapted && !isSkipped && (
-                        <span className="text-[11px] text-muted shrink-0 group-hover/stop:text-navy">
-                          Chi tiết
-                        </span>
-                      )}
-                    </div>
-
-                    {(isActive || isAdapted || isSkipped || !stop.isSlotConfirmed) && (
-                      <p className="mt-1 text-[13px] text-graphite leading-relaxed">{stop.desc}</p>
                     )}
+                    {isAdapted && (
+                      <span className="text-[12px] text-moss shrink-0 inline-flex items-center gap-1">
+                        <ShieldCheck className="w-3.5 h-3.5" /> Mái che
+                      </span>
+                    )}
+                    {!stop.isSlotConfirmed && !isSkipped && !isAdapted && (
+                      <span className="text-[12px] text-navy shrink-0">· Đang chọn</span>
+                    )}
+                  </div>
+                  {stop.isSlotConfirmed && (
+                    <span className="text-[13px] text-muted shrink-0">{stop.cost}</span>
+                  )}
+                </div>
 
-                    {/* Subtle hover summary when collapsed */}
-                    {!isActive && stop.isSlotConfirmed && !isAdapted && !isSkipped && (
-                      <p className="hidden group-hover/stop:block mt-1 text-[12px] text-muted leading-snug">
-                        {stop.desc}
+                {/* Expanded Stop Details */}
+                {isExpanded && (
+                  <div className="mt-3 pl-7.5 space-y-3" onClick={(e) => e.stopPropagation()}>
+                    {/* Only show transit, banner photo & full itinerary info once Stop is confirmed or adapted */}
+                    {stop.isSlotConfirmed && stop.transitFromPrev && (
+                      <p className="text-[12.5px] text-muted flex items-center gap-1.5">
+                        <Navigation className="w-3.5 h-3.5 text-navy rotate-90 shrink-0" />
+                        <span>
+                          {stop.transitFromPrev.mode} ({stop.transitFromPrev.distance} · {stop.transitFromPrev.duration})
+                        </span>
                       </p>
                     )}
-                  </div>
 
-                  {/* Agent live update banner in middle panel */}
-                  {stop.agentUpdateNote && (
-                    <div className="mt-2 p-2.5 rounded-xl bg-surface border border-[#dfd7c9] text-[12px] text-ink">
-                      <strong className="text-navy font-medium">@TripMate: </strong>
-                      {stop.agentUpdateNote.replace(/^@TripMate đã ghi nhận /, '')}
-                    </div>
-                  )}
+                    <p className="text-[13px] text-graphite leading-relaxed">{stop.desc}</p>
 
-                  {isAdapted && stop.replacedFromName && (
-                    <div className="mt-2 p-2 rounded-lg bg-moss/10 border border-moss/30 text-[11px] text-moss">
-                      <strong>Bản 2 → Bản 3:</strong> {stop.adaptationReason || `Thay cho ${stop.replacedFromName} để tránh mưa lớn.`}
-                    </div>
-                  )}
+                    {stop.agentUpdateNote && (
+                      <p className="text-[12.5px] text-navy">
+                        <strong>@TripMate: </strong>
+                        {stop.agentUpdateNote.replace(/^@TripMate đã ghi nhận /, '')}
+                      </p>
+                    )}
 
-                  {stop.image && (isActive || isAdapted) && (
-                    <div className="mt-2.5 relative h-28 w-full rounded-lg overflow-hidden bg-surface border border-ash/50">
-                      <img src={stop.image} alt={stop.name} className="w-full h-full object-cover" />
-                    </div>
-                  )}
+                    {isAdapted && stop.replacedFromName && (
+                      <p className="text-[12.5px] text-moss">
+                        <strong>Bản 2 → Bản 3:</strong> {stop.adaptationReason || `Thay cho ${stop.replacedFromName} để tránh mưa lớn.`}
+                      </p>
+                    )}
 
-                  {isProposalActive && (
-                    <div className="mt-2.5 p-2 rounded-lg bg-ochre/10 border border-ochre/30 text-[11px] text-ink flex items-start gap-1.5">
-                      <AlertCircle className="w-4 h-4 text-ochre shrink-0 mt-0.5" />
-                      <span>
-                        <strong>{stop.votesDown}/3 phiếu đề xuất đổi:</strong> thêm 1 phiếu hoặc mở Rổ dự phòng.
-                      </span>
-                    </div>
-                  )}
+                    {(stop.isSlotConfirmed || isAdapted) && stop.image && (
+                      <div className="h-32 w-full rounded-[8px] overflow-hidden bg-surface">
+                        <img src={stop.image} alt={stop.name} className="w-full h-full object-cover" />
+                      </div>
+                    )}
 
-                  {/* Candidates Voting (shown cleanly when open or when active) */}
-                  {((stop.candidates && stop.candidates.length > 0) || onAddCustomCandidate) && !isSkipped && !isAdapted && (!stop.isSlotConfirmed || isActive) && (
-                    <div className="mt-2.5 pt-2.5 border-t border-ash">
-                      {stop.isSlotConfirmed ? (
-                        <div className="flex items-center justify-between gap-2 text-[12px] text-moss font-medium">
-                          <span className="inline-flex items-center gap-1.5">
+                    {isProposalActive && (
+                      <p className="text-[12.5px] text-ochre flex items-center gap-1.5">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>{stop.votesDown}/3 phiếu đề xuất đổi — mở Rổ dự phòng bên dưới.</span>
+                      </p>
+                    )}
+
+                    {/* Candidates List: Default = ONLY Name + Like/Dislike icons. Click row = Full details (photo, price, address, review)! */}
+                    {((stop.candidates && stop.candidates.length > 0) || onAddCustomCandidate) && !isSkipped && !isAdapted && (
+                      <div className="space-y-1.5 pt-1">
+                        {stop.isSlotConfirmed ? (
+                          <p className="text-[12.5px] text-moss inline-flex items-center gap-1.5">
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            Đã chốt điểm dừng này
-                          </span>
-                          <span className="text-[11px] text-muted font-normal">{stop.address}</span>
-                        </div>
-                      ) : (
-                        <div className="space-y-2">
-                          {stop.candidates && stop.candidates.length > 0 && (
-                            <>
-                              <div className="flex items-center justify-between text-[12px]">
-                                <span className="font-medium text-ink">
+                            <span>Đã chốt · {stop.address}</span>
+                          </p>
+                        ) : (
+                          <>
+                            {stop.candidates && stop.candidates.length > 0 && (
+                              <div className="space-y-1">
+                                <span className="text-[12.5px] font-medium text-ink block mb-1">
                                   Chọn phương án ({stop.candidates.length})
                                 </span>
-                              </div>
-
-                              <div className="space-y-2">
                                 {stop.candidates.map((cand) => {
-                                  const isWinning = stop.selectedCandidateId
-                                    ? stop.selectedCandidateId === cand.id
-                                    : stop.name === cand.name;
                                   const hasVoted = cand.votes?.includes(currentUser);
+                                  const isCandOpen = expandedCandId === cand.id;
 
                                   return (
                                     <div
                                       key={cand.id}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        onVoteCandidate?.(stop.id, cand.id);
-                                      }}
-                                      className={`group/cand p-2.5 rounded-xl border text-left transition-colors cursor-pointer flex items-start gap-2.5 ${
-                                        isWinning
-                                          ? 'bg-surface border-navy'
-                                          : 'bg-canvas border-ash hover:border-navy/40'
+                                      onClick={() =>
+                                        setExpandedCandId((cur) => (cur === cand.id ? null : cand.id))
+                                      }
+                                      className={`py-2 px-2.5 -mx-1 rounded-[8px] transition-colors cursor-pointer ${
+                                        isCandOpen ? 'bg-pureWhite' : 'hover:bg-pureWhite/70'
                                       }`}
                                     >
-                                      {cand.image && (
-                                        <img
-                                          src={cand.image}
-                                          alt={cand.name}
-                                          className="w-14 h-12 rounded-lg object-cover shrink-0 border border-ash bg-surface"
-                                        />
-                                      )}
-                                      <div className="flex-1 min-w-0">
-                                        <div className="flex items-center justify-between gap-2">
-                                          <div className="flex items-center gap-1.5 min-w-0">
-                                            <span className="text-[13px] font-medium text-ink truncate">{cand.name}</span>
-                                            {cand.matchedDesire && (
-                                              <span className="px-2 py-0.5 rounded-full bg-moss/10 text-moss text-[11px] font-medium shrink-0">
-                                                Hợp {cand.matchedDesire.member}
-                                              </span>
-                                            )}
-                                          </div>
-                                          <span className="text-[11px] font-mono text-muted shrink-0">{cand.cost}</span>
-                                        </div>
-                                        <p className={`text-[12px] text-graphite leading-snug mt-0.5 ${isWinning ? 'block' : 'hidden group-hover/cand:block'}`}>
-                                          {cand.desc}
-                                        </p>
-                                        <div className="mt-2 pt-1.5 border-t border-ash flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                                          <span className="text-muted">
-                                            {cand.votes.length > 0 ? `${cand.votes.join(', ')} thích` : 'Chưa có người chọn'}
-                                            {cand.dislikes && cand.dislikes.length > 0 ? ` · ${cand.dislikes.join(', ')} không thích` : ''}
-                                          </span>
-                                          <div className="flex items-center gap-1.5">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="text-[13px] font-medium text-ink truncate">
+                                          {cand.name}
+                                        </span>
+                                        <div className="flex items-center gap-1 shrink-0">
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              onReactCandidate
+                                                ? onReactCandidate(stop.id, cand.id, 'like')
+                                                : onVoteCandidate?.(stop.id, cand.id);
+                                            }}
+                                            title={hasVoted ? `Đã thích (${cand.votes.length})` : 'Thích'}
+                                            aria-label={hasVoted ? `Đã thích (${cand.votes.length})` : 'Thích'}
+                                            className={`h-7 px-2 rounded-[6px] text-[12px] font-medium inline-flex items-center gap-1 transition-colors ${
+                                              hasVoted
+                                                ? 'bg-moss/15 text-moss'
+                                                : 'text-muted hover:text-ink hover:bg-surface'
+                                            }`}
+                                          >
+                                            <ThumbsUp className="w-3.5 h-3.5" />
+                                            {cand.votes.length > 0 && <span>{cand.votes.length}</span>}
+                                          </button>
+                                          {onReactCandidate && (
                                             <button
                                               type="button"
                                               onClick={(e) => {
                                                 e.stopPropagation();
-                                                onReactCandidate
-                                                  ? onReactCandidate(stop.id, cand.id, 'like')
-                                                  : onVoteCandidate?.(stop.id, cand.id);
+                                                onReactCandidate(stop.id, cand.id, 'dislike');
                                               }}
-                                              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 transition-colors ${
-                                                hasVoted
-                                                  ? 'bg-moss text-pureWhite'
-                                                  : 'bg-pureWhite border border-[#dfd7c9] text-ink hover:bg-surface'
+                                              className={`w-7 h-7 rounded-[6px] text-[12px] inline-flex items-center justify-center transition-colors ${
+                                                cand.dislikes?.includes(currentUser)
+                                                  ? 'bg-terracotta/15 text-terracotta'
+                                                  : 'text-muted hover:text-terracotta hover:bg-terracotta/10'
                                               }`}
+                                              title="Không thích"
+                                              aria-label="Không thích"
                                             >
-                                              <ThumbsUp className="w-3 h-3" />
-                                              <span>{hasVoted ? 'Đã thích' : 'Thích'}</span>
+                                              <ThumbsDown className="w-3.5 h-3.5" />
                                             </button>
-                                            {onReactCandidate && (
-                                              <button
-                                                type="button"
-                                                onClick={(e) => {
-                                                  e.stopPropagation();
-                                                  onReactCandidate(stop.id, cand.id, 'dislike');
-                                                }}
-                                                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 transition-colors ${
-                                                  cand.dislikes?.includes(currentUser)
-                                                    ? 'bg-terracotta text-pureWhite'
-                                                    : 'bg-pureWhite border border-[#dfd7c9] text-graphite hover:text-terracotta'
-                                                }`}
-                                                title="Báo @TripMate không thích phương án này để đổi gợi ý"
-                                              >
-                                                <ThumbsDown className="w-3 h-3" />
-                                                <span>Không thích</span>
-                                              </button>
-                                            )}
-                                          </div>
+                                          )}
                                         </div>
                                       </div>
+
+                                      {/* Expanded Rich Details on Click (photo, price, address, review, preference match) */}
+                                      {isCandOpen && (
+                                        <div className="mt-2.5 space-y-2 text-[12.5px] text-graphite">
+                                          {cand.image && (
+                                            <div className="h-28 w-full rounded-[8px] overflow-hidden bg-surface">
+                                              <img src={cand.image} alt={cand.name} className="w-full h-full object-cover" />
+                                            </div>
+                                          )}
+                                          <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
+                                            <span className="text-muted truncate">{cand.address}</span>
+                                            <span className="font-medium text-navy shrink-0">{cand.cost}</span>
+                                          </div>
+                                          <p className="leading-relaxed">{cand.desc}</p>
+                                          {cand.matchedDesire && (
+                                            <p className="text-[12px] text-moss">
+                                              Hợp {cand.matchedDesire.member}: {cand.matchedDesire.desire}
+                                            </p>
+                                          )}
+                                        </div>
+                                      )}
                                     </div>
                                   );
                                 })}
                               </div>
-                            </>
-                          )}
+                            )}
 
-                          {/* User Feedback / Custom Suggestion -> AI Reviews & Adds Option */}
-                          {onAddCustomCandidate && (
-                            addingForStopId === stop.id ? (
-                              <div
-                                onClick={(e) => e.stopPropagation()}
-                                className="p-3 rounded-xl bg-canvas border border-[#dfd7c9] space-y-2"
-                              >
-                                <p className="text-[12px] font-medium text-ink">
-                                  Góp ý, nhận xét các quán trên hoặc tự đề xuất quán bạn thích để @TripMate xem xét:
-                                </p>
-                                <div className="flex items-center gap-2">
-                                  <input
-                                    type="text"
-                                    value={customName}
-                                    onChange={(e) => setCustomName(e.target.value)}
-                                    placeholder="VD: Muốn quán gần sông hơn, hoặc thử Cơm Gà Bà Buội..."
-                                    className="flex-1 h-9 px-3 rounded-lg bg-pureWhite border border-[#dfd7c9] text-[12px] text-ink focus:outline-none focus:border-navy"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (!customName.trim()) return;
-                                      onAddCustomCandidate(stop.id, {
-                                        name: customName,
-                                        desc: '',
-                                        cost: '',
-                                      });
-                                      setCustomName('');
-                                      setAddingForStopId(null);
-                                    }}
-                                    className="h-9 px-3 rounded-lg bg-navy text-pureWhite text-[12px] font-medium shrink-0"
-                                  >
-                                    Gửi @TripMate xem xét
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setAddingForStopId(null)}
-                                    className="h-9 px-2.5 rounded-lg bg-pureWhite border border-ash text-[12px] text-graphite shrink-0"
-                                  >
-                                    Hủy
-                                  </button>
+                            {onAddCustomCandidate && (
+                              addingForStopId === stop.id ? (
+                                <div className="pt-2 space-y-2">
+                                  <div className="flex items-center gap-2">
+                                    <input
+                                      type="text"
+                                      value={customName}
+                                      onChange={(e) => setCustomName(e.target.value)}
+                                      placeholder="Đề xuất quán khác cho @TripMate..."
+                                      className="flex-1 h-9 px-3 rounded-[8px] bg-pureWhite text-[12.5px] text-ink focus:outline-none focus:ring-1 focus:ring-navy"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (!customName.trim()) return;
+                                        onAddCustomCandidate(stop.id, { name: customName, desc: '', cost: '' });
+                                        setCustomName('');
+                                        setAddingForStopId(null);
+                                      }}
+                                      className="h-9 px-3 rounded-[8px] bg-navy text-pureWhite text-[12px] font-medium shrink-0"
+                                    >
+                                      Gửi
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setAddingForStopId(null)}
+                                      className="h-9 px-2.5 rounded-[8px] text-[12px] text-muted hover:text-ink shrink-0"
+                                    >
+                                      Hủy
+                                    </button>
+                                  </div>
                                 </div>
-                              </div>
-                            ) : (
-                              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setAddingForStopId(stop.id);
-                                  }}
-                                  className="h-8 px-2.5 rounded-lg bg-canvas border border-[#dfd7c9] text-[12px] font-medium text-ink hover:bg-surface inline-flex items-center gap-1"
-                                >
-                                  <Plus className="w-3.5 h-3.5" />
-                                  <span>Góp ý / Đề xuất quán khác cho @TripMate</span>
-                                </button>
-
-                                {onConfirmStop && (
+                              ) : (
+                                <div className="flex flex-wrap items-center gap-2 pt-1.5">
                                   <button
                                     type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      onConfirmStop(stop.id);
-                                    }}
-                                    disabled={activeRole !== 'host'}
-                                    className={`h-8 px-3 rounded-lg text-[12px] font-medium flex items-center gap-1 ${
-                                      activeRole === 'host'
-                                        ? 'bg-navy text-pureWhite hover:bg-navy/90'
-                                        : 'bg-surface border border-ash text-muted cursor-not-allowed'
-                                    }`}
+                                    onClick={() => setAddingForStopId(stop.id)}
+                                    className="h-8 px-2.5 rounded-[7px] bg-pureWhite text-[12px] font-medium text-ink hover:bg-surface inline-flex items-center gap-1"
                                   >
-                                    <Check className="w-3.5 h-3.5" />
-                                    <span>{activeRole === 'host' ? 'Chốt điểm này' : 'Chỉ Trưởng nhóm chốt'}</span>
+                                    <Plus className="w-3.5 h-3.5" />
+                                    <span>Đề xuất khác</span>
                                   </button>
-                                )}
-                              </div>
-                            )
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
 
-                  {/* Footer Actions (NO like/heart/dislike spam — only Backup Pool & Menu) */}
-                  {((stop.backupPool || stop.backupOption) && !isSkipped) || (stop.dishes && stop.dishes.length > 0) ? (
-                    <div className="mt-3 pt-2.5 border-t border-ash flex flex-wrap items-center justify-end gap-2">
-                      {(stop.backupPool || stop.backupOption) && !isSkipped && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenBackupModal(stop);
-                          }}
-                          className="h-8 px-2.5 rounded-lg text-[12px] font-medium text-navy bg-surface border border-[#dfd7c9] hover:bg-ash/50 flex items-center gap-1"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                          <span>Rổ dự phòng</span>
-                        </button>
-                      )}
+                                  {onConfirmStop && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onConfirmStop(stop.id)}
+                                      disabled={activeRole !== 'host'}
+                                      className={`h-8 px-3 rounded-[7px] text-[12px] font-medium flex items-center gap-1 ${
+                                        activeRole === 'host'
+                                          ? 'bg-navy text-pureWhite hover:bg-navy/90'
+                                          : 'bg-surface text-muted cursor-not-allowed'
+                                      }`}
+                                    >
+                                      <Check className="w-3.5 h-3.5" />
+                                      <span>{activeRole === 'host' ? 'Chốt điểm này' : 'Chỉ Host chốt'}</span>
+                                    </button>
+                                  )}
+                                </div>
+                              )
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
 
-                      {stop.dishes && stop.dishes.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenFoodModal(stop);
-                          }}
-                          className="h-8 px-2.5 rounded-lg text-[12px] font-medium text-ink bg-canvas border border-[#dfd7c9] hover:bg-surface flex items-center gap-1"
-                        >
-                          <Utensils className="w-3.5 h-3.5 text-terracotta" />
-                          <span>Thực đơn</span>
-                        </button>
-                      )}
-                    </div>
-                  ) : null}
-                </div>
+                    {/* Backup Pool & Menu — strictly inside expanded stop view */}
+                    {(((stop.backupPool || stop.backupOption) && !isSkipped) || (stop.dishes && stop.dishes.length > 0)) && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        {(stop.backupPool || stop.backupOption) && !isSkipped && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenBackupModal(stop)}
+                            className="h-8 px-3 rounded-[7px] text-[12px] font-medium text-navy bg-pureWhite hover:bg-surface inline-flex items-center gap-1.5"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            <span>Rổ dự phòng</span>
+                          </button>
+                        )}
+                        {stop.dishes && stop.dishes.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenFoodModal(stop)}
+                            className="h-8 px-3 rounded-[7px] text-[12px] font-medium text-ink bg-pureWhite hover:bg-surface inline-flex items-center gap-1.5"
+                          >
+                            <Utensils className="w-3.5 h-3.5 text-terracotta" />
+                            <span>Thực đơn quán</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
