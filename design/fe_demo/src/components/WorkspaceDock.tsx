@@ -1099,7 +1099,7 @@ export const WorkspaceDock: React.FC<WorkspaceDockProps> = ({
 
       {/* QUIET RESTORE PILL ONLY WHEN PANES ARE HIDDEN */}
       {layout.hiddenIds.length > 0 && !allHiddenAndNoneFloating && (
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-40 bg-pureWhite border border-[#dfd7c9] rounded-full px-3 py-1 shadow-md flex items-center gap-2 text-[12px]">
+        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-40 bg-pureWhite border border-[#dfd7c9] rounded-full px-3.5 py-1.5 shadow-md flex items-center gap-2.5 text-[12px]">
           <span className="text-muted">Đang ẩn:</span>
           {layout.hiddenIds.map((id) => (
             <button
@@ -1112,6 +1112,13 @@ export const WorkspaceDock: React.FC<WorkspaceDockProps> = ({
               <span>{PANE_LABELS[id]}</span>
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => onChangeLayout(createDefaultWorkspaceLayout())}
+            className="pl-2 border-l border-ash text-ink font-medium hover:text-navy"
+          >
+            Khôi phục 3 cột
+          </button>
         </div>
       )}
 
