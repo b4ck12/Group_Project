@@ -34,9 +34,6 @@ export const PlanHistoryModal: React.FC<PlanHistoryModalProps> = ({ versions, on
             </div>
             <div>
               <h3 className="text-base font-medium text-ink leading-tight">Nhật ký phiên bản lịch trình</h3>
-              <p className="text-[12px] text-muted mt-0.5">
-                Mỗi lần chốt hoặc đổi điểm lúc mưa đều tạo bản mới và vẫn giữ nguyên lịch cũ để đối chiếu.
-              </p>
             </div>
           </div>
           <button
@@ -49,18 +46,18 @@ export const PlanHistoryModal: React.FC<PlanHistoryModalProps> = ({ versions, on
           </button>
         </div>
 
-        <div className="p-5 overflow-y-auto tm-scroll space-y-4 bg-canvas">
+        <div className="overflow-y-auto tm-scroll divide-y divide-[#dfd7c9] bg-pureWhite">
           {versions.map((ver, idx) => (
-            <div key={ver.version} className="bg-pureWhite border border-[#dfd7c9] rounded-xl p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-ash">
+            <div key={ver.version} className="px-6 py-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
                   <span
-                    className={`px-2.5 py-0.5 rounded-full text-[12px] font-mono font-medium ${
+                    className={`px-2.5 py-0.5 rounded-[6px] text-[12px] font-mono font-medium ${
                       ver.status === 'ONGOING'
-                        ? 'bg-terracotta/15 text-terracotta border border-terracotta/30'
+                        ? 'bg-terracotta/15 text-terracotta'
                         : ver.status === 'FINALIZED'
                         ? 'bg-navy text-pureWhite'
-                        : 'bg-moss/15 text-moss border border-moss/30'
+                        : 'bg-moss/15 text-moss'
                     }`}
                   >
                     Lịch trình {ver.version} · {planStatusLabelMap[ver.status]}
@@ -77,27 +74,23 @@ export const PlanHistoryModal: React.FC<PlanHistoryModalProps> = ({ versions, on
 
               <p className="text-[13px] text-graphite">{ver.note}</p>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              <div className="border-t border-ash divide-y divide-ash">
                 {ver.day1Summary.map((item, sIdx) => {
                   const badge = statusLabelMap[item.status] || statusLabelMap.INITIAL_PROPOSED;
                   return (
                     <div
                       key={sIdx}
-                      className={`p-3 rounded-xl border text-[13px] flex items-center justify-between gap-2 ${
-                        item.status === 'SKIPPED_ON_TRIP'
-                          ? 'bg-terracotta/5 border-terracotta/25 opacity-80'
-                          : item.status === 'ADAPTED_ON_TRIP'
-                          ? 'bg-moss/5 border-moss/35'
-                          : 'bg-canvas border-ash'
+                      className={`py-2 text-[13px] flex items-center justify-between gap-3 ${
+                        item.status === 'SKIPPED_ON_TRIP' ? 'opacity-70' : ''
                       }`}
                     >
-                      <div className="min-w-0">
-                        <span className="font-mono text-[11px] text-muted block">{item.time}</span>
-                        <span className={`font-medium block truncate ${item.status === 'SKIPPED_ON_TRIP' ? 'line-through text-terracotta' : 'text-ink'}`}>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="font-mono text-[11px] text-muted shrink-0 w-24">{item.time}</span>
+                        <span className={`font-medium truncate ${item.status === 'SKIPPED_ON_TRIP' ? 'line-through text-terracotta' : 'text-ink'}`}>
                           {item.name}
                         </span>
                       </div>
-                      <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-medium whitespace-nowrap ${badge.style}`}>
+                      <span className={`px-2 py-0.5 rounded-[6px] border text-[11px] font-medium whitespace-nowrap ${badge.style}`}>
                         {badge.label}
                       </span>
                     </div>
@@ -106,7 +99,7 @@ export const PlanHistoryModal: React.FC<PlanHistoryModalProps> = ({ versions, on
               </div>
 
               {ver.rejectedCandidates && ver.rejectedCandidates.length > 0 && (
-                <div className="pt-2.5 border-t border-ash">
+                <div className="pt-2 border-t border-ash">
                   <p className="text-[12px] font-medium text-muted mb-1">
                     Các lựa chọn không chốt ({ver.rejectedCandidates.length})
                   </p>
@@ -119,8 +112,8 @@ export const PlanHistoryModal: React.FC<PlanHistoryModalProps> = ({ versions, on
               )}
 
               {idx < versions.length - 1 && (
-                <div className="flex items-center justify-center text-[12px] font-mono text-muted pt-1">
-                  <ArrowRight className="w-3.5 h-3.5 mr-1 rotate-90" /> Tạo bản kế tiếp (vẫn giữ bản cũ)
+                <div className="flex items-center text-[11px] font-mono text-muted pt-1">
+                  <ArrowRight className="w-3 h-3 mr-1 rotate-90" /> Bản kế tiếp (vẫn giữ bản này)
                 </div>
               )}
             </div>
