@@ -14,6 +14,7 @@ import { FriendContact, InvitePolicy, JoinRequest, MemberRole, RoomMember, TripE
 interface InviteModalProps {
   roomTitle: string;
   activeTripId: string;
+  initialTab?: 'room' | 'requests' | 'friends';
   trips: TripEvent[];
   members: RoomMember[];
   joinRequests: JoinRequest[];
@@ -44,6 +45,7 @@ const ROLE_LABEL: Record<MemberRole, string> = {
 export const InviteModal: React.FC<InviteModalProps> = ({
   roomTitle,
   activeTripId,
+  initialTab = 'room',
   trips,
   members,
   joinRequests,
@@ -60,7 +62,7 @@ export const InviteModal: React.FC<InviteModalProps> = ({
   onInviteFriendToRoom,
   onClose,
 }) => {
-  const [modalTab, setModalTab] = useState<'room' | 'requests' | 'friends'>('room');
+  const [modalTab, setModalTab] = useState<'room' | 'requests' | 'friends'>(initialTab);
   const [copied, setCopied] = useState(false);
   const [guestName, setGuestName] = useState('');
   const [guestNote, setGuestNote] = useState('');
