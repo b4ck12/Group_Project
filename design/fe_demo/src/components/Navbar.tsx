@@ -261,7 +261,6 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'room', label: 'Không Gian Nhóm' },
     { id: 'memories', label: 'Nhật ký', count: memoriesCount },
     { id: 'checklist', label: 'Hành Trang', count: checklistCount },
-    { id: 'admin', label: 'Quản lý' },
   ];
 
   return (
