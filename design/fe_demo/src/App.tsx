@@ -93,6 +93,7 @@ export function App() {
   const [selectedFoodStop, setSelectedFoodStop] = useState<Stop | null>(null);
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
+  const [inviteModalInitialTab, setInviteModalInitialTab] = useState<'room' | 'requests' | 'friends'>('room');
   const [backupModalStop, setBackupModalStop] = useState<Stop | null>(null);
 
   // Room Planning State
@@ -2404,6 +2405,8 @@ export function App() {
           }}
           onTestMissingFilter={handleTestMissingFilter}
           onTriggerRainAdaptation={triggerRainAdaptation}
+          tokenBalance={wallet.tokenBalance}
+          onOpenBilling={() => setCurrentTab('billing')}
           dockHeader={dockHeader}
         />
       );
@@ -2536,7 +2539,10 @@ export function App() {
         checklistCount={checklistItems.length}
         memoriesCount={trips.reduce((sum, t) => sum + t.memories.length, 0)}
         onOpenHistory={() => setIsHistoryModalOpen(true)}
-        onOpenInvite={() => setIsInviteModalOpen(true)}
+        onOpenInvite={() => {
+          setInviteModalInitialTab('room');
+          setIsInviteModalOpen(true);
+        }}
         workspaceLayout={workspaceLayout}
         onTogglePaneVisibility={handleTogglePaneVisibility}
         onTogglePaneFloat={handleTogglePaneFloat}
@@ -2566,6 +2572,11 @@ export function App() {
             activeTripId={activeTripId}
             currentUser={currentUser}
             onSelectTrip={handleSelectTrip}
+            onOpenTripRequests={(tripId) => {
+              handleSelectTrip(tripId, 'room');
+              setInviteModalInitialTab('requests');
+              setIsInviteModalOpen(true);
+            }}
             onCreateTrip={handleCreateTrip}
             onJoinByCode={handleJoinByCode}
           />
@@ -2709,10 +2720,18 @@ export function App() {
           <BillingView
             wallet={wallet}
             onSelectGateway={(gateway: PaymentGatewayId) =>
-              setWallet((w) => ({ ...w, preferredGateway: gateway }))
+              setWallet((w) => ({
+                ...w,
+                preferredGateway: gateway,
+                payAsYouGoEnabled:
+                  gateway === 'card' || gateway === 'momo' ? w.payAsYouGoEnabled : false,
+              }))
             }
             onTogglePayAsYouGo={(enabled: boolean) =>
-              setWallet((w) => ({ ...w, payAsYouGoEnabled: enabled }))
+              setWallet((w) => {
+                const ok = w.preferredGateway === 'card' || w.preferredGateway === 'momo';
+                return { ...w, payAsYouGoEnabled: ok ? enabled : false };
+              })
             }
             onUpdateAutoTopUp={(amountVnd: number, capVnd: number) =>
               setWallet((w) => ({ ...w, autoTopUpAmountVnd: amountVnd, payAsYouGoCapVnd: capVnd }))
@@ -2807,7 +2826,11 @@ export function App() {
             }}
             onSaveSettings={setAppSettings}
             onSelectPaymentMethod={(gw) =>
-              setWallet((w) => ({ ...w, preferredGateway: gw }))
+              setWallet((w) => ({
+                ...w,
+                preferredGateway: gw,
+                payAsYouGoEnabled: gw === 'card' || gw === 'momo' ? w.payAsYouGoEnabled : false,
+              }))
             }
             onOpenBilling={() => setCurrentTab('billing')}
             onBackToRoom={() => setCurrentTab('room')}
@@ -2858,6 +2881,7 @@ export function App() {
         <InviteModal
           roomTitle={tripTitle}
           activeTripId={activeTrip.id}
+          initialTab={inviteModalInitialTab}
           trips={trips}
           members={activeTrip.members}
           joinRequests={activeTrip.joinRequests}
