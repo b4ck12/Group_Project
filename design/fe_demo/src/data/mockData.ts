@@ -31,6 +31,7 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   showAgentTrace: true,
+  showAllPlanDetails: false,
   weatherRainAlert: true,
   joinRequestAlert: true,
   defaultInvitePolicy: 'APPROVAL_REQUIRED',
