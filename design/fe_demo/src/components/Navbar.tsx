@@ -426,10 +426,10 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               onClick={onOpenInvite}
               className="h-[40px] lg:h-[60px] px-1 text-[13px] font-medium text-muted hover:text-ink transition-colors inline-flex items-center gap-1.5"
-              title="Bạn bè & thành viên phòng"
+              title="Quản lý phòng, thành viên & mời bạn"
             >
               <Users className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Thành viên</span>
+              <span className="hidden sm:inline">Quản lý</span>
               {activeRole === 'host' && pendingRequestCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-terracotta text-pureWhite text-[10px] font-semibold">
                   {pendingRequestCount}
