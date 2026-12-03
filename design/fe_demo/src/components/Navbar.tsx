@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { History, Settings, Users, User, LogOut, LayoutGrid, Eye, EyeOff, Maximize2, Minimize2, RotateCcw, CreditCard } from 'lucide-react';
+import { History, Settings, Users, User, LogOut, LayoutGrid, Eye, EyeOff, Maximize2, Minimize2, RotateCcw, CreditCard, ChevronsUpDown, Check } from 'lucide-react';
 import { CURATED_DESTINATIONS } from '../data/mockData';
-import { Destination, MemberRole, PlanTier, TripScope } from '../types';
+import { Destination, MemberRole, PlanTier, TripEvent, TripScope } from '../types';
 import { TripMateLogo } from './TripMateLogo';
 import { PaneId, PANE_LABELS, WorkspaceLayoutState } from './WorkspaceDock';
 
@@ -26,6 +26,9 @@ interface NavbarProps {
   userEmail: string;
   userName?: string;
   activeTripTitle?: string;
+  trips?: TripEvent[];
+  activeTripId?: string;
+  onSwitchRoom?: (tripId: string) => void;
   onOpenAuth: () => void;
   onLogout: () => void;
   onEnterDemo: () => void;
@@ -64,6 +67,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   userEmail,
   userName = 'An',
   activeTripTitle,
+  trips = [],
+  activeTripId,
+  onSwitchRoom,
   onOpenAuth,
   onLogout,
   onEnterDemo,
@@ -89,8 +95,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
+  const [roomSwitcherOpen, setRoomSwitcherOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const layoutMenuRef = useRef<HTMLDivElement>(null);
+  const roomSwitcherRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
@@ -99,6 +107,9 @@ export const Navbar: React.FC<NavbarProps> = ({
       }
       if (layoutMenuRef.current && !layoutMenuRef.current.contains(e.target as Node)) {
         setLayoutMenuOpen(false);
+      }
+      if (roomSwitcherRef.current && !roomSwitcherRef.current.contains(e.target as Node)) {
+        setRoomSwitcherOpen(false);
       }
     };
     document.addEventListener('mousedown', handleOutside);
@@ -266,16 +277,88 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header className="tm-workspace-header sticky top-0 z-50 bg-pureWhite border-b border-[#dfd7c9] px-4 lg:px-6 min-h-[60px] lg:h-[60px] py-2 lg:py-0 flex items-center">
       <div className="w-full flex items-center justify-between gap-4">
-        <div className="flex items-center gap-6 min-w-0">
-          <button
-            type="button"
-            className="flex items-center gap-2 text-left bg-transparent shrink-0"
-            onClick={() => setCurrentTab('landing')}
-            title="Quay lại trang giới thiệu"
-          >
-            <TripMateLogo size={24} />
-            <span className="font-semibold text-[15px] text-ink tracking-tight">TripMate</span>
-          </button>
+        <div className="flex items-center gap-4 lg:gap-5 min-w-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              className="flex items-center gap-2 text-left bg-transparent shrink-0"
+              onClick={() => setCurrentTab('landing')}
+              title="Quay lại trang giới thiệu"
+            >
+              <TripMateLogo size={24} />
+              <span className="font-semibold text-[15px] text-ink tracking-tight">TripMate</span>
+            </button>
+
+            {trips.length > 0 && onSwitchRoom && (
+              <div className="relative flex items-center gap-2" ref={roomSwitcherRef}>
+                <span className="text-ash select-none hidden sm:inline">/</span>
+                <button
+                  type="button"
+                  onClick={() => setRoomSwitcherOpen((o) => !o)}
+                  aria-label="Chuyển nhanh phòng chuyến đi"
+                  aria-expanded={roomSwitcherOpen}
+                  className="h-8 px-2.5 rounded-[8px] hover:bg-canvas text-[13px] font-medium text-ink inline-flex items-center gap-1.5 max-w-[170px] transition-colors"
+                >
+                  <span className="truncate">
+                    {(activeTripTitle || 'Chọn phòng').split('·')[0].trim()}
+                  </span>
+                  <ChevronsUpDown className="w-3.5 h-3.5 text-muted shrink-0" />
+                </button>
+
+                {roomSwitcherOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Danh sách phòng chuyển nhanh"
+                    className="absolute left-2 top-full mt-1.5 w-72 rounded-[12px] bg-pureWhite border border-[#dfd7c9] shadow-lg p-1.5 z-50 space-y-0.5"
+                  >
+                    <p className="px-2.5 py-1.5 text-[11px] font-medium text-muted">
+                      Chuyển phòng nhanh
+                    </p>
+                    {trips.map((trip) => {
+                      const isCurrent = trip.id === activeTripId;
+                      const roleInTrip =
+                        trip.members.find((m) => m.name.startsWith(userName))?.role || 'guest';
+                      return (
+                        <button
+                          key={trip.id}
+                          type="button"
+                          onClick={() => {
+                            onSwitchRoom(trip.id);
+                            setRoomSwitcherOpen(false);
+                          }}
+                          className={`w-full px-2.5 py-2 rounded-[8px] text-left flex items-center justify-between gap-2 transition-colors ${
+                            isCurrent ? 'bg-surface text-ink' : 'hover:bg-canvas text-ink'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <span className="block text-[13px] font-medium truncate">
+                              {trip.title.split('·')[0].trim()}
+                            </span>
+                            <span className="block text-[11.5px] text-muted truncate">
+                              {trip.duration} · {ROLE_LABEL[roleInTrip]}
+                            </span>
+                          </div>
+                          {isCurrent && <Check className="w-4 h-4 text-navy shrink-0" />}
+                        </button>
+                      );
+                    })}
+                    <div className="pt-1 mt-1 border-t border-ash">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRoomSwitcherOpen(false);
+                          setCurrentTab('trips');
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-[7px] text-left text-[12px] font-medium text-navy hover:bg-canvas"
+                      >
+                        Xem tất cả chuyến đi ({trips.length})
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Left Flat Underline Navigation */}
           <nav aria-label="Điều hướng không gian làm việc" className="flex items-center gap-1 sm:gap-5 overflow-x-auto no-scrollbar">
@@ -314,7 +397,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Right Controls — synced cleanly to flat editorial header style */}
         <div className="flex items-center gap-4 shrink-0">
-          {currentTab === 'room' && hasSelectedRoom && workspaceLayout && onTogglePaneVisibility && (
+          {currentTab === 'room' && workspaceLayout && onTogglePaneVisibility && (
             <div className="relative hidden lg:block" ref={layoutMenuRef}>
               <button
                 type="button"
@@ -409,7 +492,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           )}
 
-          {currentTab === 'room' && hasSelectedRoom && onOpenHistory && (
+          {currentTab === 'room' && onOpenHistory && (
             <button
               type="button"
               onClick={onOpenHistory}
@@ -421,7 +504,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           )}
 
-          {currentTab === 'room' && hasSelectedRoom && onOpenInvite && (
+          {currentTab === 'room' && onOpenInvite && (
             <button
               type="button"
               onClick={onOpenInvite}
