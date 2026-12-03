@@ -26,9 +26,9 @@ export const FoodModal: React.FC<FoodModalProps> = ({ stop, onClose }) => {
         <h3 className="text-lg font-medium text-ink tracking-tight">{stop.name}</h3>
         <p className="text-[13px] text-muted mt-0.5">{stop.address}</p>
 
-        <div className="my-5 space-y-2.5">
+        <div className="my-5 border-y border-ash divide-y divide-ash">
           {stop.dishes && stop.dishes.map((dish, i) => (
-            <div key={i} className="p-3.5 rounded-xl bg-canvas border border-ash flex items-start justify-between gap-3">
+            <div key={i} className="py-3 flex items-start justify-between gap-3">
               <div>
                 <h5 className="font-medium text-[14px] text-ink">{dish.name}</h5>
                 <p className="text-[12px] text-graphite mt-0.5">{dish.note}</p>
