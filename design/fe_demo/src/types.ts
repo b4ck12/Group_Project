@@ -202,6 +202,22 @@ export interface Stop {
   agentUpdateNote?: string;
 }
 
+export interface MacroDayThemeOption {
+  id: string;
+  themeTitle: string;
+  mainMission: string;
+  votes: string[];
+  dislikes?: string[];
+}
+
+export interface ProposalDayPlan {
+  day: number;
+  title: string;
+  desc: string;
+  themeOptions?: MacroDayThemeOption[];
+  selectedThemeId?: string;
+}
+
 export interface ProposalOption {
   key: string;
   title: string;
@@ -209,11 +225,12 @@ export interface ProposalOption {
   image?: string;
   stopsCount?: number;
   highlights?: string[];
-  daysOverview?: { day: number; title: string; desc: string }[];
+  daysOverview?: ProposalDayPlan[];
   estCost: string;
   totalTripEst?: string;
   vibe: string;
   votes?: string[];
+  dislikes?: string[];
 }
 
 export interface FilterValidation {
