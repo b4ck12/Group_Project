@@ -1,14 +1,14 @@
 import React, { useState, useMemo } from 'react';
 import {
   Search,
-  MapPin,
-  Calendar,
   Plus,
   ArrowRight,
   KeyRound,
   BookOpen,
 } from 'lucide-react';
 import { MemberRole, TripEvent } from '../types';
+import { CustomSelect } from './CustomSelect';
+import { CustomDatePicker } from './CustomDatePicker';
 
 interface TripsViewProps {
   trips: TripEvent[];
@@ -28,7 +28,7 @@ interface TripsViewProps {
 const ROLE_BADGE: Record<MemberRole, string> = {
   host: 'Bạn là Trưởng nhóm',
   member: 'Bạn là Thành viên',
-  viewer: 'Chỉ xem',
+  guest: 'Đang xem qua',
 };
 
 export const TripsView: React.FC<TripsViewProps> = ({
@@ -72,7 +72,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
       const matchesRole =
         roleFilter === 'ALL' ||
         (roleFilter === 'HOST' && myRole === 'host') ||
-        (roleFilter === 'MEMBER' && (myRole === 'member' || myRole === 'viewer'));
+        (roleFilter === 'MEMBER' && (myRole === 'member' || myRole === 'guest'));
       const matchesQuery =
         !q ||
         trip.title.toLowerCase().includes(q) ||
@@ -120,11 +120,8 @@ export const TripsView: React.FC<TripsViewProps> = ({
       <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-[#dfd7c9]">
         <div>
           <h2 className="text-[28px] lg:text-[34px] font-semibold text-ink tracking-[-0.025em] leading-tight">
-            Bảng chuyến đi của {currentUser} ({trips.length})
+            Chuyến đi của {currentUser} ({trips.length})
           </h2>
-          <p className="text-[15px] text-muted mt-1">
-            Tạo chuyến mới để làm Trưởng nhóm hoặc nhập mã mời để tham gia phòng nhóm khác.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -159,11 +156,11 @@ export const TripsView: React.FC<TripsViewProps> = ({
         </div>
       )}
 
-      {/* Join by Invite Code Form */}
+      {/* Join by Invite Code Form — open inline band */}
       {showJoinForm && (
         <form
           onSubmit={handleJoinSubmit}
-          className="p-5 rounded-[12px] bg-pureWhite border border-[#dfd7c9] flex flex-col sm:flex-row items-end gap-3"
+          className="pb-6 border-b border-[#dfd7c9] flex flex-col sm:flex-row items-end gap-3"
         >
           <div className="flex-1 w-full">
             <label className="text-[13px] font-medium text-ink block mb-1.5">
@@ -174,7 +171,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
               value={joinCode}
               onChange={(e) => setJoinCode(e.target.value)}
               placeholder="Nhập mã mời hoặc link tham gia..."
-              className="w-full h-11 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
+              className="w-full h-11 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
             />
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -195,11 +192,11 @@ export const TripsView: React.FC<TripsViewProps> = ({
         </form>
       )}
 
-      {/* Create New Trip Form (User becomes Host) */}
+      {/* Create New Trip Form — open inline band */}
       {showCreateForm && (
         <form
           onSubmit={handleCreateSubmit}
-          className="p-5 rounded-[12px] bg-pureWhite border border-[#dfd7c9] space-y-4"
+          className="pb-6 border-b border-[#dfd7c9] space-y-4"
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div>
@@ -209,7 +206,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 placeholder="VD: Sa Pa Săn Mây"
-                className="w-full h-11 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
+                className="w-full h-11 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
               />
             </div>
             <div>
@@ -219,23 +216,25 @@ export const TripsView: React.FC<TripsViewProps> = ({
                 value={newDest}
                 onChange={(e) => setNewDest(e.target.value)}
                 placeholder="VD: Sa Pa, Nha Trang"
-                className="w-full h-11 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
+                className="w-full h-11 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
               />
             </div>
             <div>
               <label className="text-[13px] font-medium text-ink block mb-1.5">Ngày đi · Ngày về</label>
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="date"
+              <div className="grid grid-cols-2 gap-1.5">
+                <CustomDatePicker
+                  mode="date"
                   value={newStart}
-                  onChange={(e) => setNewStart(e.target.value)}
-                  className="w-full h-11 px-2.5 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink"
+                  onChange={setNewStart}
+                  placeholder="Ngày đi"
+                  ariaLabel="Ngày đi"
                 />
-                <input
-                  type="date"
+                <CustomDatePicker
+                  mode="date"
                   value={newEnd}
-                  onChange={(e) => setNewEnd(e.target.value)}
-                  className="w-full h-11 px-2.5 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink"
+                  onChange={setNewEnd}
+                  placeholder="Ngày về"
+                  ariaLabel="Ngày về"
                 />
               </div>
             </div>
@@ -246,7 +245,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
                 value={newDuration}
                 onChange={(e) => setNewDuration(e.target.value)}
                 placeholder="VD: 3 ngày 2 đêm"
-                className="w-full h-11 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
+                className="w-full h-11 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
               />
             </div>
           </div>
@@ -274,7 +273,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
           {[
             { id: 'ALL', label: 'Tất cả phòng' },
             { id: 'HOST', label: 'Tôi làm Trưởng nhóm' },
-            { id: 'MEMBER', label: 'Tham gia / Chỉ xem' },
+            { id: 'MEMBER', label: 'Thành viên & Xem qua' },
           ].map((item) => (
             <button
               key={item.id}
@@ -304,34 +303,28 @@ export const TripsView: React.FC<TripsViewProps> = ({
             />
           </div>
 
-          <div className="md:col-span-4 relative">
-            <MapPin className="w-4 h-4 text-muted absolute left-3.5 top-3.5" />
-            <select
+          <div className="md:col-span-4">
+            <CustomSelect
               value={locationFilter}
-              onChange={(e) => setLocationFilter(e.target.value)}
-              aria-label="Lọc theo địa điểm"
-              className="w-full h-11 pl-10 pr-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
-            >
-              <option value="ALL">Tất cả địa điểm</option>
-              {locations.map((loc) => (
-                <option key={loc} value={loc}>
-                  {loc}
-                </option>
-              ))}
-            </select>
+              onChange={setLocationFilter}
+              ariaLabel="Lọc theo địa điểm"
+              options={[
+                { value: 'ALL', label: 'Tất cả địa điểm' },
+                ...locations.map((loc) => ({ value: loc, label: loc })),
+              ]}
+              className="[&>button]:h-11"
+            />
           </div>
 
           <div className="md:col-span-3 flex items-center gap-2">
-            <div className="relative flex-1">
-              <Calendar className="w-4 h-4 text-muted absolute left-3.5 top-3.5 pointer-events-none" />
-              <input
-                type="month"
-                value={dateFilter}
-                onChange={(e) => setDateFilter(e.target.value)}
-                aria-label="Lọc theo tháng"
-                className="w-full h-11 pl-10 pr-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
-              />
-            </div>
+            <CustomDatePicker
+              mode="month"
+              value={dateFilter}
+              onChange={setDateFilter}
+              placeholder="Theo tháng..."
+              ariaLabel="Lọc theo tháng"
+              className="flex-1"
+            />
             {(searchQuery || locationFilter !== 'ALL' || roleFilter !== 'ALL' || dateFilter) && (
               <button
                 type="button"
@@ -381,7 +374,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
 
                   <div className="absolute top-3 left-3 flex items-center gap-1.5">
                     <span className="px-2.5 py-0.5 rounded-[6px] bg-pureWhite/95 text-[12px] font-medium text-ink">
-                      {myRole === 'guest' ? 'Khách mời' : ROLE_BADGE[myRole]}
+                      {ROLE_BADGE[myRole]}
                     </span>
                     {myRole === 'host' && pendingCount > 0 && (
                       <span className="px-2.5 py-0.5 rounded-[6px] bg-terracotta text-pureWhite text-[12px] font-medium">
