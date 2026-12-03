@@ -19,10 +19,19 @@ import {
   ThumbsUp,
   ThumbsDown,
   Plane,
-  Building2
+  Building2,
+  ExternalLink,
+  MapPin,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { Stop, ProposalOption, TripScope, FlightSelection, HotelSelection, Destination, MemberRole } from '../types';
 import { PaneHeaderContext, PaneHeaderControls, PaneHeaderTitleGroup } from './WorkspaceDock';
+
+function getGoogleMapsUrl(name: string, address?: string): string {
+  const query = [name, address].filter(Boolean).join(', ');
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
 
 interface TimelinePanelProps {
   planStage: 'empty' | 'proposals' | 'detailed' | 'finalized';
@@ -50,6 +59,10 @@ interface TimelinePanelProps {
     candidate: { name: string; desc: string; cost: string }
   ) => void;
   onReactCandidate?: (stopId: string, candidateId: string, reaction: 'like' | 'dislike') => void;
+  onSuggestMacroOption?: (feedback: string) => void;
+  onSuggestDayTheme?: (proposalKey: string, dayNum: number, feedback: string) => void;
+  showAllPlanDetails?: boolean;
+  onToggleShowAllDetails?: () => void;
   prepState?: {
     dest: string;
     days: string;
@@ -123,6 +136,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   onCreateMacroProposals,
   onAddCustomCandidate,
   onReactCandidate,
+  onSuggestMacroOption,
+  onSuggestDayTheme,
+  showAllPlanDetails = false,
+  onToggleShowAllDetails,
   prepState,
   onUpdatePrepState,
   readyMembers: readyMembersProp,
@@ -195,6 +212,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
 
   const [addingForStopId, setAddingForStopId] = useState<string | null>(null);
   const [customName, setCustomName] = useState('');
+  const [addingMacroFeedback, setAddingMacroFeedback] = useState(false);
+  const [macroFeedbackText, setMacroFeedbackText] = useState('');
+  const [addingThemeDay, setAddingThemeDay] = useState<number | null>(null);
+  const [dayThemeFeedback, setDayThemeFeedback] = useState('');
   const [expandedStopId, setExpandedStopId] = useState<string | null>(null);
   const [collapsedPendingIds, setCollapsedPendingIds] = useState<Record<string, boolean>>({});
   const [expandedCandId, setExpandedCandId] = useState<string | null>(null);
@@ -526,7 +547,18 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               <span className="text-[12.5px] font-semibold text-ink">
                 1. Chọn hướng đi tổng thể ({proposals.length})
               </span>
-              <span className="text-[11.5px] text-muted">Bấm để xem chi tiết</span>
+              {onToggleShowAllDetails ? (
+                <button
+                  type="button"
+                  onClick={onToggleShowAllDetails}
+                  className="inline-flex items-center gap-1 text-[11.5px] font-medium text-navy hover:underline"
+                >
+                  {showAllPlanDetails ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  <span>{showAllPlanDetails ? 'Thu gọn chi tiết' : 'Mở hết chi tiết'}</span>
+                </button>
+              ) : (
+                <span className="text-[11.5px] text-muted">Bấm để xem chi tiết</span>
+              )}
             </div>
 
             <div className="space-y-1">
@@ -534,7 +566,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 const isSelected = selectedProposalKey === prop.key;
                 const hasUserVoted = prop.votes?.includes(currentUser);
                 const hasDisliked = prop.dislikes?.includes(currentUser);
-                const isExpanded = expandedCandId === `macro-${prop.key}`;
+                const isExpanded = showAllPlanDetails || expandedCandId === `macro-${prop.key}`;
 
                 return (
                   <div
@@ -605,12 +637,25 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     {isExpanded && (
                       <div className="mt-2.5 space-y-2 text-[12.5px] text-graphite">
                         {prop.image && (
-                          <div className="h-28 w-full rounded-[8px] overflow-hidden bg-surface">
-                            <img src={prop.image} alt={prop.title} className="w-full h-full object-cover" />
+                          <div className="w-full rounded-[10px] overflow-hidden bg-surface">
+                            <img src={prop.image} alt={prop.title} className="w-full h-auto max-h-[420px] object-contain block" />
                           </div>
                         )}
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                          <span className="text-muted">{prop.tag}</span>
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <span className="text-muted">{prop.tag}</span>
+                            <a
+                              href={getGoogleMapsUrl(prepDest || 'Hội An', prop.title)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="inline-flex items-center gap-1 text-[12px] font-medium text-navy hover:underline shrink-0"
+                            >
+                              <MapPin className="w-3 h-3" />
+                              <span>Google Maps</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </div>
                           <span className="font-medium text-navy">{prop.estCost}</span>
                         </div>
                         <p className="leading-relaxed">{prop.vibe}</p>
@@ -623,6 +668,60 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 );
               })}
             </div>
+
+            {onSuggestMacroOption && (
+              addingMacroFeedback ? (
+                <div className="pt-1 flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={macroFeedbackText}
+                    onChange={(e) => setMacroFeedbackText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && macroFeedbackText.trim()) {
+                        onSuggestMacroOption(macroFeedbackText.trim());
+                        setMacroFeedbackText('');
+                        setAddingMacroFeedback(false);
+                      }
+                    }}
+                    placeholder="Góp ý hoặc đề xuất hướng đi khác cho @TripMate..."
+                    className="flex-1 h-9 px-3 rounded-[8px] bg-pureWhite text-[12.5px] text-ink focus:outline-none focus:ring-1 focus:ring-navy"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!macroFeedbackText.trim()) return;
+                      onSuggestMacroOption(macroFeedbackText.trim());
+                      setMacroFeedbackText('');
+                      setAddingMacroFeedback(false);
+                    }}
+                    className="h-9 px-3 rounded-[8px] bg-navy text-pureWhite text-[12px] font-medium shrink-0"
+                  >
+                    Gửi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddingMacroFeedback(false);
+                      setMacroFeedbackText('');
+                    }}
+                    className="h-9 px-2.5 rounded-[8px] text-[12px] text-muted hover:text-ink shrink-0"
+                  >
+                    Hủy
+                  </button>
+                </div>
+              ) : (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setAddingMacroFeedback(true)}
+                    className="h-8 px-2.5 rounded-[7px] bg-pureWhite text-[12px] font-medium text-ink hover:bg-surface inline-flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Góp ý / Đề xuất hướng đi</span>
+                  </button>
+                </div>
+              )
+            )}
           </div>
 
           {/* Per-Day Theme & Main Mission Picker — identical PlanStop voting pattern */}
@@ -667,7 +766,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                         {dayPlan.themeOptions.map((opt) => {
                           const hasVoted = opt.votes.includes(currentUser);
                           const hasDisliked = opt.dislikes?.includes(currentUser);
-                          const isExpanded = expandedCandId === opt.id;
+                          const isExpanded = showAllPlanDetails || expandedCandId === opt.id;
                           return (
                             <div
                               key={opt.id}
@@ -739,6 +838,63 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                       </div>
                     ) : (
                       <p className="text-[12.5px] text-graphite leading-relaxed">{dayPlan.desc}</p>
+                    )}
+
+                    {onSuggestDayTheme && activeMacro && (
+                      addingThemeDay === dayPlan.day ? (
+                        <div className="pt-1 flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={dayThemeFeedback}
+                            onChange={(e) => setDayThemeFeedback(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && dayThemeFeedback.trim()) {
+                                onSuggestDayTheme(activeMacro.key, dayPlan.day, dayThemeFeedback.trim());
+                                setDayThemeFeedback('');
+                                setAddingThemeDay(null);
+                              }
+                            }}
+                            placeholder={`Góp ý / sửa chủ đề Ngày ${dayPlan.day} cho @TripMate...`}
+                            className="flex-1 h-9 px-3 rounded-[8px] bg-pureWhite text-[12.5px] text-ink focus:outline-none focus:ring-1 focus:ring-navy"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!dayThemeFeedback.trim()) return;
+                              onSuggestDayTheme(activeMacro.key, dayPlan.day, dayThemeFeedback.trim());
+                              setDayThemeFeedback('');
+                              setAddingThemeDay(null);
+                            }}
+                            className="h-9 px-3 rounded-[8px] bg-navy text-pureWhite text-[12px] font-medium shrink-0"
+                          >
+                            Gửi
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAddingThemeDay(null);
+                              setDayThemeFeedback('');
+                            }}
+                            className="h-9 px-2.5 rounded-[8px] text-[12px] text-muted hover:text-ink shrink-0"
+                          >
+                            Hủy
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAddingThemeDay(dayPlan.day);
+                              setDayThemeFeedback('');
+                            }}
+                            className="h-8 px-2.5 rounded-[7px] bg-pureWhite text-[12px] font-medium text-ink hover:bg-surface inline-flex items-center gap-1"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Góp ý / Sửa chủ đề Ngày {dayPlan.day}</span>
+                          </button>
+                        </div>
+                      )
                     )}
                   </div>
                 );
@@ -1031,7 +1187,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       ) : (
         /* DETAILED DAY STOPS LIST — Calm collapsed rows, click to expand details & menu/backup */
         <div className="flex-1 min-h-0 overflow-y-auto tm-scroll px-3.5 py-3 space-y-1.5 bg-pureWhite">
-          <div className="px-2 pb-1.5 flex items-center justify-between text-[12.5px]">
+          <div className="px-2 pb-1.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
             <button
               type="button"
               onClick={() => setActiveDayTab('overview')}
@@ -1039,18 +1195,32 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             >
               ← Tổng quan lịch trình
             </button>
-            <span className="text-muted">
-              {activeDayTab === 'day1' && `Ngày 1 · ${stops.length}/${totalDay1} điểm`}
-              {activeDayTab === 'day2' && `Ngày 2 · ${stops.length}/${totalDay2} điểm`}
-              {activeDayTab === 'day3' && `Ngày 3 · ${stops.length}/${totalDay3} điểm`}
-            </span>
+            <div className="flex items-center gap-3">
+              {onToggleShowAllDetails && (
+                <button
+                  type="button"
+                  onClick={onToggleShowAllDetails}
+                  className="inline-flex items-center gap-1 text-[11.5px] font-medium text-navy hover:underline"
+                >
+                  {showAllPlanDetails ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  <span>{showAllPlanDetails ? 'Thu gọn chi tiết' : 'Mở hết chi tiết'}</span>
+                </button>
+              )}
+              <span className="text-muted">
+                {activeDayTab === 'day1' && `Ngày 1 · ${stops.length}/${totalDay1} điểm`}
+                {activeDayTab === 'day2' && `Ngày 2 · ${stops.length}/${totalDay2} điểm`}
+                {activeDayTab === 'day3' && `Ngày 3 · ${stops.length}/${totalDay3} điểm`}
+              </span>
+            </div>
           </div>
 
           {stops.map((stop, index) => {
             const isSkipped = stop.status === 'SKIPPED_ON_TRIP';
             const isAdapted = stop.status === 'ADAPTED_ON_TRIP';
             const isPendingVote = !stop.isSlotConfirmed && !isSkipped && !isAdapted;
-            const isExpanded = isPendingVote
+            const isExpanded = showAllPlanDetails
+              ? true
+              : isPendingVote
               ? !collapsedPendingIds[stop.id]
               : expandedStopId === stop.id;
             const isProposalActive = stop.votesDown >= 2 && !stop.isSwapped && !isSkipped;
@@ -1142,9 +1312,26 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     )}
 
                     {(stop.isSlotConfirmed || isAdapted) && stop.image && (
-                      <div className="h-32 w-full rounded-[8px] overflow-hidden bg-surface">
-                        <img src={stop.image} alt={stop.name} className="w-full h-full object-cover" />
+                      <div className="w-full rounded-[10px] overflow-hidden bg-surface">
+                        <img src={stop.image} alt={stop.name} className="w-full h-auto max-h-[420px] object-contain block" />
                       </div>
+                    )}
+
+                    {isAdapted && stop.address && (
+                      <p className="text-[12.5px] text-graphite inline-flex items-center gap-1.5 flex-wrap">
+                        <span>{stop.address}</span>
+                        <a
+                          href={getGoogleMapsUrl(stop.name, stop.address)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-1 text-navy hover:underline font-medium"
+                        >
+                          <MapPin className="w-3 h-3" />
+                          <span>Google Maps</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </p>
                     )}
 
                     {isProposalActive && (
@@ -1158,9 +1345,22 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     {((stop.candidates && stop.candidates.length > 0) || onAddCustomCandidate) && !isSkipped && !isAdapted && (
                       <div className="space-y-1.5 pt-1">
                         {stop.isSlotConfirmed ? (
-                          <p className="text-[12.5px] text-moss inline-flex items-center gap-1.5">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
+                          <p className="text-[12.5px] text-moss inline-flex items-center gap-1.5 flex-wrap">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                             <span>Đã chốt · {stop.address}</span>
+                            {stop.address && (
+                              <a
+                                href={getGoogleMapsUrl(stop.name, stop.address)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center gap-1 text-navy hover:underline font-medium ml-1"
+                              >
+                                <MapPin className="w-3 h-3" />
+                                <span>Google Maps</span>
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            )}
                           </p>
                         ) : (
                           <>
@@ -1171,7 +1371,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                 </span>
                                 {stop.candidates.map((cand) => {
                                   const hasVoted = cand.votes?.includes(currentUser);
-                                  const isCandOpen = expandedCandId === cand.id;
+                                  const isCandOpen = showAllPlanDetails || expandedCandId === cand.id;
 
                                   return (
                                     <div
@@ -1232,12 +1432,27 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                       {isCandOpen && (
                                         <div className="mt-2.5 space-y-2 text-[12.5px] text-graphite">
                                           {cand.image && (
-                                            <div className="h-28 w-full rounded-[8px] overflow-hidden bg-surface">
-                                              <img src={cand.image} alt={cand.name} className="w-full h-full object-cover" />
+                                            <div className="w-full rounded-[10px] overflow-hidden bg-surface">
+                                              <img src={cand.image} alt={cand.name} className="w-full h-auto max-h-[420px] object-contain block" />
                                             </div>
                                           )}
                                           <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
-                                            <span className="text-muted truncate">{cand.address}</span>
+                                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                              <span className="text-muted">{cand.address}</span>
+                                              {cand.address && (
+                                                <a
+                                                  href={getGoogleMapsUrl(cand.name, cand.address)}
+                                                  target="_blank"
+                                                  rel="noopener noreferrer"
+                                                  onClick={(e) => e.stopPropagation()}
+                                                  className="inline-flex items-center gap-1 text-[12px] font-medium text-navy hover:underline shrink-0"
+                                                >
+                                                  <MapPin className="w-3 h-3" />
+                                                  <span>Google Maps</span>
+                                                  <ExternalLink className="w-3 h-3" />
+                                                </a>
+                                              )}
+                                            </div>
                                             <span className="font-medium text-navy shrink-0">{cand.cost}</span>
                                           </div>
                                           <p className="leading-relaxed">{cand.desc}</p>
