@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { X, Mail, Lock } from 'lucide-react';
+import { X, Mail, Lock, User } from 'lucide-react';
 import { TripMateLogo } from './TripMateLogo';
 
 interface AuthModalProps {
+  initialMode?: 'login' | 'signup';
   onClose: () => void;
   onSuccess: (account: { name: string; email: string }) => void;
 }
@@ -13,14 +14,38 @@ const DEMO_ACCOUNTS = [
   { name: 'Dương', email: 'duong.le@gmail.com', roleNote: 'Trưởng nhóm Phú Quốc' },
 ];
 
-export const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess }) => {
-  const [isSignUp, setIsSignUp] = useState(false);
+export const AuthModal: React.FC<AuthModalProps> = ({
+  initialMode = 'login',
+  onClose,
+  onSuccess,
+}) => {
+  const [isSignUp, setIsSignUp] = useState(initialMode === 'signup');
+  const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMsg('');
     if (!email.trim() || !password.trim()) return;
+    if (isSignUp) {
+      if (!fullName.trim()) {
+        setErrorMsg('Vui lòng nhập tên hiển thị.');
+        return;
+      }
+      if (password.length < 6) {
+        setErrorMsg('Mật khẩu cần ít nhất 6 ký tự.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setErrorMsg('Mật khẩu xác nhận chưa khớp.');
+        return;
+      }
+      onSuccess({ name: fullName.trim(), email: email.trim() });
+      return;
+    }
     const rawName = email.split('@')[0].split('.')[0] || 'An';
     const cleanName = rawName.charAt(0).toUpperCase() + rawName.slice(1);
     onSuccess({ name: cleanName, email: email.trim() });
@@ -87,6 +112,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess }) => {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3">
+          {isSignUp && (
+            <div>
+              <label className="text-[12px] font-medium text-graphite block mb-1">Tên hiển thị</label>
+              <div className="relative">
+                <input
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Nguyễn Minh An"
+                  className="w-full h-10 pl-9 pr-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-navy"
+                />
+                <User className="w-4 h-4 text-muted absolute left-3 top-3" />
+              </div>
+            </div>
+          )}
+
           <div>
             <label className="text-[12px] font-medium text-graphite block mb-1">Email</label>
             <div className="relative">
@@ -117,11 +159,32 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess }) => {
             </div>
           </div>
 
+          {isSignUp && (
+            <div>
+              <label className="text-[12px] font-medium text-graphite block mb-1">Xác nhận mật khẩu</label>
+              <div className="relative">
+                <input
+                  type="password"
+                  required
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full h-10 pl-9 pr-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-navy"
+                />
+                <Lock className="w-4 h-4 text-muted absolute left-3 top-3" />
+              </div>
+            </div>
+          )}
+
+          {errorMsg && (
+            <p className="text-[12px] text-terracotta font-medium">{errorMsg}</p>
+          )}
+
           <button
             type="submit"
             className="w-full h-10 mt-1 rounded-[8px] bg-navy hover:bg-navy/90 text-canvas font-medium text-[13px] transition-colors flex items-center justify-center"
           >
-            {isSignUp ? 'Tạo tài khoản & Vào bảng chuyến đi' : 'Đăng nhập & Vào bảng chuyến đi'}
+            {isSignUp ? 'Đăng ký & Vào bảng chuyến đi' : 'Đăng nhập & Vào bảng chuyến đi'}
           </button>
         </form>
 
