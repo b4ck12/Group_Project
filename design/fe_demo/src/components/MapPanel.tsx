@@ -3,6 +3,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Stop } from '../types';
 import { ZoomIn, ZoomOut, Maximize2, CloudRain, Sun } from 'lucide-react';
+import { PaneHeaderContext, PaneHeaderControls, PaneHeaderTitleGroup } from './WorkspaceDock';
 
 interface MapPanelProps {
   stops: Stop[];
@@ -10,6 +11,7 @@ interface MapPanelProps {
   setActiveStopId: (id: string) => void;
   weatherAlert?: string | null;
   tripTitle?: string;
+  dockHeader?: PaneHeaderContext;
   className?: string;
 }
 
@@ -19,6 +21,7 @@ export const MapPanel: React.FC<MapPanelProps> = ({
   setActiveStopId,
   weatherAlert,
   tripTitle = 'Phố Cổ Hội An · 3 ngày 2 đêm',
+  dockHeader,
   className = '',
 }) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
@@ -173,35 +176,35 @@ export const MapPanel: React.FC<MapPanelProps> = ({
   };
 
   return (
-    <div className={`lg:col-span-3 min-h-0 bg-pureWhite rounded-2xl border border-ash flex flex-col overflow-hidden relative ${className}`}>
-      <div className="px-4 py-3 border-b border-ash bg-pureWhite flex items-center justify-between gap-2 shrink-0">
-        <div>
-          <h3 className="text-sm font-semibold text-ink">Bản Đồ Lịch Trình</h3>
-          <p className="text-[11px] text-muted font-mono truncate max-w-[220px]" title={tripTitle}>
-            {tripTitle}
-          </p>
-        </div>
-        {weatherAlert ? (
-          <div className="px-2.5 py-1 rounded-full bg-terracotta/10 border border-terracotta/30 text-[11px] font-semibold text-terracotta flex items-center gap-1 shrink-0">
-            <CloudRain className="w-3 h-3" />
-            <span>{weatherAlert}</span>
-          </div>
-        ) : (
-          <div className="px-2.5 py-1 rounded-full bg-surface border border-ash text-[11px] font-semibold text-graphite flex items-center gap-1 shrink-0">
-            <Sun className="w-3 h-3 text-ochre" />
-            <span>28°C · Nắng dịu</span>
-          </div>
-        )}
+    <div className={`h-full w-full min-h-0 bg-pureWhite flex flex-col overflow-hidden relative ${className}`}>
+      {/* Unified 48px Pane Header */}
+      <div className="h-[48px] px-3.5 border-b border-ash bg-pureWhite flex items-center justify-between gap-2 shrink-0">
+        <PaneHeaderTitleGroup
+          ctx={dockHeader}
+          title={<h3 className="text-[14px] font-semibold text-ink truncate" title={tripTitle}>Bản đồ</h3>}
+          badge={
+            weatherAlert ? (
+              <span className="text-[11px] font-medium text-terracotta inline-flex items-center gap-1 shrink-0">
+                · <CloudRain className="w-3 h-3" /> {weatherAlert}
+              </span>
+            ) : (
+              <span className="text-[11px] text-muted inline-flex items-center gap-1 shrink-0">
+                · <Sun className="w-3 h-3 text-ochre" /> 28°C
+              </span>
+            )
+          }
+        />
+        <PaneHeaderControls ctx={dockHeader} />
       </div>
 
       <div className="flex-1 min-h-0 relative w-full h-full">
         <div ref={mapContainerRef} className="absolute inset-0 w-full h-full z-0" />
 
-        <div className="absolute top-3 right-3 z-10 flex flex-col gap-1.5 shadow-md">
+        <div className="absolute top-3 right-3 z-10 flex flex-col gap-1.5">
           <button
             type="button"
             onClick={handleZoomIn}
-            className="p-1.5 bg-pureWhite hover:bg-surface text-ink rounded-lg border border-ash transition-colors"
+            className="p-1.5 bg-pureWhite hover:bg-surface text-ink rounded-[7px] border border-[#dfd7c9] transition-colors"
             title="Phóng to"
           >
             <ZoomIn className="w-4 h-4" />
@@ -209,7 +212,7 @@ export const MapPanel: React.FC<MapPanelProps> = ({
           <button
             type="button"
             onClick={handleZoomOut}
-            className="p-1.5 bg-pureWhite hover:bg-surface text-ink rounded-lg border border-ash transition-colors"
+            className="p-1.5 bg-pureWhite hover:bg-surface text-ink rounded-[7px] border border-[#dfd7c9] transition-colors"
             title="Thu nhỏ"
           >
             <ZoomOut className="w-4 h-4" />
@@ -217,35 +220,32 @@ export const MapPanel: React.FC<MapPanelProps> = ({
           <button
             type="button"
             onClick={handleResetView}
-            className="p-1.5 bg-pureWhite hover:bg-surface text-ink rounded-lg border border-ash transition-colors"
+            className="p-1.5 bg-pureWhite hover:bg-surface text-ink rounded-[7px] border border-[#dfd7c9] transition-colors"
             title="Xem toàn bộ tuyến đường"
           >
             <Maximize2 className="w-4 h-4" />
           </button>
         </div>
+      </div>
 
+      {/* Flat flush status strip (no overlapping floating overlay box on top of map pins) */}
+      <div className="h-[36px] px-3.5 border-t border-ash bg-pureWhite flex items-center justify-between gap-2 text-[12px] shrink-0">
         {activeStop ? (
-          <div className="absolute bottom-3 left-3 right-3 z-10 p-3 bg-pureWhite/95 backdrop-blur-md rounded-xl border border-ash shadow-xl">
-            <div className="flex items-start justify-between">
-              <div className="min-w-0">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-ochre font-mono block">
-                  Đang xem Trạm #{stops.findIndex((s) => s.id === activeStop.id) + 1}
-                  {activeStop.status === 'SKIPPED_ON_TRIP' ? ' · Đã bỏ qua (Bản 3)' : activeStop.status === 'ADAPTED_ON_TRIP' ? ' · Thích ứng mới (Bản 3)' : ''}
-                </span>
-                <h5 className={`font-bold text-xs mt-0.5 line-clamp-1 ${activeStop.status === 'SKIPPED_ON_TRIP' ? 'line-through text-terracotta' : 'text-ink'}`}>
-                  {activeStop.name}
-                </h5>
-                <p className="text-[10px] text-muted line-clamp-1 mt-0.5">{activeStop.address}</p>
-              </div>
-              <span className="text-xs font-mono font-bold text-navy shrink-0 ml-2">
-                {activeStop.time.split(/\s*[—-]\s*/)[0]}
+          <>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="font-mono font-semibold text-navy shrink-0">
+                #{stops.findIndex((s) => s.id === activeStop.id) + 1}
+              </span>
+              <span className={`font-medium truncate ${activeStop.status === 'SKIPPED_ON_TRIP' ? 'line-through text-terracotta' : 'text-ink'}`}>
+                {activeStop.name}
               </span>
             </div>
-          </div>
+            <span className="text-[11px] font-mono text-muted shrink-0">
+              {activeStop.time.split(/\s*[—-]\s*/)[0]}
+            </span>
+          </>
         ) : (
-          <div className="absolute bottom-3 left-3 right-3 z-10 p-2.5 bg-pureWhite/90 backdrop-blur-md rounded-xl border border-ash shadow-md text-center text-[10px] text-graphite font-mono">
-            Đà Nẵng — Hội An · Bản đồ chi tiết hiển thị sau khi nhóm chốt Phương Án Khung
-          </div>
+          <span className="text-[11px] text-muted truncate">Đà Nẵng — Hội An</span>
         )}
       </div>
     </div>
