@@ -158,6 +158,7 @@ export interface WalletState {
 
 export interface AppSettings {
   showAgentTrace: boolean;
+  showAllPlanDetails: boolean;
   weatherRainAlert: boolean;
   joinRequestAlert: boolean;
   defaultInvitePolicy: InvitePolicy;
