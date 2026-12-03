@@ -93,6 +93,7 @@ export function App() {
   const [selectedFoodStop, setSelectedFoodStop] = useState<Stop | null>(null);
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
+  const [inviteModalInitialTab, setInviteModalInitialTab] = useState<'room' | 'requests' | 'friends'>('room');
   const [backupModalStop, setBackupModalStop] = useState<Stop | null>(null);
 
   // Room Planning State
@@ -2404,6 +2405,8 @@ export function App() {
           }}
           onTestMissingFilter={handleTestMissingFilter}
           onTriggerRainAdaptation={triggerRainAdaptation}
+          tokenBalance={wallet.tokenBalance}
+          onOpenBilling={() => setCurrentTab('billing')}
           dockHeader={dockHeader}
         />
       );
@@ -2503,6 +2506,14 @@ export function App() {
         userEmail={userEmail}
         userName={userProfile.shortName}
         activeTripTitle={tripTitle}
+        trips={trips}
+        activeTripId={activeTripId}
+        onSwitchRoom={(id) =>
+          handleSelectTrip(
+            id,
+            currentTab === 'memories' || currentTab === 'checklist' ? currentTab : 'room'
+          )
+        }
         onOpenAuth={() => setIsAuthModalOpen(true)}
         onLogout={() => {
           setIsLoggedIn(false);
@@ -2510,8 +2521,8 @@ export function App() {
           setCurrentTab('landing');
         }}
         onEnterDemo={() => {
-          setHasSelectedRoom(false);
-          setCurrentTab('trips');
+          setHasSelectedRoom(true);
+          setCurrentTab('room');
           window.scrollTo(0, 0);
         }}
         onQuickSelectDestination={(dest) =>
@@ -2536,7 +2547,10 @@ export function App() {
         checklistCount={checklistItems.length}
         memoriesCount={trips.reduce((sum, t) => sum + t.memories.length, 0)}
         onOpenHistory={() => setIsHistoryModalOpen(true)}
-        onOpenInvite={() => setIsInviteModalOpen(true)}
+        onOpenInvite={() => {
+          setInviteModalInitialTab('room');
+          setIsInviteModalOpen(true);
+        }}
         workspaceLayout={workspaceLayout}
         onTogglePaneVisibility={handleTogglePaneVisibility}
         onTogglePaneFloat={handleTogglePaneFloat}
@@ -2566,6 +2580,11 @@ export function App() {
             activeTripId={activeTripId}
             currentUser={currentUser}
             onSelectTrip={handleSelectTrip}
+            onOpenTripRequests={(tripId) => {
+              handleSelectTrip(tripId, 'room');
+              setInviteModalInitialTab('requests');
+              setIsInviteModalOpen(true);
+            }}
             onCreateTrip={handleCreateTrip}
             onJoinByCode={handleJoinByCode}
           />
@@ -2573,64 +2592,7 @@ export function App() {
         </div>
       )}
 
-      {currentTab === 'room' && !hasSelectedRoom && (
-        <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
-          <div className="max-w-[1100px] w-full mx-auto px-5 sm:px-8 py-12 space-y-6">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <h2 className="text-[28px] lg:text-[32px] font-semibold text-ink tracking-[-0.025em]">
-                  Chọn phòng chuyến đi
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCurrentTab('trips')}
-                className="h-10 px-4 rounded-[8px] border border-[#182230]/15 text-[14px] font-medium text-ink hover:bg-surface"
-              >
-                Về Bảng chuyến đi
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {trips.map((trip) => {
-                const role =
-                  trip.members.find((m) => m.name.startsWith(currentUser))?.role || 'guest';
-                const roleText =
-                  role === 'host'
-                    ? 'Bạn là Trưởng nhóm'
-                    : role === 'member'
-                    ? 'Bạn là Thành viên'
-                    : 'Đang xem qua';
-                return (
-                  <button
-                    key={trip.id}
-                    type="button"
-                    onClick={() => handleSelectTrip(trip.id, 'room')}
-                    className="group text-left flex flex-col focus:outline-none"
-                  >
-                    <div className="aspect-[16/10] w-full rounded-[10px] bg-surface overflow-hidden">
-                      <img src={trip.coverImage} alt={trip.title} className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
-                    </div>
-                    <div className="pt-2.5 space-y-1">
-                      <div className="flex items-center justify-between text-[12px] text-muted">
-                        <span>{trip.destination}</span>
-                        <span className="text-navy font-medium">{roleText}</span>
-                      </div>
-                      <h3 className="text-[16px] font-semibold text-ink leading-snug group-hover:text-navy transition-colors">{trip.title}</h3>
-                      <p className="text-[13px] text-muted">
-                        {trip.startDate} · {trip.members.length} thành viên
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <Footer variant="compact" onEnterDemo={() => setCurrentTab('trips')} />
-        </div>
-      )}
-
-      {currentTab === 'room' && hasSelectedRoom && (
+      {currentTab === 'room' && (
         <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] lg:h-[calc(100dvh-60px)] lg:overflow-hidden flex flex-col">
           {/* Mobile Pane Switcher (< 1024px) */}
           <div className="lg:hidden px-3 pt-2.5 pb-2 flex items-center gap-1.5 bg-pureWhite border-b border-ash shrink-0">
@@ -2709,10 +2671,18 @@ export function App() {
           <BillingView
             wallet={wallet}
             onSelectGateway={(gateway: PaymentGatewayId) =>
-              setWallet((w) => ({ ...w, preferredGateway: gateway }))
+              setWallet((w) => ({
+                ...w,
+                preferredGateway: gateway,
+                payAsYouGoEnabled:
+                  gateway === 'card' || gateway === 'momo' ? w.payAsYouGoEnabled : false,
+              }))
             }
             onTogglePayAsYouGo={(enabled: boolean) =>
-              setWallet((w) => ({ ...w, payAsYouGoEnabled: enabled }))
+              setWallet((w) => {
+                const ok = w.preferredGateway === 'card' || w.preferredGateway === 'momo';
+                return { ...w, payAsYouGoEnabled: ok ? enabled : false };
+              })
             }
             onUpdateAutoTopUp={(amountVnd: number, capVnd: number) =>
               setWallet((w) => ({ ...w, autoTopUpAmountVnd: amountVnd, payAsYouGoCapVnd: capVnd }))
@@ -2807,7 +2777,11 @@ export function App() {
             }}
             onSaveSettings={setAppSettings}
             onSelectPaymentMethod={(gw) =>
-              setWallet((w) => ({ ...w, preferredGateway: gw }))
+              setWallet((w) => ({
+                ...w,
+                preferredGateway: gw,
+                payAsYouGoEnabled: gw === 'card' || gw === 'momo' ? w.payAsYouGoEnabled : false,
+              }))
             }
             onOpenBilling={() => setCurrentTab('billing')}
             onBackToRoom={() => setCurrentTab('room')}
@@ -2858,6 +2832,7 @@ export function App() {
         <InviteModal
           roomTitle={tripTitle}
           activeTripId={activeTrip.id}
+          initialTab={inviteModalInitialTab}
           trips={trips}
           members={activeTrip.members}
           joinRequests={activeTrip.joinRequests}

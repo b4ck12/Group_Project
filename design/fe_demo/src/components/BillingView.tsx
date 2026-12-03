@@ -85,6 +85,8 @@ export const BillingView: React.FC<BillingViewProps> = ({
   const parsedCustomVnd = Math.max(0, parseInt(customVndInput.replace(/\D/g, ''), 10) || 0);
   const estimatedCustomTokens = Math.round((parsedCustomVnd / 1000) * TOKEN_RATE_PER_1000_VND);
   const estMonthlySpendVnd = Math.round((wallet.monthlyUsedTokens / TOKEN_RATE_PER_1000_VND) * 1000);
+  const supportsAutoCharge =
+    wallet.preferredGateway === 'card' || wallet.preferredGateway === 'momo';
 
   const openCheckout = (item: PendingCheckoutItem) => {
     setCheckoutMethod(wallet.preferredGateway);
@@ -452,26 +454,46 @@ export const BillingView: React.FC<BillingViewProps> = ({
                     Tự động nạp khi dưới 10.000 token
                   </h3>
                   <p className="text-[12.5px] text-muted mt-0.5">
-                    Giữ @TripMate và đồng bộ server hoạt động liên tục không bị gián đoạn.
+                    {supportsAutoCharge
+                      ? `Tự động trừ qua ${METHOD_SHORT[wallet.preferredGateway]} khi số dư thấp.`
+                      : 'VietQR / VNPay không hỗ trợ trừ tự động. Hãy chọn Thẻ Visa hoặc Ví MoMo.'}
                   </p>
                 </div>
                 <button
                   type="button"
                   role="switch"
-                  aria-checked={wallet.payAsYouGoEnabled}
+                  disabled={!supportsAutoCharge}
+                  aria-checked={supportsAutoCharge && wallet.payAsYouGoEnabled}
                   aria-label="Tự động nạp khi dưới 10.000 token"
                   onClick={() => onTogglePayAsYouGo(!wallet.payAsYouGoEnabled)}
                   className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
-                    wallet.payAsYouGoEnabled ? 'bg-navy' : 'bg-[#d6cfc2]'
-                  }`}
+                    supportsAutoCharge && wallet.payAsYouGoEnabled ? 'bg-navy' : 'bg-[#d6cfc2]'
+                  } ${!supportsAutoCharge ? 'opacity-50 cursor-not-allowed' : ''}`}
                 >
                   <span
                     className={`block w-5 h-5 rounded-full bg-pureWhite transition-transform ${
-                      wallet.payAsYouGoEnabled ? 'translate-x-5' : 'translate-x-0'
+                      supportsAutoCharge && wallet.payAsYouGoEnabled
+                        ? 'translate-x-5'
+                        : 'translate-x-0'
                     }`}
                   />
                 </button>
               </div>
+
+              {!supportsAutoCharge && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectGateway('card');
+                      onTogglePayAsYouGo(true);
+                    }}
+                    className="h-9 px-3.5 rounded-[8px] bg-navy/10 hover:bg-navy text-navy hover:text-pureWhite text-[12.5px] font-medium transition-colors"
+                  >
+                    Dùng Visa •••• 4242 &amp; Bật tự động nạp
+                  </button>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>

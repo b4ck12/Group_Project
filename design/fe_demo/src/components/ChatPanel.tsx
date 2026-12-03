@@ -40,6 +40,8 @@ interface ChatPanelProps {
   onRequestJoin?: () => void;
   onTestMissingFilter?: () => void;
   onTriggerRainAdaptation?: () => void;
+  tokenBalance?: number;
+  onOpenBilling?: () => void;
   dockHeader?: PaneHeaderContext;
   className?: string;
 }
@@ -81,6 +83,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onRequestJoin,
   onTestMissingFilter,
   onTriggerRainAdaptation,
+  tokenBalance,
+  onOpenBilling,
   dockHeader,
   className = ''
 }) => {
@@ -464,36 +468,53 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </div>
         )}
 
-        {/* Quick Prompts — sleek single-line ghost row (no heavy card boxes) */}
-        <div className="px-3.5 pt-2 flex items-center gap-1 overflow-x-auto no-scrollbar">
-          <button
-            type="button"
-            onClick={insertAgentTag}
-            className="px-2 py-1 rounded-[6px] text-navy bg-surface/80 hover:bg-surface text-[12px] font-medium inline-flex items-center gap-1 shrink-0"
-          >
-            <AtSign className="w-3 h-3" />
-            <span>TripMate</span>
-          </button>
-          {onTestMissingFilter && (
+        {/* Quick Prompts — sleek single-line ghost row + live token pill */}
+        <div className="px-3.5 pt-2 flex items-center justify-between gap-2">
+          <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar">
             <button
               type="button"
-              onClick={onTestMissingFilter}
-              className="px-2 py-1 rounded-[6px] text-muted hover:text-ink hover:bg-canvas text-[12px] inline-flex items-center gap-1 shrink-0"
+              onClick={insertAgentTag}
+              className="px-2 py-1 rounded-[6px] text-navy bg-surface/80 hover:bg-surface text-[12px] font-medium inline-flex items-center gap-1 shrink-0"
             >
-              <Filter className="w-3 h-3" />
-              <span>Thử thiếu thông tin</span>
+              <AtSign className="w-3 h-3" />
+              <span>TripMate</span>
+            </button>
+            {onTestMissingFilter && (
+              <button
+                type="button"
+                onClick={onTestMissingFilter}
+                className="px-2 py-1 rounded-[6px] text-muted hover:text-ink hover:bg-canvas text-[12px] inline-flex items-center gap-1 shrink-0"
+              >
+                <Filter className="w-3 h-3" />
+                <span>Thử thiếu thông tin</span>
+              </button>
+            )}
+            {AGENT_PROMPT_CHIPS.map((chip, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => onSendPrompt(chip)}
+                className="px-2 py-1 rounded-[6px] text-muted hover:text-ink hover:bg-canvas text-[12px] transition-colors shrink-0"
+              >
+                {chip.replace('@TripMate ', '')}
+              </button>
+            ))}
+          </div>
+
+          {typeof tokenBalance === 'number' && onOpenBilling && (
+            <button
+              type="button"
+              onClick={onOpenBilling}
+              title="Số dư Token sử dụng @TripMate · Bấm để nạp thêm"
+              className={`px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums shrink-0 transition-colors ${
+                tokenBalance < 10000
+                  ? 'bg-terracotta/15 text-terracotta hover:bg-terracotta/25'
+                  : 'bg-canvas text-muted hover:text-navy hover:bg-surface'
+              }`}
+            >
+              {tokenBalance < 1000 ? `${tokenBalance} token` : `${Math.round(tokenBalance / 1000)}K token`}
             </button>
           )}
-          {AGENT_PROMPT_CHIPS.map((chip, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => onSendPrompt(chip)}
-              className="px-2 py-1 rounded-[6px] text-muted hover:text-ink hover:bg-canvas text-[12px] transition-colors shrink-0"
-            >
-              {chip.replace('@TripMate ', '')}
-            </button>
-          ))}
         </div>
 
         {/* Input Composer */}

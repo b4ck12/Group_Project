@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, History, CheckCircle2, CloudRain, Lock, ArrowRight } from 'lucide-react';
+import { X, ArrowRight } from 'lucide-react';
 import { PlanVersionSnapshot, StopStatus } from '../types';
 
 interface PlanHistoryModalProps {
@@ -28,14 +28,7 @@ export const PlanHistoryModal: React.FC<PlanHistoryModalProps> = ({ versions, on
     <div className="tm-modal-scope fixed inset-0 z-50 bg-ink/35 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="bg-pureWhite border border-[#dfd7c9] rounded-2xl max-w-4xl w-full max-h-[88vh] flex flex-col overflow-hidden">
         <div className="px-6 py-4 bg-pureWhite border-b border-ash flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-surface border border-ash text-navy flex items-center justify-center shrink-0">
-              <History className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-base font-medium text-ink leading-tight">Nhật ký phiên bản lịch trình</h3>
-            </div>
-          </div>
+          <h3 className="text-base font-semibold text-ink leading-tight">Nhật ký phiên bản lịch trình</h3>
           <button
             type="button"
             onClick={onClose}
@@ -64,10 +57,7 @@ export const PlanHistoryModal: React.FC<PlanHistoryModalProps> = ({ versions, on
                   </span>
                   <h4 className="text-[14px] font-medium text-ink">{ver.stageLabel}</h4>
                 </div>
-                <span className="text-[12px] font-mono text-muted flex items-center gap-1">
-                  {ver.status === 'FINALIZED' && <Lock className="w-3.5 h-3.5 text-navy" />}
-                  {ver.status === 'ONGOING' && <CloudRain className="w-3.5 h-3.5 text-terracotta" />}
-                  {ver.status === 'VOTING' && <CheckCircle2 className="w-3.5 h-3.5 text-moss" />}
+                <span className="text-[12px] font-mono text-muted">
                   {ver.createdAt}
                 </span>
               </div>

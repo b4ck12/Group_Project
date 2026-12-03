@@ -3,7 +3,6 @@ import {
   X,
   Link2,
   Check,
-  Users,
   Shield,
   UserPlus,
   UserMinus,
@@ -14,6 +13,7 @@ import { FriendContact, InvitePolicy, JoinRequest, MemberRole, RoomMember, TripE
 interface InviteModalProps {
   roomTitle: string;
   activeTripId: string;
+  initialTab?: 'room' | 'requests' | 'friends';
   trips: TripEvent[];
   members: RoomMember[];
   joinRequests: JoinRequest[];
@@ -44,6 +44,7 @@ const ROLE_LABEL: Record<MemberRole, string> = {
 export const InviteModal: React.FC<InviteModalProps> = ({
   roomTitle,
   activeTripId,
+  initialTab = 'room',
   trips,
   members,
   joinRequests,
@@ -60,7 +61,7 @@ export const InviteModal: React.FC<InviteModalProps> = ({
   onInviteFriendToRoom,
   onClose,
 }) => {
-  const [modalTab, setModalTab] = useState<'room' | 'requests' | 'friends'>('room');
+  const [modalTab, setModalTab] = useState<'room' | 'requests' | 'friends'>(initialTab);
   const [copied, setCopied] = useState(false);
   const [guestName, setGuestName] = useState('');
   const [guestNote, setGuestNote] = useState('');
@@ -85,14 +86,9 @@ export const InviteModal: React.FC<InviteModalProps> = ({
       <div className="bg-pureWhite border border-[#dfd7c9] rounded-2xl max-w-lg w-full max-h-[88vh] flex flex-col overflow-hidden">
         <div className="px-6 pt-4 pb-0 border-b border-ash shrink-0 space-y-3">
           <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-surface border border-ash text-navy flex items-center justify-center">
-                <Users className="w-4 h-4" />
-              </div>
-              <div>
-                <h3 className="text-base font-medium text-ink">Thành viên &amp; Mời vào phòng</h3>
-                <p className="text-[12px] text-muted">{roomTitle}</p>
-              </div>
+            <div>
+              <h3 className="text-base font-semibold text-ink">Quản lý phòng</h3>
+              <p className="text-[12px] text-muted">{roomTitle}</p>
             </div>
             <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-surface">
               <X className="w-4 h-4 text-graphite" />

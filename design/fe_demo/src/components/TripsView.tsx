@@ -15,6 +15,7 @@ interface TripsViewProps {
   activeTripId: string;
   currentUser: string;
   onSelectTrip: (tripId: string, targetTab?: 'room' | 'memories' | 'checklist') => void;
+  onOpenTripRequests?: (tripId: string) => void;
   onCreateTrip: (input: {
     title: string;
     destination: string;
@@ -36,6 +37,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
   activeTripId,
   currentUser,
   onSelectTrip,
+  onOpenTripRequests,
   onCreateTrip,
   onJoinByCode,
 }) => {
@@ -377,9 +379,17 @@ export const TripsView: React.FC<TripsViewProps> = ({
                       {ROLE_BADGE[myRole]}
                     </span>
                     {myRole === 'host' && pendingCount > 0 && (
-                      <span className="px-2.5 py-0.5 rounded-[6px] bg-terracotta text-pureWhite text-[12px] font-medium">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (onOpenTripRequests) onOpenTripRequests(trip.id);
+                          else onSelectTrip(trip.id, 'room');
+                        }}
+                        className="px-2.5 py-0.5 rounded-[6px] bg-terracotta hover:bg-terracotta/90 text-pureWhite text-[12px] font-medium transition-colors"
+                      >
                         {pendingCount} xin vào
-                      </span>
+                      </button>
                     )}
                   </div>
 
