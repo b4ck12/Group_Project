@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Compass,
   ArrowRight,
-  Calendar,
   Layers,
   Clock,
   ShieldCheck,
@@ -31,6 +30,13 @@ interface TimelinePanelProps {
   selectedProposalKey: string;
   onSelectProposal: (key: string) => void;
   onVoteProposal: (key: string) => void;
+  onDislikeProposal?: (key: string) => void;
+  onReactDayTheme?: (
+    proposalKey: string,
+    dayNum: number,
+    themeId: string,
+    reaction: 'like' | 'dislike'
+  ) => void;
   onConfirmProposal: (opt: ProposalOption) => void;
   onCreateMacroProposals?: (input: {
     destination: string;
@@ -111,6 +117,8 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   selectedProposalKey,
   onSelectProposal,
   onVoteProposal,
+  onDislikeProposal,
+  onReactDayTheme,
   onConfirmProposal,
   onCreateMacroProposals,
   onAddCustomCandidate,
@@ -459,13 +467,14 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     );
   }
 
-  // VIEW 2: MACRO PROPOSALS VOTING (Consensus Stage 1)
+  // VIEW 2: MACRO PROPOSALS VOTING (Consensus Stage 1: Direction + Per-Day Theme & Main Mission)
   if (planStage === 'proposals') {
     const totalMembers = 3;
     const leadingProp = proposals.reduce(
       (prev, current) => ((current.votes?.length || 0) > (prev.votes?.length || 0) ? current : prev),
       proposals[0]
     );
+    const activeMacro = proposals.find((p) => p.key === selectedProposalKey) || leadingProp;
     const leadingVotes = leadingProp.votes?.length || 0;
     const leadingPercent = Math.round((leadingVotes / totalMembers) * 100);
     const isQuorumReached = leadingVotes >= 2;
@@ -476,7 +485,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         <div className="h-[48px] px-3.5 border-b border-ash bg-pureWhite flex items-center justify-between gap-2 shrink-0">
           <PaneHeaderTitleGroup
             ctx={dockHeader}
-            title={<h3 className="text-[14px] font-semibold text-ink truncate">Chọn hướng đi chính</h3>}
+            title={<h3 className="text-[14px] font-semibold text-ink truncate">Chủ đề &amp; Hướng đi</h3>}
             badge={
               <span className={`text-[12px] font-mono font-medium shrink-0 ${isQuorumReached ? 'text-moss' : 'text-terracotta'}`}>
                 · {leadingVotes}/{totalMembers} chọn
@@ -486,11 +495,22 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           <PaneHeaderControls ctx={dockHeader} />
         </div>
 
-        <div className="px-5 py-2 border-b border-ash bg-canvas/40 space-y-1 shrink-0">
-          <div className="flex items-center justify-between text-[11px] text-muted">
-            <span>Đồng ý nhiều nhất: <strong className="text-ink font-medium">{leadingProp.title}</strong></span>
-            <span className="font-mono">{leadingPercent}%</span>
+        <div className="px-4 py-2 border-b border-ash bg-canvas/40 space-y-1.5 shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-muted">
+            <span className="truncate">
+              Thông tin đã chốt:{' '}
+              <strong className="text-ink font-medium">
+                {prepDest || 'Phố Cổ Hội An'} · {prepDays || '3 ngày 2 đêm'}
+                {prepAvailableWindow ? ` (${prepAvailableWindow})` : ''} · {prepBudget || '~4.5tr/ng'}
+              </strong>
+            </span>
+            <span className="font-mono shrink-0">{leadingPercent}%</span>
           </div>
+          {prepTheme && (
+            <p className="text-[11px] text-moss truncate">
+              Sở thích &amp; phong cách: {prepTheme}
+            </p>
+          )}
           <div className="w-full h-1 bg-ash rounded-full overflow-hidden">
             <div
               className={`h-full rounded-full transition-all duration-500 ${isQuorumReached ? 'bg-moss' : 'bg-ochre'}`}
@@ -499,107 +519,249 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           </div>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto tm-scroll p-3 space-y-2 bg-pureWhite">
-          {proposals.map((prop) => {
-            const isSelected = selectedProposalKey === prop.key;
-            const hasUserVoted = prop.votes?.includes(currentUser);
+        <div className="flex-1 min-h-0 overflow-y-auto tm-scroll px-4 py-3.5 space-y-4 bg-pureWhite">
+          {/* Macro Direction Picker — PlanStop-consistent rows */}
+          <div className="rounded-[10px] bg-canvas/75 px-3.5 py-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12.5px] font-semibold text-ink">
+                1. Chọn hướng đi tổng thể ({proposals.length})
+              </span>
+              <span className="text-[11.5px] text-muted">Bấm để xem chi tiết</span>
+            </div>
 
-            return (
-              <div
-                key={prop.key}
-                onClick={() => onSelectProposal(prop.key)}
-                className={`p-3.5 rounded-[10px] transition-colors cursor-pointer ${
-                  isSelected
-                    ? 'bg-canvas ring-1 ring-navy/35'
-                    : 'hover:bg-canvas/60'
-                }`}
-              >
-                {prop.image && (
-                  <div className="mb-2.5 h-28 w-full rounded-[8px] overflow-hidden bg-surface">
-                    <img src={prop.image} alt={prop.title} className="w-full h-full object-cover" />
-                  </div>
-                )}
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className={`w-5 h-5 rounded-full font-mono text-[11px] font-medium flex items-center justify-center shrink-0 ${
-                        isSelected ? 'bg-navy text-pureWhite' : 'bg-surface text-ink'
-                      }`}
-                    >
-                      {prop.key}
-                    </span>
-                    <h4 className="text-[14px] font-medium text-ink truncate">{prop.title}</h4>
-                  </div>
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] bg-surface border border-ash text-graphite shrink-0">
-                    {prop.tag}
-                  </span>
-                </div>
+            <div className="space-y-1">
+              {proposals.map((prop) => {
+                const isSelected = selectedProposalKey === prop.key;
+                const hasUserVoted = prop.votes?.includes(currentUser);
+                const hasDisliked = prop.dislikes?.includes(currentUser);
+                const isExpanded = expandedCandId === `macro-${prop.key}`;
 
-                <p className="text-[11px] text-graphite">{prop.vibe}</p>
-
-                {prop.daysOverview && (
-                  <div className="mt-2.5 pt-2 border-t border-ash/60 space-y-1.5">
-                    {prop.daysOverview.map((d) => (
-                      <div key={d.day} className="text-[10px] text-graphite flex items-start gap-1.5">
-                        <Calendar className="w-3 h-3 text-ochre shrink-0 mt-0.5" />
-                        <div>
-                          <strong className="text-ink">{d.title}: </strong>
-                          <span className="text-muted">{d.desc}</span>
-                        </div>
+                return (
+                  <div
+                    key={prop.key}
+                    onClick={() => {
+                      onSelectProposal(prop.key);
+                      setExpandedCandId((prev) =>
+                        prev === `macro-${prop.key}` ? null : `macro-${prop.key}`
+                      );
+                    }}
+                    className={`py-2 px-2.5 -mx-1 rounded-[8px] transition-colors cursor-pointer ${
+                      isExpanded || isSelected ? 'bg-pureWhite' : 'hover:bg-pureWhite/70'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`w-5 h-5 rounded-full font-mono text-[11px] font-medium flex items-center justify-center shrink-0 ${
+                            isSelected ? 'bg-navy text-pureWhite' : 'bg-surface text-ink'
+                          }`}
+                        >
+                          {prop.key}
+                        </span>
+                        <span className="text-[13px] font-medium text-ink truncate">
+                          {prop.title}
+                        </span>
                       </div>
-                    ))}
-                  </div>
-                )}
 
-                <div className="mt-3 pt-2.5 border-t border-ash/60 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="text-[10px] font-mono font-bold text-navy block">{prop.estCost}</span>
-                    {prop.totalTripEst && <span className="text-[9px] text-muted">{prop.totalTripEst}</span>}
-                  </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onVoteProposal(prop.key);
+                          }}
+                          title={hasUserVoted ? `Đã thích (${prop.votes?.length || 0})` : 'Thích'}
+                          aria-label={hasUserVoted ? `Đã thích hướng ${prop.key}` : `Thích hướng ${prop.key}`}
+                          className={`h-7 px-2 rounded-[6px] text-[12px] font-medium inline-flex items-center gap-1 transition-colors ${
+                            hasUserVoted
+                              ? 'bg-moss/15 text-moss'
+                              : 'text-muted hover:text-ink hover:bg-surface'
+                          }`}
+                        >
+                          <ThumbsUp className="w-3.5 h-3.5" />
+                          {(prop.votes?.length || 0) > 0 && <span>{prop.votes?.length}</span>}
+                        </button>
+                        {onDislikeProposal && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDislikeProposal(prop.key);
+                            }}
+                            title="Không thích"
+                            aria-label={`Không thích hướng ${prop.key}`}
+                            className={`w-7 h-7 rounded-[6px] text-[12px] inline-flex items-center justify-center transition-colors ${
+                              hasDisliked
+                                ? 'bg-terracotta/15 text-terracotta'
+                                : 'text-muted hover:text-terracotta hover:bg-terracotta/10'
+                            }`}
+                          >
+                            <ThumbsDown className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
 
-                  <div className="flex items-center gap-2">
-                    {prop.votes && prop.votes.length > 0 && (
-                      <span className="text-[10px] text-moss font-semibold">
-                        {prop.votes.join(', ')} ({prop.votes.length}/3)
-                      </span>
+                    {isExpanded && (
+                      <div className="mt-2.5 space-y-2 text-[12.5px] text-graphite">
+                        {prop.image && (
+                          <div className="h-28 w-full rounded-[8px] overflow-hidden bg-surface">
+                            <img src={prop.image} alt={prop.title} className="w-full h-full object-cover" />
+                          </div>
+                        )}
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                          <span className="text-muted">{prop.tag}</span>
+                          <span className="font-medium text-navy">{prop.estCost}</span>
+                        </div>
+                        <p className="leading-relaxed">{prop.vibe}</p>
+                        {prop.totalTripEst && (
+                          <p className="text-[11.5px] text-muted">{prop.totalTripEst}</p>
+                        )}
+                      </div>
                     )}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onVoteProposal(prop.key);
-                      }}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 shadow-xs ${
-                        hasUserVoted
-                          ? 'bg-moss text-pureWhite'
-                          : 'bg-pureWhite border border-navy text-navy hover:bg-navy/5'
-                      }`}
-                    >
-                      {hasUserVoted && <Check className="w-3.5 h-3.5" />}
-                      <span>{hasUserVoted ? 'Đã Bỏ Phiếu' : `Bỏ Phiếu ${prop.key}`}</span>
-                    </button>
                   </div>
-                </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Per-Day Theme & Main Mission Picker — identical PlanStop voting pattern */}
+          {activeMacro?.daysOverview && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <span className="text-[12.5px] font-semibold text-ink">
+                  2. Chủ đề &amp; Nhiệm vụ chính từng ngày (Hướng {activeMacro.key})
+                </span>
+                <span className="text-[11.5px] text-muted">Chọn trước khi tìm quán</span>
               </div>
-            );
-          })}
+
+              {activeMacro.daysOverview.map((dayPlan) => {
+                const selectedOpt =
+                  dayPlan.themeOptions?.find((t) => t.id === dayPlan.selectedThemeId) ||
+                  dayPlan.themeOptions?.[0];
+
+                return (
+                  <div
+                    key={dayPlan.day}
+                    className="rounded-[10px] bg-canvas/75 px-3.5 py-2.5 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="text-[11.5px] font-medium text-navy block">
+                          Ngày {dayPlan.day}
+                        </span>
+                        <h4 className="text-[13.5px] font-semibold text-ink truncate">
+                          {selectedOpt ? selectedOpt.themeTitle : dayPlan.title}
+                        </h4>
+                      </div>
+                      <span className="text-[11.5px] text-moss font-medium shrink-0">
+                        Chủ đề ngày
+                      </span>
+                    </div>
+
+                    {dayPlan.themeOptions && dayPlan.themeOptions.length > 0 ? (
+                      <div className="space-y-1">
+                        <span className="text-[11.5px] font-medium text-muted block">
+                          Chọn chủ đề ({dayPlan.themeOptions.length})
+                        </span>
+                        {dayPlan.themeOptions.map((opt) => {
+                          const hasVoted = opt.votes.includes(currentUser);
+                          const hasDisliked = opt.dislikes?.includes(currentUser);
+                          const isExpanded = expandedCandId === opt.id;
+                          return (
+                            <div
+                              key={opt.id}
+                              onClick={() =>
+                                setExpandedCandId((prev) => (prev === opt.id ? null : opt.id))
+                              }
+                              className={`py-2 px-2.5 -mx-1 rounded-[8px] transition-colors cursor-pointer ${
+                                isExpanded ? 'bg-pureWhite' : 'hover:bg-pureWhite/70'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[13px] font-medium text-ink truncate">
+                                  {opt.themeTitle}
+                                </span>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onReactDayTheme?.(
+                                        activeMacro.key,
+                                        dayPlan.day,
+                                        opt.id,
+                                        'like'
+                                      );
+                                    }}
+                                    title={hasVoted ? `Đã thích (${opt.votes.length})` : 'Thích'}
+                                    aria-label={hasVoted ? `Đã thích (${opt.votes.length})` : 'Thích'}
+                                    className={`h-7 px-2 rounded-[6px] text-[12px] font-medium inline-flex items-center gap-1 transition-colors ${
+                                      hasVoted
+                                        ? 'bg-moss/15 text-moss'
+                                        : 'text-muted hover:text-ink hover:bg-surface'
+                                    }`}
+                                  >
+                                    <ThumbsUp className="w-3.5 h-3.5" />
+                                    {opt.votes.length > 0 && <span>{opt.votes.length}</span>}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onReactDayTheme?.(
+                                        activeMacro.key,
+                                        dayPlan.day,
+                                        opt.id,
+                                        'dislike'
+                                      );
+                                    }}
+                                    title="Không thích"
+                                    aria-label="Không thích"
+                                    className={`w-7 h-7 rounded-[6px] text-[12px] inline-flex items-center justify-center transition-colors ${
+                                      hasDisliked
+                                        ? 'bg-terracotta/15 text-terracotta'
+                                        : 'text-muted hover:text-terracotta hover:bg-terracotta/10'
+                                    }`}
+                                  >
+                                    <ThumbsDown className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                              {isExpanded && (
+                                <p className="mt-2 text-[12.5px] text-graphite leading-relaxed">
+                                  {opt.mainMission}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-[12.5px] text-graphite leading-relaxed">{dayPlan.desc}</p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div
-          className={`p-3 border-t flex flex-wrap items-center justify-between gap-2 transition-colors ${
+          className={`p-3 border-t flex flex-wrap items-center justify-between gap-2 transition-colors shrink-0 ${
             isQuorumReached ? 'bg-moss/10 border-moss/30' : 'bg-surface border-ash'
           }`}
         >
           <div>
             <div className="text-xs font-bold text-ink flex items-center gap-1.5">
               <ShieldCheck className={`w-4 h-4 ${isQuorumReached ? 'text-moss' : 'text-muted'}`} />
-              <span>Chốt khung chính (Đồng thuận Vòng 1)</span>
+              <span>Chốt khung &amp; chủ đề (Vòng 1)</span>
             </div>
             <p className="text-[10px] text-graphite">
               {activeRole !== 'host'
                 ? 'Chỉ Trưởng nhóm có quyền bấm Chốt Khung Chính.'
                 : isQuorumReached
-                ? `Đã đạt ${leadingVotes}/3 phiếu. Sẵn sàng chốt khung để mở lịch chi tiết.`
+                ? `Đã đạt ${leadingVotes}/3 phiếu. Sẵn sàng chốt để mở chọn quán từng ngày.`
                 : 'Cần từ 2/3 phiếu ủng hộ trước khi chốt khung.'}
             </p>
           </div>
