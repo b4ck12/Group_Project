@@ -773,7 +773,7 @@ export const INITIAL_TRIP_EVENTS: TripEvent[] = [
         status: 'pending',
       },
     ],
-    planStage: 'empty',
+    planStage: 'proposals',
     selectedProposalKey: 'A',
     planVersionLabel: 'Bản 1 · Đang bình chọn',
     isFinalLocked: false,
