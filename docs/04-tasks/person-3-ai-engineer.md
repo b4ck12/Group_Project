@@ -15,10 +15,10 @@
 |:---:|:---:|:---:|:---:|:---:|
 | **Sprint 0** | 1 Task | Nguyễn Tùng Dương & Tạ Quang Huy | 1/1 | ✅ Done |
 | **Sprint 1** | 2 Tasks | Nguyễn Tùng Dương | 2/2 | ✅ Done |
-| **Sprint 2** | 3 Tasks | Nguyễn Tùng Dương | 2/3 | 🟡 In Progress |
+| **Sprint 2** | 3 Tasks | Nguyễn Tùng Dương | 3/3 | ✅ Done |
 | **Sprint 3** | 3 Tasks | Nguyễn Tùng Dương & Tạ Quang Huy | 0/3 | 🔲 To Do |
 | **Sprint 4** | 2 Tasks | Nguyễn Tùng Dương & Tạ Quang Huy | 0/2 | 🔲 To Do |
-| **Tổng cộng** | **11 Tasks** | 2 Thành viên | 5/11 | 🟡 In Progress |
+| **Tổng cộng** | **11 Tasks** | 2 Thành viên | 6/11 | 🟡 In Progress |
 
 ---
 
@@ -54,7 +54,7 @@
   - **Target Files**: `backend/app/ai_agents/grounding/map_verifier.py`
   - **Acceptance Criteria**: Đối chiếu từng địa điểm với Google Places API và OSM, xác thực `place_id` và giờ mở cửa thật 100%.
   - **Docs & Tracking**: Cập nhật `ai-agent-architecture.md` + tick `[x]`.
-- [ ] **`TASK-211`** `[AI - Nguyễn Tùng Dương]` **Tier 3: Haversine Geo-Clustering Algorithm (Distance Guard)**
+- [x] **`TASK-211`** `[AI - Nguyễn Tùng Dương]` **Tier 3: Haversine Geo-Clustering Algorithm (Distance Guard)** *(Branch: `feature/TASK-211-geo-clustering` - 04/12/2026)*
   - **Feature**: #21
   - **Target Files**: `backend/app/ai_agents/grounding/geo_clustering.py`
   - **Acceptance Criteria**: Gom cụm các điểm dừng trong cùng nửa ngày vào bán kính $\le 2.5$\,km ($\le 20$\,phút di chuyển) bằng công thức Haversine, loại bỏ lộ trình ziczac.

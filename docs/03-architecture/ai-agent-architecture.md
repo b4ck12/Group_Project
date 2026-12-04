@@ -87,6 +87,7 @@ flowchart TD
   - `state_machine.py`: `TwoPhaseStateMachine` điều phối Phase 1 (`tools=[]`) và Phase 2 (`think -> act` loop) dựa trên `macro_locked` / `final_locked` (Human-in-the-Loop, không bao giờ tự khóa), giới hạn tối đa `AI_MAX_STEPS_PER_SESSION = 15`.
   - `schemas.py` & `nodes/macro_planner.py`: `MacroDraftOutput`, `classify_budget_tier()`, `build_budget_breakdown()` và `MacroPlannerNode` thực thi Phase 1 Macro Drafting với Tier-1 strict Pydantic schema và ma trận phân bổ ngân sách (không gọi API du lịch ngoài).
   - `grounding/map_verifier.py`: `MapVerifierService` và `OSMNominatimClient` thực thi Tier-2 Live Map Check, xác thực `place_id` thật (Google Places API v1 / keyless `GGMapsWebAdapter` + OpenStreetMap Nominatim), kiểm tra sai số tọa độ GPS (Haversine) và đối chiếu giờ mở cửa thực tế (`weekday_hours`, OSM `opening_hours`, `open_now`) qua `PyBreaker`.
+  - `grounding/geo_clustering.py`: `GeoClusteringService`, `optimize_route_order()`, `filter_candidates_within_radius()` và `filter_backup_options_within_radius()` thực thi Tier-3 Distance Guard, gom cụm điểm dừng trong cùng nửa ngày vào bán kính $\le 2.5$\,km ($\le 20$\,phút di chuyển) bằng công thức Haversine (kèm OSRM fallback), khử lộ trình ziczac bằng Nearest-Neighbor + 2-opt.
 
 ---
 
@@ -118,7 +119,7 @@ flowchart LR
 3. **Tier 3 (Distance Guard — Gom Cụm Thông Minh)**:
    - Sử dụng công thức khoảng cách Haversine:
      $$d = 2r \arcsin\left(\sqrt{\sin^2\left(\frac{\Delta \phi}{2}\right) + \cos(\phi_1)\cos(\phi_2)\sin^2\left(\frac{\Delta \lambda}{2}\right)}\right)$$
-   - Kết hợp Mapbox Matrix API: Các điểm dừng trong cùng nửa ngày bắt buộc phải nằm trong bán kính **$2.0$--$2.5$\,km** và thời gian di chuyển **$\le 20$\,phút**. Loại bỏ hoàn toàn lộ trình ziczac qua lại giữa các quận xa nhau.
+   - Kết hợp Mapbox Matrix API: Các điểm dừng trong cùng nửa ngày bắt buộc phải nằm trong bán kính **$2.0$--$2.5$\,km** và thời gian di chuyển **$\le 20$\,phút**. Loại bỏ hoàn toàn lộ trình ziczac qua lại giữa các quận xa nhau (triển khai tại `backend/app/ai_agents/grounding/geo_clustering.py` với `GeoClusteringService`, `optimize_route_order()`, `validate_itinerary_distances()` và tool `evaluate_distance_guard`).
 4. **Tier 4 (Candidate Venues Multi-Choice Voting & Progressive Unlock — Mở Thẻ Trạm Hiện Đồng Thời Ứng Viên & Vote Trực Tiếp)**:
    - **Đặt quyền quyết định vào tay người dùng**: Khi mở thẻ trạm, hệ thống không chỉ đưa ra 1 điểm duy nhất mà **hiển thị trực tiếp danh sách tất cả các ứng viên có mức độ phù hợp đạt chuẩn** cùng lúc (vượt qua bộ lọc: cùng phân khúc ngân sách, đúng phong cách/khẩu vị và cự ly $\le 2.5\text{km}$). Số lượng ứng viên mang tính động theo thực tế các địa điểm đạt chuẩn matching score.
    - **Biểu quyết trực tiếp và minh bạch**:
