@@ -51,3 +51,10 @@ def test_gmaps_web_settings_default():
     assert s.GMAPS_GOOGLE_COOKIES == ""
     assert s.ROUTES_CACHE_TTL == 1800
     assert s.REVIEWS_CACHE_TTL == 21600
+
+
+def test_osm_settings_default():
+    s = Settings(_env_file=None)
+    assert s.OSM_NOMINATIM_BASE_URL == "https://nominatim.openstreetmap.org"
+    assert s.OSM_API_TIMEOUT == 2.5
+    assert s.OSM_USER_AGENT == "TripMateAI/1.0"

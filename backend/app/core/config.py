@@ -69,6 +69,9 @@ class Settings(BaseSettings):
     CIRCUIT_BREAKER_FAIL_MAX: int = 3
     CIRCUIT_BREAKER_RESET_TIMEOUT: int = 60
     MAPBOX_ACCESS_TOKEN: str = ""
+    OSM_NOMINATIM_BASE_URL: str = "https://nominatim.openstreetmap.org"
+    OSM_API_TIMEOUT: float = 2.5
+    OSM_USER_AGENT: str = "TripMateAI/1.0"
     OPENWEATHER_API_KEY: str = ""
     OPENWEATHER_BASE_URL: str = "https://api.openweathermap.org/data/2.5"
     OPEN_METEO_BASE_URL: str = "https://api.open-meteo.com/v1"

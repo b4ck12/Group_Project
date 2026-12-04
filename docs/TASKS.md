@@ -232,7 +232,7 @@
   - **Feature**: #19
   - **Target Files**: `backend/app/ai_agents/schemas.py`, `backend/app/ai_agents/nodes/macro_planner.py`
   - **Acceptance Criteria**: Ép đầu ra của LLM vào cấu trúc Pydantic nghiêm ngặt, soạn thảo số ngày, chủ đề và ma trận phân bổ ngân sách vĩ mô (bóc tách vé máy bay 25-35% và Land Budget: Lưu trú, Ẩm thực, Hoạt động, Đi lại & Sân bay) mà KHÔNG gọi API ngoài.
-- [ ] **TASK-210** `[AI]` **Tier 2: Live Map Check Verification Service**
+- [x] **TASK-210** `[AI]` **Tier 2: Live Map Check Verification Service** *(Branch: `feature/TASK-210-map-verifier`)*
   - **Feature**: #20
   - **Target Files**: `backend/app/ai_agents/grounding/map_verifier.py`
   - **Acceptance Criteria**: Đối chiếu từng địa điểm với Google Places API và OSM, xác thực `place_id` và giờ mở cửa thật 100%.
