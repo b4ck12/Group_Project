@@ -72,16 +72,22 @@ erDiagram
     User ||--o{ PlanVote : votes
     User ||--o{ ChatMessage : sends
     User ||--o{ Invitation : sent_or_received
+    User ||--o{ Friendship : connects
+    User ||--o{ TripMemory : posts
 
     Event ||--o{ EventMember : contains
+    Event ||--o{ EventJoinRequest : receives
     Event ||--o{ Plan : "workspace holds 1-to-N versioned"
     Event ||--o{ ChatMessage : "holds group channel"
     Event ||--o{ Invitation : invites
+    Event ||--o{ TripMemory : records
+    Event ||--o{ ChecklistItem : tracks
 
     Plan ||--o{ PlanStop : includes
     Plan ||--o{ Plan : "parent_version"
     PlanStop ||--o{ PlanVote : receives
     PlanStop ||--o{ PlanStop : "replaced_by (non-destructive history)"
+    TripMemory ||--o{ MemoryComment : has
 ```
 
 ---
@@ -98,6 +104,7 @@ CREATE TABLE core.users (
     full_name VARCHAR(255) NOT NULL,
     avatar_url TEXT,
     dietary_preferences JSONB, -- Sở thích ăn uống: chay, dị ứng, kiêng cay...
+    app_settings JSONB,        -- Cài đặt cá nhân: show_all_plan_details (default false), show_agent_trace, weather_rain_alert...
     role VARCHAR(50) DEFAULT 'USER', -- USER, ADMIN
     provider VARCHAR(50) DEFAULT 'LOCAL', -- LOCAL, GOOGLE, FACEBOOK
     created_at TIMESTAMPTZ DEFAULT NOW(),
@@ -244,7 +251,8 @@ CREATE TABLE core.plan_votes (
 Bảng `chat_messages` liên kết trực tiếp với `event_id`, khẳng định đây là **kênh chat chung duy nhất của cả phòng (Group Channel)**:
 - Tất cả thành viên trong phòng cùng gửi và nhận tin nhắn trên một dòng thời gian hội thoại duy nhất.
 - Cột `message_type` phân biệt rõ ràng:
-  - `'CHAT'`: Tin nhắn trao đổi, tán gẫu thông thường giữa các thành viên.
+  - `'CHAT'`: Tin nhắn trao đổi, tán gẫu thông thường giữa các thành viên (hỗ trợ Emoji).
+  - `'PREP_FORM'`: Tin nhắn gửi từ **Phụ lục · Chuẩn bị chuyến đi** ngay trong Chat (Điểm đến, Thời lượng, Lịch rảnh, Ngân sách, Sở thích).
   - `'AGENT_QA'`: Tin nhắn hỏi đáp giải đáp thắc mắc du lịch, kinh nghiệm, gợi ý món ăn đặc sản vùng miền.
   - `'AGENT_TRIGGER'`: Lệnh gọi Agent bắt đầu quy trình lập / điều chỉnh lịch trình (đã qua kiểm tra bộ lọc).
   - `'SYSTEM'`: Thông báo hệ thống (ví dụ: thành viên mới tham gia, lộ trình đã được chốt).
@@ -255,12 +263,71 @@ CREATE TABLE core.chat_messages (
     event_id UUID NOT NULL REFERENCES core.events(id) ON DELETE CASCADE,
     user_id UUID REFERENCES core.users(id) ON DELETE SET NULL,
     role VARCHAR(50) NOT NULL DEFAULT 'USER', -- USER, AI, SYSTEM
-    message_type VARCHAR(50) NOT NULL DEFAULT 'CHAT', -- CHAT, AGENT_QA, AGENT_TRIGGER, SYSTEM
+    message_type VARCHAR(50) NOT NULL DEFAULT 'CHAT', -- CHAT, PREP_FORM, AGENT_QA, AGENT_TRIGGER, SYSTEM
     content TEXT NOT NULL,
-    metadata JSONB, -- Lưu trữ intent detection hoặc payload gợi ý
+    metadata JSONB, -- Lưu trữ agent_trace, filterValidation hoặc payload gợi ý
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 CREATE INDEX idx_chat_event_time ON core.chat_messages(event_id, created_at);
+```
+
+### 4.5. Bảng Mở Rộng Đồng Bộ `fe_demo` (`friendships`, `event_join_requests`, `trip_memories`, `checklist_items`)
+Để toàn bộ hệ thống vận hành đầy đủ như `design/fe_demo` (không có gói VIP/thanh toán trực tuyến), bổ sung các bảng sau trong `core` schema:
+
+```sql
+-- Yêu cầu xin tham gia phòng (APPROVAL_REQUIRED / Guest Preview)
+CREATE TABLE core.event_join_requests (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_id UUID NOT NULL REFERENCES core.events(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES core.users(id) ON DELETE CASCADE,
+    message TEXT,
+    status VARCHAR(30) NOT NULL DEFAULT 'PENDING', -- PENDING, APPROVED, REJECTED
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Mạng lưới bạn bè & lời mời kết bạn
+CREATE TABLE core.friendships (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    requester_id UUID NOT NULL REFERENCES core.users(id) ON DELETE CASCADE,
+    addressee_id UUID NOT NULL REFERENCES core.users(id) ON DELETE CASCADE,
+    status VARCHAR(30) NOT NULL DEFAULT 'PENDING', -- PENDING, ACCEPTED
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT uq_friendship UNIQUE (requester_id, addressee_id)
+);
+
+-- Nhật ký chuyến đi (MemoriesView) & Bình luận
+CREATE TABLE core.trip_memories (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_id UUID NOT NULL REFERENCES core.events(id) ON DELETE CASCADE,
+    author_id UUID NOT NULL REFERENCES core.users(id) ON DELETE CASCADE,
+    title VARCHAR(255),
+    stop_name VARCHAR(255),
+    location_area VARCHAR(255),
+    rating INT CHECK (rating BETWEEN 1 AND 5),
+    caption TEXT NOT NULL,
+    image_url TEXT,
+    likes UUID[] DEFAULT '{}',
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE core.memory_comments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    memory_id UUID NOT NULL REFERENCES core.trip_memories(id) ON DELETE CASCADE,
+    author_id UUID NOT NULL REFERENCES core.users(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Checklist hành lý theo chuyến đi (ChecklistView)
+CREATE TABLE core.checklist_items (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_id UUID NOT NULL REFERENCES core.events(id) ON DELETE CASCADE,
+    label VARCHAR(255) NOT NULL,
+    category VARCHAR(100),
+    is_checked BOOLEAN NOT NULL DEFAULT FALSE,
+    assigned_to UUID REFERENCES core.users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
 ```
 
 ---
