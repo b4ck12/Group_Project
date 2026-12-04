@@ -117,12 +117,16 @@ async def test_vote_stop_candidate_success(sample_event, sample_plan, sample_sto
         (vote_2, "Lan Vy"),
     ]
 
+    eligible_result = MagicMock()
+    eligible_result.scalar_one.return_value = 3
+
     mock_db.execute.side_effect = [
         event_result,
         plan_result,
         stop_result,
         upsert_result,
         tally_result,
+        eligible_result,
     ]
 
     async def override_get_db():

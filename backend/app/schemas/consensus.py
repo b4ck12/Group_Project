@@ -98,6 +98,18 @@ class StopVoteResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class StopLockRequest(BaseModel):
+    candidate_id: Optional[str] = Field(default=None, min_length=1, max_length=100)
+
+
+class AutoLockPlanStopsResponse(BaseModel):
+    plan_id: str
+    locked_stops_count: int = 0
+    locked_stop_ids: List[str] = Field(default_factory=list)
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class StopSwapRequest(BaseModel):
     target_backup_place_ref_id: Optional[str] = None
     cycle_next: bool = False
