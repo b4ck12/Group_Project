@@ -78,7 +78,7 @@
   - **Target Files**: `backend/app/api/v1/votes.py`, `backend/app/services/vote_service.py`
   - **Acceptance Criteria**: `POST /events/{id}/plans/{planId}/stops/{stopId}/vote` nhận `candidate_id`, lưu `plan_votes` (unique `stop_id, user_id`), trả về `StopVoteResponse` gồm danh sách ứng viên kèm số phiếu và danh sách `voters`.
   - **Docs & Tracking**: Cập nhật `api-design-guide.md` + `security-guidelines.md` + tick `[x]`.
-- [ ] **`TASK-305`** **Host Stop Lock, Quick Full-Plan Auto-Lock & Multi-Option Backup Swap API**
+- [x] **`TASK-305`** **Host Stop Lock, Quick Full-Plan Auto-Lock & Multi-Option Backup Swap API**
   - **Mục tiêu**: Thành viên vote/like tự do để đổi ý thoải mái; Host bấm chốt từng trạm và mở khóa tuần tự trạm kế tiếp (`next_unlocked_stop_id`), HOẶC bấm tạo nhanh toàn bộ lộ trình một lượt (vẫn chỉnh sửa/swap sau nếu có biến cố); hỗ trợ đổi sang phương án dự phòng không ghi đè khi cần.
   - **Target Files**: `backend/app/api/v1/votes.py`, `backend/app/services/vote_service.py`, `backend/app/api/v1/plans.py`
   - **Acceptance Criteria**: `POST /events/{id}/plans/{planId}/stops/{stopId}/lock` (chỉ Host) chốt trạm sang `SELECTED_AFTER_VOTE` và mở khóa trạm kế tiếp; `POST /events/{id}/plans/{planId}/stops/auto-lock` (chỉ Host) chốt nhanh toàn bộ các trạm chưa chốt; `POST /events/{id}/plans/{planId}/stops/{stopId}/swap` hỗ trợ cả `target_backup_place_ref_id` lẫn `cycle_next: true`, đánh dấu stop cũ `REJECTED_IN_VOTE` + trỏ `replaced_by_stop_id` sang stop mới.

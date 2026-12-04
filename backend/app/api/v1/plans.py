@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,7 +10,7 @@ from app.api.v1.dependencies import require_host, require_member
 from app.models.event import Event, EventMember
 from app.models.plan import Plan
 from app.models.stop import PlanStop
-from app.models.enums import PlanStatus
+from app.models.enums import PlanStatus, StopCategory, StopStatus
 from app.schemas.plan import (
     PlanCloneRequest,
     PlanCreate,
@@ -200,9 +201,106 @@ async def final_lock_plan(event_id: str, plan_id: str, request: FinalLockRequest
 @router.post(
     "/events/{event_id}/plans/{plan_id}/stops/{stop_id}/swap", response_model=StopSwapResponse
 )
-async def swap_plan_stop(event_id: str, plan_id: str, stop_id: str, request: StopSwapRequest):
-    """Non-destructively swap a stop with backup POI, marking old stop REJECTED_IN_VOTE (501 skeleton)."""
-    raise HTTPException(status_code=501, detail="Not Implemented")
+async def swap_plan_stop(
+    event_id: str,
+    plan_id: str,
+    stop_id: str,
+    request: StopSwapRequest,
+    _member: EventMember = Depends(require_member),
+    db: AsyncSession = Depends(get_db),
+):
+    """Non-destructively swap a stop with backup POI, marking old stop REJECTED_IN_VOTE (TASK-305)."""
+    # 1. Verify Event & Plan exist (IDOR protection)
+    event_res = await db.execute(select(Event).where(Event.id == event_id))
+    event = event_res.scalar_one_or_none()
+    if not event:
+        raise HTTPException(status_code=404, detail="Event room not found")
+
+    plan_res = await db.execute(
+        select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
+    )
+    plan = plan_res.scalar_one_or_none()
+    if not plan:
+        raise HTTPException(status_code=404, detail="Plan not found for this event")
+
+    if event.final_locked or plan.status in (PlanStatus.FINALIZED, PlanStatus.ONGOING):
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot swap stop: plan is already finalized or event is final-locked",
+        )
+
+    # 2. Verify PlanStop exists in this plan
+    stop_res = await db.execute(
+        select(PlanStop).where(PlanStop.id == stop_id, PlanStop.plan_id == plan_id)
+    )
+    old_stop = stop_res.scalar_one_or_none()
+    if not old_stop:
+        raise HTTPException(status_code=404, detail="PlanStop not found in this plan")
+
+    # 3. Pick backup option (by target_backup_place_ref_id or cycle_next)
+    backups = old_stop.backup_options or []
+    if not backups:
+        raise HTTPException(
+            status_code=400, detail="No backup options available for this stop"
+        )
+
+    if request.target_backup_place_ref_id:
+        chosen_backup = next(
+            (b for b in backups if b.get("place_ref_id") == request.target_backup_place_ref_id),
+            None,
+        )
+        if not chosen_backup:
+            raise HTTPException(
+                status_code=404, detail="Target backup option not found for this stop"
+            )
+    else:
+        chosen_backup = backups[0]
+
+    remaining_backups = [b for b in backups if b is not chosen_backup]
+
+    # 4. Non-destructive clone: create new stop and mark old stop REJECTED_IN_VOTE
+    now = datetime.now(timezone.utc)
+    new_stop_id = str(uuid.uuid4())
+    new_category = chosen_backup.get("category") or old_stop.category or StopCategory.OTHER
+
+    new_stop = PlanStop(
+        id=new_stop_id,
+        plan_id=plan_id,
+        day_number=old_stop.day_number,
+        stop_date=old_stop.stop_date,
+        time_slot=old_stop.time_slot,
+        order_index=old_stop.order_index,
+        place_name=chosen_backup.get("place_name", old_stop.place_name),
+        place_ref_id=chosen_backup.get("place_ref_id"),
+        category=new_category,
+        estimated_cost=chosen_backup.get("estimated_cost", old_stop.estimated_cost),
+        lat=chosen_backup.get("lat", old_stop.lat),
+        lng=chosen_backup.get("lng", old_stop.lng),
+        stop_status=StopStatus.SELECTED_AFTER_VOTE,
+        is_initial_stop=False,
+        is_finalized_stop=False,
+        backup_options=remaining_backups,
+        change_reason=request.change_reason,
+    )
+    old_stop.stop_status = StopStatus.REJECTED_IN_VOTE
+    old_stop.replaced_by_stop_id = new_stop_id
+    old_stop.change_reason = request.change_reason
+
+    db.add(new_stop)
+    await db.commit()
+
+    return StopSwapResponse(
+        previous_stop_id=old_stop.id,
+        new_stop_id=new_stop_id,
+        new_place_name=new_stop.place_name,
+        selected_option_index=chosen_backup.get("option_index", 2),
+        category=new_category,
+        lat=float(new_stop.lat or 0.0),
+        lng=float(new_stop.lng or 0.0),
+        stop_status=StopStatus.SELECTED_AFTER_VOTE,
+        replaced_by_stop_id=new_stop_id,
+        updated_at=now,
+    )
 
 
 @router.post(

@@ -1,32 +1,112 @@
 """
-Vote Service for TASK-304: Candidate Stop Voting (Multi-Choice Poll).
+Vote Service for TASK-304 & TASK-305:
+- TASK-304: Candidate Stop Voting (free voting/like, atomic upsert, non-locking)
+- TASK-305: Host-driven Stop Lock & Progressive Unlock + Quick Auto-Lock All Stops
 Owner: Ta Quang Huy (Backend Core Dev & Two-Stage Consensus Architect).
 """
 
 import uuid
 from datetime import datetime, timezone
-from typing import Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.enums import PlanStatus
-from app.models.event import Event
+from app.models.enums import EventRole, PlanStatus, StopStatus
+from app.models.event import Event, EventMember
 from app.models.plan import Plan
 from app.models.stop import PlanStop
 from app.models.user import User
 from app.models.vote import PlanVote
 from app.schemas.consensus import (
+    AutoLockPlanStopsResponse,
     CandidateVoteSummary,
     StopVoteRequest,
     StopVoteResponse,
 )
 
+QUORUM_THRESHOLD = 0.60
+
+
+def _sync_candidate_to_stop(stop: PlanStop, winning_opt: Optional[Dict[str, Any]]) -> None:
+    """Đồng bộ thông tin địa điểm được chọn (tên, Place ID, tọa độ, chi phí) lên PlanStop."""
+    if not winning_opt:
+        return
+    stop.place_name = winning_opt.get("place_name", stop.place_name)
+    if winning_opt.get("place_ref_id") is not None:
+        stop.place_ref_id = winning_opt["place_ref_id"]
+    if winning_opt.get("address") is not None:
+        stop.address = winning_opt["address"]
+    if winning_opt.get("lat") is not None:
+        stop.lat = winning_opt["lat"]
+    if winning_opt.get("lng") is not None:
+        stop.lng = winning_opt["lng"]
+    if winning_opt.get("estimated_cost") is not None:
+        stop.estimated_cost = winning_opt["estimated_cost"]
+
 
 class VoteService:
-    """Service layer for candidate stop voting and vote aggregation."""
+    """Service layer for candidate stop voting, Host lock, and quick auto-lock."""
+
+    @staticmethod
+    async def _get_voting_plan_or_400(
+        db: AsyncSession, event_id: str, plan_id: str
+    ) -> Plan:
+        """Kiểm tra Event/Plan tồn tại (chống IDOR) và đảm bảo Plan đang ở trạng thái VOTING."""
+        event_res = await db.execute(select(Event).where(Event.id == event_id))
+        event = event_res.scalar_one_or_none()
+        if not event:
+            raise HTTPException(status_code=404, detail="Event room not found")
+
+        plan_res = await db.execute(
+            select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
+        )
+        plan = plan_res.scalar_one_or_none()
+        if not plan:
+            raise HTTPException(status_code=404, detail="Plan not found for this event")
+
+        if event.final_locked or plan.status in (PlanStatus.FINALIZED, PlanStatus.ONGOING):
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot vote or lock stops: plan is already finalized or event is final-locked",
+            )
+        if plan.status != PlanStatus.VOTING:
+            raise HTTPException(
+                status_code=400,
+                detail="Action is only allowed when the plan is in VOTING status",
+            )
+        return plan
+
+    @staticmethod
+    async def _tally_stop_votes(
+        db: AsyncSession, stop: PlanStop
+    ) -> List[CandidateVoteSummary]:
+        """Đếm số phiếu và gom danh sách người đã vote cho từng ứng viên của 1 PlanStop."""
+        # 3. Kiểm tra candidate_id gửi lên có nằm trong danh sách ứng viên của trạm không
+        options = stop.candidate_options or []
+        votes_res = await db.execute(
+            select(PlanVote, User.full_name)
+            .outerjoin(User, PlanVote.user_id == User.id)
+            .where(PlanVote.stop_id == stop.id)
+        )
+        rows = votes_res.all()
+
+        counts_by_cand: Dict[str, List[str]] = {}
+        for vote_row, full_name in rows:
+            voter_label = full_name or vote_row.user_id
+            counts_by_cand.setdefault(vote_row.candidate_id, []).append(voter_label)
+
+        return [
+            CandidateVoteSummary(
+                candidate_id=opt["candidate_id"],
+                place_name=opt.get("place_name", ""),
+                votes_count=len(counts_by_cand.get(opt["candidate_id"], [])),
+                voters=counts_by_cand.get(opt["candidate_id"], []),
+            )
+            for opt in options
+        ]
 
     @staticmethod
     async def cast_candidate_vote(
@@ -37,33 +117,14 @@ class VoteService:
         user_id: str,
         vote_in: StopVoteRequest,
     ) -> StopVoteResponse:
-        # 1. Verify Event exists
-        event_res = await db.execute(select(Event).where(Event.id == event_id))
-        event = event_res.scalar_one_or_none()
-        if not event:
-            raise HTTPException(status_code=404, detail="Event room not found")
+        """
+        Thành viên bấm vote / like tự do cho ứng viên của 1 PlanStop.
+        Không tự động khóa cứng để thành viên có thể thoải mái đổi ý trước khi Host chốt.
+        """
+        # 1. Kiểm tra Event/Plan tồn tại và Plan đang ở trạng thái VOTING
+        await VoteService._get_voting_plan_or_400(db, event_id, plan_id)
 
-        # 2. Verify Plan exists and belongs to Event (IDOR protection)
-        plan_res = await db.execute(
-            select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
-        )
-        plan = plan_res.scalar_one_or_none()
-        if not plan:
-            raise HTTPException(status_code=404, detail="Plan not found for this event")
-
-        # 3. State guard: voting is only allowed while plan is in VOTING and not final-locked
-        if event.final_locked or plan.status in (PlanStatus.FINALIZED, PlanStatus.ONGOING):
-            raise HTTPException(
-                status_code=400,
-                detail="Cannot vote: plan is already finalized or event is final-locked",
-            )
-        if plan.status != PlanStatus.VOTING:
-            raise HTTPException(
-                status_code=400,
-                detail="Voting is only allowed when the plan is in VOTING status",
-            )
-
-        # 4. Verify PlanStop exists and belongs to Plan
+        # 2. Kiểm tra PlanStop tồn tại và thuộc đúng Plan này (chống IDOR)
         stop_res = await db.execute(
             select(PlanStop).where(PlanStop.id == stop_id, PlanStop.plan_id == plan_id)
         )
@@ -71,7 +132,7 @@ class VoteService:
         if not stop:
             raise HTTPException(status_code=404, detail="PlanStop not found in this plan")
 
-        # 5. Validate candidate_id exists in stop.candidate_options
+        # 3. Kiểm tra candidate_id gửi lên có nằm trong danh sách ứng viên của trạm không
         options = stop.candidate_options or []
         matched_candidate = next(
             (opt for opt in options if opt.get("candidate_id") == vote_in.candidate_id),
@@ -85,7 +146,7 @@ class VoteService:
 
         candidate_name = matched_candidate.get("place_name", "")
 
-        # 6. Atomic UPSERT on unique (stop_id, user_id) to prevent race conditions
+        # Atomic UPSERT theo (stop_id, user_id) để thành viên đổi ý thoải mái & chống race condition
         upsert_stmt = (
             pg_insert(PlanVote)
             .values(
@@ -98,7 +159,7 @@ class VoteService:
                 created_at=datetime.now(timezone.utc),
             )
             .on_conflict_do_update(
-                constraint="uq_stop_user_vote", #Nghĩa là: "Nếu PostgreSQL phát hiện cặp (stop_id, user_id) đã tồn tại trong bảng (đụng độ constraint này) thì ĐỪNG báo lỗi, hãy chuyển sang UPDATE!"
+                constraint="uq_stop_user_vote",
                 set_={
                     "candidate_id": vote_in.candidate_id,
                     "candidate_name": candidate_name,
@@ -109,36 +170,191 @@ class VoteService:
         await db.execute(upsert_stmt)
         await db.commit()
 
-        # 7. Tally votes across all candidates for this stop
-        votes_res = await db.execute(
-            select(PlanVote, User.full_name)
-            .outerjoin(User, PlanVote.user_id == User.id)
-            .where(PlanVote.stop_id == stop_id)
-        )
-        rows = votes_res.all()
+        # 5. Đếm lại tổng số phiếu & danh sách người vote cho từng ứng viên
+        candidates_summary = await VoteService._tally_stop_votes(db, stop)
 
-        counts_by_cand: Dict[str, List[str]] = {}
-        for vote_row, full_name in rows:
-            voter_label = full_name or vote_row.user_id
-            counts_by_cand.setdefault(vote_row.candidate_id, []).append(voter_label)
-
-        candidates_summary = [
-            CandidateVoteSummary(
-                candidate_id=opt["candidate_id"],
-                place_name=opt.get("place_name", ""),
-                votes_count=len(counts_by_cand.get(opt["candidate_id"], [])),
-                voters=counts_by_cand.get(opt["candidate_id"], []),
+        # Chỉ tính quorum_reached làm tín hiệu gợi ý cho Host (không tự động khóa trạm)
+        eligible_res = await db.execute(
+            select(func.count(EventMember.id)).where(
+                EventMember.event_id == event_id,
+                EventMember.role.in_([EventRole.HOST, EventRole.MEMBER]),
             )
-            for opt in options
-        ]
+        )
+        eligible_voters_count = eligible_res.scalar_one() or 0
+        quorum_reached = False
+        if eligible_voters_count > 0 and candidates_summary:
+            top_candidate = max(candidates_summary, key=lambda c: c.votes_count)
+            quorum_reached = (
+                top_candidate.votes_count / eligible_voters_count
+            ) >= QUORUM_THRESHOLD
 
         return StopVoteResponse(
             stop_id=stop.id,
             selected_candidate_id=stop.selected_candidate_id,
-            quorum_reached=False,
+            quorum_reached=quorum_reached,
             stop_status=stop.stop_status,
             next_unlocked_stop_id=None,
             candidates=candidates_summary,
+        )
+
+    @staticmethod
+    async def lock_stop_selection(
+        db: AsyncSession,
+        event_id: str,
+        plan_id: str,
+        stop_id: str,
+        candidate_id: Optional[str] = None,
+    ) -> StopVoteResponse:
+        """
+        Host bấm chốt 1 điểm dừng (chọn candidate_id hoặc lấy quán nhiều vote nhất)
+        và mở khóa tuần tự sang điểm dừng tiếp theo.
+        """
+        # 1. Kiểm tra Event/Plan tồn tại và Plan đang ở trạng thái VOTING
+        await VoteService._get_voting_plan_or_400(db, event_id, plan_id)
+
+        # 2. Kiểm tra PlanStop tồn tại và thuộc đúng Plan này (chống IDOR)
+        stop_res = await db.execute(
+            select(PlanStop).where(PlanStop.id == stop_id, PlanStop.plan_id == plan_id)
+        )
+        stop = stop_res.scalar_one_or_none()
+        if not stop:
+            raise HTTPException(status_code=404, detail="PlanStop not found in this plan")
+
+        # 3. Kiểm tra candidate_id gửi lên có nằm trong danh sách ứng viên của trạm không
+        options = stop.candidate_options or []
+        # 5. Đếm lại tổng số phiếu & danh sách người vote cho từng ứng viên
+        candidates_summary = await VoteService._tally_stop_votes(db, stop)
+
+        # Xác định ứng viên được Host chốt
+        chosen_candidate_id = candidate_id
+        if chosen_candidate_id:
+            if options and not any(
+                o.get("candidate_id") == chosen_candidate_id for o in options
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Candidate '{chosen_candidate_id}' is not a valid option for this stop",
+                )
+        elif candidates_summary:
+            top_candidate = max(candidates_summary, key=lambda c: c.votes_count)
+            chosen_candidate_id = top_candidate.candidate_id
+        elif options:
+            chosen_candidate_id = options[0].get("candidate_id")
+
+        now = datetime.now(timezone.utc)
+        stop.selected_candidate_id = chosen_candidate_id
+        stop.stop_status = StopStatus.SELECTED_AFTER_VOTE
+        stop.locked_at = now
+
+        winning_opt = next(
+            (o for o in options if o.get("candidate_id") == chosen_candidate_id),
+            None,
+        )
+        _sync_candidate_to_stop(stop, winning_opt)
+
+        # Mở khóa trạm kế tiếp gần nhất đang ở INITIAL_PROPOSED sang VOTING_OPEN
+        next_stop_res = await db.execute(
+            select(PlanStop)
+            .where(
+                PlanStop.plan_id == plan_id,
+                PlanStop.stop_status == StopStatus.INITIAL_PROPOSED,
+                or_(
+                    PlanStop.day_number > stop.day_number,
+                    and_(
+                        PlanStop.day_number == stop.day_number,
+                        PlanStop.order_index > stop.order_index,
+                    ),
+                ),
+            )
+            .order_by(PlanStop.day_number.asc(), PlanStop.order_index.asc())
+            .limit(1)
+        )
+        next_stop = next_stop_res.scalar_one_or_none()
+        next_unlocked_stop_id = None
+        if next_stop:
+            next_stop.stop_status = StopStatus.VOTING_OPEN
+            next_unlocked_stop_id = next_stop.id
+
+        await db.commit()
+
+        return StopVoteResponse(
+            stop_id=stop.id,
+            selected_candidate_id=stop.selected_candidate_id,
+            quorum_reached=True,
+            stop_status=stop.stop_status,
+            next_unlocked_stop_id=next_unlocked_stop_id,
+            candidates=candidates_summary,
+        )
+
+    @staticmethod
+    async def auto_lock_all_stops(
+        db: AsyncSession,
+        event_id: str,
+        plan_id: str,
+    ) -> AutoLockPlanStopsResponse:
+        """
+        Tạo nhanh một lượt full lộ trình: Host bấm chốt nhanh toàn bộ các PlanStop chưa chốt.
+        Mỗi trạm sẽ tự chọn ứng viên nhiều vote nhất (hoặc ứng viên đầu tiên nếu chưa có vote),
+        sau đó nhóm vẫn có thể chỉnh sửa/swap từng trạm nếu có thay đổi đột xuất.
+        """
+        await VoteService._get_voting_plan_or_400(db, event_id, plan_id)
+
+        stops_res = await db.execute(
+            select(PlanStop)
+            .where(
+                PlanStop.plan_id == plan_id,
+                PlanStop.stop_status.in_(
+                    [StopStatus.INITIAL_PROPOSED, StopStatus.VOTING_OPEN]
+                ),
+            )
+            .order_by(PlanStop.day_number.asc(), PlanStop.order_index.asc())
+        )
+        pending_stops = list(stops_res.scalars().all())
+        if not pending_stops:
+            return AutoLockPlanStopsResponse(
+                plan_id=plan_id,
+                locked_stops_count=0,
+                locked_stop_ids=[],
+            )
+
+        stop_ids = [s.id for s in pending_stops]
+        votes_res = await db.execute(
+            select(PlanVote).where(PlanVote.stop_id.in_(stop_ids))
+        )
+        all_votes = list(votes_res.scalars().all())
+
+        # Đếm số phiếu theo từng (stop_id -> {candidate_id: count})
+        vote_counts_by_stop: Dict[str, Dict[str, int]] = {}
+        for v in all_votes:
+            cand_map = vote_counts_by_stop.setdefault(v.stop_id, {})
+            cand_map[v.candidate_id] = cand_map.get(v.candidate_id, 0) + 1
+
+        now = datetime.now(timezone.utc)
+        locked_ids: List[str] = []
+
+        # Duyệt từng trạm chưa chốt: ưu tiên ứng viên nhiều vote nhất, chưa có vote thì lấy ứng viên đầu tiên
+        for stop in pending_stops:
+            options = stop.candidate_options or []
+            cand_counts = vote_counts_by_stop.get(stop.id, {})
+            chosen_opt = None
+            if options:
+                chosen_opt = max(
+                    options,
+                    key=lambda o: cand_counts.get(o.get("candidate_id", ""), 0),
+                )
+                stop.selected_candidate_id = chosen_opt.get("candidate_id")
+                _sync_candidate_to_stop(stop, chosen_opt)
+
+            stop.stop_status = StopStatus.SELECTED_AFTER_VOTE
+            stop.locked_at = now
+            locked_ids.append(stop.id)
+
+        await db.commit()
+
+        return AutoLockPlanStopsResponse(
+            plan_id=plan_id,
+            locked_stops_count=len(locked_ids),
+            locked_stop_ids=locked_ids,
         )
 
     @staticmethod
@@ -147,7 +363,7 @@ class VoteService:
         event_id: str,
         plan_id: str,
     ) -> List[PlanVote]:
-        # Verify Event & Plan exist (IDOR protection)
+        # Verify Plan belongs to Event (IDOR protection)
         plan_res = await db.execute(
             select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
         )
