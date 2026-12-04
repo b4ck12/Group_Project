@@ -232,11 +232,11 @@
   - **Feature**: #19
   - **Target Files**: `backend/app/ai_agents/schemas.py`, `backend/app/ai_agents/nodes/macro_planner.py`
   - **Acceptance Criteria**: Ép đầu ra của LLM vào cấu trúc Pydantic nghiêm ngặt, soạn thảo số ngày, chủ đề và ma trận phân bổ ngân sách vĩ mô (bóc tách vé máy bay 25-35% và Land Budget: Lưu trú, Ẩm thực, Hoạt động, Đi lại & Sân bay) mà KHÔNG gọi API ngoài.
-- [ ] **TASK-210** `[AI]` **Tier 2: Live Map Check Verification Service**
+- [x] **TASK-210** `[AI]` **Tier 2: Live Map Check Verification Service** *(Branch: `feature/TASK-210-map-verifier`)*
   - **Feature**: #20
   - **Target Files**: `backend/app/ai_agents/grounding/map_verifier.py`
   - **Acceptance Criteria**: Đối chiếu từng địa điểm với Google Places API và OSM, xác thực `place_id` và giờ mở cửa thật 100%.
-- [ ] **TASK-211** `[AI]` **Tier 3: Haversine Geo-Clustering Algorithm (Distance Guard)**
+- [x] **TASK-211** `[AI]` **Tier 3: Haversine Geo-Clustering Algorithm (Distance Guard)** *(Branch: `feature/TASK-211-geo-clustering`)*
   - **Feature**: #21
   - **Target Files**: `backend/app/ai_agents/grounding/geo_clustering.py`
   - **Acceptance Criteria**: Gom cụm các điểm dừng trong cùng nửa ngày vào bán kính $\le 2.5$\,km ($\le 20$\,phút di chuyển) bằng công thức Haversine.
@@ -341,11 +341,11 @@
 - [ ] **TASK-315** `[FE-B]` **Candidate Stop Voting Cards, Progressive Unlock & Backup Options UI**
   - **Feature**: #35
   - **Target Files**: `frontend/src/features/plan/components/StopVotingCard.tsx`, `frontend/src/features/plan/components/AlternativeOptionsModal.tsx`
-  - **Acceptance Criteria**: Thẻ trạm hiển thị đồng thời danh sách ứng viên đạt chuẩn (`candidate_options`), nút `[Bỏ Phiếu]`, avatar người vote và thanh tiến trình Quorum ($\ge 60\%\text{--}70\%$); đạt Quorum tự mở khóa trạm kế tiếp; kèm modal `backup_options` và nút 'Gợi ý thêm phương án mới' từ AI.
+  - **Acceptance Criteria**: Thẻ trạm hiển thị danh sách ứng viên đạt chuẩn (`candidate_options`) với ảnh nguyên tỉ lệ (`object-contain`), link Google Maps, nút **Thích** (không Dislike), ô **Góp ý cho `@TripMate`** và tùy chọn **Mở chi tiết / Thu gọn** (`showAllPlanDetails`); kèm modal `backup_options` 1-Click Swap.
 - [ ] **TASK-316** `[FE-A]` **Macro Lock & Final Confirmation Header UI**
   - **Feature**: #12, #15
   - **Target Files**: `frontend/src/features/plan/components/ConsensusHeader.tsx`
-  - **Acceptance Criteria**: Hiển thị nút "Khóa Lộ Trình Vĩ Mô" và "Chốt Kế Hoạch Chính Thức" dành riêng cho Host.
+  - **Acceptance Criteria**: Hiển thị nút "Chốt Khung Chính" (ở cuối Phần 1 & 2 Macro Plan) và nút "Khóa lịch" (Final Lock) dành riêng cho Host, mở khóa 2 nút Xuất PDF và Lưu lịch (.ics) cân bằng nhau.
 - [ ] **TASK-317** `[FE-B]` **Packing Checklist UI Screen**
   - **Feature**: Checklist
   - **Target Files**: `frontend/src/features/checklist/pages/ChecklistPage.tsx`
@@ -386,11 +386,11 @@
 - [ ] **TASK-406** `[FE-B]` **Realtime Room Chat & Token Streaming UI**
   - **Feature**: #34
   - **Target Files**: `frontend/src/features/chat/pages/RoomChatPage.tsx`
-  - **Acceptance Criteria**: Stream từng token phản hồi của AI qua WebSockets với TTFT $< 800$\,ms, phân biệt tin nhắn chat thường với câu trả lời Q&A / gợi ý món ăn của AI.
+  - **Acceptance Criteria**: Stream từng token phản hồi của AI qua WebSockets với TTFT $< 800$\,ms, icon vương miện trên avatar Trưởng nhóm, bảng Emoji, phụ lục biểu mẫu Chuẩn bị chuyến đi (không có chip gợi ý hay thẻ chọn phương án trong luồng chat).
 - [ ] **TASK-407** `[FE-B]` **Macro Roadmap Preview Card Renderer**
   - **Feature**: #12
   - **Target Files**: `frontend/src/features/chat/components/MacroRoadmapCard.tsx`
-  - **Acceptance Criteria**: Hiển thị đề xuất khung vĩ mô dạng thẻ tương tác trong chat kèm nút duyệt vĩ mô cho Host.
+  - **Acceptance Criteria**: Hiển thị Macro Plan ở bảng giữa tách rõ Phần 1 (Hướng đi tổng thể) & Phần 2 (Chủ đề từng ngày), bỏ A/B/C/D, hỗ trợ góp ý trực tiếp cho `@TripMate`.
 - [ ] **TASK-408** `[FE-B]` **Dynamic On-The-Go Alert & Swap Notification UI**
   - **Feature**: #16
   - **Target Files**: `frontend/src/features/plan/components/AdaptationToast.tsx`
@@ -422,3 +422,22 @@
   - **Feature**: Evaluation & DevOps
   - **Target Files**: `backend/tests/load_test/locustfile.py`, `docs/03-architecture/deployment-guide.md`
   - **Acceptance Criteria**: Giả lập 50--100 CCU trong 10--20 phòng trên môi trường production thật (Vercel + Render + Supabase + Upstash); duy trì thông lượng 150--250 req/s, tỷ lệ lỗi $< 0.5\%$, bộ nhớ worker $\le 512$\,MB RAM.
+
+### 4.5 Đồng Bộ Tính Năng Mở Rộng Từ `fe_demo` (Backend + AI + Frontend Parity)
+
+- [ ] **TASK-216** `[BE-Services + FE-A]` **Friends Network & Room Join Requests API + UI**
+  - **Feature**: #43
+  - **Target Files**: `backend/app/models/friendship.py`, `backend/app/api/v1/friends.py`, `backend/app/api/v1/events.py`, `frontend/src/features/friends/`
+  - **Acceptance Criteria**: Đầy đủ CRUD bạn bè (`/friends`), lời mời kết bạn, tham gia phòng qua mã mời (`/events/join-by-code`), duyệt/từ chối `event_join_requests`, và chế độ Khách xem qua (`allow_guest_preview`).
+- [ ] **TASK-318** `[BE-Core + FE-B]` **Packing Checklist API & UI**
+  - **Feature**: #44
+  - **Target Files**: `backend/app/models/checklist.py`, `backend/app/api/v1/checklist.py`, `frontend/src/features/checklist/`
+  - **Acceptance Criteria**: Lưu trữ `checklist_items` theo `event_id`, hỗ trợ thêm/xóa và đánh dấu hoàn thành đồng bộ realtime.
+- [ ] **TASK-319** `[AI + BE-Core]` **Macro Plan Two-Way Feedback & Chat Prep Form Handler**
+  - **Feature**: #45
+  - **Target Files**: `backend/app/api/v1/plans.py`, `backend/app/api/v1/chat.py`, `backend/app/ai_agents/nodes/macro_planner.py`
+  - **Acceptance Criteria**: Xử lý tin nhắn `PREP_FORM` từ Phụ lục Chuẩn bị trong Chat, cùng các endpoint `/macro-options/suggest` (Phần 1), `/day-themes/suggest` (Phần 2) và `/stops/{stopId}/candidates/suggest` để `@TripMate` xem xét và bổ sung phương án mới.
+- [ ] **TASK-416** `[BE-Services + FE-B]` **Trip Memories Feed & Facebook-style Search API + UI**
+  - **Feature**: #46
+  - **Target Files**: `backend/app/models/memory.py`, `backend/app/api/v1/memories.py`, `frontend/src/features/memories/`
+  - **Acceptance Criteria**: Hỗ trợ đăng bài kỷ niệm (`trip_memories`), đánh giá sao, thích/bình luận (`memory_comments`), và tìm kiếm theo từ khóa/bộ lọc ẩn (`/memories?q=&trip_id=&location=`).

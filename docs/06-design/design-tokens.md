@@ -7,10 +7,10 @@
 
 ## 📌 Tổng Quan Hệ Thống Tokens
 Hệ thống Design Tokens của TripMate AI được đồng bộ thống nhất giữa Landing Page và Workspace (`design/fe_demo`), kết hợp hài hòa giữa:
-1. **Airbnb**: Typography phân cấp rõ ràng, hình ảnh địa điểm chân thực, không dùng bóng đổ lem nhem.
-2. **Campsite**: Nền giấy ấm áp Warm Linen (`#faf7f2`) & Warm Sand (`#f4efe6`), các thẻ trạng thái bo tròn Pill `9999px`.
-3. **Amie**: Dòng thời gian tương tác, phản hồi Thích / Không thích trực tiếp trên từng phương án và đồng bộ hai chiều với `@TripMate`.
-4. **Uber**: Trục nối di chuyển trực quan (Transit steps với cự ly & thời gian), thanh chốt cố định.
+1. **Airbnb**: Typography phân cấp rõ ràng, hình ảnh địa điểm nguyên tỉ lệ (`object-contain`), không dùng bóng đổ lem nhem.
+2. **Campsite**: Phân cấp 3 tầng nền giấy ấm áp: Warm Sand (`#f4efe6`) nền cuộn bảng giữa $\rightarrow$ Pure White (`#ffffff`) thẻ chính $\rightarrow$ Warm Linen (`#faf7f2`) hàng lồng bên trong.
+3. **Amie**: Dòng thời gian tương tác, phản hồi **Thích (`ThumbsUp`)** tích cực (không có Dislike) và góp ý trực tiếp cho `@TripMate`.
+4. **Uber**: Trục nối di chuyển trực quan (Transit steps với cự ly & thời gian) và thanh điều hướng 3 tab cố định ở đáy màn hình mobile.
 
 ---
 
@@ -43,8 +43,8 @@ export const colors = {
   // Consensus & Operational Statuses
   consensus: {
     moss: "#264e41",     // Serene Moss (Quorum reached, Liked, Final Lock)
-    terracotta: "#bf5431", // Terracotta (Disliked, Weather alert / Skipped)
-    ochre: "#d99726",    // Voting / Pending Ready
+    terracotta: "#bf5431", // Terracotta (Weather alert / Skipped)
+    ochre: "#d99726",    // Voting / Host Crown accent
   }
 } as const;
 ```
@@ -53,8 +53,8 @@ export const colors = {
 
 ## 🔤 2. Typography & Phông Chữ
 
-* **Phông chữ chủ đạo**: `'Geist', -apple-system, BlinkMacSystemFont, sans-serif` (áp dụng đồng nhất cho cả Landing Page và Workspace)
-* **Phông chữ số & dữ liệu**: `'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace`
+* **Phông chữ chủ đạo**: `'Be Vietnam Pro', system-ui, sans-serif` (áp dụng đồng nhất cho cả Landing Page và Workspace)
+* **Phông chữ số & dữ liệu**: `tabular-nums` trên `'Be Vietnam Pro'` / `'Geist Mono', ui-monospace, monospace`
 * **Tracking âm**:
   * Display / Hero: `-0.03em`
   * Heading 1 (Section): `-0.025em`

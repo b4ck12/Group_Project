@@ -121,3 +121,13 @@
   - **Target Files**: `backend/app/services/plan_history_service.py`, `backend/app/api/v1/plans.py`
   - **Acceptance Criteria**: `GET /events/{id}/plans` và `GET /events/{id}/plans/{version}`; truy xuất dữ liệu 3 mốc (Initial do AI gợi ý `is_initial_stop = TRUE`, Finalized đã chốt `is_finalized_stop = TRUE`, và Ongoing thích ứng thực tế qua `replaced_by_stop_id` và `stop_status`); tuyệt đối không ghi đè mất dấu.
   - **Docs & Tracking**: Cập nhật `docs/03-architecture/database-schema.md` + tick `[x]`.
+
+### Đồng Bộ Tính Năng Từ `fe_demo`
+- [ ] **`TASK-216`** **Friends Network & Join Requests API (`friendships`, `event_join_requests`)**
+  - **Feature**: #43
+  - **Target Files**: `backend/app/models/friendship.py`, `backend/app/api/v1/friends.py`, `backend/app/api/v1/events.py`
+  - **Acceptance Criteria**: CRUD bạn bè (`/friends`), lời mời kết bạn, tham gia phòng qua mã mời (`/events/join-by-code`), duyệt/từ chối `event_join_requests`, và chế độ Khách xem qua (`allow_guest_preview`).
+- [ ] **`TASK-416`** **Trip Memories & Search API (`trip_memories`, `memory_comments`)**
+  - **Feature**: #46
+  - **Target Files**: `backend/app/models/memory.py`, `backend/app/api/v1/memories.py`
+  - **Acceptance Criteria**: Đăng bài kỷ niệm, đánh giá sao, thích/bình luận và tìm kiếm theo từ khóa/chuyến đi/địa điểm (`/memories?q=&trip_id=&location=`).

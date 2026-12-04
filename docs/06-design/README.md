@@ -35,14 +35,14 @@ docs/06-design/
 
 ## 🧭 Các Luồng Trải Nghiệm Cốt Lõi Phải Cover (User Flows)
 
-1. **Đăng nhập / Đăng ký (OAuth2 & Email)** $\rightarrow$ **Danh sách phòng & Chọn phạm vi** (`DAY_HANGOUT` hoặc `VACATION`).
+1. **Đăng nhập / Đăng ký (OAuth2 & Email)** $\rightarrow$ Hỗ trợ form **Đăng ký** (Tên hiển thị, Email, Mật khẩu, Xác nhận mật khẩu), chỉnh sửa **Avatar** cá nhân trong Hồ sơ $\rightarrow$ **Danh sách phòng & Chọn phạm vi** (`DAY_HANGOUT` hoặc `VACATION`).
 2. **Khởi tạo phòng & Mời bạn bè qua Link** $\rightarrow$ Quản lý thành viên (Host vs Member).
-3. **Pha 0 & Pha 1: Bảng Chuẩn Bị Hợp Nhất & Ready Check** $\rightarrow$ Điền điểm đến (hoặc để trống nếu chưa biết đi đâu), tự nhập thời gian đi, lịch rảnh và phong cách $\rightarrow$ Cả nhóm bấm **Chốt ý kiến ban đầu (Ready)** $\rightarrow$ Gọi `@TripMate` (qua nút trên bảng hoặc qua Chat) để tính ngày giờ phù hợp, gợi ý điểm đến (nếu trống) và đề xuất 3 hướng đi $\rightarrow$ **Chọn hướng đi chính (Consensus 1)**.
-4. **Pha 2: Dòng thời gian tương tác mở tuần tự theo ngày (`Ngày 1–3`)** $\rightarrow$ **Bấm Thích / Không thích trên từng phương án** hoặc gửi **Góp ý / Đề xuất quán khác cho `@TripMate`** xem xét bổ sung $\rightarrow$ Giao tiếp hai chiều đồng bộ giữa Chat và Bảng giữa $\rightarrow$ Đổi điểm dự phòng khi cần.
-5. **Chốt Kế Hoạch Chính Thức (Final Lock - Consensus 2)** $\rightarrow$ Bản đồ cụm (Leaflet/OSM trong demo, Mapbox GL ở production) $\rightarrow$ Xuất file PDF & Calendar (.ics).
+3. **Pha 1: Chủ đề & Hướng đi (Macro Plan) + Phụ lục Chuẩn bị trong Chat** $\rightarrow$ Vào thẳng danh sách phương án hoàn chỉnh (**Phần 1 · Hướng đi tổng thể** và **Phần 2 · Chủ đề từng ngày**, bỏ ký hiệu A/B/C/D). Khi cần điều chỉnh thông số ban đầu (Điểm đến, Thời lượng, Thời gian rảnh, Ngân sách, Sở thích), mở **Phụ lục · Chuẩn bị chuyến đi** ngay trong khung Chat để gửi thẳng cho `@TripMate`.
+4. **Pha 2: Dòng thời gian tương tác theo ngày (`Tổng Quan` / `Ngày 1–3`)** $\rightarrow$ Chỉ dùng nút **Thích** (bỏ Dislike) và ô **Góp ý / Đề xuất cho `@TripMate`**; ảnh hiển thị nguyên tỉ lệ (`object-contain`) kèm link **Google Maps**, có nút **Mở chi tiết / Thu gọn** (`showAllPlanDetails`), và rổ dự phòng 1-Click Swap.
+5. **Chốt Kế Hoạch Chính Thức (Final Lock - Consensus 2)** $\rightarrow$ Bản đồ cụm (header dùng icon bản đồ, bỏ chú thích dưới đáy bản đồ) $\rightarrow$ Hai nút **Xuất PDF** và **Lưu lịch (.ics)** thiết kế cân bằng nhau.
 6. **Lịch trình Động (Living Itinerary)** $\rightarrow$ Nhân bản lịch sử `v2 -> v3` và thông báo thích ứng khi đổi sang điểm có mái che lúc trời mưa.
-7. **Quản lý Tài chính Chuyến Đi** $\rightarrow$ Thu quỹ trước $\rightarrow$ Hóa đơn chi tiêu $\rightarrow$ Giao diện Quyết toán nợ tối ưu (Min-Cash-Flow).
-8. **Admin Dashboard UI** $\rightarrow$ Biểu đồ tiêu thụ token, active rooms và cache hit rate.
+7. **Nhật ký chuyến đi (Memories)** $\rightarrow$ Dòng thời gian gọn nhẹ, tích hợp nút kính lúp tìm kiếm kiểu Facebook (ẩn thanh tìm kiếm và bộ lọc nâng cao mặc định, bấm vào mới mở). Không có gói VIP, nạp token hay cổng thanh toán trực tuyến.
+8. **Admin Dashboard UI** $\rightarrow$ Giám sát hoạt động phòng và hiệu năng hệ thống.
 
 ---
 
@@ -53,14 +53,12 @@ docs/06-design/
 - **Fluid & Adaptive Growth**: Tận dụng các thuộc tính `flex: 1`, `flex-wrap: wrap`, `gap-4`, `justify-between` để các khối giao diện tự co giãn tự nhiên theo tỷ lệ khung hình.
 
 ### 2. Tiêu Chuẩn Đáp Ứng Đa Thiết Bị (Fully Responsive Multi-Screen Specs)
-- **Mobile-First (375px — 767px)**:
-  - Bố cục 1 cột tối ưu cho ngón tay cái.
-  - Room Chat và Stop Voting được bố trí dạng bottom-sheet vuốt trượt hoặc tab chuyển đổi nhanh.
+- **Mobile-First (`< 1024px`, 375px — 1023px)**:
+  - Khóa chiều cao không gian phòng nhóm theo viewport để từng bảng cuộn độc lập.
+  - Thanh chuyển **3 tab cố định ở cạnh dưới màn hình** (*Thảo luận* | *Lịch trình* | *Bản đồ*) giúp chuyển nhanh giữa 3 bảng từ mọi vị trí mà không cần cuộn lên đầu.
   - Kích thước touch target $\ge 44 \times 44$\,px.
-- **Tablet (768px — 1023px)**:
-  - Bố cục 2 cột linh hoạt: Chatbox thu gọn bên cạnh Timeline và Voting Cards.
-- **Desktop & Ultra-wide (1024px — 1440px+)**:
-  - Giao diện Split-Pane 3 cột đồng thời: Cột 1 (Room Chat & Thành viên) — Cột 2 (Dòng thời gian & Thẻ bình chọn) — Cột 3 (Canvas bản đồ Mapbox GL toàn cảnh).
+- **Desktop & Ultra-wide ($\ge 1024px$)**:
+  - Giao diện Split-Pane 3 cột đồng thời (`WorkspaceDock`): Cột 1 (Thảo luận nhóm + Avatar vương miện Trưởng nhóm + Phụ lục Chuẩn bị) — Cột 2 (Chủ đề & Hướng đi / Dòng thời gian) — Cột 3 (Canvas bản đồ Leaflet/Mapbox).
   - Không reload trang, cập nhật realtime không layout shift (CLS < 0.1).
 
 ### 3. Modular Component Design (Thiết Kế Thành Phần Mô-Đun Hóa)

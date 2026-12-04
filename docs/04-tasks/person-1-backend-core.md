@@ -111,3 +111,13 @@
   - **Target Files**: `backend/app/services/metrics_logger.py`
   - **Acceptance Criteria**: Ghi nhận `input_tokens`, `output_tokens`, `ttft_ms`, `total_duration_ms` vào bảng `agent_logs`.
   - **Docs & Tracking**: Cập nhật `database-schema.md` + tick `[x]`.
+
+### Đồng Bộ Tính Năng Từ `fe_demo`
+- [ ] **`TASK-318`** **Packing Checklist API (`checklist_items`)**
+  - **Feature**: #44
+  - **Target Files**: `backend/app/models/checklist.py`, `backend/app/api/v1/checklist.py`
+  - **Acceptance Criteria**: CRUD `checklist_items` theo `event_id`, hỗ trợ toggle `is_checked` và phân công thành viên.
+- [ ] **`TASK-319`** **Macro Plan Feedback & Chat Prep Form Endpoints**
+  - **Feature**: #45
+  - **Target Files**: `backend/app/api/v1/plans.py`, `backend/app/api/v1/chat.py`
+  - **Acceptance Criteria**: Hỗ trợ `message_type = 'PREP_FORM'` trong chat và các endpoint `/macro-options/suggest`, `/day-themes/suggest`, `/stops/{stopId}/candidates/suggest` (chỉ dùng positive vote `UP`, không Dislike).
