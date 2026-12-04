@@ -1,5 +1,20 @@
 """Four-Tier Grounding pipeline modules for TripMate AI."""
 
+from app.ai_agents.grounding.geo_clustering import (
+    DEFAULT_BACKUP_MAX_RADIUS_KM,
+    DEFAULT_MAX_RADIUS_KM,
+    DEFAULT_MAX_TRANSIT_MINUTES,
+    DistanceGuardReport,
+    GeoClusteringService,
+    HalfDayCluster,
+    TransitHopMetrics,
+    build_geo_cluster_tool,
+    estimate_hop_metrics,
+    filter_backup_options_within_radius,
+    filter_candidates_within_radius,
+    get_half_day_bucket,
+    optimize_route_order,
+)
 from app.ai_agents.grounding.map_verifier import (
     MapVerifierService,
     OSMNominatimClient,
@@ -18,18 +33,31 @@ from app.ai_agents.grounding.map_verifier import (
 )
 
 __all__ = [
+    "DEFAULT_BACKUP_MAX_RADIUS_KM",
+    "DEFAULT_MAX_RADIUS_KM",
+    "DEFAULT_MAX_TRANSIT_MINUTES",
+    "DistanceGuardReport",
+    "GeoClusteringService",
+    "HalfDayCluster",
     "MapVerifierService",
     "OSMNominatimClient",
     "OSMPlaceMatch",
     "PlaceCandidateInput",
     "PlaceVerificationResult",
+    "TransitHopMetrics",
     "VerificationStatus",
+    "build_geo_cluster_tool",
     "build_verify_place_tool",
     "compute_name_similarity",
     "create_osm_breaker",
+    "estimate_hop_metrics",
     "evaluate_opening_hours",
+    "filter_backup_options_within_radius",
+    "filter_candidates_within_radius",
+    "get_half_day_bucket",
     "haversine_km",
     "is_valid_place_id",
     "normalize_place_text",
+    "optimize_route_order",
     "osm_nominatim_breaker",
 ]
