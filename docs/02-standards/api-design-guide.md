@@ -49,42 +49,71 @@
   POST   /auth/reset-password                        # Đặt lại mật khẩu mới
 
 /api/v1/users
-  GET    /users/me                                   # Thông tin profile user hiện tại
-  PATCH  /users/me                                   # Cập nhật họ tên, avatar URL
+  GET    /users/me                                   # Thông tin profile, avatar & app settings của user hiện tại
+  PATCH  /users/me                                   # Cập nhật họ tên, avatar URL/preset, dietary_tags, show_all_plan_details, show_agent_trace
 
-/api/v1/events (Room Management)
+/api/v1/friends (Social & Friend Requests — đồng bộ fe_demo FriendsView)
+  GET    /friends                                    # Danh sách bạn bè & lời mời kết bạn đến/đi
+  POST   /friends/requests                           # Gửi lời mời kết bạn
+  POST   /friends/requests/{reqId}/accept            # Chấp nhận lời mời kết bạn
+  POST   /friends/requests/{reqId}/reject            # Từ chối lời mời kết bạn
+  DELETE /friends/{friendId}                         # Gỡ bạn bè
+
+/api/v1/events (Room Management, Join Requests & Members)
   GET    /events                                     # Danh sách phòng của user hiện tại
-  POST   /events                                     # Tạo phòng mới (name, scope: DAY_HANGOUT | VACATION, dates)
-  GET    /events/{id}                                # Chi tiết phòng, danh sách thành viên, trạng thái lock
-  PATCH  /events/{id}                                # Chỉnh sửa thông tin phòng (chỉ Host)
+  POST   /events                                     # Tạo phòng mới (name, scope: DAY_HANGOUT | VACATION, dates, invite_policy, allow_guest_preview)
+  POST   /events/join-by-code                        # Tham gia phòng qua mã mời (tạo join_request hoặc vào trực tiếp / guest preview)
+  GET    /events/{id}                                # Chi tiết phòng, danh sách thành viên, join_requests, trạng thái lock
+  PATCH  /events/{id}                                # Chỉnh sửa thông tin phòng & invite_policy (chỉ Host)
   DELETE /events/{id}                                # Xóa phòng (chỉ Host)
-  POST   /events/{id}/invitations                    # Sinh link mời thành viên vào phòng
-  GET    /events/{id}/members                        # Danh sách thành viên và phân quyền (Host vs Member)
+  POST   /events/{id}/invitations                    # Sinh link/mã mời thành viên vào phòng
+  GET    /events/{id}/members                        # Danh sách thành viên và phân quyền (Host vs Member vs Guest)
+  PATCH  /events/{id}/members/{memberId}/role        # Đổi quyền thành viên (chỉ Host)
+  DELETE /events/{id}/members/{memberId}             # Gỡ thành viên khỏi phòng (chỉ Host)
+  POST   /events/{id}/join-requests/{reqId}/approve  # Host duyệt yêu cầu tham gia phòng
+  POST   /events/{id}/join-requests/{reqId}/reject   # Host từ chối yêu cầu tham gia phòng
 
-/api/v1/events/{id}/chat (Group Room Chat Channel)
-  GET    /events/{id}/chat                           # Lịch sử tin nhắn phòng chat chung (hỗ trợ limit, before)
-  POST   /events/{id}/chat                           # Gửi tin nhắn (CHAT | AGENT_QA | AGENT_TRIGGER qua Input Filter)
+/api/v1/events/{id}/chat (Group Room Chat Channel + Phụ lục Chuẩn bị)
+  GET    /events/{id}/chat                           # Lịch sử tin nhắn phòng chat chung (hỗ trợ limit, before; kèm agent_trace)
+  POST   /events/{id}/chat                           # Gửi tin nhắn (CHAT | PREP_FORM | AGENT_QA | AGENT_TRIGGER qua Input Filter)
 
-/api/v1/events/{id}/plans (Plan Management, Versioning 1-to-N & Consensus - Items 2.2, 2.4, 2.5, PR #35)
+/api/v1/events/{id}/plans (Plan Management, Macro Plan Phần 1 & 2, PlanStop & Consensus)
   GET    /events/{id}/plans                          # Danh sách các phiên bản Plan của phòng (v1, v2, v3...)
   POST   /events/{id}/plans                          # Tạo phiên bản Plan mới (version_number, macro_roadmap)
-  POST   /events/{id}/plans/generate                 # Kích hoạt sinh lịch trình qua AI (Bắt buộc qua Input Filter: Location & Date)
+  POST   /events/{id}/plans/generate                 # Kích hoạt sinh lịch trình qua AI (từ Chat hoặc Phụ lục Chuẩn bị)
   POST   /events/{id}/plans/{planId}/clone-version   # Nhân bản Plan sang phiên bản mới (v1 -> v2 -> v3, không ghi đè)
-  GET    /events/{id}/plans/{planId}                 # Chi tiết Plan và danh sách điểm dừng (stops)
+  GET    /events/{id}/plans/{planId}                 # Chi tiết Plan, flight_info, hotel_info, macro_options và stops
   PATCH  /events/{id}/plans/{planId}                 # Cập nhật thông tin Plan (tiêu đề, macro_roadmap, total_budget)
   DELETE /events/{id}/plans/{planId}                 # Xóa phiên bản Plan (chỉ Host)
   PATCH  /events/{id}/plans/{planId}/status          # Chuyển trạng thái Plan (INITIAL -> VOTING -> FINALIZED -> ONGOING)
   PATCH  /events/{id}/plans/{planId}/stops           # Sắp xếp và cập nhật toàn bộ danh sách điểm dừng
   POST   /events/{id}/plans/{planId}/stops           # Thêm 1 điểm dừng mới vào Plan
-  POST   /events/{id}/plans/{planId}/macro-lock      # [Consensus 1] Host bấm Khóa Roadmap Vĩ mô
-  POST   /events/{id}/plans/{planId}/final-lock      # [Consensus 2] Host Chốt Kế Hoạch (tự động đóng băng v1 & clone Plan v2 FINALIZED)
-  POST   /events/{id}/plans/{planId}/stops/{stopId}/vote                      # Vote chọn candidate_id trong candidate_options (Quorum >= 60% mở khóa trạm kế)
+  POST   /events/{id}/plans/{planId}/macro-options/{optKey}/vote    # Vote Thích hướng đi tổng thể (Phần 1, không Dislike)
+  POST   /events/{id}/plans/{planId}/macro-options/suggest          # Góp ý / đề xuất hướng đi khác để @TripMate bổ sung
+  POST   /events/{id}/plans/{planId}/day-themes/{themeId}/vote      # Vote Thích chủ đề từng ngày (Phần 2, không Dislike)
+  POST   /events/{id}/plans/{planId}/day-themes/suggest             # Góp ý / sửa chủ đề ngày cho @TripMate
+  POST   /events/{id}/plans/{planId}/macro-lock                     # [Consensus 1] Host bấm Chốt Khung Chính
+  POST   /events/{id}/plans/{planId}/final-lock                     # [Consensus 2] Host Khóa lịch (tự động đóng băng v1 & clone Plan v2 FINALIZED)
+  POST   /events/{id}/plans/{planId}/stops/{stopId}/vote                      # Vote Thích chọn candidate_id (không Dislike; kèm Google Maps link)
+  POST   /events/{id}/plans/{planId}/stops/{stopId}/candidates/suggest        # Góp ý / đề xuất quán khác ở trạm cho @TripMate xem xét & bổ sung
   GET    /events/{id}/plans/{planId}/votes                                    # Lấy tổng hợp phiếu bầu & comment của toàn Plan
   POST   /events/{id}/plans/{planId}/stops/{stopId}/swap                      # Multi-Option Swap: đổi phương án dự phòng (target_backup_place_ref_id hoặc cycle_next)
   POST   /events/{id}/plans/{planId}/stops/{stopId}/backup-options/fetch-more # Gợi ý thêm PA 4, 5, 6... kèm Proactive Clarification
   POST   /events/{id}/plans/{planId}/stops/{stopId}/adapt                     # Thích ứng lúc đang đi (tự động clone v2 -> v3 ONGOING nếu đang FINALIZED; SKIPPED + ADAPTED)
   GET    /events/{id}/plans/{planId}/stops/{stopId}/dishes                    # Gợi ý món ăn trong quán theo sở thích/chế độ ăn của nhóm
   GET    /events/{id}/plans/{planId}/history                                  # Xem lịch sử 4 giai đoạn: version_chain (v1->v2->v3) & 4 nhóm stops
+
+/api/v1/memories (Nhật ký chuyến đi — đồng bộ fe_demo MemoriesView)
+  GET    /memories?q=&trip_id=&location=             # Danh sách bài viết nhật ký (hỗ trợ tìm kiếm từ khóa & bộ lọc ẩn)
+  POST   /events/{id}/memories                       # Đăng bài chia sẻ kỷ niệm + đánh giá sao chuyến đi
+  POST   /memories/{postId}/like                     # Thích / bỏ thích bài viết nhật ký
+  POST   /memories/{postId}/comments                 # Bình luận hoặc trả lời bình luận trên bài viết
+
+/api/v1/events/{id}/checklist (Checklist hành lý — đồng bộ fe_demo ChecklistView)
+  GET    /events/{id}/checklist                      # Danh sách đồ dùng chuẩn bị của chuyến đi
+  POST   /events/{id}/checklist                      # Thêm mục hành lý mới
+  PATCH  /events/{id}/checklist/{itemId}             # Đánh dấu hoàn thành / cập nhật mục
+  DELETE /events/{id}/checklist/{itemId}             # Xóa mục hành lý
 
 /api/v1/places & Travel APIs (Adapter Pattern + GG_Place 3-Tier Keyless Provider)
   GET    /places/search?category=&keyword=&lat=&lng=&open_now= # Tra cứu địa điểm (Google Places v1 hoặc GG_Place Reverse-API) + Redis L2 Cache (TTL 24h)
