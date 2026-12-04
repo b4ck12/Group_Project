@@ -86,6 +86,7 @@ flowchart TD
   - `tools.py`: `BaseTool`, `FunctionTool` và decorator `@tool` tự sinh JSON Schema (hỗ trợ `Optional[T]` và nested Pydantic `$defs`).
   - `state_machine.py`: `TwoPhaseStateMachine` điều phối Phase 1 (`tools=[]`) và Phase 2 (`think -> act` loop) dựa trên `macro_locked` / `final_locked` (Human-in-the-Loop, không bao giờ tự khóa), giới hạn tối đa `AI_MAX_STEPS_PER_SESSION = 15`.
   - `schemas.py` & `nodes/macro_planner.py`: `MacroDraftOutput`, `classify_budget_tier()`, `build_budget_breakdown()` và `MacroPlannerNode` thực thi Phase 1 Macro Drafting với Tier-1 strict Pydantic schema và ma trận phân bổ ngân sách (không gọi API du lịch ngoài).
+  - `grounding/map_verifier.py`: `MapVerifierService` và `OSMNominatimClient` thực thi Tier-2 Live Map Check, xác thực `place_id` thật (Google Places API v1 / keyless `GGMapsWebAdapter` + OpenStreetMap Nominatim), kiểm tra sai số tọa độ GPS (Haversine) và đối chiếu giờ mở cửa thực tế (`weekday_hours`, OSM `opening_hours`, `open_now`) qua `PyBreaker`.
 
 ---
 
@@ -113,7 +114,7 @@ flowchart LR
 2. **Tier 2 (Live Map & Hotel Check)**: Xác thực chéo từng địa điểm và khách sạn qua hệ sinh thái API đối tác:
    - **Bản đồ & Điểm tham quan**: Google Maps (Google Places API New), Google Search, TripAdvisor, OpenStreetMap.
    - **Khách sạn & Nơi lưu trú**: Google Hotels, Airbnb, Trip.com, Hotels.com, Trivago, Expedia.
-   - Bắt buộc kiểm tra tọa độ GPS có thật, cờ `open_now`, giá phòng theo thời gian thực và đối chiếu giờ đóng/mở cửa với khung giờ dự kiến ghé thăm.
+   - Bắt buộc kiểm tra tọa độ GPS có thật, cờ `open_now`, giá phòng theo thời gian thực và đối chiếu giờ đóng/mở cửa với khung giờ dự kiến ghé thăm (triển khai tại `backend/app/ai_agents/grounding/map_verifier.py` với `MapVerifierService`, `OSMNominatimClient`, `evaluate_opening_hours()` và tool `verify_place_on_map`).
 3. **Tier 3 (Distance Guard — Gom Cụm Thông Minh)**:
    - Sử dụng công thức khoảng cách Haversine:
      $$d = 2r \arcsin\left(\sqrt{\sin^2\left(\frac{\Delta \phi}{2}\right) + \cos(\phi_1)\cos(\phi_2)\sin^2\left(\frac{\Delta \lambda}{2}\right)}\right)$$
