@@ -28,14 +28,14 @@ Giao diện của **TripMate AI** phá vỡ hoàn toàn khuôn mẫu "SaaS Dashb
 ```
 
 ### 4 Nguyên tắc cốt lõi:
-1. **Unified Editorial Typography (`Geist` + `Geist Mono`)**:
-   - Đồng bộ phông chữ hiện đại **`Geist`** cho toàn bộ Landing Page và Workspace, kết hợp **`Geist Mono`** cho giờ, chi phí, cự ly di chuyển và mã trạng thái.
-2. **Vernacular Warm Paper Palette (Tông màu bản địa ấm áp)**:
-   - Sử dụng nền giấy ngà Warm Linen (`#faf7f2`), Warm Sand (`#f4efe6`), Pure White (`#ffffff`), Deep Navy (`#12305c`), xanh rêu phong (`#264e41`), vàng tường cổ (`#d99726`) và đất nung (`#bf5431`).
-3. **Visual Rhythm & Sequential Stop Reveal (Nhịp điệu thị giác & Mở tuần tự)**:
-   - Không còn danh sách thẻ địa điểm dồn ứ cùng lúc. Dòng thời gian mở tuần tự từng điểm dừng theo tiến độ chốt (Ngày 1 từ `2/6`, Ngày 2 & 3 từ `1/3`), kèm thông tin cự ly & thời gian di chuyển giữa hai trạm.
-4. **Two-Way `@TripMate` Reactions & Feedback**:
-   - Thay thế các nút bỏ phiếu khô khan bằng tương tác **Thích / Không thích** trực tiếp trên từng phương án và ô **Góp ý / Đề xuất quán khác cho `@TripMate`** xem xét bổ sung vào danh sách, đồng bộ hai chiều với khung Chat.
+1. **Unified Editorial Typography (`Be Vietnam Pro` + Tabular Numbers)**:
+   - Đồng bộ phông chữ hiện đại **`Be Vietnam Pro`** cho toàn bộ Landing Page và Workspace, kết hợp số `tabular-nums` cho giờ, chi phí, cự ly di chuyển và mã trạng thái.
+2. **Vernacular Warm Paper Palette (Phân cấp 3 tầng tương phản)**:
+   - Sử dụng nền Warm Sand (`#f4efe6`) cho vùng cuộn bảng giữa, Pure White (`#ffffff`, viền `#dfd7c9`) cho các thẻ chính, và Warm Linen (`#faf7f2`) cho các hàng lồng bên trong; kết hợp Deep Navy (`#12305c`), xanh rêu phong (`#264e41`), vàng tường cổ (`#d99726`) và đất nung (`#bf5431`).
+3. **Clean Scannable Timeline & Expand-on-Demand (`showAllPlanDetails`)**:
+   - Không hiển thị số đếm rối mắt (`2/6`, `1/3`) hay mô tả thừa. Dữ liệu vé máy bay, lưu trú và chi tiết điểm dừng mặc định thu gọn (bấm vào từng mục mới mở, hoặc bật chế độ **Mở hết chi tiết** trong cài đặt); ảnh địa điểm hiển thị nguyên tỉ lệ (`object-contain`) kèm link **Google Maps**.
+4. **Positive `@TripMate` Reactions & Feedback**:
+   - Sử dụng tương tác **Thích (`ThumbsUp`)** tích cực (không có nút Dislike) trực tiếp trên từng phương án và ô **Góp ý / Đề xuất cho `@TripMate`** xem xét bổ sung vào danh sách, đồng bộ hai chiều với khung Chat.
 
 ---
 
@@ -182,17 +182,14 @@ Tuân thủ phong cách kết hợp giữa **Uber/Campsite Pills** và **Airbnb 
 ```
 
 ### Chi tiết các điểm ngắt (Responsive Breakpoints):
-1. **Mobile (375px — 767px)**:
-   - Layout 1 cột duy nhất. Ưu tiên hiển thị Pane 2 (Timeline & Stop Cards).
-   - Pane 1 (Chat) và Pane 3 (Map) được mở dưới dạng **Bottom Sheet / Drawer** bằng thao tác vuốt trượt hoặc nút tròn nổi.
-   - Thanh chốt kế hoạch **Sticky Bottom Bar** bám sát đáy màn hình.
-2. **Tablet (768px — 1199px)**:
-   - Bố cục 2 cột: Cột trái (Room Chat thu gọn 280px) + Cột phải (Dòng thời gian tương tác). Bản đồ chuyển thành dạng Drawer mở rộng khi cần.
-3. **Desktop & Màn hình lớn ($\ge 1200px$)**:
-   - Giao diện 3 cột song song (3-Pane Split-Screen) hiển thị cùng lúc:
-     - **Pane 1 (340px)**: Nhật Ký & Cố Vấn Bản Địa (Warm Concierge).
-     - **Pane 2 (Flex-1)**: Dòng thời gian nghệ thuật & Thẻ điểm dừng Hero / Compact.
-     - **Pane 3 (420px - 480px)**: Bản đồ Leaflet/Mapbox đồng bộ vị trí tức thì khi di chuột vào thẻ.
+1. **Mobile (`< 1024px`, 375px — 1023px)**:
+   - Khóa chiều cao không gian làm việc theo viewport (`h-[calc(100dvh-60px)]`) để từng bảng cuộn độc lập.
+   - Thanh chuyển **3 tab cố định ở cạnh dưới màn hình** (*Thảo luận* | *Lịch trình* | *Bản đồ*) luôn hiển thị để người dùng chuyển bảng ở mọi vị trí mà không cần cuộn lên đầu.
+2. **Desktop & Màn hình lớn ($\ge 1024px$)**:
+   - Giao diện 3 cột song song (3-Pane Split-Screen) linh hoạt kéo thả/ẩn hiện trên `WorkspaceDock` (nút ẩn/tách khung luôn hiển thị gọn trên header):
+     - **Pane 1 (Thảo luận nhóm)**: Lịch sử chat với icon vương miện đội trên avatar Trưởng nhóm, phụ lục **Chuẩn bị chuyến đi** thu gọn ngay cạnh ô nhập, nút `@TripMate` và bảng **Biểu tượng cảm xúc (Emoji)** (không có chip gợi ý, sticker hay thẻ chọn trong chat).
+     - **Pane 2 (Lịch trình)**: Phân tách rõ **Phần 1 · Hướng đi tổng thể** và **Phần 2 · Chủ đề từng ngày** (bỏ ký hiệu A/B/C/D, nút **Chốt Khung Chính** đặt ở cuối nội dung cuộn), hoặc tab **Tổng Quan / Ngày 1–3** với nút **Xuất PDF** và **Lưu lịch (.ics)** cân bằng.
+     - **Pane 3 (Bản đồ)**: Header dùng icon bản đồ gọn gàng (bỏ chữ tiêu đề và bỏ thanh chú thích dưới bản đồ), đồng bộ vị trí tức thì với trạm đang chọn.
 
 ---
 
@@ -250,26 +247,24 @@ Tuân thủ phong cách kết hợp giữa **Uber/Campsite Pills** và **Airbnb 
 
 ---
 
-### 6.3. Khung Chat Thời Gian Thực & AI Streaming Bubble
-*Không gian trò chuyện nhóm kết hợp cửa sổ sinh token của DeepSeek-V4.*
+### 6.3. Khung Chat Thời Gian Thực & Phụ Lục Chuẩn Bị
+*Không gian trò chuyện nhóm gọn gàng, tập trung hội thoại cùng `@TripMate`.*
 
-* **Khung hiển thị tin nhắn (Amie Style)**:
-  - Tin nhắn thành viên: Nền `#f6f8fa`, chữ `#0f172a`, bo góc `12px` (góc nhọn phía người gửi).
-  - Tin nhắn của chính mình: Nền Primary Navy `#12305c`, chữ trắng `#ffffff`.
-  - **Khung phản hồi của AI Agent (DeepSeek-V4)**:
-    - Nền trắng tinh khiết, viền mỏng `1px solid rgba(14, 165, 233, 0.3)`.
-    - Header có badge: `🧭 TripMate AI Agent` kèm chỉ số `TTFT: 620ms`.
-    - Cursor nhấp nháy màu xanh điện tử (`#0ea5e9`) khi từng token đang được stream qua WebSockets.
-    - Dưới cùng có các chip gợi ý phản hồi nhanh (Action Chips): `[ Chốt lịch sáng nay ]`, `[ Tìm thêm quán chay ]`, `[ Đổi nhịp độ thong thả ]`.
+* **Khung hiển thị tin nhắn & Avatar**:
+  - Tin nhắn thành viên: Nền `#faf7f2`, chữ `#182230`, bo góc `10px`.
+  - Tin nhắn của chính mình: Nền `#f4efe6`, chữ `#182230`.
+  - Trưởng nhóm được nhận diện bằng icon **Vương miện (`Crown`)** đặt phía trên avatar (không gắn chữ *Trưởng nhóm* / *Trưởng phòng* cạnh tên).
+  - **Thanh nhập chat**: Gồm nút mở **Phụ lục · Chuẩn bị chuyến đi** (biểu mẫu thu gọn nhập Điểm đến, Thời lượng, Thời gian rảnh, Ngân sách, Sở thích), nút gắn `@TripMate`, và bảng **Biểu tượng cảm xúc (Emoji)**; loại bỏ các chip gợi ý và thẻ chọn phương án trong luồng chat.
 
 ---
 
-### 6.4. Thanh Chốt Đồng Thuận & Thông Báo Thích Ứng Động (Living Itinerary Alerts)
+### 6.4. Chốt Khung Chính, Khóa Lịch Trình & Thông Báo Thích Ứng Động (Living Itinerary Alerts)
 
-1. **Consensus Action Header (Neo trên đầu Timeline)**:
-   - **Giai đoạn 1 (Macro)**: Nút `[ Khóa Lộ Trình Vĩ Mô (Macro Lock) ]` dành riêng cho Host. Thanh tiến trình hiển thị tỷ lệ tán thành của nhóm.
-   - **Giai đoạn 2 (Micro)**: Nút chuyển thành `[ Chốt Kế Hoạch Chính Thức (Final Lock) ]` màu xanh Emerald `#10b981`.
-2. **Dynamic Adaptation Toast (Thông báo thích ứng khi trời mưa / kẹt xe)**:
+1. **Chốt Khung Chính (Giai đoạn 1 — Macro Plan)**:
+   - Nút `[ Chốt Khung Chính → ]` đặt tối giản ở cuối vùng nội dung cuộn bên dưới Phần 2, dành riêng cho Host khi đạt đồng thuận nhóm.
+2. **Khóa Lịch Trình & Xuất Tệp (Giai đoạn 2 — Detailed / Finalized)**:
+   - Nút `[ Khóa lịch ]` trên header dành cho Host; khi đã khóa sẽ mở khóa 2 nút cân bằng nhau: `[ Xuất PDF ]` và `[ Lưu lịch (.ics) ]`.
+3. **Dynamic Adaptation Toast (Thông báo thích ứng khi trời mưa / kẹt xe)**:
    - Dạng pill nổi (`fixed top-6 left-1/2 -translate-x-1/2 z-50`).
    - Nền màu vàng mật ong nhạt `#fef3c7` viền `#f59e0b`.
    - Nội dung: `🌧️ Phát hiện trời mưa to tại Hội An: AI đã tự động đề xuất 2 quán cafe trong nhà gần bạn.`

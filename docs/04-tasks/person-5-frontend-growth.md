@@ -1,7 +1,7 @@
 # 👤 Person 5 — Nguyễn Minh Đức (Frontend Dev B: AI Experience & Growth UI)
 
 > **Người phụ trách**: **Nguyễn Minh Đức**  
-> **Sở hữu**: Giao diện Room Chat thời gian thực & AI Token Streaming (TTFT $< 800$\,ms), Thẻ xem trước lộ trình vĩ mô, Thẻ bình chọn điểm dừng (Stop Voting Cards UP/DOWN kèm nút 1-Click Swap), Thông báo thích ứng động khi trời mưa (Dynamic Adaptation Alert), Design System (Tailwind/shadcn), Đa ngôn ngữ (i18n), UI Quyết toán chi phí & Admin Dashboard.  
+> **Sở hữu**: Giao diện Room Chat thời gian thực & AI Token Streaming (TTFT $< 800$\,ms) kèm phụ lục Chuẩn bị chuyến đi, Emoji picker & avatar vương miện Trưởng nhóm, Thẻ xem trước lộ trình vĩ mô (Phần 1 & Phần 2), Thẻ bình chọn điểm dừng (Thích + Góp ý `@TripMate`, link Google Maps, kèm nút Rổ dự phòng 1-Click Swap), Thông báo thích ứng động khi trời mưa (Dynamic Adaptation Alert), Nhật ký chuyến đi (tìm kiếm kiểu Facebook ẩn bộ lọc mặc định), Design System (Tailwind/shadcn), Đa ngôn ngữ (i18n), và Admin Dashboard.  
 > **Quy định tracking bắt buộc**: Sau khi hoàn thành code và test mỗi task, đổi `[ ]` thành `[x]` kèm link PR, ngày hoàn thành và cập nhật tài liệu kỹ thuật tương ứng theo [post-task-documentation.md](../01-workflow/post-task-documentation.md).
 
 ---
@@ -59,7 +59,7 @@
 - [ ] **`TASK-315`** **Candidate Stop Voting Cards, Progressive Unlock & Backup Options UI**
   - **Feature**: #35
   - **Target Files**: `frontend/src/features/plan/components/StopVotingCard.tsx`, `frontend/src/features/plan/components/AlternativeOptionsModal.tsx`
-  - **Acceptance Criteria**: Thẻ trạm hiển thị đồng thời danh sách các ứng viên đạt chuẩn (`candidate_options`) với hình ảnh thật, nút `[Bỏ Phiếu]`, avatar người vote và thanh tiến trình Quorum ($\ge 60\%\text{--}70\%$); đạt Quorum tự động chốt trạm và mở khóa tuần tự trạm kế tiếp; kèm modal phương án dự phòng (`backup_options`) và nút 'Gợi ý thêm phương án mới' từ AI.
+  - **Acceptance Criteria**: Thẻ trạm hiển thị danh sách các ứng viên đạt chuẩn (`candidate_options`) với ảnh nguyên tỉ lệ (`object-contain`), link Google Maps, nút **Thích** (không có Dislike), ô **Góp ý / Đề xuất cho `@TripMate`** và tùy chọn **Mở chi tiết / Thu gọn** (`showAllPlanDetails`); kèm modal rổ dự phòng (`backup_options`) 1-Click Swap.
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
 - [ ] **`TASK-317`** **Packing Checklist UI Screen**
   - **Feature**: Checklist
@@ -71,7 +71,7 @@
 - [ ] **`TASK-406`** **Realtime Room Chat & Token Streaming UI**
   - **Feature**: #34
   - **Target Files**: `frontend/src/features/chat/pages/RoomChatPage.tsx`
-  - **Acceptance Criteria**: Stream từng token phản hồi của AI qua WebSockets với TTFT $< 800$\,ms, hiển thị typing indicator và danh sách thành viên đang online trong phòng.
+  - **Acceptance Criteria**: Stream từng token phản hồi của AI qua WebSockets với TTFT $< 800$\,ms, hiển thị typing indicator, icon vương miện trên avatar Trưởng nhóm, bảng Emoji, phụ lục biểu mẫu Chuẩn bị chuyến đi (không có chip gợi ý hay thẻ chọn phương án trong luồng chat).
   - **Docs & Tracking**: Cập nhật `api-design-guide.md` + tick `[x]`.
 - [ ] **`TASK-407`** **Macro Roadmap Preview Card Renderer**
   - **Feature**: #12
