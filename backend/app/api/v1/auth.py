@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status ,Response, Cookie
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.oauth import verify_facebook_oauth, verify_google_oauth
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import create_access_token, create_refresh_token, decode_token
@@ -13,6 +14,7 @@ from app.schemas.user import (
     ForgotPasswordRequest, 
     GoogleLoginRequest, 
     ResetPasswordRequest,
+    FacebookLoginRequest,
 )
 from app.services.auth_service import AuthService
 from app.repositories.user_repository import UserRepository
@@ -122,10 +124,26 @@ async def reset_password(
     return{"message" : "Đặt lại mật khẩu thành công"}
     
 
-@router.post("/login/google",response_model=TokenResponse)
-async def login_google(payload: GoogleLoginRequest):
-    """
-    API endpoint skeleton.
-    """
-    raise HTTPException(status_code=501, detail="Not Implemented")
+@router.post(
+    "/login/google",
+    response_model=TokenResponse)
+async def login_google(
+    payload: GoogleLoginRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+):
+    oauth_info = await verify_google_oauth(code=payload.code, id_token=payload.id_token)
+    user = await AuthService(db).authenticate_oauth(oauth_info)
+    return _issue_token_response(user, response)
 
+@router.post(
+    "/login/facebook",
+    response_model=TokenResponse)
+async def login_facebook(
+    payload: FacebookLoginRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+):
+    oauth_info = await verify_facebook_oauth(payload.access_token)
+    user = await AuthService(db).authenticate_oauth(oauth_info)
+    return _issue_token_response(user, response)

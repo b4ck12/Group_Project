@@ -44,6 +44,7 @@
   POST   /auth/register                              # Đăng ký tài khoản (email, password, full_name)
   POST   /auth/login                                 # Đăng nhập email & mật khẩu
   POST   /auth/login/google                          # Đăng nhập Google OAuth2
+  POST    /auth/login/facebook                       # Đăng nhập qua Facebook OAuth2
   POST   /auth/refresh-token                         # Xoay vòng JWT token qua httpOnly cookie
   POST   /auth/forgot-password                       # Gửi email reset password token (15 phút)
   POST   /auth/reset-password                        # Đặt lại mật khẩu mới
@@ -625,3 +626,44 @@
   6. `GET /places/routes/compute?origin=&destination=&mode=driving&near_lat=16.0544&near_lng=108.2022` $\rightarrow$ `RouteComputeResponse` (tọa độ đầu/cuối, `distance_km`, `duration_minutes` có kẹt xe, `transit_estimate`, `steps`, `alternatives`), hỗ trợ chuỗi `"lat,lng"` hoặc địa chỉ text; cache 30 phút (`ROUTES_CACHE_TTL=1800`).
   7. `POST /places/routes/matrix` với JSON body `RouteMatrixRequest` (`origins`, `destinations`, `mode`, `near_lat`, `near_lng`) $\rightarrow$ `RouteMatrixResponse` (`cells`, `total`, `mode`, `provider: "osrm"`), phục vụ chấm khoảng cách đồng thời cho nhiều ứng viên khi Vote / Multi-Option Swap.
 - **Mã lỗi chuẩn chung**: `400` (tham số nghiệp vụ sai), `404` (`PlaceNotFoundError` — không làm ngắt mạch `PyBreaker`), `422` (Pydantic validation), `503` (`CircuitBreakerError`, `httpx` timeout/HTTP error, `PlacesUpstreamError`).
+---
+
+### 3.13. `POST /api/v1/auth/login/google` & `POST /api/v1/auth/login/facebook` (OAuth2 Login - TASK-103)
+- **Mô tả**: Xác thực người dùng bằng tài khoản Google (`code` hoặc `id_token`) hoặc Facebook (`access_token`), tự động tạo user mới
+(nếu chưa tồn tại, `password_hash = null`) hoặc cập nhật `avatar_url` nếu còn trống, sau đó cấp cặp JWT Access/Refresh token và gắn
+`refresh_token` vào `httpOnly` cookie.
+- **Quyền hạn (Auth)**: Public (không yêu cầu JWT trước).
+- **Request Body `POST /api/v1/auth/login/google` (`GoogleLoginRequest`, truyền `code` hoặc `id_token`)**:
+  ```json
+  {
+    "id_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6..."
+  }
+  ```
+  *Hoặc đổi Authorization Code:*
+  ```json
+  {
+    "code": "4/0AeanS0..."
+  }
+  ```
+- **Request Body `POST /api/v1/auth/login/facebook` (`FacebookLoginRequest`)**:
+  ```json
+  {
+    "access_token": "EAABwzLixnjYBO..."
+  }
+  ```
+- **Response `200 OK` (`TokenResponse`, kèm header `Set-Cookie: refresh_token=...; HttpOnly; SameSite=lax`)**: 
+  ```json
+  {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "refresh_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "token_type": "bearer" 
+  }
+  ```
+- **Error Responses**:
+  - `400 Bad Request`: Email đã được đăng ký bằng phương thức khác (`LOCAL` hoặc provider khác), hoặc tài khoản Facebook không cấp
+  quyền truy cập email.
+  - `401 Unauthorized`: `code` / `id_token` / `access_token` không hợp lệ, hết hạn, sai `aud`/`iss`/`app_id`, hoặc email Google chưa
+  xác minh.
+  - `422 Unprocessable Entity`: Thiếu cả `code` và `id_token` (Google) hoặc `access_token` rỗng/khoảng trắng (Facebook).
+  - `503 Service Unavailable`: Thiếu cấu hình OAuth2 (`GOOGLE_CLIENT_ID`, `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`) hoặc lỗi kết nối
+  tới dịch vụ Google/Facebook.

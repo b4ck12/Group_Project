@@ -12,6 +12,7 @@ from app.core.security import get_password_hash, verify_password
 from app.repositories.user_repository import UserRepository
 from app.services.cache_service import BaseCache, get_default_cache
 from app.services.email_service import EmailService
+from app.core.oauth import OAuthUserInfo
 
 PASSWORD_RESET_TTL_SECONDS = 900  # 15 phút
 PASSWORD_RESET_KEY_PREFIX = "pwd_reset"
@@ -108,3 +109,26 @@ class AuthService:
 
         new_hash = get_password_hash(payload.new_password)
         await self.user_repo.update(user, {"password_hash": new_hash})
+
+    async def authenticate_oauth(self, oauth_info: OAuthUserInfo) -> User:
+        normalized_email = _normalize_email(oauth_info.email)
+        user = await self.user_repo.get_by_email(normalized_email)
+        if user is not None:
+            if user.provider != oauth_info.provider:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Email này đã được đăng ký bằng phương thức đăng nhập khác.",
+                )
+            if not user.avatar_url and oauth_info.avatar_url:
+                return await self.user_repo.update(user, {"avatar_url": oauth_info.avatar_url})
+            return user
+
+        new_user = User(
+            email=normalized_email,
+            password_hash=None,
+            full_name=oauth_info.full_name,
+            avatar_url=oauth_info.avatar_url,
+            provider=oauth_info.provider,
+            role=SystemRole.USER,
+        )
+        return await self.user_repo.create(new_user)
