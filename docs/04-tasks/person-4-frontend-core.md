@@ -3,7 +3,7 @@
 > **Người phụ trách**: **Hà Đăng Huy**  
 > **Sở hữu**: Giao diện người dùng cho Auth, Room Dashboard, Bộ chọn phạm vi (Day Hangouts vs Vacations), Dòng thời gian tương tác (Interactive Timeline), Nút bấm khóa đồng thuận (Consensus Header: Macro Lock & Final Lock), và Canvas Bản đồ Mapbox GL. Code song song với Backend Dev A qua MSW (Mock Service Worker), ghép nối API thật ở Integration Day.  
 > **Quy định tracking bắt buộc**: Sau khi hoàn thành code và test mỗi task, đổi `[ ]` thành `[x]` kèm link PR, ngày hoàn thành và cập nhật tài liệu kỹ thuật tương ứng theo [post-task-documentation.md](../01-workflow/post-task-documentation.md).
-> **Đồng bộ UI/UX với `design/fe_demo`**: Giao diện thống nhất Warm Linen (`#faf7f2`) / Warm Sand (`#f4efe6`) / Deep Navy (`#12305c`) + font `Geist`, bảng chuẩn bị hợp nhất 1 form với Ready Check, mở tuần tự từng trạm Ngày 1–3, tương tác Thích / Không thích + Góp ý cho `@TripMate` xem xét trên từng phương án, và bản đồ cụm Leaflet/OSM (demo) / Mapbox GL (production).
+> **Đồng bộ UI/UX với `design/fe_demo`**: Giao diện thống nhất 3 tầng nền Warm Sand (`#f4efe6`) / Pure White (`#ffffff`) / Warm Linen (`#faf7f2`) / Deep Navy (`#12305c`) + font `Be Vietnam Pro`, bỏ màn hình chuẩn bị riêng (chuyển **Phụ lục · Chuẩn bị chuyến đi** vào biểu mẫu thu gọn trong Chat), phân tách **Phần 1 · Hướng đi tổng thể** và **Phần 2 · Chủ đề từng ngày**, tương tác **Thích** + **Góp ý cho `@TripMate`** (không Dislike), ảnh nguyên tỉ lệ kèm link **Google Maps**, tùy chọn **Mở chi tiết / Thu gọn** (`showAllPlanDetails`), bản đồ dùng icon tiêu đề & bỏ chú thích dưới đáy, và thanh chuyển **3 tab cố định ở đáy màn hình mobile**.
 
 ---
 
@@ -55,7 +55,7 @@
 - [ ] **`TASK-213`** **Room Dashboard & Navigation Tabs**
   - **Feature**: #10
   - **Target Files**: `frontend/src/features/event/pages/RoomDashboardPage.tsx`
-  - **Acceptance Criteria**: Hiển thị danh sách chuyến đi, các tab (Timeline, Chat, Bản đồ, Chi phí, Cài đặt).
+  - **Acceptance Criteria**: Hiển thị danh sách chuyến đi, các tab (Thảo luận, Lịch trình, Bản đồ, Nhật ký, Checklist, Bạn bè, Cài đặt) và thanh chuyển 3 tab cố định ở đáy màn hình trên mobile (không có tab gói VIP/thanh toán).
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
 - [ ] **`TASK-214`** **Member Invitation Modal & Shareable Link UI**
   - **Feature**: #8
@@ -77,5 +77,5 @@
 - [ ] **`TASK-316`** **Macro Lock & Final Confirmation Header UI**
   - **Feature**: #12, #15
   - **Target Files**: `frontend/src/features/plan/components/ConsensusHeader.tsx`
-  - **Acceptance Criteria**: Hiển thị nút "Khóa Lộ Trình Vĩ Mô" (Macro Lock - Consensus 1) và "Chốt Kế Hoạch Chính Thức" (Final Lock - Consensus 2) dành riêng cho Host.
+  - **Acceptance Criteria**: Hiển thị nút "Chốt Khung Chính" (ở cuối Phần 1 & 2 Macro Plan) và nút "Khóa lịch" (Final Lock) trên header dành riêng cho Host, mở khóa 2 nút Xuất PDF và Lưu lịch (.ics) thiết kế cân bằng nhau.
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
