@@ -50,7 +50,7 @@
 ### 2.4. Database & BaaS (Supabase PostgreSQL 16)
 - **Engine**: PostgreSQL 16 hỗ trợ quan hệ toàn vẹn, chỉ mục tối ưu, và tiện ích mở rộng `pgvector`.
 - **Cấu trúc Schema phân lập**:
-  - `core`: Bảng `users`, `events`, `event_members`, `plans`, `plan_stops`, `plan_votes`, `chat_messages` (Bảng `expenses` và `settlements` đã được xóa bỏ hoàn toàn vì hệ thống không có thanh toán trực tuyến).
+  - `core`: Bảng `users` (kèm `app_settings` & `avatar_url`), `events`, `event_members`, `event_join_requests`, `friendships`, `plans`, `plan_stops`, `plan_votes`, `chat_messages`, `trip_memories`, `memory_comments`, `checklist_items` (Bảng `expenses`, `settlements` và các gói VIP/thanh toán đã được xóa bỏ hoàn toàn vì hệ thống không có thanh toán trực tuyến).
   - `checkpoints`: Lưu trữ snapshot JSONB trạng thái của AI Agent (`checkpoints.agent_checkpoints`).
   - `vectors`: Lưu trữ vector embeddings cho địa điểm.
 - **Supavisor Connection Pooler**: Hoạt động tại **port 6543 ở chế độ Transaction Mode**, ghép tải từ hàng trăm request đồng thời qua 15 kết nối vật lý.
