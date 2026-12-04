@@ -22,7 +22,7 @@
 | 2 | `TASK-102` | **Đăng ký tài khoản mật khẩu** | Đăng ký bằng Email + Mật khẩu, mã hóa chuẩn `bcrypt` (cost factor $\ge 10$), xác thực Pydantic schema. | Phạm Đình Ánh Dương |
 | 3 | `TASK-105` | **Quên & Đặt lại mật khẩu** | Luồng reset password gửi email chứa token 1 lần (TTL 15 phút) qua SMTP server bất đồng bộ. | Phạm Đình Ánh Dương |
 | 4 | `TASK-104` | **Xoay vòng JWT Token** | Cơ chế Access Token (15 phút) và Refresh Token (7 ngày) lưu trong cookie `httpOnly`, chống rò rỉ XSS. | Phạm Đình Ánh Dương |
-| 5 | `TASK-106` | **Quản lý hồ sơ cá nhân** | Xem và cập nhật thông tin cá nhân (họ tên, ảnh đại diện avatar), tích hợp Supabase Auth. | Phạm Đình Ánh Dương |
+| 5 | `TASK-106` | **Quản lý hồ sơ cá nhân & Avatar** | Xem và cập nhật thông tin cá nhân (họ tên, tải ảnh/chọn biểu tượng Avatar, sở thích ăn uống, `show_all_plan_details`), tích hợp Supabase Auth. | Phạm Đình Ánh Dương |
 | 6 | `TASK-116` | **Bảo mật Đa thuê bao (Supabase RLS)** | Áp dụng chính sách Row Level Security ở tầng PostgreSQL để cách ly dữ liệu giữa các phòng. | Đinh Tiến Luân |
 
 ---
@@ -81,15 +81,15 @@
 
 | # | Mã Task | Tính năng | Mô tả chi tiết kỹ thuật | Người phụ trách |
 |:---:|:---:|---|---|:---:|
-| 29 | `TASK-111` | **Design System: Flexbox & Responsive Layout** | Xây dựng 100% layout bằng Flexbox & CSS Grid, đáp ứng mượt mà Mobile (375px+), Tablet, Desktop Split-Pane (1024px+ / 1440px+), chuẩn WCAG AA. | Nguyễn Minh Đức |
-| 30 | `TASK-114` | **Trang Landing Page & Giới thiệu** | Trang chủ hiện đại giới thiệu tính năng, mô phỏng luồng 2-Stage Consensus, nút Call-to-Action. | Nguyễn Minh Đức |
+| 29 | `TASK-111` | **Design System: Flexbox, 3-Tier Contrast & Mobile Bottom Tabs** | Xây dựng layout Flexbox & CSS Grid với 3 tầng nền Warm Sand/Pure White/Warm Linen, Mobile 3-tab cố định ở đáy màn hình (`< 1024px`), chuẩn WCAG AA. | Nguyễn Minh Đức |
+| 30 | `TASK-114` | **Trang Landing Page & Giới thiệu** | Trang chủ hiện đại giới thiệu tính năng, mô phỏng luồng 2-Stage Consensus, nút Đăng ký / Đăng nhập. | Nguyễn Minh Đức |
 | 31 | `TASK-115` | **Hỗ trợ Đa ngôn ngữ (i18n)** | Chuyển đổi ngôn ngữ Tiếng Việt / Tiếng Anh mượt mà bằng thư viện `react-i18next`. | Nguyễn Minh Đức |
-| 32 | `TASK-215` | **Canvas Bản đồ Tương tác Mapbox GL** | Hiển thị các điểm dừng trên bản đồ số, vẽ tuyến đường di chuyển trực quan giữa các điểm. | Hà Đăng Huy |
-| 33 | `TASK-314` | **Dòng Thời Gian Kế Hoạch (Interactive Timeline)** | Danh sách thẻ điểm dừng trực quan, hỗ trợ kéo thả sắp xếp thứ tự và hiển thị thời gian lưu lại. | Hà Đăng Huy |
-| 34 | `TASK-406` | **Giao diện Room Chat & Token Streaming** | Màn hình chat phòng thời gian thực, stream từng token của AI (TTFT $< 800$\,ms) qua WebSockets. | Nguyễn Minh Đức |
-| 35 | `TASK-408` | **Thẻ Bình Chọn Điểm Dừng (Stop Voting Cards)** | Thẻ hiển thị hình ảnh, giá, nút vote UP/DOWN và nút 1-Click Swap thay thế địa điểm tức thì. | Nguyễn Minh Đức |
-| 36 | `TASK-312` | **Xuất File Lịch Trình PDF** | Tạo file PDF đẹp mắt, chuyên nghiệp chứa bản đồ, timeline, chi phí dự kiến qua WeasyPrint. | Phạm Đình Ánh Dương |
-| 37 | `TASK-313` | **Xuất File Lịch (.ics Calendar Export)** | Đồng bộ toàn bộ lịch trình chuyến đi vào Google Calendar, Apple Calendar chỉ với 1 click. | Phạm Đình Ánh Dương |
+| 32 | `TASK-215` | **Canvas Bản đồ Tương tác Mapbox GL / Leaflet** | Hiển thị các điểm dừng đánh số trên bản đồ, vẽ tuyến đường nối điểm, header dùng icon gọn gàng (bỏ chú thích đáy). | Hà Đăng Huy |
+| 33 | `TASK-314` | **Dòng Thời Gian Kế Hoạch (Interactive Timeline)** | Tách rõ Phần 1 (Hướng đi) & Phần 2 (Chủ đề ngày), tab Tổng Quan (vé máy bay/lưu trú bấm mới mở chi tiết) & Ngày 1–3 gọn nhẹ. | Hà Đăng Huy |
+| 34 | `TASK-406` | **Giao diện Room Chat, Phụ Lục Chuẩn Bị & Emoji** | Chat thời gian thực, icon vương miện Trưởng nhóm trên avatar, Emoji picker và **Phụ lục · Chuẩn bị chuyến đi** thu gọn ngay cạnh ô nhập. | Nguyễn Minh Đức |
+| 35 | `TASK-408` | **Thẻ Bình Chọn Điểm Dừng (Stop Voting Cards)** | Ảnh nguyên tỉ lệ (`object-contain`), link Google Maps, nút Thích (không Dislike), góp ý `@TripMate`, tùy chọn Mở hết chi tiết và 1-Click Swap. | Nguyễn Minh Đức |
+| 36 | `TASK-312` | **Xuất File Lịch Trình PDF** | Tạo file PDF đẹp mắt chứa bản đồ, timeline, chi phí dự kiến qua WeasyPrint (nút cân bằng với `.ics`). | Phạm Đình Ánh Dương |
+| 37 | `TASK-313` | **Xuất File Lịch (.ics Calendar Export)** | Đồng bộ toàn bộ lịch trình chuyến đi vào Google Calendar, Apple Calendar chỉ với 1 click (nút cân bằng với PDF). | Phạm Đình Ánh Dương |
 
 ---
 
@@ -102,3 +102,14 @@
 | 40 | `TASK-409` | **Gợi Ý Món Ăn Trong Quán & Xem Lịch Sử Plan UI** | Thẻ gợi ý món ăn đặc sản vùng miền và món ăn cụ thể tại quán theo khẩu vị nhóm (chay, không cay...), kèm màn hình so sánh 3 mốc Plan. | Nguyễn Minh Đức |
 | 41 | `TASK-410` | **Dashboard Giám Sát Quản Trị (Admin UI)** | Thống kê số lượng phòng hoạt động, token LLM tiêu thụ, cache hit rate và thời gian phản hồi. | Nguyễn Minh Đức |
 | 42 | `TASK-414` | **Hạ tầng Giám sát OpenTelemetry & AgentLog** | Đo lường độ trễ end-to-end (Gateway $\rightarrow$ Redis $\rightarrow$ AI Worker $\rightarrow$ DB), ghi nhận token/latency từ OpenAI SDK. | Đinh Tiến Luân |
+
+---
+
+## 🌟 Nhóm 8 — Cộng Đồng, Nhật Ký & Tiện Ích Chuyến Đi (Đồng bộ `fe_demo`)
+
+| # | Mã Task | Tính năng | Mô tả chi tiết kỹ thuật | Người phụ trách |
+|:---:|:---:|---|---|:---:|
+| 43 | `TASK-216` | **Mạng lưới Bạn bè & Duyệt Yêu cầu tham gia phòng** | API + UI quản lý bạn bè (`friendships`), lời mời kết bạn, duyệt yêu cầu xin vào phòng (`event_join_requests`) và chế độ Khách xem qua. | Phạm Đình Ánh Dương & Hà Đăng Huy |
+| 44 | `TASK-318` | **Checklist Hành lý Thông minh** | API + UI danh sách đồ dùng chuẩn bị theo chuyến đi (`checklist_items`), đánh dấu hoàn thành, thêm/xóa mục. | Tạ Quang Huy & Nguyễn Minh Đức |
+| 45 | `TASK-319` | **Góp ý Hai Chiều cho Macro Plan (Phần 1 & Phần 2)** | Endpoint & AI xử lý góp ý hướng đi tổng thể và chủ đề từng ngày, tự động bổ sung phương án mới vào danh sách bình chọn. | Nguyễn Tùng Dương & Tạ Quang Huy |
+| 46 | `TASK-416` | **Nhật ký Chuyến đi (`Memories`) & Tìm kiếm kiểu Facebook** | API + UI đăng bài chia sẻ kỷ niệm, đánh giá sao, thích/bình luận, kèm thanh tìm kiếm từ khóa và bộ lọc ẩn mặc định. | Phạm Đình Ánh Dương & Nguyễn Minh Đức |
