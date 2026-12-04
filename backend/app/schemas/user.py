@@ -66,7 +66,14 @@ class GoogleLoginRequest(BaseModel):
 class FacebookLoginRequest(BaseModel):
     access_token: str = Field(...,min_length=1)
 
-    model_config = ConfigDict(extra="forbid")    
+    model_config = ConfigDict(extra="forbid")
+    @field_validator("access_token")
+    @classmethod
+    def validate_access_token_not_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Facebook access_token must not be blank")
+        return cleaned
 
 class UserProfileUpdate(BaseModel):
     full_name: Optional[str] = None

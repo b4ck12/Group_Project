@@ -107,7 +107,7 @@
   - **Feature**: #2
   - **Target Files**: `backend/app/api/v1/auth.py`, `backend/app/services/auth_service.py`
   - **Acceptance Criteria**: `POST /auth/register` hash mật khẩu bằng `bcrypt` (cost $\ge 10$), trả về JWT tokens.
-- [ ] **TASK-103** `[BE-Services]` **Google & Facebook OAuth2 Integration**
+- [X] **TASK-103** `[BE-Services]` **Google & Facebook OAuth2 Integration**
   - **Feature**: #1
   - **Target Files**: `backend/app/api/v1/auth.py`, `backend/app/core/oauth.py`
   - **Acceptance Criteria**: `POST /auth/login/google` đổi auth code lấy token, lưu user vào database Supabase.
