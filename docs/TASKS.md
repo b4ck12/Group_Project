@@ -236,7 +236,7 @@
   - **Feature**: #20
   - **Target Files**: `backend/app/ai_agents/grounding/map_verifier.py`
   - **Acceptance Criteria**: Đối chiếu từng địa điểm với Google Places API và OSM, xác thực `place_id` và giờ mở cửa thật 100%.
-- [ ] **TASK-211** `[AI]` **Tier 3: Haversine Geo-Clustering Algorithm (Distance Guard)**
+- [x] **TASK-211** `[AI]` **Tier 3: Haversine Geo-Clustering Algorithm (Distance Guard)** *(Branch: `feature/TASK-211-geo-clustering`)*
   - **Feature**: #21
   - **Target Files**: `backend/app/ai_agents/grounding/geo_clustering.py`
   - **Acceptance Criteria**: Gom cụm các điểm dừng trong cùng nửa ngày vào bán kính $\le 2.5$\,km ($\le 20$\,phút di chuyển) bằng công thức Haversine.
