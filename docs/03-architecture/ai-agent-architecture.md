@@ -19,27 +19,25 @@ Trong phòng cộng tác, các thành viên liên tục trao đổi với nhau. 
    - **Hành vi xử lý**: Agent chạy luồng suy luận nhẹ (Lightweight Q&A Router), tra cứu thông tin du lịch và gợi ý các món ăn đặc trưng vùng miền cũng như món ăn cụ thể *bên trong quán/nhà hàng* dựa theo sở thích ăn uống của từng thành viên trong nhóm.
    - **Đầu ra**: Trả lời trực tiếp dạng tin nhắn hội thoại trong group chat, **tuyệt đối không can thiệp hay sửa đổi dữ liệu Plan**.
 
-3. **Chế Độ 2: Động Cơ Lập & Cập Nhật Lịch Trình Hai Chiều (Planning Engine - `message_type = 'AGENT_TRIGGER'`)**:
+3. **Chế Độ 2: Động Cơ Lập & Cập Nhật Lịch Trình Hai Chiều (Planning Engine - `message_type = 'AGENT_TRIGGER' | 'PREP_FORM'`)**:
    - **Hai Kênh Tiếp Cận Đồng Bộ (Chat $\leftrightarrow$ Bảng Giữa)**:
-     - **Kênh 1 (Từ Chat)**: Thành viên nhắn `@TripMate` (ví dụ: *"bắt đầu tìm lịch"*, *"đổi quán thoáng hơn"*, *"tìm vé máy bay"*). Agent đọc **đồng thời ngữ cảnh đoạn chat gần nhất** và **trạng thái Bảng giữa** (`planStage`, `prepState`, `readyMembers`, `proposals`, `activeDayTab`, `activeStopId`) để tự nhận biết nhóm đang ở bước nào / trạm nào, kể cả khi trong nhóm có 1 người chat và 2 người thao tác trực tiếp trên bảng giữa.
-     - **Kênh 2 (Từ Bảng giữa)**: Thành viên điền vào **1 bảng chuẩn bị duy nhất** (cho phép để trống điểm đến nếu chưa biết đi đâu, tự nhập thời gian đi, lịch rảnh và phong cách), bấm **Chốt ý kiến ban đầu (Ready Check)** đến khi đủ thành viên rồi gọi `@TripMate` tính ngày giờ phù hợp và gợi ý điểm đến / hướng đi; ở pha chi tiết, bấm **Thích / Không thích** hoặc gửi **Góp ý / Đề xuất quán khác cho `@TripMate`** xem xét bổ sung phương án mới.
-   - **Xử Lý Thiếu Thông Tin & Lịch Rảnh**: Thay vì chặn cứng báo lỗi form, nếu ô điểm đến để trống hoặc chat chưa đủ ý, `@TripMate` tự nhận biết nhóm chưa chốt nơi đi để đề xuất 3 điểm đến phù hợp kèm tính toán khung ngày giờ từ lịch rảnh; tìm vé máy bay, giờ bay và lưu ý ăn uống/sức khỏe được trao đổi tự nhiên ngay trong khung chat.
-   - **Hành vi xử lý**: Kích hoạt máy trạng thái 2 pha (Phase 1: Macro $\rightarrow$ Phase 2: Micro), mở tuần tự từng điểm dừng (`plan_stops`) theo tiến độ chốt và lưu trữ lịch sử không ghi đè (`v1 -> v2 -> v3`).
+     - **Kênh 1 (Từ Chat & Phụ lục Chuẩn bị)**: Thành viên nhắn `@TripMate` hoặc gửi biểu mẫu **Phụ lục · Chuẩn bị chuyến đi** ngay trong khung Chat (Điểm đến, Thời lượng, Thời gian rảnh, Ngân sách, Sở thích). Agent đọc **đồng thời ngữ cảnh đoạn chat gần nhất** và **trạng thái Bảng giữa** (`planStage`, `prepState`, `proposals`, `activeDayTab`, `activeStopId`) để tự nhận biết nhóm đang ở bước nào / trạm nào.
+     - **Kênh 2 (Từ Bảng giữa — Macro Plan & PlanStop)**: Vào phòng hiển thị sẵn **Chủ đề & Hướng đi** (Phần 1 · Hướng đi tổng thể & Phần 2 · Chủ đề từng ngày); thành viên bấm **Thích** (không có nút Dislike) hoặc gửi **Góp ý / Đề xuất cho `@TripMate`** trên cả hướng đi, chủ đề ngày lẫn từng trạm `PlanStop` để AI xem xét và bổ sung phương án mới vào danh sách bình chọn.
+   - **Xử Lý Thiếu Thông Tin & Lịch Rảnh**: Thay vì chặn cứng báo lỗi form, nếu ô điểm đến để trống hoặc chat chưa đủ ý, `@TripMate` tự nhận biết nhóm chưa chốt nơi đi để đề xuất 3 điểm đến phù hợp kèm tính toán khung ngày giờ từ lịch rảnh.
+   - **Hành vi xử lý**: Kích hoạt máy trạng thái 2 pha (Phase 1: Macro $\rightarrow$ Phase 2: Micro), trả về `agent_trace` minh bạch từng bước xử lý, và lưu trữ lịch sử không ghi đè (`v1 -> v2 -> v3`).
 
 ```mermaid
 flowchart TD
-    MSG["Tin nhắn từ thành viên trong phòng Chat"] --> FILTER{"Bộ lọc Gateway (Input Filter)"}
-    FILTER -- "Tán gẫu / Chém gió thường" --> CHAT["Lưu core.chat_messages (type='CHAT')<br/>Broadcast WebSocket tới nhóm<br/>(KHÔNG gọi AI)"]
+    MSG["Tin nhắn hoặc Phụ lục Chuẩn bị từ Chat"] --> FILTER{"Bộ lọc Gateway (Input Filter)"}
+    FILTER -- "Tán gẫu / Emoji thường" --> CHAT["Lưu core.chat_messages (type='CHAT')<br/>Broadcast WebSocket tới nhóm<br/>(KHÔNG gọi AI)"]
     FILTER -- "Hỏi đáp du lịch / Gợi ý món ăn" --> QA["AI Assistant Mode (type='AGENT_QA')<br/>• Giải đáp thời tiết, văn hóa, kinh nghiệm<br/>• Gợi ý đặc sản & món ăn trong quán<br/>• Trả lời trực tiếp vào Chat (Không đổi Plan)"]
-    FILTER -- "Lệnh lập/đổi lịch trình hoặc thao tác Bảng giữa" --> READY_CHECK{"Đủ Ready Check / Đã có điểm đến?"}
-    READY_CHECK -- "Chưa đủ Ready" --> ASK_READY["Nhắc nhóm chốt Ready Check (hoặc @TripMate chốt luôn)"]
-    READY_CHECK -- "Chưa có điểm đến" --> SUGGEST_DEST["Tính ngày giờ rảnh & Gợi ý 3 điểm đến lên Bảng giữa"]
-    READY_CHECK -- "Đã đủ Ready & Điểm đến" --> WORKER["Kích hoạt AI Agent Worker (OpenAI SDK)<br/>(type='AGENT_TRIGGER')<br/>Đọc cả Chat + Bảng giữa -> Chạy Two-Phase State Machine"]
+    FILTER -- "Phụ lục Chuẩn bị / Lệnh hoặc Góp ý Bảng giữa" --> HAS_DEST{"Đã có điểm đến?"}
+    HAS_DEST -- "Chưa có điểm đến" --> SUGGEST_DEST["Tính ngày giờ rảnh & Gợi ý 3 điểm đến phù hợp"]
+    HAS_DEST -- "Đã có điểm đến" --> WORKER["Kích hoạt AI Agent Worker (OpenAI SDK)<br/>(type='AGENT_TRIGGER' / 'PREP_FORM')<br/>Đọc cả Chat + Bảng giữa -> Chạy Two-Phase State Machine"]
 
     style MSG fill:#f7f9fc,stroke:#12305c,stroke-width:1.5px;
     style CHAT fill:#e8f5e9,stroke:#2e7d32,stroke-width:1.5px;
     style QA fill:#fff3e0,stroke:#f57c00,stroke-width:1.5px;
-    style ASK_READY fill:#ffebee,stroke:#c62828,stroke-width:1.5px;
     style SUGGEST_DEST fill:#eef2f7,stroke:#12305c,stroke-width:1.5px;
     style WORKER fill:#e2f4f4,stroke:#186c8e,stroke-width:2px;
 ```
