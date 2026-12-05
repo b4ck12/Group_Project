@@ -33,15 +33,12 @@ async def test_new_chat_plan_and_vote_501_skeletons():
         )
         assert r_gen.status_code == 501
 
-        # Clone version, Final Lock (macro-lock implemented in TASK-302; tested in test_macro_lock_api.py)
+        # Clone version (macro-lock implemented in TASK-302; final-lock implemented in TASK-306)
         r_clone = await client.post(
             "/api/v1/events/ev-1/plans/p-1/clone-version",
             json={"target_status": "FINALIZED", "change_summary": "Lock v2"},
         )
         assert r_clone.status_code == 501
-
-        r_final = await client.post("/api/v1/events/ev-1/plans/p-1/final-lock", json={})
-        assert r_final.status_code == 501
 
         # Fetch-more backups & Dish recommendations
         r_more = await client.post(

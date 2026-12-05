@@ -293,7 +293,7 @@
   - **Feature**: #14
   - **Target Files**: `backend/app/api/v1/votes.py`, `backend/app/services/vote_service.py`, `backend/app/api/v1/plans.py`
   - **Acceptance Criteria**: Thành viên vote tự do; Host chốt từng trạm (`stops/{stopId}/lock`) mở khóa trạm kế tiếp (`next_unlocked_stop_id`), hoặc chốt nhanh toàn bộ lộ trình (`stops/auto-lock`); `POST /events/{id}/plans/{planId}/stops/{stopId}/swap` hỗ trợ cả `target_backup_place_ref_id` lẫn `cycle_next: true`, đánh dấu stop cũ `REJECTED_IN_VOTE` + `replaced_by_stop_id`.
-- [ ] **TASK-306** `[BE-A]` **Final Plan Confirmation & Auto-Clone Snapshot API (Consensus Checkpoint 2)**
+- [x] **TASK-306** `[BE-A]` **Final Plan Confirmation & Auto-Clone Snapshot API (Consensus Checkpoint 2)**
   - **Feature**: #15
   - **Target Files**: `backend/app/api/v1/plans.py` _(không tạo `consensus.py`)_
   - **Acceptance Criteria**: `POST /events/{id}/plans/{planId}/final-lock` (chỉ Host): đóng băng `v1` (`is_active = False`), clone thành `Plan v2` (`FINALIZED`, `parent_plan_id = v1`) + `INSERT` mới các `PlanStop` đã chốt (`is_finalized_stop = True`), tuyệt đối không `UPDATE plan_id` của stop cũ, trả về `PlanResponse` của `v2`.

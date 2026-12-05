@@ -83,7 +83,7 @@
   - **Target Files**: `backend/app/api/v1/votes.py`, `backend/app/services/vote_service.py`, `backend/app/api/v1/plans.py`
   - **Acceptance Criteria**: `POST /events/{id}/plans/{planId}/stops/{stopId}/lock` (chỉ Host) chốt trạm sang `SELECTED_AFTER_VOTE` và mở khóa trạm kế tiếp; `POST /events/{id}/plans/{planId}/stops/auto-lock` (chỉ Host) chốt nhanh toàn bộ các trạm chưa chốt; `POST /events/{id}/plans/{planId}/stops/{stopId}/swap` hỗ trợ cả `target_backup_place_ref_id` lẫn `cycle_next: true`, đánh dấu stop cũ `REJECTED_IN_VOTE` + trỏ `replaced_by_stop_id` sang stop mới.
   - **Docs & Tracking**: Cập nhật `api-design-guide.md` + tick `[x]`.
-- [ ] **`TASK-306`** **Final Plan Confirmation & Auto-Clone Snapshot API (Consensus Checkpoint 2)**
+- [x] **`TASK-306`** **Final Plan Confirmation & Auto-Clone Snapshot API (Consensus Checkpoint 2)**
   - **Mục tiêu**: Host chốt kế hoạch chính thức sau khi mọi điểm dừng đạt đồng thuận cao, đồng thời bảo toàn bất biến bản `Plan v1` bằng quy tắc Deep-Copy không ghi đè.
   - **Target Files**: `backend/app/api/v1/plans.py` _(không tạo `consensus.py`)_
   - **Acceptance Criteria**: `POST /events/{id}/plans/{planId}/final-lock` (chỉ Host thực hiện): đóng băng `v1` (`is_active = False`), **clone thành `Plan v2` (`FINALIZED`, `parent_plan_id = v1`) + `INSERT` mới các `PlanStop` đã chốt (`is_finalized_stop = True`)**, tuyệt đối **không `UPDATE plan_id` của stop cũ**, đặt `final_locked = true`, trả về `PlanResponse` của `v2`.
