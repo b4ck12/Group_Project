@@ -88,7 +88,7 @@
   - **Target Files**: `backend/app/api/v1/plans.py` _(không tạo `consensus.py`)_
   - **Acceptance Criteria**: `POST /events/{id}/plans/{planId}/final-lock` (chỉ Host thực hiện): đóng băng `v1` (`is_active = False`), **clone thành `Plan v2` (`FINALIZED`, `parent_plan_id = v1`) + `INSERT` mới các `PlanStop` đã chốt (`is_finalized_stop = True`)**, tuyệt đối **không `UPDATE plan_id` của stop cũ**, đặt `final_locked = true`, trả về `PlanResponse` của `v2`.
   - **Docs & Tracking**: Cập nhật `api-design-guide.md` + tick `[x]`.
-- [ ] **`TASK-307`** **Living Itinerary Dynamic Adaptation & On-Trip Auto-Clone API**
+- [x] **`TASK-307`** **Living Itinerary Dynamic Adaptation & On-Trip Auto-Clone API**
   - **Mục tiêu**: Cho phép thay thế 1 điểm dừng khi có biến cố thực tế (trời mưa) mà vẫn giữ bất biến lịch trình đã chốt (`v2`) theo quy tắc Deep-Copy.
   - **Target Files**: `backend/app/api/v1/plans.py` _(không tạo `consensus.py`)_
   - **Acceptance Criteria**: `POST /events/{id}/plans/{planId}/stops/{stopId}/adapt`: nếu plan đang ở `FINALIZED` (`v2`) thì tự động **clone `v2 → v3` (`ONGOING`, `parent_plan_id = v2`)**, giữ `v2` bất biến; trên `v3` đánh dấu stop cũ `SKIPPED_ON_TRIP` + trỏ `replaced_by_stop_id` sang stop mới (`ADAPTED_ON_TRIP`), trả kèm `cloned_plan_id` trong `StopAdaptationResponse`.

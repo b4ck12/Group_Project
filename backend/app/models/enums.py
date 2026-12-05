@@ -44,15 +44,15 @@ class PlanStatus(str, enum.Enum):
     ARCHIVED = "ARCHIVED"
 
 class StopStatus(str, enum.Enum):
-    INITIAL_PROPOSED = "INITIAL_PROPOSED"
-    VOTING_OPEN = "VOTING_OPEN"
-    SELECTED_AFTER_VOTE = "SELECTED_AFTER_VOTE"
-    REJECTED_IN_VOTE = "REJECTED_IN_VOTE"
-    FINALIZED_LOCKED = "FINALIZED_LOCKED"
-    ONGOING_ACTIVE = "ONGOING_ACTIVE"
-    ADAPTED_ON_TRIP = "ADAPTED_ON_TRIP"
-    SKIPPED_ON_TRIP = "SKIPPED_ON_TRIP"
-    COMPLETED = "COMPLETED"
+    INITIAL_PROPOSED = "INITIAL_PROPOSED"        # AI mới đề xuất ở Phase 1, chưa mở vote
+    VOTING_OPEN = "VOTING_OPEN"                  # Đang mở cho thành viên bấm vote/like
+    SELECTED_AFTER_VOTE = "SELECTED_AFTER_VOTE"  # Đã được Host chốt sau vote hoặc auto-lock
+    REJECTED_IN_VOTE = "REJECTED_IN_VOTE"        # Bị loại khi swap sang phương án dự phòng (TASK-305)
+    FINALIZED_LOCKED = "FINALIZED_LOCKED"        # Đã chốt cứng trong bản Plan v2 FINALIZED (TASK-306)
+    ONGOING_ACTIVE = "ONGOING_ACTIVE"            # Điểm dừng bình thường trên bản v3 đang đi thực tế
+    ADAPTED_ON_TRIP = "ADAPTED_ON_TRIP"          # Điểm mới được thêm thế chỗ khi gặp sự cố (TASK-307)
+    SKIPPED_ON_TRIP = "SKIPPED_ON_TRIP"          # Điểm cũ bị bỏ qua giữa chuyến khi adapt (TASK-307)
+    COMPLETED = "COMPLETED"                      # Đã đi xong điểm dừng này trong thực tế
 
 class TransportMode(str, enum.Enum):
     WALKING = "WALKING"

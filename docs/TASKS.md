@@ -297,7 +297,7 @@
   - **Feature**: #15
   - **Target Files**: `backend/app/api/v1/plans.py` _(không tạo `consensus.py`)_
   - **Acceptance Criteria**: `POST /events/{id}/plans/{planId}/final-lock` (chỉ Host): đóng băng `v1` (`is_active = False`), clone thành `Plan v2` (`FINALIZED`, `parent_plan_id = v1`) + `INSERT` mới các `PlanStop` đã chốt (`is_finalized_stop = True`), tuyệt đối không `UPDATE plan_id` của stop cũ, trả về `PlanResponse` của `v2`.
-- [ ] **TASK-307** `[BE-A]` **Living Itinerary Dynamic Adaptation & On-Trip Auto-Clone API**
+- [x] **TASK-307** `[BE-A]` **Living Itinerary Dynamic Adaptation & On-Trip Auto-Clone API**
   - **Feature**: #16
   - **Target Files**: `backend/app/api/v1/plans.py` _(không tạo `consensus.py`)_
   - **Acceptance Criteria**: `POST /events/{id}/plans/{planId}/stops/{stopId}/adapt`: nếu đang ở `FINALIZED` (`v2`) tự clone `v2 → v3` (`ONGOING`, `parent_plan_id = v2`), giữ `v2` bất biến; trên `v3` đánh dấu stop cũ `SKIPPED_ON_TRIP` + `replaced_by_stop_id` sang stop mới (`ADAPTED_ON_TRIP`), trả kèm `cloned_plan_id` trong `StopAdaptationResponse`.
