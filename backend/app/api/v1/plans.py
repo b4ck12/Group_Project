@@ -34,6 +34,7 @@ from app.schemas.consensus import (
     StopAdaptationRequest,
     StopAdaptationResponse,
 )
+from app.services.plan_service import PlanService
 
 router = APIRouter(tags=["plans"])
 
@@ -193,9 +194,20 @@ async def macro_lock_plan(
 
 
 @router.post("/events/{event_id}/plans/{plan_id}/final-lock", response_model=PlanResponse)
-async def final_lock_plan(event_id: str, plan_id: str, request: FinalLockRequest):
-    """Freeze voting plan and auto-clone finalized Plan v2 snapshot (Consensus Checkpoint 2) (501 skeleton)."""
-    raise HTTPException(status_code=501, detail="Not Implemented")
+async def final_lock_plan(
+    event_id: str,
+    plan_id: str,
+    request: Optional[FinalLockRequest] = None,
+    host: EventMember = Depends(require_host),
+    db: AsyncSession = Depends(get_db),
+):
+    """Freeze voting plan and auto-clone finalized Plan v2 snapshot (Consensus Checkpoint 2) (TASK-306)."""
+    return await PlanService.final_lock_and_clone_snapshot(
+        db=db,
+        event_id=event_id,
+        plan_id=plan_id,
+        host_user_id=host.user_id,
+    )
 
 
 @router.post(
