@@ -331,10 +331,22 @@ async def fetch_more_backup_options(
     response_model=StopAdaptationResponse,
 )
 async def adapt_plan_stop(
-    event_id: str, plan_id: str, stop_id: str, request: StopAdaptationRequest
+    event_id: str,
+    plan_id: str,
+    stop_id: str,
+    request: StopAdaptationRequest,
+    member: EventMember = Depends(require_member),
+    db: AsyncSession = Depends(get_db),
 ):
-    """Non-destructively adapt a stop on-the-go (rainy day), marking old stop SKIPPED_ON_TRIP (501 skeleton)."""
-    raise HTTPException(status_code=501, detail="Not Implemented")
+    """Non-destructively adapt a stop on-the-go (rainy day), auto-cloning v2 -> v3 ONGOING (TASK-307)."""
+    return await PlanService.adapt_stop_on_trip(
+        db=db,
+        event_id=event_id,
+        plan_id=plan_id,
+        stop_id=stop_id,
+        request=request,
+        actor_user_id=member.user_id,
+    )
 
 
 @router.get(

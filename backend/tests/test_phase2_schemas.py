@@ -400,17 +400,7 @@ async def test_plan_endpoints_501_skeletons():
         )
         assert r5.status_code == 501
 
-        # POST /stops/{stop_id}/swap implemented in TASK-305; tested in test_task305_lock_and_swap_api.py
-
-        r7 = await client.post(
-            "/api/v1/events/ev-1/plans/p-1/stops/s-1/adapt",
-            json={
-                "new_place_name": "Cafe",
-                "new_place_ref_id": "ref-2",
-                "change_reason": "rain",
-            },
-        )
-        assert r7.status_code == 501
+        # POST /stops/{stop_id}/swap implemented in TASK-305; POST /adapt implemented in TASK-307
 
         r8 = await client.get("/api/v1/events/ev-1/plans/p-1/history")
         assert r8.status_code == 501
