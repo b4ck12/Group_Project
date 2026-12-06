@@ -74,6 +74,11 @@
   POST   /events/{id}/join-requests/{reqId}/approve  # Host duyệt yêu cầu tham gia phòng
   POST   /events/{id}/join-requests/{reqId}/reject   # Host từ chối yêu cầu tham gia phòng
 
+/api/v1/invitations (Shareable Invite Links & Personal Invitations )
+  GET    /invitations/me                             # Danh sách lời mời gửi tới user hiện tại
+  POST   /invitations/accept                         # Chấp nhận lời mời qua token link để join event_members
+  PATCH  /invitations/{id}                           # Chấp nhận / Từ chối lời mời đích danh (ACCEPTED | DECLINED)
+
 /api/v1/events/{id}/chat (Group Room Chat Channel + Phụ lục Chuẩn bị)
   GET    /events/{id}/chat                           # Lịch sử tin nhắn phòng chat chung (hỗ trợ limit, before; kèm agent_trace)
   POST   /events/{id}/chat                           # Gửi tin nhắn (CHAT | PREP_FORM | AGENT_QA | AGENT_TRIGGER qua Input Filter)
@@ -628,7 +633,7 @@
 - **Mã lỗi chuẩn chung**: `400` (tham số nghiệp vụ sai), `404` (`PlaceNotFoundError` — không làm ngắt mạch `PyBreaker`), `422` (Pydantic validation), `503` (`CircuitBreakerError`, `httpx` timeout/HTTP error, `PlacesUpstreamError`).
 ---
 
-### 3.13. `POST /api/v1/auth/login/google` & `POST /api/v1/auth/login/facebook` (OAuth2 Login - TASK-103)
+### 3.13. `POST /api/v1/auth/login/google` & `POST /api/v1/auth/login/facebook` (OAuth2 Login)
 - **Mô tả**: Xác thực người dùng bằng tài khoản Google (`code` hoặc `id_token`) hoặc Facebook (`access_token`), tự động tạo user mới
 (nếu chưa tồn tại, `password_hash = null`) hoặc cập nhật `avatar_url` nếu còn trống, sau đó cấp cặp JWT Access/Refresh token và gắn
 `refresh_token` vào `httpOnly` cookie.
@@ -667,3 +672,45 @@
   - `422 Unprocessable Entity`: Thiếu cả `code` và `id_token` (Google) hoặc `access_token` rỗng/khoảng trắng (Facebook).
   - `503 Service Unavailable`: Thiếu cấu hình OAuth2 (`GOOGLE_CLIENT_ID`, `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`) hoặc lỗi kết nối
   tới dịch vụ Google/Facebook.
+
+---
+
+### 3.14. Invite via Link & Role Assignment APIs 
+- **Mô tả**: Hệ thống lời mời thành viên vào phòng (`core.invitations`) hỗ trợ cả **link mời tức thì có token bảo mật** (không bắt buộc điền `email`/`invited_user_id` trước) lẫn lời mời đích danh theo `email` / `invited_user_id`, cùng các endpoint xem danh sách thành viên và phân quyền (`HOST` / `MEMBER` / `VIEWER`) trong `core.event_members`.
+- **Xác thực & Phân quyền (`dependencies.py`)**:
+  - `POST /events/{event_id}/invitations`, `PATCH /events/{event_id}/members/{member_id}/role`, `DELETE /events/{event_id}/members/{member_id}`: Yêu cầu `require_host` (`403 Forbidden` nếu không phải `HOST`).
+  - `GET /events/{event_id}/members`: Yêu cầu `get_event_membership` (`403 Forbidden` nếu chưa là thành viên phòng).
+  - `GET /invitations/me`, `POST /invitations/accept`, `PATCH /invitations/{invitation_id}`: Yêu cầu `get_current_user_id` (`X-User-Id` hoặc dev fallback chuẩn module Event).
+- **Đặc tả 7 Endpoints**:
+  1. `POST /api/v1/events/{event_id}/invitations` $\rightarrow$ `201 Created` (`InvitationResponse`)
+     - Body (tùy chọn — gửi `{}` hoặc bỏ trống body để tạo link mời tức thì):
+       ```json
+       {
+         "email": "friend@example.com",
+         "invited_user_id": null,
+         "role": "MEMBER",
+         "expires_in_hours": 72
+       }
+       ```
+     - Cấm gán `role: "HOST"` trực tiếp khi tạo lời mời (`422 Unprocessable Entity`); chỉ hỗ trợ `"MEMBER"` hoặc `"VIEWER"`.
+     - Sinh `token` URL-safe (`secrets.token_urlsafe(24)`) và computed field `invite_link` (`{FRONTEND_URL}/invite/{token}`).
+  2. `GET /api/v1/invitations/me` $\rightarrow$ `200 OK` (`InvitationResponse[]`, khớp theo `invited_user_id` hoặc `email` không phân biệt hoa thường).
+  3. `POST /api/v1/invitations/accept` $\rightarrow$ `200 OK` (`InvitationAcceptResponse`: `{"invitation": InvitationResponse, "member": EventMemberDetailResponse}`)
+     - Request body (`InvitationAcceptRequest`):
+       ```json
+       {
+         "token": "abc123..."
+       }
+       ```
+     - Tự động thêm user vào `core.event_members` với quyền `invitation.role`.
+     - Open link (`email = null` và `invited_user_id = null`) giữ `status = PENDING` để nhiều người trong nhóm cùng dùng chung link tới khi hết hạn; lời mời đích danh chuyển sang `ACCEPTED`.
+  4. `PATCH /api/v1/invitations/{invitation_id}` (`{"status": "ACCEPTED" | "DECLINED"}`) $\rightarrow$ `200 OK` (`InvitationResponse`): Khi `ACCEPTED`, tự động thêm user vào `core.event_members`.
+  5. `GET /api/v1/events/{event_id}/members` $\rightarrow$ `200 OK` (`EventMemberDetailResponse[]`: gồm `id`, `event_id`, `user_id`, `role`, `dietary_notes`, `created_at`, `full_name`, `email`, `avatar_url`).
+  6. `PATCH /api/v1/events/{event_id}/members/{member_id}/role` (`{"role": "HOST" | "MEMBER" | "VIEWER"}`) $\rightarrow$ `200 OK` (`EventMemberDetailResponse`): Chặn hạ cấp nếu đó là `HOST` duy nhất còn lại (`400 Bad Request`).
+  7. `DELETE /api/v1/events/{event_id}/members/{member_id}` $\rightarrow$ `204 No Content`: Chặn xóa người tạo phòng (`event.created_by`) hoặc `HOST` duy nhất (`400 Bad Request`).
+- **Error Responses**:
+  - `400 Bad Request`: Lời mời hết hạn (tự cập nhật `EXPIRED`), đã xử lý/từ chối, trạng thái `PATCH` không phải `ACCEPTED`/`DECLINED`, hoặc vi phạm ràng buộc bảo vệ `HOST` cuối cùng / `created_by`.
+  - `403 Forbidden`: Không có quyền `HOST` / không phải thành viên phòng / tài khoản nhận không khớp `email` hoặc `invited_user_id` của lời mời đích danh.
+  - `404 Not Found`: Không tìm thấy sự kiện, user, lời mời, token hoặc thành viên.
+  - `409 Conflict`: Người dùng đã là thành viên của phòng (`core.event_members`).
+  - `422 Unprocessable Entity`: Truyền `role: "HOST"` khi tạo lời mời, `expires_in_hours` ngoài khoảng `1..720`, hoặc `token` rỗng.

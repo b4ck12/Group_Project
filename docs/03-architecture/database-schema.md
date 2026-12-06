@@ -121,6 +121,25 @@ CREATE TABLE core.event_members (
     joined_at TIMESTAMPTZ DEFAULT NOW(),
     CONSTRAINT uq_event_member UNIQUE (event_id, user_id)
 );
+
+-- invitations: Quản lý link mời tham gia phòng (token) & lời mời đích danh (TASK-203)
+CREATE TABLE core.invitations (
+    id VARCHAR PRIMARY KEY,
+    event_id VARCHAR NOT NULL REFERENCES core.events(id) ON DELETE CASCADE,
+    invited_by VARCHAR NOT NULL REFERENCES core.users(id) ON DELETE CASCADE,
+    email VARCHAR,
+    invited_user_id VARCHAR REFERENCES core.users(id) ON DELETE SET NULL,
+    token VARCHAR(128) UNIQUE,
+    role core.eventrole NOT NULL DEFAULT 'MEMBER', -- MEMBER | VIEWER khi mời; HOST dùng API phân quyền sau
+    status core.invitationstatus NOT NULL DEFAULT 'PENDING',
+    expires_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_invite_target_exists CHECK (
+        email IS NOT NULL OR invited_user_id IS NOT NULL OR token IS NOT NULL
+    )
+);
+CREATE INDEX ix_core_invitations_token ON core.invitations (token);
+CREATE INDEX ix_invitations_event_id ON core.invitations (event_id);
 ```
 
 ### 4.2. Bảng `events` & `plans` (Mục 2.2: Tối ưu Quan hệ 1-to-N & Giải Trình Bảng Event Không Thừa)
