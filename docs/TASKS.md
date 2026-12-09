@@ -319,7 +319,7 @@
 
 ### 3.3 Notifications, PDF & Calendar Export (Backend Services)
 
-- [ ] **TASK-311** `[BE-Services]` **Email Notification Service (SMTP)**
+- [x] **TASK-311** `[BE-Services]` **Email Notification Service (SMTP)**
   - **Feature**: Notification
   - **Target Files**: `backend/app/services/notification_service.py`
   - **Acceptance Criteria**: Gửi email mời vào phòng, thông báo khi mở vote điểm dừng và khi kế hoạch được chốt chính thức.
