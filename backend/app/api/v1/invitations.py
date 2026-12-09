@@ -1,6 +1,6 @@
 from typing import List
 
-from fastapi import APIRouter, Body, Depends, Response, status
+from fastapi import APIRouter, Body, Depends, Response, status, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.dependencies import get_current_user_id, get_event_membership, require_host
@@ -16,6 +16,7 @@ from app.schemas.invitation import (
     MemberRoleUpdate,
 )
 from app.services.invitation_service import InvitationService
+from app.services.notification_service import NotificationService
 
 router = APIRouter(tags=["invitations"])
 
@@ -26,16 +27,23 @@ router = APIRouter(tags=["invitations"])
 )
 async def create_invitation(
     event_id: str,
+    background_tasks: BackgroundTasks,
     invitation: InvitationCreate = Body(default_factory=InvitationCreate),
     host_member: EventMember = Depends(require_host),
     db: AsyncSession = Depends(get_db)    
 ):
-    return await InvitationService.create_invitation(
+    created = await InvitationService.create_invitation(
         db=db,
         event_id=event_id,
         invited_by=host_member.user_id,
         payload=invitation,
     )
+    if created.email:
+        background_tasks.add_task(
+            NotificationService.dispatch_room_invitation_in_background,
+            invitation_id=created.id,
+        )
+    return created
 
 
 @router.get(

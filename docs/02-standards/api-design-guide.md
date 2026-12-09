@@ -714,3 +714,22 @@
   - `404 Not Found`: Không tìm thấy sự kiện, user, lời mời, token hoặc thành viên.
   - `409 Conflict`: Người dùng đã là thành viên của phòng (`core.event_members`).
   - `422 Unprocessable Entity`: Truyền `role: "HOST"` khi tạo lời mời, `expires_in_hours` ngoài khoảng `1..720`, hoặc `token` rỗng.
+
+---
+
+### 3.15. Email Notification Service — SMTP Background Triggers (TASK-311)
+- **Mô tả**: `NotificationService` (`backend/app/services/notification_service.py`) kế thừa/tái sử dụng `EmailService` (SMTP `STARTTLS` chạy trong `asyncio.to_thread`) để gửi email thông báo HTML (đã `html.escape`) bất đồng bộ qua FastAPI `BackgroundTasks` sau khi API chính hoàn tất, **không thay đổi Request/Response contract** và **không làm lỗi API chính** khi SMTP chưa cấu hình hoặc gặp sự cố mạng.
+- **3 Kịch Bản & 4 Điểm Kích Hoạt (Triggers)**:
+  1. **Mời thành viên vào phòng (`dispatch_room_invitation_in_background`)**:
+     - Kích hoạt sau `POST /api/v1/events/{event_id}/invitations` (`201 Created`) khi lời mời có `email` (open link không có `email` sẽ bỏ qua).
+     - Nội dung gồm tên phòng, người mời, vai trò dự kiến (`MEMBER` / `VIEWER`), hạn liên kết và nút dẫn tới `{FRONTEND_URL}/invite/{token}`.
+  2. **Mở bình chọn điểm dừng (`dispatch_voting_opened_in_background`)**:
+     - Kích hoạt sau `POST /api/v1/events/{event_id}/plans/{plan_id}/macro-lock` (`200 OK`, mở giai đoạn `VOTING` cho kế hoạch) và sau `POST /api/v1/events/{event_id}/plans/{plan_id}/stops/{stop_id}/lock` (`200 OK`, khi `next_unlocked_stop_id != null` mở khóa trạm kế tiếp sang `VOTING_OPEN`).
+     - Gửi song song (`asyncio.gather(..., return_exceptions=True)`) tới các thành viên phòng có email (trừ Host vừa thao tác), dẫn tới `{FRONTEND_URL}/events/{event_id}`.
+  3. **Chốt kế hoạch chính thức (`dispatch_plan_finalized_in_background`)**:
+     - Kích hoạt sau `POST /api/v1/events/{event_id}/plans/{plan_id}/final-lock` (`200 OK`) trên phiên bản `Plan` vừa chốt (`FINALIZED`).
+     - Gửi song song tới toàn bộ thành viên trong phòng (`core.event_members`), kèm phiên bản Plan, khoảng ngày đi–về, số điểm dừng đã chốt, ngân sách dự kiến và nút xem lịch trình.
+- **Hành Vi An Toàn Môi Trường Dev/CI**:
+  - Sử dụng các biến đã có sẵn trong `.env.example` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAILS_FROM_EMAIL`, `EMAILS_FROM_NAME`, `FRONTEND_URL`).
+  - Nếu `SMTP_USER` hoặc `SMTP_PASSWORD` trống, background wrapper thoát ngay không mở session DB phụ.
+  - Khi gửi thực tế, mở `AsyncSessionLocal()` độc lập và bắt toàn bộ ngoại lệ ghi log (`logger.exception`), đảm bảo response của các endpoint chính luôn ổn định.
