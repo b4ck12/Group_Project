@@ -733,3 +733,23 @@
   - Sử dụng các biến đã có sẵn trong `.env.example` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAILS_FROM_EMAIL`, `EMAILS_FROM_NAME`, `FRONTEND_URL`).
   - Nếu `SMTP_USER` hoặc `SMTP_PASSWORD` trống, background wrapper thoát ngay không mở session DB phụ.
   - Khi gửi thực tế, mở `AsyncSessionLocal()` độc lập và bắt toàn bộ ngoại lệ ghi log (`logger.exception`), đảm bảo response của các endpoint chính luôn ổn định.
+
+---
+
+### 3.16. PDF Itinerary Export API — WeasyPrint (`TASK-312`)
+- **Mô tả**: Xuất toàn bộ lịch trình của phòng (`Event`, `Plan`, các `PlanStop` hợp lệ và danh sách thành viên) thành file PDF chuẩn A4 chứa sơ đồ tuyến đường SVG nội tuyến từ tọa độ GPS, link Google Maps, timeline chi tiết từng ngày (kèm món ăn gợi ý, phương tiện chặng, nhãn `ADAPTED_ON_TRIP`), và bảng tổng hợp chi phí dự kiến so với ngân sách mục tiêu.
+- **Xác thực & Phân quyền (`dependencies.py`)**: Yêu cầu `get_event_membership` (`403 Forbidden` nếu không phải thành viên phòng).
+- **Endpoint**:
+  - `GET /api/v1/events/{event_id}/export/pdf?plan_id=` $\rightarrow$ `200 OK`
+  - **Query Param tùy chọn**: `plan_id` (nếu bỏ trống sẽ tự chọn bản `FINALIZED` mới nhất, kế đến `ONGOING`, rồi bản `is_active` mới nhất; luôn lọc bỏ `REJECTED_IN_VOTE` và `SKIPPED_ON_TRIP`).
+  - **Response Headers & Body**:
+    - `Content-Type: application/pdf`
+    - `Content-Disposition: attachment; filename="TripMate-{ascii-slug}-v{version}.pdf"`
+    - Binary stream PDF sinh từ `weasyprint.HTML(string=...).write_pdf()` chạy qua `asyncio.to_thread(...)`.
+- **Lưu ý môi trường & Dependencies**:
+  - `ExportService` sử dụng **lazy import `weasyprint`** trong `_render_pdf_with_weasyprint_sync` để giữ app & test CI ổn định khi chưa cài GTK/Pango runtime; triển khai Docker production cần cài `weasyprint` cùng thư viện hệ thống Pango/Cairo.
+- **Error Responses**:
+  - `403 Forbidden`: Người dùng không phải thành viên của phòng.
+  - `404 Not Found`: Không tìm thấy phòng, không tìm thấy `plan_id` trong phòng, hoặc phòng chưa có Plan nào để xuất.
+  - `503 Service Unavailable`: Môi trường chạy chưa cài đặt WeasyPrint hoặc thiếu thư viện GTK/Pango hệ thống.
+

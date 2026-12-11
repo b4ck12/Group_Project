@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.redis import init_redis_pool, close_redis_pool, check_redis_health
 from app.core.http_client import init_http_client, close_http_client
-from app.api.v1 import auth, chat, checklist, events, invitations, places, plans, votes, ai, users, utils
+from app.api.v1 import auth, chat, checklist, events, invitations, places, plans, votes, ai, users, utils, export
 
 
 @asynccontextmanager
@@ -44,7 +44,7 @@ app.include_router(plans.router, prefix="/api/v1")
 app.include_router(votes.router, prefix="/api/v1")
 app.include_router(ai.router, prefix="/api/v1")
 app.include_router(utils.router, prefix="/api/v1")
-
+app.include_router(export.router, prefix="/api/v1")
 
 @app.get("/")
 def root():

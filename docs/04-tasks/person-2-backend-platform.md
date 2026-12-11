@@ -15,9 +15,9 @@
 | **Sprint 0** | 1 Task | Phạm Đình Ánh Dương | 1/1 | ✅ Done (TASK-002) |
 | **Sprint 1** | 7 Tasks | Hà Đăng Huy (2) + Phạm Đình Ánh Dương (5) | 7/7 | ✅ Done |
 | **Sprint 2** | 5 Tasks | Hà Đăng Huy (4) + Phạm Đình Ánh Dương (1) | 5/5 | ✅ Done |
-| **Sprint 3** | 3 Tasks | Phạm Đình Ánh Dương | 1/3 | 🟡 Đang thực hiện |
+| **Sprint 3** | 3 Tasks | Phạm Đình Ánh Dương | 2/3 | 🟡 Đang thực hiện |
 | **Sprint 4** | 2 Tasks | Phạm Đình Ánh Dương | 0/2 | 🔲 To Do |
-| **Tổng cộng** | **18 Tasks** | 2 Thành viên | 14/18 | 🟡 Đang thực hiện |
+| **Tổng cộng** | **18 Tasks** | 2 Thành viên | 15/18 | 🟡 Đang thực hiện |
 
 ---
 
@@ -99,7 +99,7 @@
   - **Target Files**: `backend/app/services/notification_service.py`
   - **Acceptance Criteria**: Gửi email mời vào phòng, thông báo khi mở vote điểm dừng và khi kế hoạch được chốt chính thức.
   - **Docs & Tracking**: Cập nhật `api-design-guide.md` + tick `[x]`.
-- [ ] **`TASK-312`** `[BE-Services - Phạm Đình Ánh Dương]` **PDF Export Service (WeasyPrint)**
+- [x] **`TASK-312`** `[BE-Services - Phạm Đình Ánh Dương]` **PDF Export Service (WeasyPrint)**
   - **Feature**: #36
   - **Target Files**: `backend/app/api/v1/export.py`, `backend/app/services/export_service.py`
   - **Acceptance Criteria**: `GET /events/{id}/export/pdf` xuất file PDF chuyên nghiệp chứa bản đồ, timeline và chi phí dự kiến.
