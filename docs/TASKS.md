@@ -429,7 +429,7 @@
   - **Feature**: #43
   - **Target Files**: `backend/app/models/friendship.py`, `backend/app/api/v1/friends.py`, `backend/app/api/v1/events.py`, `frontend/src/features/friends/`
   - **Acceptance Criteria**: Đầy đủ CRUD bạn bè (`/friends`), lời mời kết bạn, tham gia phòng qua mã mời (`/events/join-by-code`), duyệt/từ chối `event_join_requests`, và chế độ Khách xem qua (`allow_guest_preview`).
-- [ ] **TASK-318** `[BE-Core + FE-B]` **Packing Checklist API & UI**
+- [x] **TASK-318** `[BE-Core + FE-B]` **Packing Checklist API & UI**
   - **Feature**: #44
   - **Target Files**: `backend/app/models/checklist.py`, `backend/app/api/v1/checklist.py`, `frontend/src/features/checklist/`
   - **Acceptance Criteria**: Lưu trữ `checklist_items` theo `event_id`, hỗ trợ thêm/xóa và đánh dấu hoàn thành đồng bộ realtime.
