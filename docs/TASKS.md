@@ -323,7 +323,7 @@
   - **Feature**: Notification
   - **Target Files**: `backend/app/services/notification_service.py`
   - **Acceptance Criteria**: Gửi email mời vào phòng, thông báo khi mở vote điểm dừng và khi kế hoạch được chốt chính thức.
-- [ ] **TASK-312** `[BE-Services]` **PDF Export Service (WeasyPrint)**
+- [x] **TASK-312** `[BE-Services]` **PDF Export Service (WeasyPrint)**
   - **Feature**: #36
   - **Target Files**: `backend/app/api/v1/export.py`, `backend/app/services/export_service.py`
   - **Acceptance Criteria**: `GET /events/{id}/export/pdf` xuất file PDF chuyên nghiệp chứa bản đồ, timeline và chi phí dự kiến.
