@@ -2,7 +2,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Dict, List, Optional
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from app.models.enums import StopCategory, StopStatus
+from app.models.enums import StopCategory, StopStatus, VoteValue
 
 
 # Initial pool size seeded per stop; multi-option swap allows cycling & fetching more (PR #30).
@@ -170,5 +170,43 @@ class StopAdaptationResponse(BaseModel):
     change_reason: str
     cloned_plan_id: Optional[str] = None
     updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class MacroOptionSuggestRequest(BaseModel):
+    feedback: str = Field(..., min_length=1, max_length=1000)
+    preferred_theme: Optional[str] = Field(default=None, max_length=255)
+    vote: VoteValue = VoteValue.UP
+
+    @model_validator(mode="after")
+    def ensure_positive_vote_only(self) -> "MacroOptionSuggestRequest":
+        if self.vote == VoteValue.DOWN:
+            raise ValueError("Only positive vote (UP/NEUTRAL) is allowed; Dislike is disabled.")
+        return self
+
+
+class DayThemeSuggestRequest(BaseModel):
+    day_number: int = Field(..., ge=1)
+    suggested_theme: str = Field(..., min_length=1, max_length=255)
+    note: Optional[str] = Field(default=None, max_length=500)
+
+
+class StopCandidateSuggestRequest(BaseModel):
+    place_name: str = Field(..., min_length=1, max_length=255)
+    place_ref_id: Optional[str] = Field(default=None, max_length=255)
+    category: StopCategory = StopCategory.OTHER
+    address: Optional[str] = Field(default=None, max_length=500)
+    reason: Optional[str] = Field(default=None, max_length=500)
+
+
+class FeedbackSuggestResponse(BaseModel):
+    event_id: str
+    plan_id: str
+    target_type: str
+    status: str = "QUEUED_FOR_TRIPMATE"
+    message: str
+    added_candidate_id: Optional[str] = None
+    created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

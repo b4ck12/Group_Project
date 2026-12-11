@@ -433,7 +433,7 @@
   - **Feature**: #44
   - **Target Files**: `backend/app/models/checklist.py`, `backend/app/api/v1/checklist.py`, `frontend/src/features/checklist/`
   - **Acceptance Criteria**: Lưu trữ `checklist_items` theo `event_id`, hỗ trợ thêm/xóa và đánh dấu hoàn thành đồng bộ realtime.
-- [ ] **TASK-319** `[AI + BE-Core]` **Macro Plan Two-Way Feedback & Chat Prep Form Handler**
+- [x] **TASK-319** `[AI + BE-Core]` **Macro Plan Two-Way Feedback & Chat Prep Form Handler**
   - **Feature**: #45
   - **Target Files**: `backend/app/api/v1/plans.py`, `backend/app/api/v1/chat.py`, `backend/app/ai_agents/nodes/macro_planner.py`
   - **Acceptance Criteria**: Xử lý tin nhắn `PREP_FORM` từ Phụ lục Chuẩn bị trong Chat, cùng các endpoint `/macro-options/suggest` (Phần 1), `/day-themes/suggest` (Phần 2) và `/stops/{stopId}/candidates/suggest` để `@TripMate` xem xét và bổ sung phương án mới.
