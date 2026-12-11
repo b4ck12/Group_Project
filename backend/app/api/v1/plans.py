@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,6 +35,7 @@ from app.schemas.consensus import (
     StopAdaptationResponse,
 )
 from app.services.plan_service import PlanService
+from app.services.notification_service import NotificationService
 
 router = APIRouter(tags=["plans"])
 
@@ -141,6 +142,7 @@ async def update_plan_status(event_id: str, plan_id: str, transition: PlanStatus
 async def macro_lock_plan(
     event_id: str,
     plan_id: str,
+    background_tasks: BackgroundTasks,
     request: Optional[MacroLockRequest] = None,
     _host: EventMember = Depends(require_host),
     db: AsyncSession = Depends(get_db),
@@ -185,6 +187,13 @@ async def macro_lock_plan(
             theme_title = item.get("theme") or item.get("theme_title") or f"Day {day_num}"
             roadmap_themes.append(RoadmapTheme(day=int(day_num), theme=str(theme_title)))
 
+    background_tasks.add_task(
+        NotificationService.dispatch_voting_opened_in_background,
+        event_id=event.id,
+        plan_id=plan.id,
+        exclude_user_id=_host.user_id,
+    )
+
     return MacroLockResponse(
         event_id=event.id,
         macro_locked=event.macro_locked,
@@ -197,17 +206,24 @@ async def macro_lock_plan(
 async def final_lock_plan(
     event_id: str,
     plan_id: str,
+    background_tasks: BackgroundTasks,
     request: Optional[FinalLockRequest] = None,
     host: EventMember = Depends(require_host),
     db: AsyncSession = Depends(get_db),
 ):
     """Freeze voting plan and auto-clone finalized Plan v2 snapshot (Consensus Checkpoint 2) (TASK-306)."""
-    return await PlanService.final_lock_and_clone_snapshot(
+    finalized_plan = await PlanService.final_lock_and_clone_snapshot(
         db=db,
         event_id=event_id,
         plan_id=plan_id,
         host_user_id=host.user_id,
     )
+    background_tasks.add_task(
+        NotificationService.dispatch_plan_finalized_in_background,
+        event_id=event_id,
+        plan_id=finalized_plan.id,
+    )
+    return finalized_plan
 
 
 @router.post(

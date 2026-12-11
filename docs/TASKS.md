@@ -198,7 +198,7 @@
   - **Feature**: #7
   - **Target Files**: `backend/app/api/v1/events.py`, `backend/app/services/event_service.py`
   - **Acceptance Criteria**: `POST /events` tạo phòng và gán người tạo làm `HOST`. `GET /events` lấy danh sách phòng.
-- [ ] **TASK-203** `[BE-Services]` **Invite via Link & Role Assignment APIs**
+- [x] **TASK-203** `[BE-Services]` **Invite via Link & Role Assignment APIs**
   - **Feature**: #8
   - **Target Files**: `backend/app/models/invitation.py`, `backend/app/api/v1/invitations.py`
   - **Acceptance Criteria**: `POST /events/{id}/invitations` tạo token mời tức thì, người nhận join vào `event_members`.
@@ -319,7 +319,7 @@
 
 ### 3.3 Notifications, PDF & Calendar Export (Backend Services)
 
-- [ ] **TASK-311** `[BE-Services]` **Email Notification Service (SMTP)**
+- [x] **TASK-311** `[BE-Services]` **Email Notification Service (SMTP)**
   - **Feature**: Notification
   - **Target Files**: `backend/app/services/notification_service.py`
   - **Acceptance Criteria**: Gửi email mời vào phòng, thông báo khi mở vote điểm dừng và khi kế hoạch được chốt chính thức.
