@@ -7,3 +7,4 @@ from .vote import PlanVote
 from .invitation import Invitation
 from .log import AgentLog
 from .chat_message import ChatMessage
+from .checklist import ChecklistItem

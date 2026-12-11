@@ -104,6 +104,7 @@ class ChatRole(str, enum.Enum):
 
 class ChatMessageType(str, enum.Enum):
     CHAT = "CHAT"
+    PREP_FORM = "PREP_FORM"
     AGENT_QA = "AGENT_QA"
     AGENT_TRIGGER = "AGENT_TRIGGER"
     SYSTEM = "SYSTEM"

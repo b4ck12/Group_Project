@@ -23,12 +23,16 @@ from app.schemas.plan import (
     StopDishesResponse,
 )
 from app.schemas.consensus import (
+    DayThemeSuggestRequest,
+    FeedbackSuggestResponse,
     FetchMoreBackupsRequest,
     FetchMoreBackupsResponse,
     FinalLockRequest,
     MacroLockRequest,
     MacroLockResponse,
+    MacroOptionSuggestRequest,
     RoadmapTheme,
+    StopCandidateSuggestRequest,
     StopSwapRequest,
     StopSwapResponse,
     StopAdaptationRequest,
@@ -378,3 +382,124 @@ async def get_stop_dish_recommendations(event_id: str, plan_id: str, stop_id: st
 async def get_plan_stage_history(event_id: str, plan_id: str):
     """Retrieve 4-stage non-destructive history: Initial vs Finalized vs Ongoing vs Rejected (501 skeleton)."""
     raise HTTPException(status_code=501, detail="Not Implemented")
+
+
+async def _get_plan_in_event(db: AsyncSession, event_id: str, plan_id: str) -> Plan:
+    """Kiểm tra Event và Plan thuộc Event tồn tại (chống IDOR)."""
+    ev_res = await db.execute(select(Event.id).where(Event.id == event_id))
+    if not ev_res.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Event room not found")
+    plan_res = await db.execute(
+        select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
+    )
+    plan = plan_res.scalar_one_or_none()
+    if not plan:
+        raise HTTPException(status_code=404, detail="Plan not found for this event")
+    return plan
+
+
+@router.post(
+    "/events/{event_id}/plans/{plan_id}/macro-options/suggest",
+    response_model=FeedbackSuggestResponse,
+)
+async def suggest_macro_option(
+    event_id: str,
+    plan_id: str,
+    payload: MacroOptionSuggestRequest,
+    _member: EventMember = Depends(require_member),
+    db: AsyncSession = Depends(get_db),
+):
+    """Góp ý hướng đi vĩ mô khác để @TripMate xem xét bổ sung phương án mới (TASK-319)."""
+    plan = await _get_plan_in_event(db, event_id, plan_id)
+    plan.change_summary = payload.feedback[:500]
+    await db.commit()
+    return FeedbackSuggestResponse(
+        event_id=event_id,
+        plan_id=plan.id,
+        target_type="MACRO_OPTION", 
+        message="Macro option feedback recorded for @TripMate.",
+        created_at=datetime.now(timezone.utc),
+    )
+
+
+@router.post(
+    "/events/{event_id}/plans/{plan_id}/day-themes/suggest",
+    response_model=FeedbackSuggestResponse,
+)
+async def suggest_day_theme(
+    event_id: str,
+    plan_id: str,
+    payload: DayThemeSuggestRequest,
+    _member: EventMember = Depends(require_member),
+    db: AsyncSession = Depends(get_db),
+):
+    """Góp ý hoặc đề xuất chủ đề cho một ngày trong lộ trình (TASK-319)."""
+    plan = await _get_plan_in_event(db, event_id, plan_id)
+    roadmap = list(plan.macro_roadmap or [])
+    updated = False
+    for item in roadmap:
+        if (item.get("day") or item.get("day_number")) == payload.day_number:
+            item["theme"] = payload.suggested_theme
+            updated = True
+            break
+    if not updated:
+        roadmap.append({"day": payload.day_number, "theme": payload.suggested_theme})
+    plan.macro_roadmap = roadmap
+    if payload.note:
+        plan.change_summary = payload.note[:500]
+    await db.commit()
+    return FeedbackSuggestResponse(
+        event_id=event_id,
+        plan_id=plan.id,
+        target_type="DAY_THEME",
+        status="UPDATED",
+        message=f"Updated theme suggestion for Day {payload.day_number}.",
+        created_at=datetime.now(timezone.utc),
+    )
+
+
+@router.post(
+    "/events/{event_id}/plans/{plan_id}/stops/{stop_id}/candidates/suggest",
+    response_model=FeedbackSuggestResponse,
+)
+async def suggest_stop_candidate(
+    event_id: str,
+    plan_id: str,
+    stop_id: str,
+    payload: StopCandidateSuggestRequest,
+    _member: EventMember = Depends(require_member),
+    db: AsyncSession = Depends(get_db),
+):
+    """Đề xuất thêm địa điểm ứng viên mới vào stop.candidate_options để nhóm vote UP (TASK-319)."""
+    await _get_plan_in_event(db, event_id, plan_id)
+    stop_res = await db.execute(
+        select(PlanStop).where(PlanStop.id == stop_id, PlanStop.plan_id == plan_id)
+    )
+    stop = stop_res.scalar_one_or_none()
+    if not stop:
+        raise HTTPException(status_code=404, detail="PlanStop not found in this plan")
+
+    cand_id = f"cand_{uuid.uuid4().hex[:8]}"
+    options = list(stop.candidate_options or [])
+    options.append(
+        {
+            "candidate_id": cand_id,
+            "place_name": payload.place_name,
+            "place_ref_id": payload.place_ref_id or f"user_{cand_id}",
+            "category": payload.category.value,
+            "address": payload.address,
+            "description": payload.reason,
+        }
+    )
+    stop.candidate_options = options
+    await db.commit()
+
+    return FeedbackSuggestResponse(
+        event_id=event_id,
+        plan_id=plan_id,
+        target_type="STOP_CANDIDATE",
+        status="ADDED",
+        message=f"Added '{payload.place_name}' to stop candidate options.",
+        added_candidate_id=cand_id,
+        created_at=datetime.now(timezone.utc),
+    )
