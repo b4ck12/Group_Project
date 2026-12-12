@@ -96,7 +96,7 @@
 
 ### Sprint 4 — WebSocket Room Server & Redis Pub/Sub Live Sync
 
-- [ ] **`TASK-401`** **FastAPI WebSocket Room Server**
+- [x] **`TASK-401`** **FastAPI WebSocket Room Server**
   - **Mục tiêu**: Quản lý các kết nối WebSocket theo từng phòng (`/ws/rooms/{room_id}`).
   - **Target Files**: `backend/app/api/v1/ws.py`, `backend/app/services/room_socket_manager.py`
   - **Acceptance Criteria**: Phản hồi tức thì thao tác người dùng dưới 80ms ACK qua WebSocket.

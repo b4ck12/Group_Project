@@ -357,7 +357,7 @@
 
 ### 4.1 WebSocket Room Server & Redis Pub/Sub Sync (Backend Core)
 
-- [ ] **TASK-401** `[BE-A]` **FastAPI WebSocket Room Server**
+- [x] **TASK-401** `[BE-A]` **FastAPI WebSocket Room Server**
   - **Feature**: Realtime Sync
   - **Target Files**: `backend/app/api/v1/ws.py`, `backend/app/services/room_socket_manager.py`
   - **Acceptance Criteria**: Quản lý các kết nối WebSocket theo `room_id`, phản hồi ACK thao tác người dùng dưới 80ms.
