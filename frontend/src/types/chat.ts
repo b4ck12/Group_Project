@@ -6,7 +6,7 @@
 
 export type ChatRole = 'USER' | 'AI' | 'SYSTEM';
 
-export type ChatMessageType = 'CHAT' | 'AGENT_QA' | 'AGENT_TRIGGER' | 'SYSTEM';
+export type ChatMessageType = 'CHAT' | 'PREP_FORM' | 'AGENT_QA' | 'AGENT_TRIGGER' | 'SYSTEM';
 
 export interface ChatMessageCreateRequest {
   content: string;

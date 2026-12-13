@@ -10,37 +10,37 @@
 
 | Sprint | Số Tasks | Đã hoàn thành | Trạng thái |
 |:---:|:---:|:---:|:---:|
-| **Sprint 0** | 4 Tasks | 0/4 | 🔲 To Do |
+| **Sprint 0** | 4 Tasks | 4/4 | ✅ Hoàn thành |
 | **Sprint 1** | 2 Tasks | 0/2 | 🔲 To Do |
 | **Sprint 2** | 0 Tasks (Hỗ trợ Chat Mock & User Flows) | 0/0 | 🔲 To Do |
 | **Sprint 3** | 2 Tasks | 0/2 | 🔲 To Do |
 | **Sprint 4** | 5 Tasks | 0/5 | 🔲 To Do |
-| **Tổng cộng** | **13 Tasks** | 0/13 | 🔲 Sẵn sàng bắt tay vào làm |
+| **Tổng cộng** | **13 Tasks** | 4/13 | 🟡 In Progress (Sprint 0 Done) |
 
 ---
 
 ## 🛠️ Detailed Sprint Backlog
 
 ### Sprint 0 — MSW Streaming Mock, Design Tokens & Wireframes
-- [ ] **`TASK-005`** **MSW Mock Handlers Setup Cho Realtime AI Streaming**
+- [x] **`TASK-005`** **MSW Mock Handlers Setup Cho Realtime AI Streaming** *(@NguyenMinhDuc - 13/12/2026)*
   - **Feature**: #34
-  - **Target Files**: `frontend/src/mocks/handlers/ai.ts`
+  - **Target Files**: `frontend/src/mocks/handlers/ai.ts`, `frontend/src/mocks/handlers/index.ts`
   - **Acceptance Criteria**: Giả lập gửi từng chunk token (TTFT $< 800$\,ms) và broadcast sự kiện `plan:updated` cho chat UI testing mà không cần backend thật.
   - **Docs & Tracking**: Cập nhật `frontend/src/mocks/` + tick `[x]`.
-- [ ] **`TASK-009`** **Design Tokens & Design System Spec**
+- [x] **`TASK-009`** **Design Tokens & Design System Spec** *(@NguyenMinhDuc - 13/12/2026)*
   - **Feature**: #29
   - **Target Files**: `docs/06-design/design-tokens.md`, `frontend/src/styles/theme.ts`, `frontend/tailwind.config.js`
-  - **Acceptance Criteria**: Chốt bảng màu Primary Blue (`#12305c`) và Accent Teal (`#186c8e`), typography, radius, shadow; mapping sang Tailwind và shadcn/ui.
+  - **Acceptance Criteria**: Chốt bảng màu Primary Navy (`#12305c`), Warm Sand (`#f4efe6`), Warm Linen (`#faf7f2`), Accent Teal (`#186c8e`), typography, radius, shadow; mapping sang Tailwind và `theme.ts`.
   - **Docs & Tracking**: Cập nhật `docs/06-design/design-tokens.md` + tick `[x]`.
-- [ ] **`TASK-010`** **User Flows & Wireframes (Two-Stage Consensus & Dynamic Living Itinerary)**
+- [x] **`TASK-010`** **User Flows & Wireframes (Two-Stage Consensus & Dynamic Living Itinerary)** *(@NguyenMinhDuc - 13/12/2026)*
   - **Feature**: #12, #15, #16
-  - **Target Files**: `docs/06-design/user-flows.md`, `docs/06-design/wireframes/`
-  - **Acceptance Criteria**: Flowchart và wireframe đầy đủ: Room Chat $\rightarrow$ Macro Lock $\rightarrow$ Stop Voting $\rightarrow$ 1-Click Swap $\rightarrow$ Final Lock $\rightarrow$ On-Trip Edit khi trời mưa.
+  - **Target Files**: `docs/06-design/user-flows.md`, `docs/06-design/wireframes/workspace-3pane.md`
+  - **Acceptance Criteria**: Flowchart và wireframe đầy đủ: Room Chat + Phụ lục Chuẩn bị $\rightarrow$ Chốt Khung Chính $\rightarrow$ Stop Voting (Thích + Góp ý) $\rightarrow$ 1-Click Swap $\rightarrow$ Khóa lịch $\rightarrow$ On-Trip Edit khi trời mưa.
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
-- [ ] **`TASK-011`** **Hi-fi Mockups, Thư Viện Component & Tiêu Chuẩn WCAG AA**
+- [x] **`TASK-011`** **Hi-fi Mockups, Thư Viện Component & Tiêu Chuẩn WCAG AA** *(@NguyenMinhDuc - 13/12/2026)*
   - **Feature**: #29
-  - **Target Files**: `docs/06-design/mockups.md`, `frontend/src/components/ui/`
-  - **Acceptance Criteria**: Dựng component variants (Button, Card, Modal, Progress bar), responsive trên mobile/desktop, độ tương phản đạt chuẩn WCAG AA.
+  - **Target Files**: `docs/06-design/mockups.md`, `frontend/src/components/ui/` (`Button.tsx`, `Card.tsx`, `Modal.tsx`, `ProgressBar.tsx`, `index.ts`)
+  - **Acceptance Criteria**: Dựng component variants (`Button`, `Card`, `Modal`, `ProgressBar`), responsive trên mobile/desktop, độ tương phản đạt chuẩn WCAG AA.
   - **Docs & Tracking**: Cập nhật `docs/06-design/mockups.md` + tick `[x]`.
 
 ### Sprint 1 — Landing Page & i18n

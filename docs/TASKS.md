@@ -58,7 +58,7 @@
   - **Mục tiêu**: Dựng Mock Service Worker chặn các request API core để code UI song song.
   - **Target Files**: `frontend/src/mocks/handlers/` (`auth.ts`, `events.ts`, `plans.ts`)
   - **Acceptance Criteria**: Giả lập API auth, tạo phòng và lấy danh sách điểm dừng khớp với OpenAPI contract.
-- [ ] **TASK-005** `[FE-B]` **MSW Mock Handlers Setup Cho Realtime AI Streaming**
+- [x] **TASK-005** `[FE-B]` **MSW Mock Handlers Setup Cho Realtime AI Streaming** *(@NguyenMinhDuc - 13/12/2026)*
   - **Mục tiêu**: Giả lập streaming token và sự kiện cập nhật điểm dừng qua WebSocket/SSE.
   - **Target Files**: `frontend/src/mocks/handlers/ai.ts`
   - **Acceptance Criteria**: Giả lập gửi từng chunk token (TTFT $< 800$\,ms) và broadcast sự kiện `plan:updated`.
@@ -80,15 +80,15 @@
 
 ### 0.3 UI/UX Design System & Wireframes
 
-- [ ] **TASK-009** `[FE-B]` **Design Tokens & Design System Spec**
-  - **Mục tiêu**: Xây dựng bảng màu chuẩn Warm Linen (`#faf7f2`), Warm Sand (`#f4efe6`), Primary Navy (`#12305c`), Moss (`#264e41`), Terracotta (`#bf5431`), font `Geist` / `Geist Mono`, radius, shadow.
-  - **Target Files**: `docs/06-design/design-tokens.md`, `design/fe_demo/tailwind.config.js`, `frontend/src/styles/theme.ts`
+- [x] **TASK-009** `[FE-B]` **Design Tokens & Design System Spec** *(@NguyenMinhDuc - 13/12/2026)*
+  - **Mục tiêu**: Xây dựng bảng màu chuẩn Warm Linen (`#faf7f2`), Warm Sand (`#f4efe6`), Primary Navy (`#12305c`), Moss (`#264e41`), Terracotta (`#bf5431`), font `Be Vietnam Pro`, radius, shadow.
+  - **Target Files**: `docs/06-design/design-tokens.md`, `design/fe_demo/tailwind.config.js`, `frontend/tailwind.config.js`, `frontend/src/styles/theme.ts`
   - **Acceptance Criteria**: Chốt design tokens đồng bộ giữa Landing Page và Workspace, cấu hình tương thích Tailwind CSS và shadcn/ui.
-- [ ] **TASK-010** `[FE-B]` **User Flows & Wireframes (Ready Check, Two-Stage Consensus & Two-Way Sync)**
-  - **Mục tiêu**: Vẽ luồng giao diện cho bảng chuẩn bị hợp nhất (Ready Check), 2 chốt chặn đồng thuận (Consensus 1 & 2), mở tuần tự từng trạm, tương tác hai chiều Chat $\leftrightarrow$ Bảng giữa, và đổi điểm khi trời mưa (`v2 -> v3`).
-  - **Target Files**: `docs/06-design/README.md`, `design/DESIGN.md`
-  - **Acceptance Criteria**: Flowchart và wireframe đầy đủ các trạng thái empty, loading, error, success.
-- [ ] **TASK-011** `[FE-B]` **Hi-fi Mockups, Thư Viện Component & WCAG AA**
+- [x] **TASK-010** `[FE-B]` **User Flows & Wireframes (Two-Stage Consensus & Dynamic Living Itinerary)** *(@NguyenMinhDuc - 13/12/2026)*
+  - **Mục tiêu**: Vẽ luồng giao diện cho Phụ lục Chuẩn bị trong Chat (`PREP_FORM`), 2 chốt chặn đồng thuận (Chốt Khung Chính & Khóa lịch), tương tác hai chiều Chat $\leftrightarrow$ Bảng giữa, và đổi điểm khi trời mưa (`v2 -> v3`).
+  - **Target Files**: `docs/06-design/README.md`, `docs/06-design/user-flows.md`, `docs/06-design/wireframes/workspace-3pane.md`, `design/DESIGN.md`
+  - **Acceptance Criteria**: Flowchart và wireframe đầy đủ các trạng thái trên Desktop 3 cột và Mobile bottom tabs.
+- [x] **TASK-011** `[FE-B]` **Hi-fi Mockups, Thư Viện Component & WCAG AA** *(@NguyenMinhDuc - 13/12/2026)*
   - **Mục tiêu**: Dựng mockup chi tiết cho Room Chat, Interactive Timeline, Stop Voting Cards.
   - **Target Files**: `docs/06-design/mockups.md`, `frontend/src/components/ui/`
   - **Acceptance Criteria**: Đảm bảo độ tương phản màu sắc đạt chuẩn WCAG AA, responsive trên Mobile và Desktop.
