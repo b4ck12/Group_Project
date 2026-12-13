@@ -4,6 +4,7 @@ import { planHandlers } from './plans.ts';
 import { consensusHandlers } from './consensus.ts';
 import { chatHandlers } from './chat.ts';
 import { placeHandlers } from './places.ts';
+import { aiHandlers } from './ai.ts';
 
 export { authHandlers } from './auth.ts';
 export { eventHandlers } from './events.ts';
@@ -11,6 +12,7 @@ export { planHandlers } from './plans.ts';
 export { consensusHandlers } from './consensus.ts';
 export { chatHandlers } from './chat.ts';
 export { placeHandlers } from './places.ts';
+export { aiHandlers } from './ai.ts';
 
 export const handlers = [
   ...authHandlers,
@@ -19,4 +21,5 @@ export const handlers = [
   ...consensusHandlers,
   ...chatHandlers,
   ...placeHandlers,
+  ...aiHandlers,
 ];
