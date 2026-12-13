@@ -101,7 +101,7 @@
   - **Target Files**: `backend/app/api/v1/ws.py`, `backend/app/services/room_socket_manager.py`
   - **Acceptance Criteria**: Phản hồi tức thì thao tác người dùng dưới 80ms ACK qua WebSocket.
   - **Docs & Tracking**: Cập nhật `api-design-guide.md` + tick `[x]`.
-- [ ] **`TASK-402`** **Redis Streams & Redis Pub/Sub Event Synchronization**
+- [x] **`TASK-402`** **Redis Streams & Redis Pub/Sub Event Synchronization**
   - **Mục tiêu**: Đẩy task qua Redis Streams (`XADD`) và phát sóng sự kiện qua Redis Pub/Sub (`plan:updated`).
   - **Target Files**: `backend/app/core/redis_events.py`
   - **Acceptance Criteria**: AI Worker cập nhật plan xong bắn sự kiện qua Pub/Sub; các instance Gateway nhận sự kiện và gửi WebSockets xuống client.
