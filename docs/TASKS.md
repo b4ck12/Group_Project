@@ -361,7 +361,7 @@
   - **Feature**: Realtime Sync
   - **Target Files**: `backend/app/api/v1/ws.py`, `backend/app/services/room_socket_manager.py`
   - **Acceptance Criteria**: Quản lý các kết nối WebSocket theo `room_id`, phản hồi ACK thao tác người dùng dưới 80ms.
-- [ ] **TASK-402** `[BE-A]` **Redis Streams & Redis Pub/Sub Event Synchronization**
+- [x] **TASK-402** `[BE-A]` **Redis Streams & Redis Pub/Sub Event Synchronization**
   - **Feature**: Realtime Sync
   - **Target Files**: `backend/app/core/redis_events.py`
   - **Acceptance Criteria**: Gateway đẩy task qua Redis Streams (`XADD`); AI Worker phát sóng sự kiện `PUBLISH plan:updated` để các Gateway gửi WebSockets tới client.

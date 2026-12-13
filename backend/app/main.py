@@ -3,18 +3,21 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.redis import init_redis_pool, close_redis_pool, check_redis_health
+from app.core.redis_events import redis_pubsub_listener
 from app.core.http_client import init_http_client, close_http_client
 from app.api.v1 import auth, chat, checklist, events, invitations, places, plans, votes, ai, users, utils, export, ws
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Quản lý vòng đời khởi tạo và dọn dẹp tài nguyên (Redis, HTTPX Client)."""
+    """Quản lý vòng đời khởi tạo và dọn dẹp tài nguyên (Redis, Pub/Sub Listener, HTTPX Client)."""
     # Startup
     await init_redis_pool()
+    await redis_pubsub_listener.start()
     await init_http_client()
     yield
     # Shutdown
+    await redis_pubsub_listener.stop()
     await close_redis_pool()
     await close_http_client()
 
