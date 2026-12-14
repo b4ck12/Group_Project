@@ -753,3 +753,21 @@
   - `404 Not Found`: Không tìm thấy phòng, không tìm thấy `plan_id` trong phòng, hoặc phòng chưa có Plan nào để xuất.
   - `503 Service Unavailable`: Môi trường chạy chưa cài đặt WeasyPrint hoặc thiếu thư viện GTK/Pango hệ thống.
 
+---
+
+### 3.17. Calendar (`.ics`) Itinerary Export API (`TASK-313`)
+- **Mô tả**: Xuất toàn bộ lịch trình hợp lệ của phòng (`Event`, `Plan`, các `PlanStop`) thành tệp lịch chuẩn **RFC 5545 (`.ics`)** để người dùng nhập trực tiếp vào **Google Calendar** hoặc **Apple Calendar**.
+- **Xác thực & Phân quyền (`dependencies.py`)**: Yêu cầu `get_event_membership` (`403 Forbidden` nếu không phải thành viên phòng).
+- **Endpoint**:
+  - `GET /api/v1/events/{event_id}/export/calendar?plan_id=` $\rightarrow$ `200 OK`
+  - **Query Param tùy chọn**: `plan_id` (nếu bỏ trống sẽ tự chọn theo quy tắc ưu tiên giống `/export/pdf`: `FINALIZED` $\rightarrow$ `ONGOING` $\rightarrow$ active mới nhất; lọc bỏ `REJECTED_IN_VOTE` và `SKIPPED_ON_TRIP`).
+  - **Response Headers & Body**:
+    - `Content-Type: text/calendar; charset=utf-8`
+    - `Content-Disposition: attachment; filename="TripMate-{ascii-slug}-v{version}.ics"`
+    - Chuẩn RFC 5545: xuống dòng `CRLF` (`\r\n`), gấp dòng $\le 75$ octets UTF-8 an toàn dấu tiếng Việt, escape `\`, `;`, `,`, `\n`.
+    - Mỗi điểm dừng là 1 `VEVENT` gồm `UID`, `DTSTAMP`, `DTSTART`/`DTEND` (chuẩn UTC, tự suy từ `stop_date`/`event.start_date` + `time_slot` nếu chưa gán giờ cụ thể), `SUMMARY`, `LOCATION`, `DESCRIPTION` (địa chỉ, món gợi ý, di chuyển, chi phí, lý do đổi lịch), `GEO` và `URL` Google Maps. Nếu chưa có điểm dừng hợp lệ, xuất 1 `VEVENT` tổng theo ngày đi–về của phòng.
+- **Error Responses**:
+  - `403 Forbidden`: Người dùng không phải thành viên của phòng.
+  - `404 Not Found`: Không tìm thấy phòng, không tìm thấy `plan_id` trong phòng, hoặc phòng chưa có Plan nào để xuất.
+
+
