@@ -14,9 +14,9 @@
 | **Sprint 0**  |    1 Task    |      1/1      |         ✅ Done (TASK-001)          |
 | **Sprint 1**  |    1 Task    |      1/1      |         ✅ Done (TASK-101)          |
 | **Sprint 2**  |   3 Tasks    |      3/3      |    ✅ Done (TASK-201, 202, 204)     |
-| **Sprint 3**  |   7 Tasks    |      1/7      |           🟡 In Progress            |
-| **Sprint 4**  |   3 Tasks    |      0/3      |              🔲 To Do               |
-| **Tổng cộng** | **15 Tasks** |     6/15      | 🟡 Đang thực hiện (6/15 hoàn thành) |
+| **Sprint 3**  |   7 Tasks    |      7/7      |       ✅ Done (TASK-301..307)       |
+| **Sprint 4**  |   3 Tasks    |      3/3      |       ✅ Done (TASK-401..403)       |
+| **Tổng cộng** | **15 Tasks** |    15/15      |   ✅ Hoàn thành (15/15 + 318, 319)  |
 
 ---
 
@@ -106,7 +106,7 @@
   - **Target Files**: `backend/app/core/redis_events.py`
   - **Acceptance Criteria**: AI Worker cập nhật plan xong bắn sự kiện qua Pub/Sub; các instance Gateway nhận sự kiện và gửi WebSockets xuống client.
   - **Docs & Tracking**: Cập nhật `system-architecture.md` + tick `[x]`.
-- [ ] **`TASK-403`** **Token & Latency Metrics Logger**
+- [x] **`TASK-403`** **Token & Latency Metrics Logger**
   - **Mục tiêu**: Ghi nhận telemetry độ trễ và lượng token tiêu thụ.
   - **Target Files**: `backend/app/services/metrics_logger.py`
   - **Acceptance Criteria**: Ghi nhận `input_tokens`, `output_tokens`, `ttft_ms`, `total_duration_ms` vào bảng `agent_logs`.
