@@ -327,7 +327,7 @@
   - **Feature**: #36
   - **Target Files**: `backend/app/api/v1/export.py`, `backend/app/services/export_service.py`
   - **Acceptance Criteria**: `GET /events/{id}/export/pdf` xuất file PDF chuyên nghiệp chứa bản đồ, timeline và chi phí dự kiến.
-- [ ] **TASK-313** `[BE-Services]` **Calendar (.ics) Export Service**
+- [x] **TASK-313** `[BE-Services]` **Calendar (.ics) Export Service**
   - **Feature**: #37
   - **Target Files**: `backend/app/api/v1/export.py`, `backend/app/services/calendar_service.py`
   - **Acceptance Criteria**: `GET /events/{id}/export/calendar` tạo file `.ics` đồng bộ vào Google Calendar / Apple Calendar.

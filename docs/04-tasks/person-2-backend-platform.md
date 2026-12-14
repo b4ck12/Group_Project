@@ -15,9 +15,9 @@
 | **Sprint 0** | 1 Task | Phạm Đình Ánh Dương | 1/1 | ✅ Done (TASK-002) |
 | **Sprint 1** | 7 Tasks | Hà Đăng Huy (2) + Phạm Đình Ánh Dương (5) | 7/7 | ✅ Done |
 | **Sprint 2** | 5 Tasks | Hà Đăng Huy (4) + Phạm Đình Ánh Dương (1) | 5/5 | ✅ Done |
-| **Sprint 3** | 3 Tasks | Phạm Đình Ánh Dương | 2/3 | 🟡 Đang thực hiện |
+| **Sprint 3** | 3 Tasks | Phạm Đình Ánh Dương | 3/3 | ✅ Done |
 | **Sprint 4** | 2 Tasks | Phạm Đình Ánh Dương | 0/2 | 🔲 To Do |
-| **Tổng cộng** | **18 Tasks** | 2 Thành viên | 15/18 | 🟡 Đang thực hiện |
+| **Tổng cộng** | **18 Tasks** | 2 Thành viên | 16/18 | 🟡 Đang thực hiện |
 
 ---
 
@@ -104,7 +104,7 @@
   - **Target Files**: `backend/app/api/v1/export.py`, `backend/app/services/export_service.py`
   - **Acceptance Criteria**: `GET /events/{id}/export/pdf` xuất file PDF chuyên nghiệp chứa bản đồ, timeline và chi phí dự kiến.
   - **Docs & Tracking**: Cập nhật `api-design-guide.md` + tick `[x]`.
-- [ ] **`TASK-313`** `[BE-Services - Phạm Đình Ánh Dương]` **Calendar (.ics) Export Service**
+- [x] **`TASK-313`** `[BE-Services - Phạm Đình Ánh Dương]` **Calendar (.ics) Export Service**
   - **Feature**: #37
   - **Target Files**: `backend/app/api/v1/export.py`, `backend/app/services/calendar_service.py`
   - **Acceptance Criteria**: `GET /events/{id}/export/calendar` tạo file `.ics` đồng bộ vào Google Calendar / Apple Calendar.
