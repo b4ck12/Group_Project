@@ -365,7 +365,7 @@
   - **Feature**: Realtime Sync
   - **Target Files**: `backend/app/core/redis_events.py`
   - **Acceptance Criteria**: Gateway đẩy task qua Redis Streams (`XADD`); AI Worker phát sóng sự kiện `PUBLISH plan:updated` để các Gateway gửi WebSockets tới client.
-- [ ] **TASK-403** `[BE-A]` **Token & Latency Metrics Logger**
+- [x] **TASK-403** `[BE-A]` **Token & Latency Metrics Logger**
   - **Feature**: Observability
   - **Target Files**: `backend/app/services/metrics_logger.py`
   - **Acceptance Criteria**: Ghi nhận `input_tokens`, `output_tokens`, `ttft_ms`, `total_duration_ms` cho mỗi lần gọi AI.
