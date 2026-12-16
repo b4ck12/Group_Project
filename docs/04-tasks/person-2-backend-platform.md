@@ -16,8 +16,8 @@
 | **Sprint 1** | 7 Tasks | Hà Đăng Huy (2) + Phạm Đình Ánh Dương (5) | 7/7 | ✅ Done |
 | **Sprint 2** | 5 Tasks | Hà Đăng Huy (4) + Phạm Đình Ánh Dương (1) | 5/5 | ✅ Done |
 | **Sprint 3** | 3 Tasks | Phạm Đình Ánh Dương | 3/3 | ✅ Done |
-| **Sprint 4** | 2 Tasks | Phạm Đình Ánh Dương | 0/2 | 🔲 To Do |
-| **Tổng cộng** | **18 Tasks** | 2 Thành viên | 16/18 | 🟡 Đang thực hiện |
+| **Sprint 4** | 2 Tasks | Phạm Đình Ánh Dương | 1/2 | 🟡 Đang thực hiện |
+| **Tổng cộng** | **18 Tasks** | 2 Thành viên | 17/18 | 🟡 Đang thực hiện |
 
 ---
 
@@ -116,11 +116,11 @@
   - **Target Files**: `backend/app/middleware/input_filter.py`, `backend/app/services/filter_service.py`
   - **Acceptance Criteria**: Lọc bỏ tin nhắn rác/chém gió không kích hoạt AI; kiểm tra bắt buộc phải có Location (Điểm đến) và Date (Thời gian/Ngày đi) trước khi đẩy task vào Redis Streams; phản hồi hướng dẫn người dùng nếu thiếu tham số cốt lõi.
   - **Docs & Tracking**: Cập nhật `docs/03-architecture/ai-agent-architecture.md` + tick `[x]`.
-- [ ] **`TASK-415`** `[BE-Services - Phạm Đình Ánh Dương]` **Dịch Vụ Lịch Sử Phiên Bản Plan 4 Giai Đoạn (Multi-Stage Plan History Service)**
+- [x] **`TASK-415`** `[BE-Services - Phạm Đình Ánh Dương]` **Dịch Vụ Lịch Sử Phiên Bản Plan 4 Giai Đoạn (Multi-Stage Plan History Service)** *(Branch: `feature/TASK-415-plan-history-service`)*
   - **Feature**: #39
   - **Target Files**: `backend/app/services/plan_history_service.py`, `backend/app/api/v1/plans.py`
-  - **Acceptance Criteria**: `GET /events/{id}/plans` và `GET /events/{id}/plans/{version}`; truy xuất dữ liệu 3 mốc (Initial do AI gợi ý `is_initial_stop = TRUE`, Finalized đã chốt `is_finalized_stop = TRUE`, và Ongoing thích ứng thực tế qua `replaced_by_stop_id` và `stop_status`); tuyệt đối không ghi đè mất dấu.
-  - **Docs & Tracking**: Cập nhật `docs/03-architecture/database-schema.md` + tick `[x]`.
+  - **Acceptance Criteria**: `GET /events/{id}/plans`, `GET /events/{id}/plans/{planId}` và `GET /events/{id}/plans/{planId}/history`; truy xuất chuỗi `version_chain` (`v1 -> v2 -> v3`) và dữ liệu các mốc (Initial do AI gợi ý `is_initial_stop = TRUE`, Finalized đã chốt `is_finalized_stop = TRUE`, Ongoing thích ứng thực tế qua `replaced_by_stop_id` và `stop_status`, Rejected/Skipped); tuyệt đối không ghi đè mất dấu.
+  - **Docs & Tracking**: Cập nhật `docs/03-architecture/database-schema.md`, `docs/02-standards/api-design-guide.md` + tick `[x]`.
 
 ### Đồng Bộ Tính Năng Từ `fe_demo`
 - [ ] **`TASK-216`** **Friends Network & Join Requests API (`friendships`, `event_join_requests`)**

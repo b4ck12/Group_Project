@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.api.v1.dependencies import require_host, require_member
+from app.api.v1.dependencies import require_host, require_member, get_event_membership
 from app.models.event import Event, EventMember
 from app.models.plan import Plan
 from app.models.stop import PlanStop
@@ -38,6 +38,7 @@ from app.schemas.consensus import (
     StopAdaptationRequest,
     StopAdaptationResponse,
 )
+from app.services.plan_history_service import PlanHistoryService
 from app.services.plan_service import PlanService
 from app.services.notification_service import NotificationService
 
@@ -45,10 +46,13 @@ router = APIRouter(tags=["plans"])
 
 
 @router.get("/events/{event_id}/plans", response_model=List[PlanResponse])
-async def list_plans(event_id: str):
-    """List all versioned plans for an event room (501 skeleton)."""
-    raise HTTPException(status_code=501, detail="Not Implemented")
-
+async def list_plans(
+    event_id: str,
+    _member: EventMember = Depends(get_event_membership),
+    db: AsyncSession = Depends(get_db),
+):
+    """List all versioned plans for an event room (TASK-415)."""
+    return await PlanHistoryService.list_event_plans(db=db, event_id=event_id)
 
 @router.post("/events/{event_id}/plans", response_model=PlanResponse)
 async def create_plan(event_id: str, plan: PlanCreate):
@@ -69,10 +73,16 @@ async def clone_plan_version(event_id: str, plan_id: str, request: PlanCloneRequ
 
 
 @router.get("/events/{event_id}/plans/{plan_id}", response_model=PlanResponse)
-async def get_plan(event_id: str, plan_id: str):
-    """Get plan detail with stops (501 skeleton)."""
-    raise HTTPException(status_code=501, detail="Not Implemented")
-
+async def get_plan(
+    event_id: str,
+    plan_id: str,
+    _member: EventMember = Depends(get_event_membership),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get plan detail with stops (TASK-415)."""
+    return await PlanHistoryService.get_plan_detail(
+        db=db, event_id=event_id, plan_id=plan_id
+    )
 
 @router.patch("/events/{event_id}/plans/{plan_id}/stops", response_model=List[PlanStopResponse])
 async def update_plan_stops(
@@ -379,10 +389,16 @@ async def get_stop_dish_recommendations(event_id: str, plan_id: str, stop_id: st
 
 
 @router.get("/events/{event_id}/plans/{plan_id}/history", response_model=PlanStageHistoryResponse)
-async def get_plan_stage_history(event_id: str, plan_id: str):
-    """Retrieve 4-stage non-destructive history: Initial vs Finalized vs Ongoing vs Rejected (501 skeleton)."""
-    raise HTTPException(status_code=501, detail="Not Implemented")
-
+async def get_plan_stage_history(
+    event_id: str,
+    plan_id: str,
+    _member: EventMember = Depends(get_event_membership),
+    db: AsyncSession = Depends(get_db),
+):
+    """Retrieve 4-stage non-destructive history: Initial vs Finalized vs Ongoing vs Rejected (TASK-415)."""
+    return await PlanHistoryService.get_plan_stage_history(
+        db=db, event_id=event_id, plan_id=plan_id
+    )
 
 async def _get_plan_in_event(db: AsyncSession, event_id: str, plan_id: str) -> Plan:
     """Kiểm tra Event và Plan thuộc Event tồn tại (chống IDOR)."""

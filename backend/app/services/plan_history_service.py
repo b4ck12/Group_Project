@@ -1,0 +1,232 @@
+from datetime import datetime, timezone
+from typing import Dict, List, Optional, Sequence
+
+from fastapi import HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.models.enums import PlanStatus, StopStatus
+from app.models.event import Event
+from app.models.plan import Plan
+from app.models.stop import PlanStop
+from app.schemas.plan import (
+    PlanResponse,
+    PlanStageHistoryResponse,
+    PlanStopResponse,
+    PlanVersionSummary,
+)
+
+_ONGOING_STOP_STATUSES = frozenset(
+    {
+        StopStatus.ONGOING_ACTIVE,
+        StopStatus.ADAPTED_ON_TRIP,
+        StopStatus.COMPLETED,
+    }
+)
+
+_REJECTED_OR_SKIPPED_STOP_STATUSES = frozenset(
+    {
+        StopStatus.REJECTED_IN_VOTE,
+        StopStatus.SKIPPED_ON_TRIP,
+    }
+)
+
+def _resolve_created_at(plan: Plan) -> datetime:
+    return plan.created_at or plan.locked_at or datetime.now(timezone.utc)
+
+def _sort_stops(stops: Sequence[PlanStop]) -> List[PlanStop]:
+    return sorted(
+        stops,
+        key=lambda stop: (
+            stop.day_number if stop.day_number is not None else 0,
+            stop.order_index if stop.order_index is not None else 0,
+            stop.place_name or "",
+        )
+    )
+
+def _build_plan_response(plan: Plan) -> PlanResponse:
+    raw_stops = getattr(plan, "stops", None) or []
+    sorted_stops = [
+        PlanStopResponse.model_validate(stop) for stop in _sort_stops(raw_stops)
+    ]
+    return PlanResponse(
+        id=plan.id,
+        event_id=plan.event_id,
+        title=plan.title,
+        version_number=plan.version_number if plan.version_number is not None else 1,
+        parent_plan_id=plan.parent_plan_id,
+        status=plan.status or PlanStatus.INITIAL,
+        is_ai_generated=bool(plan.is_ai_generated),
+        is_active=True if plan.is_active is None else bool(plan.is_active),
+        total_budget=plan.total_budget,
+        created_by_id=plan.created_by_id,
+        created_at=_resolve_created_at(plan),
+        locked_at=plan.locked_at,
+        macro_roadmap=plan.macro_roadmap,
+        change_summary=plan.change_summary,
+        stops=sorted_stops,
+    )
+
+def _to_version_summary(plan: Plan) -> PlanVersionSummary:
+    return PlanVersionSummary(
+        id=plan.id,
+        version_number=plan.version_number if plan.version_number is not None else 1,
+        parent_plan_id=plan.parent_plan_id,
+        status=plan.status or PlanStatus.INITIAL,
+        is_active=True if plan.is_active is None else bool(plan.is_active),
+        total_budget=plan.total_budget,
+        change_summary=plan.change_summary,
+        locked_at=plan.locked_at,
+        created_at=_resolve_created_at(plan),
+    )
+
+def _resolve_lineage_plans(
+    event_plans: Sequence[Plan], target_plan: Plan
+) -> List[Plan]:
+    plan_by_id: Dict[str, Plan] = {plan.id: plan for plan in event_plans}
+    lineage: List[Plan] = []
+    visited: set[str] = set()
+    cursor: Optional[Plan] = target_plan
+
+    while cursor is not None and cursor.id not in visited:
+        visited.add(cursor.id)
+        lineage.append(cursor)
+        cursor = (
+            plan_by_id.get(cursor.parent_plan_id)
+            if cursor.parent_plan_id
+            else None
+        )
+
+    lineage.reverse()
+    return lineage
+
+async def _ensure_event_exists(db: AsyncSession, event_id: str) -> None:
+    event_res = await db.execute(select(Event.id).where(Event.id == event_id))
+    if event_res.scalar_one_or_none() is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Event room not found",
+        )
+
+class PlanHistoryService:
+
+    @classmethod
+    async def list_event_plans(
+        cls,
+        db: AsyncSession,
+        event_id: str,
+    ) -> List[PlanResponse]:
+        await _ensure_event_exists(db, event_id)
+
+        plans_res = await db.execute(
+            select(Plan)
+            .options(selectinload(Plan.stops))
+            .where(Plan.event_id == event_id)
+            .order_by(Plan.version_number.asc(), Plan.created_at.asc())
+        )
+        plans = list(plans_res.scalars().all())
+        return [_build_plan_response(plan) for plan in plans]
+
+    @classmethod
+    async def get_plan_detail(
+        cls,
+        db: AsyncSession,
+        event_id: str,
+        plan_id: str,
+    ) -> PlanResponse:
+        await _ensure_event_exists(db, event_id)
+
+        plan_res = await db.execute(
+            select(Plan)
+            .options(selectinload(Plan.stops))
+            .where(Plan.id == plan_id, Plan.event_id == event_id)
+        )
+        plan = plan_res.scalar_one_or_none()
+        if plan is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Plan not found for this event",
+            )
+        return _build_plan_response(plan)
+
+    @classmethod
+    async def get_plan_stage_history(
+        cls,
+        db: AsyncSession,
+        event_id: str,
+        plan_id: str,
+    ) -> PlanStageHistoryResponse:
+
+        await _ensure_event_exists(db, event_id)
+
+        plans_res = await db.execute(
+            select(Plan)
+            .where(Plan.event_id == event_id)
+            .order_by(Plan.version_number.asc(), Plan.created_at.asc())
+        )
+        event_plans = list(plans_res.scalars().all())
+
+        target_plan = next((p for p in event_plans if p.id == plan_id), None)
+        if target_plan is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Plan not found for this event",
+            )
+
+        version_chain = [_to_version_summary(plan) for plan in event_plans]
+        lineage_plans = _resolve_lineage_plans(event_plans, target_plan)
+        lineage_plan_ids = [plan.id for plan in lineage_plans]
+
+        stops_res = await db.execute(
+            select(PlanStop)
+            .where(PlanStop.plan_id.in_(lineage_plan_ids))
+            .order_by(PlanStop.day_number.asc(), PlanStop.order_index.asc())
+        )
+        lineage_stops = list(stops_res.scalars().all())
+
+        version_by_plan_id: Dict[str, int] = {
+            plan.id: (plan.version_number if plan.version_number is not None else 1)
+            for plan in lineage_plans
+        }
+        ordered_stops = sorted(
+            lineage_stops,
+            key=lambda stop: (
+                version_by_plan_id.get(stop.plan_id, 0),
+                stop.day_number if stop.day_number is not None else 0,
+                stop.order_index if stop.order_index is not None else 0,
+                stop.place_name or "",
+            ),
+        )
+
+        initial_stops: List[PlanStopResponse] = []
+        finalized_stops: List[PlanStopResponse] = []
+        ongoing_stops: List[PlanStopResponse] = []
+        rejected_or_skipped_stops: List[PlanStopResponse] = []
+
+        for stop in ordered_stops:
+            stop_dto = PlanStopResponse.model_validate(stop)
+            if stop.is_initial_stop:
+                initial_stops.append(stop_dto)
+            if stop.is_finalized_stop or stop.stop_status == StopStatus.FINALIZED_LOCKED:
+                finalized_stops.append(stop_dto)
+            if stop.stop_status in _ONGOING_STOP_STATUSES:
+                ongoing_stops.append(stop_dto)
+            if stop.stop_status in _REJECTED_OR_SKIPPED_STOP_STATUSES:
+                rejected_or_skipped_stops.append(stop_dto)
+
+        return PlanStageHistoryResponse(
+            plan_id=target_plan.id,
+            event_id=target_plan.event_id,
+            version_number=(
+                target_plan.version_number
+                if target_plan.version_number is not None
+                else 1
+            ),
+            current_status=target_plan.status or PlanStatus.INITIAL,
+            version_chain=version_chain,
+            initial_stops=initial_stops,
+            finalized_stops=finalized_stops,
+            ongoing_stops=ongoing_stops,
+            rejected_or_skipped_stops=rejected_or_skipped_stops,
+        )

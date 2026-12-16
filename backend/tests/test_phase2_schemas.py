@@ -383,14 +383,10 @@ async def test_plan_endpoints_501_skeletons():
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        r1 = await client.get("/api/v1/events/ev-1/plans")
-        assert r1.status_code == 501
+        # GET /plans and GET /plans/{plan_id} implemented in TASK-415; tested in test_plan_history_api.py
 
         r2 = await client.post("/api/v1/events/ev-1/plans", json={"title": "Test Plan"})
         assert r2.status_code == 501
-
-        r3 = await client.get("/api/v1/events/ev-1/plans/p-1")
-        assert r3.status_code == 501
 
         # PATCH /stops implemented in TASK-303; tested in test_stop_management_api.py
 
@@ -401,9 +397,7 @@ async def test_plan_endpoints_501_skeletons():
         assert r5.status_code == 501
 
         # POST /stops/{stop_id}/swap implemented in TASK-305; POST /adapt implemented in TASK-307
-
-        r8 = await client.get("/api/v1/events/ev-1/plans/p-1/history")
-        assert r8.status_code == 501
+        # GET /plans/{plan_id}/history implemented in TASK-415; tested in test_plan_history_api.py
 
 
 def test_pr28_pr30_extended_schemas():

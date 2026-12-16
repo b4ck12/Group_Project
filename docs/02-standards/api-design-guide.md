@@ -424,16 +424,32 @@
 
 ---
 
-### 3.8. `GET /api/v1/events/{id}/plans/{planId}/history` (Xem Lịch Sử 4 Giai Đoạn - Item 2.5)
-- **Mô tả**: Trả về đối tượng `PlanStageHistoryResponse` tổng hợp toàn bộ các điểm dừng được phân loại theo 4 giai đoạn vòng đời (`initial_stops`, `finalized_stops`, `ongoing_stops`, `rejected_or_skipped_stops`), cho phép UI hiển thị tab so sánh mà không mất dấu dữ liệu lịch sử.
-- **Quyền hạn (Auth)**: `Bearer JWT`.
+### 3.8. `GET /api/v1/events/{id}/plans`, `GET .../plans/{planId}` & `GET .../plans/{planId}/history` (Lịch Sử 4 Giai Đoạn - Item 2.5 / TASK-415)
+- **Mô tả**:
+  - `GET /api/v1/events/{id}/plans`: Trả về `List[PlanResponse]` gồm toàn bộ các phiên bản `Plan` của phòng (`v1 -> v2 -> v3`) kèm `stops` sắp xếp theo `(day_number, order_index)`.
+  - `GET /api/v1/events/{id}/plans/{planId}`: Trả về chi tiết `PlanResponse` của một phiên bản cụ thể thuộc phòng (chặn IDOR nếu `planId` không thuộc `event_id`).
+  - `GET /api/v1/events/{id}/plans/{planId}/history`: Trả về đối tượng `PlanStageHistoryResponse` gồm `version_chain` (toàn bộ `PlanVersionSummary` của Event) và tổng hợp các điểm dừng dọc theo chuỗi kế thừa `parent_plan_id` thành 4 nhóm (`initial_stops`, `finalized_stops`, `ongoing_stops`, `rejected_or_skipped_stops`), cho phép UI hiển thị tab so sánh giữa `v1` / `v2` / `v3` mà không mất dấu dữ liệu lịch sử.
+- **Quyền hạn (Auth)**: Thành viên thuộc phòng (`get_event_membership`: `HOST`, `MEMBER`, `VIEWER`; chặn người ngoài với `403 Forbidden`).
 - **Response `200 OK` (`PlanStageHistoryResponse`)**:
   ```json
   {
-    "plan_id": "plan_001",
+    "plan_id": "plan_v3",
     "event_id": "evt_001",
-    "version_number": 1,
+    "version_number": 3,
     "current_status": "ONGOING",
+    "version_chain": [
+      {
+        "id": "plan_001",
+        "version_number": 1,
+        "parent_plan_id": null,
+        "status": "VOTING",
+        "is_active": false,
+        "total_budget": "4500000.00",
+        "change_summary": "AI initial draft",
+        "locked_at": "2026-12-11T09:00:00Z",
+        "created_at": "2026-12-10T08:00:00Z"
+      }
+    ],
     "initial_stops": [],
     "finalized_stops": [],
     "ongoing_stops": [],
