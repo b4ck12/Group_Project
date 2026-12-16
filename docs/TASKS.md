@@ -160,11 +160,11 @@
   - **Feature**: #3, #5
   - **Target Files**: `frontend/src/features/auth/pages/ForgotPasswordPage.tsx`, `ProfilePage.tsx`
   - **Acceptance Criteria**: Đổi thông tin họ tên, avatar và cập nhật Zustand auth store.
-- [ ] **TASK-114** `[FE-B]` **Landing Page & Hero Showcase**
+- [x] **TASK-114** `[FE-B]` **Landing Page & Hero Showcase** *(@NguyenMinhDuc - 17/12/2026)*
   - **Feature**: #30
   - **Target Files**: `frontend/src/features/landing/pages/LandingPage.tsx`
   - **Acceptance Criteria**: Giới thiệu nền tảng TripMate AI, mô phỏng luồng Two-Stage Consensus và các nút CTA.
-- [ ] **TASK-115** `[FE-B]` **i18n Setup (Tiếng Việt & English)**
+- [x] **TASK-115** `[FE-B]` **i18n Setup (Tiếng Việt & English)** *(@NguyenMinhDuc - 17/12/2026)*
   - **Feature**: #31
   - **Target Files**: `frontend/src/i18n/`, `frontend/src/locales/` (`vi.json`, `en.json`)
   - **Acceptance Criteria**: Nút chuyển đổi ngôn ngữ trên Header đổi toàn bộ giao diện tức thì.
@@ -338,7 +338,7 @@
   - **Feature**: #33
   - **Target Files**: `frontend/src/features/plan/components/InteractiveTimeline.tsx`
   - **Acceptance Criteria**: Kéo thả sắp xếp thứ tự điểm dừng, hiển thị thời lượng ghé thăm và khoảng cách di chuyển.
-- [ ] **TASK-315** `[FE-B]` **Candidate Stop Voting Cards, Progressive Unlock & Backup Options UI**
+- [x] **TASK-315** `[FE-B]` **Candidate Stop Voting Cards, Progressive Unlock & Backup Options UI** *(@NguyenMinhDuc - 17/12/2026)*
   - **Feature**: #35
   - **Target Files**: `frontend/src/features/plan/components/StopVotingCard.tsx`, `frontend/src/features/plan/components/AlternativeOptionsModal.tsx`
   - **Acceptance Criteria**: Thẻ trạm hiển thị danh sách ứng viên đạt chuẩn (`candidate_options`) với ảnh nguyên tỉ lệ (`object-contain`), link Google Maps, nút **Thích** (không Dislike), ô **Góp ý cho `@TripMate`** và tùy chọn **Mở chi tiết / Thu gọn** (`showAllPlanDetails`); kèm modal `backup_options` 1-Click Swap.
@@ -346,7 +346,7 @@
   - **Feature**: #12, #15
   - **Target Files**: `frontend/src/features/plan/components/ConsensusHeader.tsx`
   - **Acceptance Criteria**: Hiển thị nút "Chốt Khung Chính" (ở cuối Phần 1 & 2 Macro Plan) và nút "Khóa lịch" (Final Lock) dành riêng cho Host, mở khóa 2 nút Xuất PDF và Lưu lịch (.ics) cân bằng nhau.
-- [ ] **TASK-317** `[FE-B]` **Packing Checklist UI Screen**
+- [x] **TASK-317** `[FE-B]` **Packing Checklist UI Screen** *(@NguyenMinhDuc - 17/12/2026)*
   - **Feature**: Checklist
   - **Target Files**: `frontend/src/features/checklist/pages/ChecklistPage.tsx`
   - **Acceptance Criteria**: Danh sách kiểm tra đồ cần mang theo điều chỉnh theo điểm đến và thời tiết.
@@ -383,23 +383,23 @@
 
 ### 4.3 Realtime AI Chat, Dish Recommendations, Plan History & Admin UI (Frontend Growth)
 
-- [ ] **TASK-406** `[FE-B]` **Realtime Room Chat & Token Streaming UI**
+- [x] **TASK-406** `[FE-B]` **Realtime Room Chat & Token Streaming UI** *(@NguyenMinhDuc - 17/12/2026)*
   - **Feature**: #34
   - **Target Files**: `frontend/src/features/chat/pages/RoomChatPage.tsx`
   - **Acceptance Criteria**: Stream từng token phản hồi của AI qua WebSockets với TTFT $< 800$\,ms, icon vương miện trên avatar Trưởng nhóm, bảng Emoji, phụ lục biểu mẫu Chuẩn bị chuyến đi (không có chip gợi ý hay thẻ chọn phương án trong luồng chat).
-- [ ] **TASK-407** `[FE-B]` **Macro Roadmap Preview Card Renderer**
+- [x] **TASK-407** `[FE-B]` **Macro Roadmap Preview Card Renderer** *(@NguyenMinhDuc - 17/12/2026)*
   - **Feature**: #12
   - **Target Files**: `frontend/src/features/chat/components/MacroRoadmapCard.tsx`
   - **Acceptance Criteria**: Hiển thị Macro Plan ở bảng giữa tách rõ Phần 1 (Hướng đi tổng thể) & Phần 2 (Chủ đề từng ngày), bỏ A/B/C/D, hỗ trợ góp ý trực tiếp cho `@TripMate`.
-- [ ] **TASK-408** `[FE-B]` **Dynamic On-The-Go Alert & Swap Notification UI**
+- [x] **TASK-408** `[FE-B]` **Dynamic On-The-Go Alert & Swap Notification UI** *(@NguyenMinhDuc - 17/12/2026)*
   - **Feature**: #16
   - **Target Files**: `frontend/src/features/plan/components/AdaptationToast.tsx`
   - **Acceptance Criteria**: Khi có thành viên đổi điểm do trời mưa, UI hiện thông báo và tự động cập nhật thẻ điểm dừng mới.
-- [ ] **TASK-409** `[FE-B]` **Dish Recommendations & Multi-Stage Plan History UI**
+- [x] **TASK-409** `[FE-B]` **Dish Recommendations & Multi-Stage Plan History UI** *(@NguyenMinhDuc - 17/12/2026)*
   - **Feature**: #40
   - **Target Files**: `frontend/src/features/plan/components/DishRecommendationCard.tsx`, `frontend/src/features/plan/components/PlanHistoryViewer.tsx`
   - **Acceptance Criteria**: Hiển thị danh sách món ăn gợi ý đặc sản và món ăn trong quán theo sở thích/chế độ ăn của từng thành viên (chay, không cay, dị ứng); giao diện so sánh 3 mốc lịch trình (Initial do AI gợi ý vs Finalized sau khi vote vs Ongoing thay đổi lúc đi).
-- [ ] **TASK-410** `[FE-B]` **Admin Dashboard UI Screen**
+- [x] **TASK-410** `[FE-B]` **Admin Dashboard UI Screen** *(@NguyenMinhDuc - 17/12/2026)*
   - **Feature**: #41
   - **Target Files**: `frontend/src/features/admin/pages/AdminDashboardPage.tsx`
   - **Acceptance Criteria**: Biểu đồ thống kê số phòng hoạt động, token tiêu thụ, cache hit rate và thời gian phản hồi API.
