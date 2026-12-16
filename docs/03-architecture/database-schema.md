@@ -391,6 +391,16 @@ Hệ thống **tuyệt đối không ghi đè dữ liệu** khi nhóm bình ch�
    ```
 $\implies$ Nhờ thiết kế 2 tầng này, nhóm có thể đối chiếu trọn vẹn cả **ngân sách/trạng thái cấp Plan (`v1 → v2 → v3`)** lẫn **nguồn gốc từng điểm dừng (`is_initial_stop` / `is_finalized_stop` / `replaced_by_stop_id`)** mà 0% dữ liệu bị ghi đè mất dấu!
 
+### Triển Khai Dịch Vụ Truy Vấn (`TASK-415` — `PlanHistoryService`)
+- **`backend/app/services/plan_history_service.py`** cung cấp 3 phương thức chỉ-đọc (an toàn IDOR theo `event_id` và nạp sẵn `stops` qua `selectinload`):
+  1. `list_event_plans(db, event_id)` $\rightarrow$ `GET /api/v1/events/{event_id}/plans`: Trả về toàn bộ danh sách `PlanResponse` sắp xếp theo `version_number ASC`, trong đó `stops` mỗi bản được sắp theo `(day_number, order_index)`.
+  2. `get_plan_detail(db, event_id, plan_id)` $\rightarrow$ `GET /api/v1/events/{event_id}/plans/{plan_id}`: Trả về chi tiết một phiên bản `PlanResponse` kèm `stops` đã sắp thứ tự.
+  3. `get_plan_stage_history(db, event_id, plan_id)` $\rightarrow$ `GET /api/v1/events/{event_id}/plans/{plan_id}/history`: Trả về `PlanStageHistoryResponse` gồm `version_chain` (`List[PlanVersionSummary]` của toàn bộ `plans` thuộc Event) và 4 nhóm điểm dừng được gom dọc theo chuỗi kế thừa `parent_plan_id` từ gốc tới `plan_id`:
+     - `initial_stops`: `is_initial_stop = TRUE` (bảo toàn mốc AI gợi ý ở `v1` kể cả khi đang xem lịch sử của `v3`).
+     - `finalized_stops`: `is_finalized_stop = TRUE` hoặc `stop_status = 'FINALIZED_LOCKED'` (bảo toàn mốc đã chốt ở `v2`).
+     - `ongoing_stops`: `stop_status IN ('ONGOING_ACTIVE', 'ADAPTED_ON_TRIP', 'COMPLETED')`.
+     - `rejected_or_skipped_stops`: `stop_status IN ('REJECTED_IN_VOTE', 'SKIPPED_ON_TRIP')`, giữ nguyên `replaced_by_stop_id` và `change_reason`.
+
 ---
 
 ## 🔍 6. Bộ Lọc Đầu Vào Cốt Lõi (Input Filter Layer)
