@@ -1,0 +1,70 @@
+{
+  "app": {
+    "name": "TripMate AI",
+    "tagline": "Lên kế hoạch du lịch nhóm cùng @TripMate"
+  },
+  "nav": {
+    "room": "Phòng nhóm",
+    "memories": "Nhật ký",
+    "checklist": "Checklist",
+    "friends": "Bạn bè",
+    "admin": "Quản trị",
+    "login": "Đăng nhập",
+    "signup": "Đăng ký",
+    "language": "Tiếng Việt"
+  },
+  "landing": {
+    "heroTitle": "Lên lịch trình nhóm thảnh thơi, đồng thuận rõ ràng cùng @TripMate",
+    "heroSubtitle": "Thảo luận chung, chọn hướng đi tổng thể, bình chọn từng điểm dừng kèm Google Maps và tự động đổi điểm khi trời mưa.",
+    "scopeVacation": "Kỳ nghỉ nhiều ngày",
+    "scopeDayHangout": "Dã ngoại trong ngày",
+    "ctaStart": "Vào phòng mẫu ngay",
+    "ctaSignup": "Đăng ký miễn phí",
+    "step1Title": "1. Thảo luận & Phụ lục Chuẩn bị",
+    "step1Desc": "Nhắn tự nhiên hoặc mở biểu mẫu Chuẩn bị ngay trong Chat để @TripMate tổng hợp phương án.",
+    "step2Title": "2. Chốt Khung Chính (Phần 1 & 2)",
+    "step2Desc": "Bấm Thích và góp ý hướng đi tổng thể cùng chủ đề từng ngày trước khi chốt khung.",
+    "step3Title": "3. Bình chọn & Thích ứng trời mưa",
+    "step3Desc": "Ảnh nguyên tỉ lệ, link Google Maps, Rổ dự phòng 1-Click Swap, xuất PDF & .ics cân bằng."
+  },
+  "chat": {
+    "title": "Thảo luận nhóm",
+    "prepButton": "Phụ lục · Chuẩn bị chuyến đi",
+    "prepSubmit": "Gửi vào chat",
+    "placeholder": "Nhắn với nhóm hoặc gắn @TripMate...",
+    "emojiTitle": "Biểu tượng cảm xúc"
+  },
+  "plan": {
+    "part1": "Phần 1 · Hướng đi tổng thể",
+    "part2": "Phần 2 · Chủ đề từng ngày",
+    "confirmMacro": "Chốt Khung Chính",
+    "finalLock": "Khóa lịch",
+    "showAllDetails": "Mở chi tiết",
+    "collapseDetails": "Thu gọn",
+    "like": "Thích",
+    "suggestOther": "Đề xuất khác",
+    "backupPool": "Rổ dự phòng",
+    "menu": "Thực đơn quán",
+    "googleMaps": "Google Maps",
+    "exportPdf": "Xuất PDF",
+    "exportIcs": "Lưu lịch (.ics)"
+  },
+  "checklist": {
+    "title": "Checklist hành lý",
+    "addPlaceholder": "Thêm đồ dùng cần mang...",
+    "addButton": "Thêm mục"
+  },
+  "memories": {
+    "title": "Nhật ký chuyến đi",
+    "searchPlaceholder": "Tìm bài viết theo từ khóa, địa điểm, người đăng...",
+    "filterToggle": "Lọc",
+    "empty": "Không tìm thấy bài viết phù hợp"
+  },
+  "admin": {
+    "title": "Bảng giám sát hệ thống",
+    "activeRooms": "Phòng đang hoạt động",
+    "tokensUsed": "Token đã dùng",
+    "cacheHitRate": "Tỉ lệ Cache Hit",
+    "avgLatency": "Độ trễ trung bình"
+  }
+}

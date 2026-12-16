@@ -11,11 +11,11 @@
 | Sprint | Số Tasks | Đã hoàn thành | Trạng thái |
 |:---:|:---:|:---:|:---:|
 | **Sprint 0** | 4 Tasks | 4/4 | ✅ Hoàn thành |
-| **Sprint 1** | 2 Tasks | 0/2 | 🔲 To Do |
-| **Sprint 2** | 0 Tasks (Hỗ trợ Chat Mock & User Flows) | 0/0 | 🔲 To Do |
-| **Sprint 3** | 2 Tasks | 0/2 | 🔲 To Do |
-| **Sprint 4** | 5 Tasks | 0/5 | 🔲 To Do |
-| **Tổng cộng** | **13 Tasks** | 4/13 | 🟡 In Progress (Sprint 0 Done) |
+| **Sprint 1** | 2 Tasks | 2/2 | ✅ Hoàn thành |
+| **Sprint 2** | 0 Tasks (Hỗ trợ Chat Mock & User Flows) | 0/0 | ✅ Hoàn thành |
+| **Sprint 3** | 2 Tasks | 2/2 | ✅ Hoàn thành |
+| **Sprint 4** | 5 Tasks | 5/5 | ✅ Hoàn thành |
+| **Tổng cộng** | **13 Tasks** | 13/13 | ✅ Hoàn thành 100% |
 
 ---
 
@@ -44,52 +44,56 @@
   - **Docs & Tracking**: Cập nhật `docs/06-design/mockups.md` + tick `[x]`.
 
 ### Sprint 1 — Landing Page & i18n
-- [ ] **`TASK-114`** **Landing Page & Hero Showcase**
+- [x] **`TASK-114`** **Landing Page & Hero Showcase** *(@NguyenMinhDuc - 17/12/2026)*
   - **Feature**: #30
   - **Target Files**: `frontend/src/features/landing/pages/LandingPage.tsx`
-  - **Acceptance Criteria**: Giới thiệu nền tảng TripMate AI, mô phỏng luồng Two-Stage Consensus và các nút Call-to-Action.
+  - **Acceptance Criteria**: Giới thiệu nền tảng TripMate AI, mô phỏng luồng Two-Stage Consensus và các nút Call-to-Action (Đăng ký / Đăng nhập / Vào phòng mẫu).
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
-- [ ] **`TASK-115`** **i18n Setup (Tiếng Việt & English)**
+- [x] **`TASK-115`** **i18n Setup (Tiếng Việt & English)** *(@NguyenMinhDuc - 17/12/2026)*
   - **Feature**: #31
-  - **Target Files**: `frontend/src/i18n/`, `frontend/src/locales/` (`vi.json`, `en.json`)
+  - **Target Files**: `frontend/src/i18n/` (`index.tsx`, `context.ts`), `frontend/src/locales/` (`vi.json`, `en.json`)
   - **Acceptance Criteria**: Header language toggle chuyển đổi toàn bộ ngôn ngữ giao diện mượt mà.
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
 
 ### Sprint 3 — Granular Stop Voting Cards & Packing Checklist UI
-- [ ] **`TASK-315`** **Candidate Stop Voting Cards, Progressive Unlock & Backup Options UI**
+- [x] **`TASK-315`** **Candidate Stop Voting Cards, Progressive Unlock & Backup Options UI** *(@NguyenMinhDuc - 17/12/2026)*
   - **Feature**: #35
   - **Target Files**: `frontend/src/features/plan/components/StopVotingCard.tsx`, `frontend/src/features/plan/components/AlternativeOptionsModal.tsx`
   - **Acceptance Criteria**: Thẻ trạm hiển thị danh sách các ứng viên đạt chuẩn (`candidate_options`) với ảnh nguyên tỉ lệ (`object-contain`), link Google Maps, nút **Thích** (không có Dislike), ô **Góp ý / Đề xuất cho `@TripMate`** và tùy chọn **Mở chi tiết / Thu gọn** (`showAllPlanDetails`); kèm modal rổ dự phòng (`backup_options`) 1-Click Swap.
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
-- [ ] **`TASK-317`** **Packing Checklist UI Screen**
+- [x] **`TASK-317`** **Packing Checklist UI Screen** *(@NguyenMinhDuc - 17/12/2026)*
   - **Feature**: Checklist
   - **Target Files**: `frontend/src/features/checklist/pages/ChecklistPage.tsx`
   - **Acceptance Criteria**: Checklist hành lý thông minh tương tác check/uncheck, thêm/xóa đồ dùng cá nhân.
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
 
 ### Sprint 4 — Realtime AI Chat, Dynamic Adaptation Alert & Admin Dashboard
-- [ ] **`TASK-406`** **Realtime Room Chat & Token Streaming UI**
+- [x] **`TASK-406`** **Realtime Room Chat & Token Streaming UI** *(@NguyenMinhDuc - 17/12/2026)*
   - **Feature**: #34
   - **Target Files**: `frontend/src/features/chat/pages/RoomChatPage.tsx`
   - **Acceptance Criteria**: Stream từng token phản hồi của AI qua WebSockets với TTFT $< 800$\,ms, hiển thị typing indicator, icon vương miện trên avatar Trưởng nhóm, bảng Emoji, phụ lục biểu mẫu Chuẩn bị chuyến đi (không có chip gợi ý hay thẻ chọn phương án trong luồng chat).
   - **Docs & Tracking**: Cập nhật `api-design-guide.md` + tick `[x]`.
-- [ ] **`TASK-407`** **Macro Roadmap Preview Card Renderer**
+- [x] **`TASK-407`** **Macro Roadmap Preview Card Renderer** *(@NguyenMinhDuc - 17/12/2026)*
   - **Feature**: #12
   - **Target Files**: `frontend/src/features/chat/components/MacroRoadmapCard.tsx`
-  - **Acceptance Criteria**: Hiển thị đề xuất khung vĩ mô dạng thẻ tương tác trong chat kèm nút duyệt vĩ mô cho Host.
+  - **Acceptance Criteria**: Hiển thị đề xuất khung vĩ mô tách rõ Phần 1 (Hướng đi) & Phần 2 (Chủ đề ngày), bỏ A/B/C/D, nút **Thích** + **Góp ý cho `@TripMate`** và nút **Chốt Khung Chính** cho Host.
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
-- [ ] **`TASK-408`** **Dynamic On-The-Go Alert & Swap Notification UI**
+- [x] **`TASK-408`** **Dynamic On-The-Go Alert & Swap Notification UI** *(@NguyenMinhDuc - 17/12/2026)*
   - **Feature**: #16
   - **Target Files**: `frontend/src/features/plan/components/AdaptationToast.tsx`
   - **Acceptance Criteria**: Khi có thành viên đổi điểm do trời mưa, UI hiện thông báo toast và tự động cập nhật thẻ điểm dừng mới trên timeline và bản đồ.
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
-- [ ] **`TASK-409`** **Dish Recommendations & Multi-Stage Plan History UI**
+- [x] **`TASK-409`** **Dish Recommendations & Multi-Stage Plan History UI** *(@NguyenMinhDuc - 17/12/2026)*
   - **Feature**: #40
   - **Target Files**: `frontend/src/features/plan/components/DishRecommendationCard.tsx`, `frontend/src/features/plan/components/PlanHistoryViewer.tsx`
   - **Acceptance Criteria**: Hiển thị danh sách món ăn gợi ý đặc sản và món ăn trong quán theo sở thích/chế độ ăn của từng thành viên (chay, không cay, dị ứng); giao diện so sánh 3 mốc lịch trình (Initial do AI gợi ý vs Finalized sau khi vote vs Ongoing thay đổi lúc đi).
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
-- [ ] **`TASK-410`** **Admin Dashboard UI Screen**
+- [x] **`TASK-410`** **Admin Dashboard UI Screen** *(@NguyenMinhDuc - 17/12/2026)*
   - **Feature**: #41
   - **Target Files**: `frontend/src/features/admin/pages/AdminDashboardPage.tsx`
-  - **Acceptance Criteria**: Biểu đồ thống kê số phòng hoạt động, token tiêu thụ, cache hit rate và thời gian phản hồi API (Recharts).
+  - **Acceptance Criteria**: Thống kê số phòng hoạt động, token tiêu thụ, cache hit rate và thời gian phản hồi API.
   - **Docs & Tracking**: Cập nhật `api-design-guide.md` + tick `[x]`.
+- [x] **`TASK-416` (FE-B)** **Trip Memories Feed & Facebook-style Search UI** *(@NguyenMinhDuc - 17/12/2026)*
+  - **Feature**: #46
+  - **Target Files**: `frontend/src/features/memories/pages/MemoriesPage.tsx`
+  - **Acceptance Criteria**: Giao diện Nhật ký chuyến đi kèm nút tìm kiếm kiểu Facebook (ẩn thanh tìm kiếm & bộ lọc mặc định, bấm vào mới mở).
