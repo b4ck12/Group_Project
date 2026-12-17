@@ -27,7 +27,7 @@ flowchart TD
 ## 2. Luồng Phụ: Đăng Ký, Avatar, Bạn Bè & Nhật Ký
 
 1. **Đăng ký & Hồ sơ (`AuthModal` + `ProfileSettingsView`)**:
-   - Đăng ký mới với **Tên hiển thị**, **Email**, **Mật khẩu**, **Xác nhận mật khẩu** hoặc đăng nhập Google/Tài khoản mẫu.
+   - Đăng ký mới và đăng nhập qua `/api/v1/auth/register` & `/api/v1/auth/login` (**Tên hiển thị**, **Email**, **Mật khẩu**, **Xác nhận mật khẩu**) hoặc Google OAuth (không dùng tài khoản thử nghiệm mẫu trong bản sản phẩm).
    - Chỉnh sửa **Avatar** (tải ảnh từ máy hoặc chọn biểu tượng nhanh) và bật/tắt `showAllPlanDetails` (mặc định `false`).
    - Không có gói VIP, nạp token hay phương thức thanh toán.
 2. **Bạn bè & Yêu cầu tham gia (`FriendsView` + `InviteModal`)**:
