@@ -1,0 +1,131 @@
+import type {
+  ChatMessage,
+  MemberRole,
+  Stop,
+  TripEvent,
+  UserProfile,
+} from '../types';
+import type {
+  ChatMessageResponse,
+  EventResponse,
+  EventRole,
+  PlanStopResponse,
+  UserResponse,
+} from '../types/index';
+
+export function mapEventRoleToMemberRole(role?: EventRole | string): MemberRole {
+  const upper = (role || '').toUpperCase();
+  if (upper === 'HOST' || upper === 'OWNER') return 'host';
+  if (upper === 'MEMBER') return 'member';
+  return 'guest';
+}
+
+export function mapUserDtoToProfile(dto: UserResponse, fallback: UserProfile): UserProfile {
+  const fullName = dto.full_name || fallback.fullName;
+  const shortName = fullName.split(' ').filter(Boolean).slice(-1)[0] || fallback.shortName;
+  const dietaryRaw = dto.dietary_preferences?.tags;
+  const dietaryTags = Array.isArray(dietaryRaw)
+    ? dietaryRaw.map(String)
+    : fallback.dietaryTags;
+
+  return {
+    ...fallback,
+    fullName,
+    shortName,
+    email: dto.email || fallback.email,
+    avatar: dto.avatar_url || fallback.avatar,
+    dietaryTags,
+  };
+}
+
+export function mapChatDtoToMessage(dto: ChatMessageResponse): ChatMessage {
+  const isAi = dto.role === 'AI' || dto.role === 'SYSTEM';
+  return {
+    id: Number.parseInt(dto.id.replace(/\D/g, ''), 10) || Date.now(),
+    sender: isAi ? 'concierge' : 'user',
+    name: isAi ? '@TripMate' : String(dto.metadata?.author_name || dto.user_id || 'Thành viên'),
+    time: dto.created_at ? dto.created_at.slice(11, 16) : 'Vừa xong',
+    text: dto.content,
+    isSystemEvent: dto.role === 'SYSTEM' || dto.message_type === 'SYSTEM',
+  };
+}
+
+export function mapStopDtoToStop(dto: PlanStopResponse): Stop {
+  const category = dto.category || 'ATTRACTION';
+  const photoUrl =
+    typeof dto.metadata?.photo_url === 'string' ? dto.metadata.photo_url : undefined;
+  const distKm = dto.transit_distance_km ?? 0;
+
+  return {
+    id: dto.id,
+    time: [dto.start_time, dto.end_time].filter(Boolean).join(' - ') || '09:00',
+    name: dto.place_name,
+    category,
+    categoryTag: category,
+    categoryColor: 'bg-navy text-pureWhite',
+    address: dto.address || '',
+    lat: dto.lat ?? 15.8801,
+    lng: dto.lng ?? 108.338,
+    cost: dto.estimated_cost ? `${dto.estimated_cost}đ` : 'Miễn phí',
+    desc: dto.note || dto.change_reason || '',
+    status: (dto.stop_status as Stop['status']) || 'VOTING_OPEN',
+    votesUp: dto.up_votes || 0,
+    votesDown: dto.down_votes || 0,
+    hearts: 0,
+    voters: [],
+    transitFromPrev:
+      distKm > 0
+        ? {
+            distance: `${distKm} km`,
+            duration: `${dto.transit_duration_minutes || Math.round(distKm * 12)} phút`,
+            mode: dto.transport_mode || 'WALKING',
+            haversineOk: distKm <= 2.5,
+          }
+        : null,
+    image: photoUrl,
+    dishes: dto.recommended_dishes?.map((d) => ({
+      name: d.dish_name,
+      price: d.estimated_price || '',
+      note: d.tags?.join(' · ') || '',
+    })),
+  };
+}
+
+export function mapEventDtoToTripEvent(raw: EventResponse | TripEvent): TripEvent {
+  // If already shaped as frontend TripEvent (e.g. from MSW or local cache), return directly
+  if ('title' in raw && 'day1Stops' in raw && Array.isArray(raw.members)) {
+    return raw;
+  }
+
+  const dto = raw as EventResponse;
+  const destination = dto.destination || dto.location || dto.name;
+  const start = dto.start_date ? dto.start_date.slice(0, 10) : '';
+  const end = dto.end_date ? dto.end_date.slice(0, 10) : '';
+
+  return {
+    id: dto.id,
+    title: dto.name,
+    destination,
+    startDate: start,
+    endDate: end,
+    duration: dto.scope === 'DAY_HANGOUT' ? '1 ngày' : '3 ngày 2 đêm',
+    scope: dto.scope || 'VACATION',
+    coverImage: 'assets/img/photo-f196906146.webp',
+    status: dto.final_locked ? 'FINALIZED' : 'PLANNING',
+    invitePolicy: 'APPROVAL_REQUIRED',
+    allowGuestPreview: true,
+    members: [],
+    joinRequests: [],
+    planStage: dto.final_locked ? 'finalized' : dto.macro_locked ? 'detailed' : 'empty',
+    selectedProposalKey: 'A',
+    planVersionLabel: dto.final_locked ? 'Bản 2 · Đã khóa' : 'Bản 1',
+    isFinalLocked: Boolean(dto.final_locked),
+    day1Stops: [],
+    day2Stops: [],
+    day3Stops: [],
+    messages: [],
+    checklist: [],
+    memories: [],
+    ratings: [],
+  };
+}
