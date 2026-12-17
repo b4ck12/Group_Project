@@ -344,33 +344,6 @@ export const InviteModal: React.FC<InviteModalProps> = ({
                 </div>
               )}
 
-              <div className="flex flex-col sm:flex-row gap-2 pt-2">
-                <input
-                  type="text"
-                  value={guestName}
-                  onChange={(e) => setGuestName(e.target.value)}
-                  placeholder="Tên người xin vào..."
-                  className="flex-1 h-9 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[12.5px] text-ink focus:outline-none focus:border-navy"
-                />
-                <input
-                  type="text"
-                  value={guestNote}
-                  onChange={(e) => setGuestNote(e.target.value)}
-                  placeholder="Lời nhắn..."
-                  className="flex-1 h-9 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[12.5px] text-ink focus:outline-none focus:border-navy"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSimulateJoinRequest(guestName.trim() || undefined, guestNote.trim() || undefined);
-                    setGuestName('');
-                    setGuestNote('');
-                  }}
-                  className="h-9 px-3 rounded-[8px] bg-surface hover:bg-ash/60 text-ink text-[12px] font-medium shrink-0"
-                >
-                  Gửi thử
-                </button>
-              </div>
             </div>
           )}
 
