@@ -3,9 +3,6 @@ import {
   Send,
   CheckCircle2,
   AtSign,
-  Play,
-  Pause,
-  RotateCcw,
   CloudRain,
   Check,
   ChevronRight,
@@ -15,7 +12,6 @@ import {
   X
 } from 'lucide-react';
 import { ChatMessage, MemberRole } from '../types';
-import { DemoStep, DEMO_SCENARIO_STEPS } from '../data/mockData';
 import { PaneHeaderContext, PaneHeaderControls, PaneHeaderTitleGroup } from './WorkspaceDock';
 
 interface ChatPanelProps {
@@ -26,13 +22,6 @@ interface ChatPanelProps {
   agentLiveStatus?: string;
   showAgentTrace?: boolean;
   onSendChat: (e: React.FormEvent) => void;
-  onSendPrompt: (text: string) => void;
-  currentStepIndex: number;
-  nextStep: DemoStep | null;
-  onExecuteNextStep: () => void;
-  onResetDemo: () => void;
-  isAutoPlaying: boolean;
-  onToggleAutoPlay: () => void;
   activeRole?: MemberRole;
   currentUser?: string;
   userAvatar?: string;
@@ -75,13 +64,6 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   agentLiveStatus = 'Đang đọc ngữ cảnh nhóm & lọc phương án phù hợp...',
   showAgentTrace = true,
   onSendChat,
-  onSendPrompt,
-  currentStepIndex,
-  nextStep,
-  onExecuteNextStep,
-  onResetDemo,
-  isAutoPlaying,
-  onToggleAutoPlay,
   activeRole = 'host',
   currentUser = 'An',
   userAvatar,
@@ -132,9 +114,6 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       )
     );
   };
-
-  const completedSteps = Math.min(currentStepIndex - 1, DEMO_SCENARIO_STEPS.length);
-  const progressPct = Math.round((completedSteps / DEMO_SCENARIO_STEPS.length) * 100);
 
   return (
     <div
@@ -317,67 +296,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         <div ref={chatEndRef} />
       </div>
 
-      {/* Single Calm Scenario Control + Prompt Chips + Composer */}
+      {/* Input Composer & Prep Appendix */}
       <div className="bg-pureWhite border-t border-ash shrink-0">
-        {nextStep ? (
-          <div className="px-3.5 py-2.5 bg-surface/65 border-b border-ash flex items-center justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between text-[12px] mb-1">
-                <span className="font-medium text-ink truncate">
-                  Tình huống {nextStep.stepIndex}/{DEMO_SCENARIO_STEPS.length} · {nextStep.label}
-                </span>
-                <span className="font-mono text-[11px] text-muted ml-2 shrink-0">{progressPct}%</span>
-              </div>
-              <div className="w-full h-1 bg-ash rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-navy rounded-full transition-all duration-300"
-                  style={{ width: `${Math.max(progressPct, 6)}%` }}
-                />
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={onExecuteNextStep}
-                className="h-8 px-3 rounded-lg bg-navy hover:bg-navy/90 text-pureWhite text-[12px] font-medium inline-flex items-center gap-1"
-              >
-                <span>Chạy bước tiếp</span>
-                <Send className="w-3 h-3" />
-              </button>
-              <button
-                type="button"
-                onClick={onToggleAutoPlay}
-                className={`h-8 px-2.5 rounded-lg text-[12px] font-medium inline-flex items-center gap-1 transition-colors ${
-                  isAutoPlaying
-                    ? 'bg-terracotta text-pureWhite'
-                    : 'bg-pureWhite border border-[#dfd7c9] text-ink hover:bg-surface'
-                }`}
-                title="Tự động chạy tuần tự"
-              >
-                {isAutoPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3 text-navy" />}
-                <span className="hidden sm:inline">{isAutoPlaying ? 'Dừng' : 'Tự chạy'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={onResetDemo}
-                className="h-8 w-8 rounded-lg bg-pureWhite border border-[#dfd7c9] text-graphite hover:text-ink hover:bg-surface inline-flex items-center justify-center transition-colors"
-                title="Chạy lại kịch bản từ đầu"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="px-3.5 py-2 bg-moss/10 border-b border-moss/25 flex items-center justify-between text-[12px] text-moss">
-            <div className="flex items-center gap-1.5 font-medium">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>Đã xong {DEMO_SCENARIO_STEPS.length}/{DEMO_SCENARIO_STEPS.length} tình huống mẫu</span>
-            </div>
-            <button type="button" onClick={onResetDemo} className="text-[12px] font-medium underline">
-              Chạy lại
-            </button>
-          </div>
-        )}
 
         {/* Emoji & Sticker Popover + Input Composer */}
         {activeRole === 'guest' ? (
@@ -546,11 +466,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     type="text"
                     value={inputMsg}
                     onChange={(e) => setInputMsg(e.target.value)}
-                    placeholder={
-                      nextStep
-                        ? `Nhắn thảo luận hoặc nhấn Chạy bước tiếp (${nextStep.stepIndex}/${DEMO_SCENARIO_STEPS.length})...`
-                        : 'Nhắn với nhóm hoặc gắn @TripMate...'
-                    }
+                    placeholder="Nhắn với nhóm hoặc gắn @TripMate..."
                     className="w-full h-10 pl-3.5 pr-11 rounded-xl bg-canvas border border-[#dfd7c9] text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-navy"
                   />
                   <button
