@@ -184,7 +184,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             type="submit"
             className="w-full h-10 mt-1 rounded-[8px] bg-navy hover:bg-navy/90 text-canvas font-medium text-[13px] transition-colors flex items-center justify-center"
           >
-            {isSignUp ? 'Đăng ký & Vào bảng chuyến đi' : 'Đăng nhập & Vào bảng chuyến đi'}
+            {isSignUp ? 'Đăng ký' : 'Đăng nhập'}
           </button>
         </form>
 
