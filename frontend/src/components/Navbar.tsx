@@ -327,11 +327,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                     ) : (
                       userName.slice(0, 2).toUpperCase()
                     )}
-                    {pendingFriendRequestsCount > 0 && (
-                      <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-terracotta text-pureWhite text-[10px] font-semibold flex items-center justify-center ring-2 ring-pureWhite">
-                        {pendingFriendRequestsCount}
-                      </span>
-                    )}
                   </button>
                   {accountMenuOpen && renderAccountDropdown()}
                 </div>
@@ -653,11 +648,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                   )
                 ) : (
                   userName.slice(0, 2).toUpperCase()
-                )}
-                {pendingFriendRequestsCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-terracotta text-pureWhite text-[10px] font-semibold flex items-center justify-center ring-2 ring-pureWhite">
-                    {pendingFriendRequestsCount}
-                  </span>
                 )}
               </button>
 
