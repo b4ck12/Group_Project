@@ -491,13 +491,32 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
 
   // VIEW 2: MACRO PROPOSALS VOTING (Consensus Stage 1: Direction + Per-Day Theme & Main Mission)
   if (planStage === 'proposals') {
+    if (proposals.length === 0) {
+      return (
+        <div className={`h-full w-full min-h-0 bg-surface flex flex-col overflow-hidden ${className}`}>
+          <div className="h-[48px] px-3.5 border-b border-ash bg-pureWhite flex items-center justify-between gap-2 shrink-0">
+            <PaneHeaderTitleGroup
+              ctx={dockHeader}
+              title={<h3 className="text-[14px] font-semibold text-ink truncate">Chủ đề &amp; Hướng đi</h3>}
+            />
+            <PaneHeaderControls ctx={dockHeader} />
+          </div>
+          <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-3">
+            <p className="text-[13.5px] text-muted max-w-sm">
+              Chưa có phương án hướng đi nào. Hãy mở <strong>Phụ lục · Chuẩn bị chuyến đi</strong> trong khung chat hoặc nhắn <strong>@TripMate</strong> để tạo phương án cho nhóm.
+            </p>
+          </div>
+        </div>
+      );
+    }
+
     const totalMembers = 3;
     const leadingProp = proposals.reduce(
       (prev, current) => ((current.votes?.length || 0) > (prev.votes?.length || 0) ? current : prev),
       proposals[0]
     );
     const activeMacro = proposals.find((p) => p.key === selectedProposalKey) || leadingProp;
-    const leadingVotes = leadingProp.votes?.length || 0;
+    const leadingVotes = leadingProp?.votes?.length || 0;
     const leadingPercent = Math.round((leadingVotes / totalMembers) * 100);
     const isQuorumReached = leadingVotes >= 2;
 

@@ -93,7 +93,9 @@ export function App() {
   const [backupModalStop, setBackupModalStop] = useState<Stop | null>(null);
 
   // Room Planning State
-  const [planStage, setPlanStage] = useState<'empty' | 'proposals' | 'detailed' | 'finalized'>('proposals');
+  const [planStage, setPlanStage] = useState<'empty' | 'proposals' | 'detailed' | 'finalized'>(
+    Object.values(PROPOSALS).length > 0 ? 'proposals' : 'empty'
+  );
   const [proposals, setProposals] = useState<ProposalOption[]>(Object.values(PROPOSALS));
   const [selectedProposalKey, setSelectedProposalKey] = useState<string>('A');
   const [activeDayTab, setActiveDayTab] = useState<'overview' | 'day1' | 'day2' | 'day3'>('overview');
