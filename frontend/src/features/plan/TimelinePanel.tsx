@@ -24,8 +24,8 @@ import {
   Eye,
   EyeOff
 } from 'lucide-react';
-import { Stop, ProposalOption, TripScope, FlightSelection, HotelSelection, Destination, MemberRole } from '../types';
-import { PaneHeaderContext, PaneHeaderControls, PaneHeaderTitleGroup } from './WorkspaceDock';
+import { Stop, ProposalOption, TripScope, FlightSelection, HotelSelection, Destination, MemberRole } from '../../types';
+import { PaneHeaderContext, PaneHeaderControls, PaneHeaderTitleGroup } from '../../components/WorkspaceDock';
 
 function getGoogleMapsUrl(name: string, address?: string): string {
   const query = [name, address].filter(Boolean).join(', ');

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Utensils, X, MapPin, ExternalLink } from 'lucide-react';
-import { Stop } from '../types';
+import { Stop } from '../../types';
 
 interface FoodModalProps {
   stop: Stop;

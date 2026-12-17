@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X, Mail, Lock, User } from 'lucide-react';
-import { TripMateLogo } from './TripMateLogo';
-import { useTranslation } from '../i18n/context.ts';
+import { TripMateLogo } from '../../components/TripMateLogo';
+import { useTranslation } from '../../i18n/context.ts';
 
 interface AuthModalProps {
   initialMode?: 'login' | 'signup';

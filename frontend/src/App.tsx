@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { MessageSquare, CalendarDays, MapPin } from 'lucide-react';
 import { Navbar, AppTab } from './components/Navbar';
-import { LandingPage } from './components/LandingPage';
+import { LandingPage } from './features/landing/LandingPage';
 import { Footer } from './components/Footer';
-import { ChatPanel } from './components/ChatPanel';
-import { TimelinePanel } from './components/TimelinePanel';
-import { MapPanel } from './components/MapPanel';
+import { ChatPanel } from './features/chat/ChatPanel';
+import { TimelinePanel } from './features/plan/TimelinePanel';
+import { MapPanel } from './features/plan/MapPanel';
 import {
   WorkspaceDock,
   WorkspaceLayoutState,
@@ -13,17 +13,17 @@ import {
   PaneHeaderContext,
   createDefaultWorkspaceLayout,
 } from './components/WorkspaceDock';
-import { ChecklistView } from './components/ChecklistView';
-import { FriendsView } from './components/FriendsView';
-import { AdminView } from './components/AdminView';
-import { TripsView } from './components/TripsView';
-import { MemoriesView } from './components/MemoriesView';
-import { ProfileSettingsView } from './components/ProfileSettingsView';
-import { AuthModal } from './components/AuthModal';
-import { FoodModal } from './components/FoodModal';
-import { PlanHistoryModal } from './components/PlanHistoryModal';
-import { AlternativeOptionsModal } from './components/AlternativeOptionsModal';
-import { InviteModal } from './components/InviteModal';
+import { ChecklistView } from './features/checklist/ChecklistView';
+import { FriendsView } from './features/friends/FriendsView';
+import { AdminView } from './features/admin/AdminView';
+import { TripsView } from './features/event/TripsView';
+import { MemoriesView } from './features/memories/MemoriesView';
+import { ProfileSettingsView } from './features/auth/ProfileSettingsView';
+import { AuthModal } from './features/auth/AuthModal';
+import { FoodModal } from './features/plan/FoodModal';
+import { PlanHistoryModal } from './features/plan/PlanHistoryModal';
+import { AlternativeOptionsModal } from './features/plan/AlternativeOptionsModal';
+import { InviteModal } from './features/friends/InviteModal';
 import {
   INITIAL_REVEALED_STOPS,
   ALL_DAY_1_STOPS,

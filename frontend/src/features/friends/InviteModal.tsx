@@ -8,7 +8,7 @@ import {
   UserMinus,
   ChevronDown,
 } from 'lucide-react';
-import { FriendContact, InvitePolicy, JoinRequest, MemberRole, RoomMember, TripEvent } from '../types';
+import { FriendContact, InvitePolicy, JoinRequest, MemberRole, RoomMember, TripEvent } from '../../types';
 
 interface InviteModalProps {
   roomTitle: string;

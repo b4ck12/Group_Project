@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { X, RefreshCw, Plus, MapPin, ShieldCheck, ExternalLink } from 'lucide-react';
-import { BackupOption } from '../types';
+import { BackupOption } from '../../types';
 
 interface AlternativeOptionsModalProps {
   stopName: string;

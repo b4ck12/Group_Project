@@ -1,6 +1,6 @@
 import React from 'react';
 import { X, ArrowRight } from 'lucide-react';
-import { PlanVersionSnapshot, StopStatus } from '../types';
+import { PlanVersionSnapshot, StopStatus } from '../../types';
 
 interface PlanHistoryModalProps {
   versions: PlanVersionSnapshot[];

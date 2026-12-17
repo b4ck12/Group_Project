@@ -1,9 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Stop } from '../types';
+import { Stop } from '../../types';
 import { ZoomIn, ZoomOut, Maximize2, CloudRain, Sun, Map as MapIcon } from 'lucide-react';
-import { PaneHeaderContext, PaneHeaderControls, PaneHeaderTitleGroup } from './WorkspaceDock';
+import { PaneHeaderContext, PaneHeaderControls, PaneHeaderTitleGroup } from '../../components/WorkspaceDock';
 
 interface MapPanelProps {
   stops: Stop[];

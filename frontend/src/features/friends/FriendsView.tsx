@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Search, Shield, UserMinus, UserPlus, Users } from 'lucide-react';
-import { FriendContact, FriendRequestPolicy, TripEvent } from '../types';
+import { FriendContact, FriendRequestPolicy, TripEvent } from '../../types';
 
 interface FriendsViewProps {
   friends: FriendContact[];

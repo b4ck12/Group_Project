@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Compass, ThumbsUp, Navigation } from 'lucide-react';
-import { CURATED_DESTINATIONS, SPOTLIGHT_PHOTO } from '../data/mockData';
-import { Destination, PlanningLaunchPayload, TripScope } from '../types';
-import { PlanningBar } from './PlanningBar';
-import { useTranslation } from '../i18n/context.ts';
+import { CURATED_DESTINATIONS, SPOTLIGHT_PHOTO } from '../../data/mockData';
+import { Destination, PlanningLaunchPayload, TripScope } from '../../types';
+import { PlanningBar } from '../../components/PlanningBar';
+import { useTranslation } from '../../i18n/context.ts';
 
 interface LandingPageProps {
   onLaunchRoom: (payload: PlanningLaunchPayload) => void;

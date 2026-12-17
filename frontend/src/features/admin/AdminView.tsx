@@ -9,8 +9,8 @@ import {
   UserPlus,
   ChevronDown,
 } from 'lucide-react';
-import { FriendContact, InvitePolicy, MemberRole, TripEvent } from '../types';
-import { CustomSelect } from './CustomSelect';
+import { FriendContact, InvitePolicy, MemberRole, TripEvent } from '../../types';
+import { CustomSelect } from '../../components/CustomSelect';
 
 interface AdminViewProps {
   trips: TripEvent[];

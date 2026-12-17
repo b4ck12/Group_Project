@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Check, Plus } from 'lucide-react';
-import { ChecklistItem } from '../types';
-import { INITIAL_CHECKLIST } from '../data/mockData';
+import { ChecklistItem } from '../../types';
+import { INITIAL_CHECKLIST } from '../../data/mockData';
 
 interface ChecklistViewProps {
   onGoToRoom: () => void;

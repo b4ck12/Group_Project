@@ -11,8 +11,8 @@ import {
   ClipboardList,
   X
 } from 'lucide-react';
-import { ChatMessage, MemberRole } from '../types';
-import { PaneHeaderContext, PaneHeaderControls, PaneHeaderTitleGroup } from './WorkspaceDock';
+import { ChatMessage, MemberRole } from '../../types';
+import { PaneHeaderContext, PaneHeaderControls, PaneHeaderTitleGroup } from '../../components/WorkspaceDock';
 
 interface ChatPanelProps {
   messages: ChatMessage[];

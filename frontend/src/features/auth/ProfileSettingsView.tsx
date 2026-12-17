@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Check, RotateCcw, Camera } from 'lucide-react';
-import { AppSettings, UserProfile } from '../types';
-import { DEFAULT_APP_SETTINGS, DEFAULT_USER_PROFILE } from '../data/mockData';
-import { CustomSelect } from './CustomSelect';
-import { LanguageToggle } from '../i18n/index.tsx';
-import { useTranslation } from '../i18n/context.ts';
+import { AppSettings, UserProfile } from '../../types';
+import { DEFAULT_APP_SETTINGS, DEFAULT_USER_PROFILE } from '../../data/mockData';
+import { CustomSelect } from '../../components/CustomSelect';
+import { LanguageToggle } from '../../i18n/index.tsx';
+import { useTranslation } from '../../i18n/context.ts';
 
 const AVATAR_PRESETS = ['🧭', '🎒', '🏖️', '🍜', '📸', '🌿', '✈️', '🦊'];
 

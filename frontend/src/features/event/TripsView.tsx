@@ -6,9 +6,9 @@ import {
   KeyRound,
   BookOpen,
 } from 'lucide-react';
-import { MemberRole, TripEvent } from '../types';
-import { CustomSelect } from './CustomSelect';
-import { CustomDatePicker } from './CustomDatePicker';
+import { MemberRole, TripEvent } from '../../types';
+import { CustomSelect } from '../../components/CustomSelect';
+import { CustomDatePicker } from '../../components/CustomDatePicker';
 
 interface TripsViewProps {
   trips: TripEvent[];

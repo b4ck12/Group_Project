@@ -11,8 +11,8 @@ import {
   X,
   Image as ImageIcon,
 } from 'lucide-react';
-import { TripEvent, TripMemoryPost, TripSatisfactionVote, MemberRole } from '../types';
-import { CustomSelect } from './CustomSelect';
+import { TripEvent, TripMemoryPost, TripSatisfactionVote, MemberRole } from '../../types';
+import { CustomSelect } from '../../components/CustomSelect';
 
 interface MemoriesViewProps {
   trips: TripEvent[];
