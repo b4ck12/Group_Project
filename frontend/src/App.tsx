@@ -174,6 +174,24 @@ export function App() {
   };
 
   const currentUser = userProfile.shortName || 'An';
+
+  // Hydrate trips from real backend API when available (silently falls back to initial state if offline)
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/v1/events', { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          setTrips(data);
+        } else if (data && Array.isArray(data.items) && data.items.length > 0) {
+          setTrips(data.items);
+        }
+      })
+      .catch(() => {
+        // Backend server not running yet; keep local state
+      });
+    return () => controller.abort();
+  }, []);
   const activeTrip = trips.find((t) => t.id === activeTripId) || trips[0];
   const activeRole: MemberRole =
     activeTrip.members.find((m) => m.name.startsWith(currentUser))?.role || 'guest';
