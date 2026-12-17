@@ -74,18 +74,19 @@ export function App() {
   const [mobileRoomPane, setMobileRoomPane] = useState<'chat' | 'timeline' | 'map'>('timeline');
   const [workspaceLayout, setWorkspaceLayout] = useState<WorkspaceLayoutState>(createDefaultWorkspaceLayout);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [userEmail, setUserEmail] = useState('an.nguyen@gmail.com');
+  const [userEmail, setUserEmail] = useState('');
   const [activeScope, setActiveScope] = useState<TripScope>('VACATION');
   const [trips, setTrips] = useState<TripEvent[]>(INITIAL_TRIP_EVENTS);
-  const [activeTripId, setActiveTripId] = useState<string>('trip-hoian');
+  const [activeTripId, setActiveTripId] = useState<string>('');
   const [hasSelectedRoom, setHasSelectedRoom] = useState<boolean>(false);
   const [blogTripFilter, setBlogTripFilter] = useState<string>('ALL');
-  const [tripTitle, setTripTitle] = useState('Phố Cổ Hội An · 3 ngày 2 đêm');
+  const [tripTitle, setTripTitle] = useState('Chuyến đi mới');
   const [checklistItems, setChecklistItems] = useState<ChecklistItem[]>(INITIAL_CHECKLIST);
 
   // Modals
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'signup'>('login');
+  const [pendingRoomLaunch, setPendingRoomLaunch] = useState<PlanningLaunchPayload | 'open_trips' | null>(null);
   const [selectedFoodStop, setSelectedFoodStop] = useState<Stop | null>(null);
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
@@ -175,7 +176,36 @@ export function App() {
     });
   };
 
-  const currentUser = userProfile.shortName || 'An';
+  const currentUser = userProfile.shortName || 'Thành viên';
+
+  const EMPTY_TRIP_FALLBACK: TripEvent = {
+    id: 'empty-room',
+    title: tripTitle || 'Chuyến đi mới',
+    destination: '',
+    startDate: '',
+    endDate: '',
+    duration: '',
+    scope: activeScope,
+    coverImage: 'assets/img/photo-f196906146.webp',
+    status: 'PLANNING',
+    invitePolicy: 'APPROVAL_REQUIRED',
+    allowGuestPreview: true,
+    members: isLoggedIn
+      ? [{ id: 'm-self', name: currentUser, role: 'host', note: 'Trưởng nhóm', joinedAt: 'Vừa xong' }]
+      : [],
+    joinRequests: [],
+    planStage: 'empty',
+    selectedProposalKey: 'A',
+    planVersionLabel: 'Bản 1',
+    isFinalLocked: false,
+    day1Stops: [],
+    day2Stops: [],
+    day3Stops: [],
+    messages: [],
+    checklist: [],
+    memories: [],
+    ratings: [],
+  };
 
   // Hydrate trips from real backend API when available (silently falls back to initial state if offline)
   useEffect(() => {
@@ -194,7 +224,7 @@ export function App() {
       });
     return () => controller.abort();
   }, []);
-  const activeTrip = trips.find((t) => t.id === activeTripId) || trips[0];
+  const activeTrip = trips.find((t) => t.id === activeTripId) || trips[0] || EMPTY_TRIP_FALLBACK;
   const activeRole: MemberRole =
     activeTrip.members.find((m) => m.name.startsWith(currentUser))?.role || 'guest';
   const pendingRequestCount = activeTrip.joinRequests.filter((r) => r.status === 'pending').length;
@@ -841,12 +871,34 @@ export function App() {
     setMessages(INITIAL_CHAT_MESSAGES);
   };
 
-  const handleLaunchRoom = (payload: PlanningLaunchPayload) => {
+  const launchRoomAuthenticated = (payload: PlanningLaunchPayload) => {
     const formatted = `${payload.destination} · ${payload.duration}`;
     resetToDemoRoom(formatted, payload.scope, payload.destination);
     setHasSelectedRoom(true);
     setCurrentTab('room');
     setMobileRoomPane('chat');
+    window.scrollTo(0, 0);
+  };
+
+  const handleLaunchRoom = (payload: PlanningLaunchPayload) => {
+    if (!isLoggedIn) {
+      setPendingRoomLaunch(payload);
+      setAuthModalMode('login');
+      setIsAuthModalOpen(true);
+      return;
+    }
+    launchRoomAuthenticated(payload);
+  };
+
+  const handleOpenRoomOrAuth = () => {
+    if (!isLoggedIn) {
+      setPendingRoomLaunch('open_trips');
+      setAuthModalMode('login');
+      setIsAuthModalOpen(true);
+      return;
+    }
+    setHasSelectedRoom(trips.length > 0);
+    setCurrentTab(trips.length > 0 ? 'room' : 'trips');
     window.scrollTo(0, 0);
   };
 
@@ -2696,11 +2748,7 @@ export function App() {
           setHasSelectedRoom(false);
           setCurrentTab('landing');
         }}
-        onEnterDemo={() => {
-          setHasSelectedRoom(true);
-          setCurrentTab('room');
-          window.scrollTo(0, 0);
-        }}
+        onEnterDemo={handleOpenRoomOrAuth}
         onQuickSelectDestination={(dest) =>
           handleLaunchRoom({
             destination: dest.name,
@@ -2738,10 +2786,7 @@ export function App() {
           />
           <Footer
             variant="landing"
-            onEnterDemo={() => {
-              setCurrentTab('room');
-              window.scrollTo(0, 0);
-            }}
+            onEnterDemo={handleOpenRoomOrAuth}
           />
         </>
       )}
@@ -2908,7 +2953,10 @@ export function App() {
       {isAuthModalOpen && (
         <AuthModal
           initialMode={authModalMode}
-          onClose={() => setIsAuthModalOpen(false)}
+          onClose={() => {
+            setIsAuthModalOpen(false);
+            setPendingRoomLaunch(null);
+          }}
           onSuccess={(account) => {
             setIsLoggedIn(true);
             setUserEmail(account.email);
@@ -2919,6 +2967,12 @@ export function App() {
               fullName: account.name,
             }));
             setIsAuthModalOpen(false);
+            const queued = pendingRoomLaunch;
+            setPendingRoomLaunch(null);
+            if (queued && queued !== 'open_trips') {
+              launchRoomAuthenticated(queued);
+              return;
+            }
             setHasSelectedRoom(false);
             setCurrentTab('trips');
             window.scrollTo(0, 0);
