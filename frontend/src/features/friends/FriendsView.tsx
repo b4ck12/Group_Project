@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Search, Shield, UserMinus, UserPlus, Users } from 'lucide-react';
 import { FriendContact, FriendRequestPolicy, TripEvent } from '../../types';
+import { useTranslation } from '../../i18n/context.ts';
 
 interface FriendsViewProps {
   friends: FriendContact[];
@@ -45,6 +46,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
   onAddFriend,
   onInviteFriendToRoom,
 }) => {
+  const { t } = useTranslation();
   const [subTab, setSubTab] = useState<'all' | 'requests' | 'policy'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [newFriendName, setNewFriendName] = useState('');
@@ -103,7 +105,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-[28px] lg:text-[34px] font-semibold text-ink tracking-[-0.025em] leading-tight">
-            Bạn bè
+            {t('friends.title')}
           </h2>
         </div>
 
@@ -121,7 +123,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
             type="text"
             value={newFriendName}
             onChange={(e) => setNewFriendName(e.target.value)}
-            placeholder="Nhập tên để kết bạn..."
+            placeholder={t('friends.addPlaceholder')}
             className="h-10 w-52 sm:w-60 px-3.5 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[13.5px] text-ink focus:outline-none focus:border-navy"
           />
           <button
@@ -129,7 +131,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
             className="h-10 px-4 rounded-[8px] bg-navy hover:bg-navyLight text-canvas text-[13.5px] font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors"
           >
             <UserPlus className="w-4 h-4" />
-            <span>Kết bạn</span>
+            <span>{t('friends.addBtn')}</span>
           </button>
         </form>
       </div>
@@ -151,7 +153,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
               }`}
             >
               <Users className="w-4 h-4" />
-              <span>Danh sách bạn bè ({acceptedFriends.length})</span>
+              <span>{t('friends.listTab')} ({acceptedFriends.length})</span>
             </button>
 
             <button
@@ -165,7 +167,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                   : 'border-transparent text-muted hover:text-ink font-medium'
               }`}
             >
-              <span>Lời mời kết bạn</span>
+              <span>{t('friends.requestsTab')}</span>
               {incomingFriends.length > 0 && (
                 <span className="px-2 py-0.5 rounded-full bg-terracotta text-pureWhite text-[11px] font-semibold">
                   {incomingFriends.length}

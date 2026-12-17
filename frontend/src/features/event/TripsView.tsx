@@ -9,6 +9,7 @@ import {
 import { MemberRole, TripEvent } from '../../types';
 import { CustomSelect } from '../../components/CustomSelect';
 import { CustomDatePicker } from '../../components/CustomDatePicker';
+import { useTranslation } from '../../i18n/context.ts';
 
 interface TripsViewProps {
   trips: TripEvent[];
@@ -41,6 +42,12 @@ export const TripsView: React.FC<TripsViewProps> = ({
   onCreateTrip,
   onJoinByCode,
 }) => {
+  const { t, locale } = useTranslation();
+  const roleBadge: Record<MemberRole, string> = {
+    host: t('trips.badgeHost'),
+    member: t('trips.badgeMember'),
+    guest: t('trips.badgeGuest'),
+  };
   const [searchQuery, setSearchQuery] = useState('');
   const [locationFilter, setLocationFilter] = useState('ALL');
   const [roleFilter, setRoleFilter] = useState<'ALL' | 'HOST' | 'MEMBER'>('ALL');
@@ -122,7 +129,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
       <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-[#dfd7c9]">
         <div>
           <h2 className="text-[28px] lg:text-[34px] font-semibold text-ink tracking-[-0.025em] leading-tight">
-            Chuyến đi của {currentUser} ({trips.length})
+            {locale === 'en' ? `${currentUser}'s Trips (${trips.length})` : `${t('trips.headingOf')} ${currentUser} (${trips.length})`}
           </h2>
         </div>
 
@@ -136,7 +143,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
             className="h-11 px-4 rounded-[8px] border border-[#182230]/20 bg-transparent hover:bg-surface text-ink text-[14px] font-medium inline-flex items-center gap-2 transition-colors"
           >
             <KeyRound className="w-4 h-4 text-navy" />
-            <span>Tham gia bằng mã mời</span>
+            <span>{t('trips.joinByCode')}</span>
           </button>
           <button
             type="button"
@@ -147,7 +154,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
             className="h-11 px-5 rounded-[8px] bg-navy hover:bg-navy/90 text-canvas text-[14px] font-medium inline-flex items-center gap-2 transition-colors"
           >
             <Plus className="w-4 h-4" />
-            <span>Tạo chuyến đi (Trưởng nhóm)</span>
+            <span>{t('trips.createHost')}</span>
           </button>
         </div>
       </div>
@@ -182,13 +189,13 @@ export const TripsView: React.FC<TripsViewProps> = ({
               onClick={() => setShowJoinForm(false)}
               className="h-11 px-3.5 rounded-[8px] border border-[#dfd7c9] text-[13px] font-medium text-muted hover:text-ink"
             >
-              Hủy
+              {t('trips.cancel')}
             </button>
             <button
               type="submit"
               className="h-11 px-5 rounded-[8px] bg-navy text-canvas text-[14px] font-medium"
             >
-              Gửi yêu cầu tham gia
+              {t('trips.sendJoin')}
             </button>
           </div>
         </form>
@@ -257,13 +264,13 @@ export const TripsView: React.FC<TripsViewProps> = ({
               onClick={() => setShowCreateForm(false)}
               className="h-9 px-3.5 rounded-[8px] border border-[#dfd7c9] text-[13px] font-medium text-muted hover:text-ink"
             >
-              Hủy
+              {t('trips.cancel')}
             </button>
             <button
               type="submit"
               className="h-9 px-4 rounded-[8px] bg-navy text-canvas text-[13px] font-medium"
             >
-              Tạo phòng làm Trưởng nhóm
+              {t('trips.createSubmit')}
             </button>
           </div>
         </form>
@@ -273,9 +280,9 @@ export const TripsView: React.FC<TripsViewProps> = ({
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           {[
-            { id: 'ALL', label: 'Tất cả phòng' },
-            { id: 'HOST', label: 'Tôi làm Trưởng nhóm' },
-            { id: 'MEMBER', label: 'Thành viên & Xem qua' },
+            { id: 'ALL', label: t('trips.filterAll') },
+            { id: 'HOST', label: t('trips.filterHost') },
+            { id: 'MEMBER', label: t('trips.filterMember') },
           ].map((item) => (
             <button
               key={item.id}
@@ -299,7 +306,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm tên chuyến đi..."
+              placeholder={t('trips.searchPlaceholder')}
               aria-label="Tìm kiếm theo tên chuyến đi"
               className="w-full h-11 pl-10 pr-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
             />
@@ -311,7 +318,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
               onChange={setLocationFilter}
               ariaLabel="Lọc theo địa điểm"
               options={[
-                { value: 'ALL', label: 'Tất cả địa điểm' },
+                { value: 'ALL', label: t('trips.allLocations') },
                 ...locations.map((loc) => ({ value: loc, label: loc })),
               ]}
               className="[&>button]:h-11"
@@ -323,7 +330,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
               mode="month"
               value={dateFilter}
               onChange={setDateFilter}
-              placeholder="Theo tháng..."
+              placeholder={t('trips.byMonth')}
               ariaLabel="Lọc theo tháng"
               className="flex-1"
             />
@@ -338,7 +345,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
                 }}
                 className="h-11 px-3 rounded-[8px] border border-[#dfd7c9] text-[13px] font-medium text-ink hover:bg-surface shrink-0"
               >
-                Đặt lại
+                {t('trips.reset')}
               </button>
             )}
           </div>
@@ -348,8 +355,8 @@ export const TripsView: React.FC<TripsViewProps> = ({
       {/* Minimal Editorial Tiles Grid */}
       {filteredTrips.length === 0 ? (
         <div className="py-12 text-center border-t border-[#dfd7c9] space-y-1">
-          <p className="text-[16px] font-medium text-ink">Không có chuyến đi khớp bộ lọc</p>
-          <p className="text-[14px] text-muted">Thử đổi từ khóa, vai trò hoặc địa điểm.</p>
+          <p className="text-[16px] font-medium text-ink">{t('trips.emptyTitle')}</p>
+          <p className="text-[14px] text-muted">{t('trips.emptyDesc')}</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -376,7 +383,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
 
                   <div className="absolute top-3 left-3 flex items-center gap-1.5">
                     <span className="px-2.5 py-0.5 rounded-[6px] bg-pureWhite/95 text-[12px] font-medium text-ink">
-                      {ROLE_BADGE[myRole]}
+                      {roleBadge[myRole]}
                     </span>
                     {myRole === 'host' && pendingCount > 0 && (
                       <button
@@ -388,14 +395,14 @@ export const TripsView: React.FC<TripsViewProps> = ({
                         }}
                         className="px-2.5 py-0.5 rounded-[6px] bg-terracotta hover:bg-terracotta/90 text-pureWhite text-[12px] font-medium transition-colors"
                       >
-                        {pendingCount} xin vào
+                        {pendingCount} {t('trips.joinRequests')}
                       </button>
                     )}
                   </div>
 
                   <div className="absolute inset-x-0 bottom-0 p-3.5 bg-gradient-to-t from-[#182230]/85 via-[#182230]/45 to-transparent text-canvas opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none">
                     <p className="text-[12px]">
-                      {trip.messages.length} tin nhắn · {totalStops} điểm dừng · {trip.memories.length} bài viết
+                      {trip.messages.length} {t('trips.messages')} · {totalStops} {t('trips.stops')} · {trip.memories.length} {t('trips.posts')}
                     </p>
                   </div>
                 </div>
@@ -404,7 +411,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
                   <div className="flex items-center justify-between text-[13px] text-muted">
                     <span>{trip.destination}</span>
                     <span>
-                      {trip.startDate} · {trip.members.length} người
+                      {trip.startDate} · {trip.members.length} {t('trips.people')}
                     </span>
                   </div>
                   <h3 className="text-[18px] font-medium text-ink tracking-[-0.015em] leading-snug">
@@ -422,17 +429,17 @@ export const TripsView: React.FC<TripsViewProps> = ({
                         : 'border border-[#182230]/15 bg-transparent text-ink hover:border-[#182230]/35 hover:bg-surface'
                     }`}
                   >
-                    <span>{isActive ? 'Mở phòng nhóm' : 'Vào phòng'}</span>
+                    <span>{isActive ? t('trips.openRoom') : t('trips.enterRoom')}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => onSelectTrip(trip.id, 'memories')}
                     className="h-10 px-3.5 rounded-[8px] border border-[#182230]/15 text-[14px] font-medium text-ink hover:border-[#182230]/35 hover:bg-surface inline-flex items-center gap-1.5"
-                    title="Nhật ký hành trình"
+                    title={t('trips.memoriesBtn')}
                   >
                     <BookOpen className="w-4 h-4 text-navy" />
-                    <span>Nhật ký</span>
+                    <span>{t('trips.memoriesBtn')}</span>
                   </button>
                 </div>
               </article>

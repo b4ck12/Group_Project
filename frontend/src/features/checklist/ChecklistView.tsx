@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Check, Plus } from 'lucide-react';
 import { ChecklistItem } from '../../types';
 import { INITIAL_CHECKLIST } from '../../data/mockData';
+import { useTranslation } from '../../i18n/context.ts';
 
 interface ChecklistViewProps {
   onGoToRoom: () => void;
@@ -16,6 +17,7 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
   items: externalItems,
   onChangeItems,
 }) => {
+  const { t } = useTranslation();
   const [localItems, setLocalItems] = useState<ChecklistItem[]>(INITIAL_CHECKLIST);
   const items = externalItems ?? localItems;
   const setItems = (updater: ChecklistItem[] | ((prev: ChecklistItem[]) => ChecklistItem[])) => {
@@ -53,7 +55,7 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
       <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-[#dfd7c9]">
         <div>
           <h2 className="text-[28px] lg:text-[34px] font-semibold text-ink tracking-[-0.025em] leading-tight">
-            Hành trang · {tripTitle}
+            {t('checklist.title')} · {tripTitle}
           </h2>
           <p className="text-[15px] text-muted mt-1">
             Tiến Độ Chuẩn Bị: <strong className="text-moss font-medium">{completedCount}/{items.length} ({pct}%)</strong>
@@ -64,7 +66,7 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
           onClick={onGoToRoom}
           className="h-10 px-4 rounded-[8px] border border-[#182230]/15 text-[14px] font-medium text-ink hover:bg-surface shrink-0"
         >
-          Quay lại phòng
+          {t('checklist.backToRoom')}
         </button>
       </div>
 
@@ -80,7 +82,7 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
           type="text"
           value={newTask}
           onChange={(e) => setNewTask(e.target.value)}
-          placeholder="Thêm việc cần chuẩn bị..."
+          placeholder={t('checklist.addPlaceholder')}
           className="flex-1 h-11 px-3.5 text-[14px] rounded-[8px] border border-[#dfd7c9] bg-pureWhite text-ink placeholder:text-muted focus:outline-none focus:border-navy"
         />
         <button
@@ -88,7 +90,7 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
           className="h-11 px-5 rounded-[8px] bg-navy hover:bg-navy/90 text-canvas text-[14px] font-medium inline-flex items-center gap-1.5 transition-colors shrink-0"
         >
           <Plus className="w-4 h-4" />
-          <span>Thêm</span>
+          <span>{t('checklist.addButton')}</span>
         </button>
       </form>
 
