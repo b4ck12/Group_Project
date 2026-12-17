@@ -1,9 +1,10 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Stop } from '../types';
-import { ZoomIn, ZoomOut, Maximize2, CloudRain, Sun, Map as MapIcon } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, CloudRain, Sun, Map as MapIcon, Layers } from 'lucide-react';
 import { PaneHeaderContext, PaneHeaderControls, PaneHeaderTitleGroup } from './WorkspaceDock';
+import { useTranslation } from '../i18n/context.ts';
 
 interface MapPanelProps {
   stops: Stop[];
@@ -15,6 +16,19 @@ interface MapPanelProps {
   className?: string;
 }
 
+const TILE_LAYERS = {
+  standard: {
+    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+    attribution: '&copy; OpenStreetMap &copy; CARTO',
+    maxZoom: 20,
+  },
+  satellite: {
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: '&copy; Esri World Imagery',
+    maxZoom: 19,
+  },
+} as const;
+
 export const MapPanel: React.FC<MapPanelProps> = ({
   stops,
   activeStopId,
@@ -24,32 +38,43 @@ export const MapPanel: React.FC<MapPanelProps> = ({
   dockHeader,
   className = '',
 }) => {
+  const { t } = useTranslation();
+  const [mapStyle, setMapStyle] = useState<'standard' | 'satellite'>('standard');
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
   const markersRef = useRef<{ [key: string]: L.Marker }>({});
   const polylineRef = useRef<L.Polyline | null>(null);
 
   const activeStop = stops.find((s) => s.id === activeStopId) || stops[0];
 
+  // Initialize Leaflet map and switch tile layer when mapStyle changes
   useEffect(() => {
     if (!mapContainerRef.current) return;
 
     if (!mapInstanceRef.current) {
-      const map = L.map(mapContainerRef.current, {
-        center: [15.8801, 108.3380],
+      mapInstanceRef.current = L.map(mapContainerRef.current, {
+        center: [15.8801, 108.338],
         zoom: 13,
         zoomControl: false,
       });
-
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-        maxZoom: 19,
-      }).addTo(map);
-
-      mapInstanceRef.current = map;
     }
 
     const map = mapInstanceRef.current;
+    if (tileLayerRef.current) {
+      tileLayerRef.current.remove();
+    }
+    const cfg = TILE_LAYERS[mapStyle];
+    tileLayerRef.current = L.tileLayer(cfg.url, {
+      attribution: cfg.attribution,
+      maxZoom: cfg.maxZoom,
+    }).addTo(map);
+  }, [mapStyle]);
+
+  // Render markers and route polyline
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !mapContainerRef.current) return;
 
     const ro = new ResizeObserver(() => {
       map.invalidateSize();
@@ -99,13 +124,11 @@ export const MapPanel: React.FC<MapPanelProps> = ({
               font-family: 'Be Vietnam Pro', system-ui, sans-serif;
               font-size: 11px;
               font-weight: 700;
-              opacity: ${isSkipped ? 0.55 : 1};
-              text-decoration: ${isSkipped ? 'line-through' : 'none'};
               transform: ${pinScale};
-              transition: all 0.25s ease;
-              cursor: pointer;
+              opacity: ${isSkipped ? '0.65' : '1'};
+              transition: transform 0.2s ease;
             ">
-              ${index + 1}
+              ${isSkipped ? '✕' : index + 1}
             </div>
           `,
           iconSize: [28, 28],
@@ -118,18 +141,22 @@ export const MapPanel: React.FC<MapPanelProps> = ({
             setActiveStopId(stop.id);
           });
 
+        const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+          `${stop.name} ${stop.address || ''}`.trim()
+        )}`;
         const badgeNote = isSkipped
-          ? '<div style="font-size:10px;font-weight:700;color:#bf5431;">Bỏ qua do mưa 15:30</div>'
+          ? '<div style="font-size:10px;font-weight:700;color:#bf5431;">Skipped · 15:30 Rain</div>'
           : isAdapted
-          ? '<div style="font-size:10px;font-weight:700;color:#264e41;">Điểm thích ứng trong nhà (Bản 3)</div>'
+          ? '<div style="font-size:10px;font-weight:700;color:#264e41;">Indoor Swap (v3)</div>'
           : '';
 
         marker.bindPopup(`
-          <div style="font-family: 'Be Vietnam Pro', system-ui, sans-serif; padding: 4px; max-width: 210px;">
+          <div style="font-family: 'Be Vietnam Pro', system-ui, sans-serif; padding: 4px; max-width: 220px;">
             ${badgeNote}
-            <div style="font-size: 10px; font-weight: 700; color: #d99726; text-transform: uppercase;">Trạm ${index + 1} · ${stop.time}</div>
+            <div style="font-size: 10px; font-weight: 700; color: #d99726; text-transform: uppercase;">${t('map.stopPrefix')} ${index + 1} · ${stop.time}</div>
             <div style="font-size: 12px; font-weight: 700; color: #182230; margin-top: 2px;">${stop.name}</div>
             <div style="font-size: 10px; color: #52606d; margin-top: 2px;">${stop.address}</div>
+            <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:6px;font-size:11px;font-weight:600;color:#12305c;text-decoration:underline;">${t('map.openGoogleMaps')} ↗</a>
           </div>
         `);
 
@@ -139,7 +166,7 @@ export const MapPanel: React.FC<MapPanelProps> = ({
 
     if (latlngs.length > 1) {
       polylineRef.current = L.polyline(latlngs, {
-        color: '#d99726',
+        color: '#12305c',
         weight: 3.5,
         opacity: 0.85,
         dashArray: '6, 8',
@@ -149,19 +176,23 @@ export const MapPanel: React.FC<MapPanelProps> = ({
     return () => {
       ro.disconnect();
     };
-  }, [stops, activeStopId]);
+  }, [stops, activeStopId, setActiveStopId, t]);
+
+  const activeLat = activeStop?.lat;
+  const activeLng = activeStop?.lng;
+  const resolvedActiveId = activeStop?.id;
 
   useEffect(() => {
-    if (mapInstanceRef.current && activeStop?.lat && activeStop?.lng) {
-      mapInstanceRef.current.flyTo([activeStop.lat, activeStop.lng], 14, {
+    if (mapInstanceRef.current && activeLat && activeLng && resolvedActiveId) {
+      mapInstanceRef.current.flyTo([activeLat, activeLng], 14, {
         duration: 0.75,
       });
-      const marker = markersRef.current[activeStop.id];
+      const marker = markersRef.current[resolvedActiveId];
       if (marker) {
         marker.openPopup();
       }
     }
-  }, [activeStopId, stops]);
+  }, [activeLat, activeLng, resolvedActiveId]);
 
   const handleZoomIn = () => mapInstanceRef.current?.zoomIn();
   const handleZoomOut = () => mapInstanceRef.current?.zoomOut();
@@ -204,12 +235,36 @@ export const MapPanel: React.FC<MapPanelProps> = ({
       <div className="flex-1 min-h-0 relative w-full h-full">
         <div ref={mapContainerRef} className="absolute inset-0 w-full h-full z-0" />
 
+        {/* Layer Switcher (Standard Voyager / Satellite) */}
+        <div className="absolute top-3 left-3 z-10 flex items-center rounded-[8px] bg-pureWhite/95 border border-[#dfd7c9] p-0.5 shadow-sm">
+          <button
+            type="button"
+            onClick={() => setMapStyle('standard')}
+            className={`h-7 px-2.5 rounded-[6px] text-[11.5px] font-medium inline-flex items-center gap-1 transition-colors ${
+              mapStyle === 'standard' ? 'bg-navy text-pureWhite' : 'text-ink hover:bg-surface'
+            }`}
+          >
+            <Layers className="w-3 h-3" />
+            <span>{t('map.standard')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMapStyle('satellite')}
+            className={`h-7 px-2.5 rounded-[6px] text-[11.5px] font-medium transition-colors ${
+              mapStyle === 'satellite' ? 'bg-navy text-pureWhite' : 'text-ink hover:bg-surface'
+            }`}
+          >
+            {t('map.satellite')}
+          </button>
+        </div>
+
+        {/* Zoom & Fit Controls */}
         <div className="absolute top-3 right-3 z-10 flex flex-col gap-1.5">
           <button
             type="button"
             onClick={handleZoomIn}
             className="p-1.5 bg-pureWhite hover:bg-surface text-ink rounded-[7px] border border-[#dfd7c9] transition-colors"
-            title="Phóng to"
+            title={t('map.zoomIn')}
           >
             <ZoomIn className="w-4 h-4" />
           </button>
@@ -217,7 +272,7 @@ export const MapPanel: React.FC<MapPanelProps> = ({
             type="button"
             onClick={handleZoomOut}
             className="p-1.5 bg-pureWhite hover:bg-surface text-ink rounded-[7px] border border-[#dfd7c9] transition-colors"
-            title="Thu nhỏ"
+            title={t('map.zoomOut')}
           >
             <ZoomOut className="w-4 h-4" />
           </button>
@@ -225,7 +280,7 @@ export const MapPanel: React.FC<MapPanelProps> = ({
             type="button"
             onClick={handleResetView}
             className="p-1.5 bg-pureWhite hover:bg-surface text-ink rounded-[7px] border border-[#dfd7c9] transition-colors"
-            title="Xem toàn bộ tuyến đường"
+            title={t('map.fitRoute')}
           >
             <Maximize2 className="w-4 h-4" />
           </button>
