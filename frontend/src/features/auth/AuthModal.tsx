@@ -126,7 +126,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         <form onSubmit={handleSubmit} className="space-y-3">
           {isSignUp && (
             <div>
-              <label className="text-[12px] font-medium text-graphite block mb-1">Tên hiển thị</label>
+              <label className="text-[12px] font-medium text-graphite block mb-1">{t('auth.displayName')}</label>
               <div className="relative">
                 <input
                   type="text"
@@ -142,7 +142,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           )}
 
           <div>
-            <label className="text-[12px] font-medium text-graphite block mb-1">Email</label>
+            <label className="text-[12px] font-medium text-graphite block mb-1">{t('auth.email')}</label>
             <div className="relative">
               <input
                 type="email"
@@ -157,7 +157,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </div>
 
           <div>
-            <label className="text-[12px] font-medium text-graphite block mb-1">Mật khẩu</label>
+            <label className="text-[12px] font-medium text-graphite block mb-1">{t('auth.password')}</label>
             <div className="relative">
               <input
                 type="password"
@@ -173,7 +173,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
           {isSignUp && (
             <div>
-              <label className="text-[12px] font-medium text-graphite block mb-1">Xác nhận mật khẩu</label>
+              <label className="text-[12px] font-medium text-graphite block mb-1">{t('auth.confirmPassword')}</label>
               <div className="relative">
                 <input
                   type="password"

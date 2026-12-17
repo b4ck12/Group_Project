@@ -153,7 +153,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         }`}
       >
         <User className="w-3.5 h-3.5 text-navy" />
-        <span>Hồ sơ cá nhân</span>
+        <span>{t('nav.profile')}</span>
       </button>
 
       <button
@@ -169,11 +169,11 @@ export const Navbar: React.FC<NavbarProps> = ({
       >
         <span className="inline-flex items-center gap-2">
           <Users className="w-3.5 h-3.5 text-navy" />
-          <span>Bạn bè ({friendsCount})</span>
+          <span>{t('nav.friends')} ({friendsCount})</span>
         </span>
         {pendingFriendRequestsCount > 0 && (
           <span className="px-1.5 py-0.5 rounded-full bg-terracotta text-pureWhite text-[10px] font-semibold">
-            {pendingFriendRequestsCount} lời mời
+            {pendingFriendRequestsCount} {t('nav.invites')}
           </span>
         )}
       </button>
@@ -190,7 +190,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         }`}
       >
         <Settings className="w-3.5 h-3.5 text-navy" />
-        <span>Cài đặt cá nhân</span>
+        <span>{t('nav.settings')}</span>
       </button>
 
       <div className="pt-1 border-t border-ash">
@@ -246,7 +246,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <div className="nav__menu">
                 <div className="wrap grid">
                   <div className="menu-col span-4">
-                    <p className="t-label">Việt Nam</p>
+                    <p className="t-label">{t('nav.vietnam')}</p>
                     {vnList.map((dest) => (
                       <a
                         key={dest.id}
@@ -262,7 +262,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     ))}
                   </div>
                   <div className="menu-col span-4">
-                    <p className="t-label">ASEAN</p>
+                    <p className="t-label">{t('nav.asean')}</p>
                     {aseanList.map((dest) => (
                       <a
                         key={dest.id}
@@ -278,7 +278,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     ))}
                   </div>
                   <div className="menu-col span-4">
-                    <p className="t-label">Thế giới</p>
+                    <p className="t-label">{t('nav.world')}</p>
                     {worldList.map((dest) => (
                       <a
                         key={dest.id}
@@ -349,28 +349,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
               </>
             ) : (
-              <>
-                <button
-                  type="button"
-                  className="nav__link"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    onOpenAuth('login');
-                  }}
-                >
-                  {t('nav.login')}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--primary"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    onOpenAuth('signup');
-                  }}
-                >
-                  {t('auth.switchSignup')}
-                </button>
-              </>
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenAuth('login');
+                }}
+              >
+                {t('nav.login')}
+              </button>
             )}
           </div>
 

@@ -12,13 +12,13 @@ interface LandingPageProps {
 
 type RegionFilter = 'featured' | 'vn-north' | 'vn-central' | 'asean' | 'world-east' | 'world-eu';
 
-const TAB_SETS: { id: RegionFilter; label: string; ids: string[] }[] = [
-  { id: 'featured', label: 'Nổi bật 3 vùng', ids: ['hoian', 'singapore', 'kyoto'] },
-  { id: 'vn-north', label: 'Việt Nam (Bắc)', ids: ['halong', 'ninhbinh', 'taybac'] },
-  { id: 'vn-central', label: 'Việt Nam (Trung)', ids: ['hoian', 'danang', 'hue'] },
-  { id: 'asean', label: 'Đông Nam Á', ids: ['luangprabang', 'bali', 'chiangmai'] },
-  { id: 'world-east', label: 'Châu Á & Địa Trung Hải', ids: ['kyoto', 'santorini', 'cappadocia'] },
-  { id: 'world-eu', label: 'Châu Âu', ids: ['dolomites', 'positano', 'hallstatt'] },
+const TAB_SETS: { id: RegionFilter; labelKey: string; ids: string[] }[] = [
+  { id: 'featured', labelKey: 'landing.tabFeatured', ids: ['hoian', 'singapore', 'kyoto'] },
+  { id: 'vn-north', labelKey: 'landing.tabVnNorth', ids: ['halong', 'ninhbinh', 'taybac'] },
+  { id: 'vn-central', labelKey: 'landing.tabVnCentral', ids: ['hoian', 'danang', 'hue'] },
+  { id: 'asean', labelKey: 'landing.tabAsean', ids: ['luangprabang', 'bali', 'chiangmai'] },
+  { id: 'world-east', labelKey: 'landing.tabWorldEast', ids: ['kyoto', 'santorini', 'cappadocia'] },
+  { id: 'world-eu', labelKey: 'landing.tabWorldEu', ids: ['dolomites', 'positano', 'hallstatt'] },
 ];
 
 export const LandingPage: React.FC<LandingPageProps> = ({
@@ -108,9 +108,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="grid grid--top">
             <div className="span-5 stack-5">
               <div className="section-head" style={{ marginBottom: 0 }}>
-                <h2>Mở phòng lên lịch trình cho nhóm</h2>
+                <h2>{t('landing.wsTitle')}</h2>
                 <p>
-                  Chọn chuyến đi nhiều ngày hoặc đi chơi trong ngày để cả nhóm cùng bàn.
+                  {t('landing.wsDesc')}
                 </p>
               </div>
               <PlanningBar
@@ -143,9 +143,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <div className="wrap">
           <div className="stack-5 tm-dest-head-wrap">
             <div className="section-head" style={{ marginBottom: 0 }}>
-              <h2>Điểm đến du lịch Việt Nam, Đông Nam Á và Thế giới</h2>
+              <h2>{t('landing.destTitle')}</h2>
               <p>
-                Từ Hội An, Hạ Long đến Singapore, Bali, Kyoto và Dolomites. Chọn một điểm đến để mở lịch trình mẫu.
+                {t('landing.destDesc')}
               </p>
             </div>
 
@@ -159,7 +159,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   aria-selected={regionFilter === tab.id}
                   onClick={() => setRegionFilter(tab.id)}
                 >
-                  {tab.label}
+                  {t(tab.labelKey)}
                 </button>
               ))}
             </div>
@@ -207,7 +207,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         handleSelectCard(dest);
                       }}
                     >
-                      Mở lịch mẫu
+                      {t('landing.openSample')}
                     </button>
                     <button
                       type="button"
@@ -217,7 +217,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         setExpandedDestId((prev) => (prev === dest.id ? null : dest.id));
                       }}
                     >
-                      {isExpanded ? 'Thu gọn' : 'Chi tiết'}
+                      {isExpanded ? t('landing.collapse') : t('landing.details')}
                     </button>
                   </div>
                 </article>
@@ -231,9 +231,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       <section id="features" className="section">
         <div className="wrap stack-5">
           <div className="section-head" style={{ marginBottom: 0 }}>
-            <h2>Những tính năng TripMate làm cho cả nhóm</h2>
+            <h2>{t('landing.featTitle')}</h2>
             <p>
-              Từ lúc chưa biết đi đâu đến khi tối ưu quãng đường và giữ lại bản lịch cũ.
+              {t('landing.featDesc')}
             </p>
           </div>
 
@@ -252,13 +252,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <span className="tm-visual-icon">
                 <Compass className="w-4 h-4" />
               </span>
-              <h3 className="t-card">Gợi ý điểm đến và ngày giờ cùng @TripMate</h3>
+              <h3 className="t-card">{t('landing.f1Title')}</h3>
               <p>
-                Chưa chốt được nơi đi? Nhập lịch rảnh, @TripMate đề xuất điểm đến và khung giờ hợp lý.
+                {t('landing.f1Desc')}
               </p>
               <ul className="checks">
-                <li>Tự gợi ý khi ô nơi đi để trống</li>
-                <li>Tra vé bay và lưu ý ngay trong chat</li>
+                <li>{t('landing.f1Check1')}</li>
+                <li>{t('landing.f1Check2')}</li>
               </ul>
             </article>
 
@@ -276,13 +276,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <span className="tm-visual-icon">
                 <ThumbsUp className="w-4 h-4" />
               </span>
-              <h3 className="t-card">Xác nhận sẵn sàng và chọn điểm trên bảng lịch trình</h3>
+              <h3 className="t-card">{t('landing.f2Title')}</h3>
               <p>
-                Xác nhận sẵn sàng trước khi tìm, sau đó góp ý trực tiếp ngay trên bảng lịch trình.
+                {t('landing.f2Desc')}
               </p>
               <ul className="checks">
-                <li>Chốt ý kiến ban đầu trước khi tìm</li>
-                <li>Thích, không thích hoặc góp ý điểm mới</li>
+                <li>{t('landing.f2Check1')}</li>
+                <li>{t('landing.f2Check2')}</li>
               </ul>
             </article>
 
@@ -300,13 +300,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <span className="tm-visual-icon">
                 <Navigation className="w-4 h-4" />
               </span>
-              <h3 className="t-card">Tính khoảng cách lịch trình và lưu bản cũ</h3>
+              <h3 className="t-card">{t('landing.f3Title')}</h3>
               <p>
-                Sắp xếp các điểm gần nhau để đỡ mất thời gian di chuyển và dễ đối chiếu khi đổi lịch.
+                {t('landing.f3Desc')}
               </p>
               <ul className="checks">
-                <li>Hiển thị cự ly và phút đi giữa các điểm</li>
-                <li>Lưu đủ bản lịch cũ mỗi lần điều chỉnh</li>
+                <li>{t('landing.f3Check1')}</li>
+                <li>{t('landing.f3Check2')}</li>
               </ul>
             </article>
           </div>
@@ -318,14 +318,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <div className="wrap grid fill grid--top">
           <div className="span-5 split-col">
             <div className="stack-5">
-              <h2>Đổi điểm kịp lúc trên lịch trình khi trời mưa</h2>
+              <h2>{t('landing.spotTitle')}</h2>
               <p className="t-lead">
-                Nếu mưa trùng giờ tham quan ngoài trời, @TripMate giữ bản lịch cũ và gợi ý điểm có mái che gần nhất.
+                {t('landing.spotDesc')}
               </p>
               <ul className="checks">
-                <li>Lưu giữ nguyên bản lịch ban đầu của nhóm</li>
-                <li>Tìm điểm thay thế có mái che trong bán kính gần</li>
-                <li>Cập nhật tức thì lên bản đồ nhóm và tệp lịch cá nhân</li>
+                <li>{t('landing.spotCheck1')}</li>
+                <li>{t('landing.spotCheck2')}</li>
+                <li>{t('landing.spotCheck3')}</li>
               </ul>
               <div className="btn-row">
                 <button
@@ -340,23 +340,23 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     })
                   }
                 >
-                  Xem thử lịch trình Hội An
+                  {t('landing.spotCta')}
                 </button>
               </div>
             </div>
 
             <dl className="hero-facts hero-facts--left split-col__end">
               <div>
-                <dt>Đi bộ tới điểm mới</dt>
+                <dt>{t('landing.spotFact1Label')}</dt>
                 <dd>300m</dd>
               </div>
               <div>
-                <dt>Giờ báo mưa</dt>
+                <dt>{t('landing.spotFact2Label')}</dt>
                 <dd>15:30</dd>
               </div>
               <div>
-                <dt>Lịch ban đầu</dt>
-                <dd>Vẫn lưu</dd>
+                <dt>{t('landing.spotFact3Label')}</dt>
+                <dd>{t('landing.spotFact3Val')}</dd>
               </div>
             </dl>
           </div>
@@ -389,25 +389,25 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <div className="wrap grid grid--top">
           <div className="span-5 stack-5">
             <div className="section-head" style={{ marginBottom: 0 }}>
-              <h2>Ba bước gọn để chốt xong lịch trình</h2>
-              <p>Từ lúc rủ nhau đến khi có lịch trình sẵn sàng mang theo.</p>
+              <h2>{t('landing.wfTitle')}</h2>
+              <p>{t('landing.wfDesc')}</p>
             </div>
 
             <ol className="tm-steps-list">
               <li className="tm-step-item">
                 <span className="step-num">01</span>
-                <h3 className="t-card">Mở phòng nhóm và chốt ý kiến ban đầu</h3>
-                <p>Nhập nơi muốn đi hoặc để trống, thêm ngày rảnh rồi cả nhóm cùng bấm Sẵn sàng.</p>
+                <h3 className="t-card">{t('landing.step1Title')}</h3>
+                <p>{t('landing.step1Desc')}</p>
               </li>
               <li className="tm-step-item">
                 <span className="step-num">02</span>
-                <h3 className="t-card">Chọn điểm dừng trên bảng lịch trình</h3>
-                <p>Thích, không thích hoặc góp ý để @TripMate cân đối quãng đường hợp lý.</p>
+                <h3 className="t-card">{t('landing.step2Title')}</h3>
+                <p>{t('landing.step2Desc')}</p>
               </li>
               <li className="tm-step-item">
                 <span className="step-num">03</span>
-                <h3 className="t-card">Khóa lịch cuối và tải về điện thoại</h3>
-                <p>Đóng bản chính thức, tải tệp lịch cá nhân và giữ sẵn điểm dự phòng.</p>
+                <h3 className="t-card">{t('landing.step3Title')}</h3>
+                <p>{t('landing.step3Desc')}</p>
               </li>
             </ol>
           </div>

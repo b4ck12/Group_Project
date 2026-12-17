@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { PlanningLaunchPayload, TripScope } from '../types';
+import { useTranslation } from '../i18n/context.ts';
 
 interface PlanningBarProps {
   selectedDestination?: string;
@@ -20,6 +21,7 @@ export const PlanningBar: React.FC<PlanningBarProps> = ({
   onStartPlanning,
   onRunFilterGuardDemo,
 }) => {
+  const { t } = useTranslation();
   const [dest, setDest] = useState(selectedDestination);
   const [scope, setScope] = useState<TripScope>(selectedScope);
   const [duration, setDuration] = useState(selectedDuration);
@@ -48,7 +50,7 @@ export const PlanningBar: React.FC<PlanningBarProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!dest.trim()) {
-      setFilterAlert('Bộ lọc @TripMate phát hiện thiếu Điểm đến. Vui lòng nhập thành phố trước khi khởi tạo phòng nhóm.');
+      setFilterAlert(t('planningBar.missingDestAlert'));
       return;
     }
     setFilterAlert(null);
@@ -70,7 +72,7 @@ export const PlanningBar: React.FC<PlanningBarProps> = ({
           className="tab"
           onClick={() => handleScopeChange('VACATION')}
         >
-          Kỳ nghỉ nhiều ngày
+          {t('landing.scopeVacation')}
         </button>
         <button
           type="button"
@@ -79,12 +81,12 @@ export const PlanningBar: React.FC<PlanningBarProps> = ({
           className="tab"
           onClick={() => handleScopeChange('DAY_HANGOUT')}
         >
-          Dã ngoại trong ngày
+          {t('landing.scopeDayHangout')}
         </button>
       </div>
 
       <div className="field">
-        <label htmlFor="tm-dest-input">Điểm đến</label>
+        <label htmlFor="tm-dest-input">{t('planningBar.destination')}</label>
         <input
           id="tm-dest-input"
           type="text"
@@ -93,12 +95,12 @@ export const PlanningBar: React.FC<PlanningBarProps> = ({
             setDest(e.target.value);
             if (filterAlert) setFilterAlert(null);
           }}
-          placeholder="Ví dụ: Hội An, Singapore, Kyoto, Dolomites"
+          placeholder={t('planningBar.destPlaceholder')}
         />
       </div>
 
       <div className="field">
-        <label htmlFor="tm-duration-select">Thời lượng khung</label>
+        <label htmlFor="tm-duration-select">{t('planningBar.duration')}</label>
         <select
           id="tm-duration-select"
           value={duration}
@@ -120,7 +122,7 @@ export const PlanningBar: React.FC<PlanningBarProps> = ({
       </div>
 
       <div className="field">
-        <label htmlFor="tm-vibe-select">Nhịp chuyến đi</label>
+        <label htmlFor="tm-vibe-select">{t('planningBar.vibe')}</label>
         <select
           id="tm-vibe-select"
           value={vibe}
@@ -159,18 +161,18 @@ export const PlanningBar: React.FC<PlanningBarProps> = ({
 
       <div className="btn-row">
         <button type="submit" className="btn btn--primary">
-          Tạo phòng nhóm
+          {t('planningBar.createBtn')}
         </button>
         <button
           type="button"
           className="btn btn--secondary"
           onClick={() => {
             setDest('');
-            setFilterAlert('Kiểm thử @TripMate: Thiếu Địa điểm hoặc Thời lượng sẽ kích hoạt câu hỏi bổ sung thay vì đoán lịch trình.');
+            setFilterAlert(t('planningBar.missingDestAlert'));
             onRunFilterGuardDemo?.();
           }}
         >
-          Thử bộ lọc thiếu điểm đến
+          {t('planningBar.testFilterBtn')}
         </button>
       </div>
     </form>
