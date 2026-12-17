@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, RefreshCw, Plus, MapPin, ShieldCheck, ExternalLink } from 'lucide-react';
 import { BackupOption } from '../../types';
+import { useTranslation } from '../../i18n/context.ts';
 
 interface AlternativeOptionsModalProps {
   stopName: string;
@@ -19,6 +20,7 @@ export const AlternativeOptionsModal: React.FC<AlternativeOptionsModalProps> = (
   onFetchMore,
   onClose,
 }) => {
+  const { t } = useTranslation();
   const [extraNote, setExtraNote] = useState('');
   const [hasFetchedMore, setHasFetchedMore] = useState(false);
 
@@ -27,8 +29,8 @@ export const AlternativeOptionsModal: React.FC<AlternativeOptionsModalProps> = (
       <div className="bg-pureWhite border border-[#dfd7c9] rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden">
         <div className="px-6 py-4 bg-pureWhite border-b border-ash flex items-center justify-between">
           <div>
-            <p className="text-[12px] font-medium text-terracotta">Điểm dự phòng gần đó</p>
-            <h3 className="text-base font-medium text-ink">Đổi thay thế cho: {stopName}</h3>
+            <p className="text-[12px] font-medium text-terracotta">{t('modals.backupSubtitle')}</p>
+            <h3 className="text-base font-medium text-ink">{t('modals.backupTitlePrefix')} {stopName}</h3>
           </div>
           <button
             type="button"
@@ -59,7 +61,7 @@ export const AlternativeOptionsModal: React.FC<AlternativeOptionsModalProps> = (
                   </span>
                   {opt.isIndoorBackup && (
                     <span className="text-moss font-medium inline-flex items-center gap-1">
-                      · <ShieldCheck className="w-3 h-3" /> Có mái che
+                      · <ShieldCheck className="w-3 h-3" /> {t('modals.backupIndoor')}
                     </span>
                   )}
                   {opt.cost && <span className="font-mono font-medium text-moss">· {opt.cost}</span>}
@@ -88,21 +90,21 @@ export const AlternativeOptionsModal: React.FC<AlternativeOptionsModalProps> = (
                 onClick={() => onSelectReplacement(opt)}
                 className="h-9 px-3.5 rounded-[8px] bg-navy hover:bg-navy/90 text-pureWhite text-[12px] font-medium inline-flex items-center gap-1.5 shrink-0"
               >
-                <RefreshCw className="w-3.5 h-3.5" /> Chọn đổi ngay
+                <RefreshCw className="w-3.5 h-3.5" /> {t('modals.backupSwapBtn')}
               </button>
             </div>
           ))}
 
           <div className="px-6 py-4 space-y-2 bg-canvas/40">
             <label className="block text-[13px] font-medium text-ink">
-              Chưa ưng các quán trên? Nhắn thêm yêu cầu để tìm quán khác gần đó:
+              {t('modals.backupPromptLabel')}
             </label>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={extraNote}
                 onChange={(e) => setExtraNote(e.target.value)}
-                placeholder="Ví dụ: ưu tiên quán yên tĩnh, có điều hòa và trà thảo mộc"
+                placeholder={t('modals.backupPromptPlaceholder')}
                 className="flex-1 h-10 px-3.5 text-[13px] rounded-[8px] border border-[#dfd7c9] bg-pureWhite text-ink placeholder:text-muted focus:outline-none focus:border-navy"
               />
               <button

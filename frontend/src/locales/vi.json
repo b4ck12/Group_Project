@@ -145,8 +145,47 @@
     "title": "Thảo luận nhóm",
     "prepButton": "Phụ lục · Chuẩn bị chuyến đi",
     "prepSubmit": "Gửi vào chat",
+    "prepDestPlaceholder": "Điểm đến (VD: Hội An, Đà Lạt)",
+    "prepDaysPlaceholder": "Thời lượng (VD: 3 ngày 2 đêm)",
+    "prepWindowPlaceholder": "Thời gian rảnh (VD: Cuối tuần 12–14/12)",
+    "prepBudgetPlaceholder": "Ngân sách / người (VD: ~4.5tr/ng)",
+    "prepThemePlaceholder": "Sở thích & lưu ý (VD: ăn chay, đi nhẹ nhàng...)",
     "placeholder": "Nhắn với nhóm hoặc gắn @TripMate...",
-    "emojiTitle": "Biểu tượng cảm xúc"
+    "emojiTitle": "Biểu tượng cảm xúc",
+    "close": "Đóng",
+    "people": "người"
+  },
+  "map": {
+    "standard": "Bản đồ",
+    "satellite": "Vệ tinh",
+    "zoomIn": "Phóng to",
+    "zoomOut": "Thu nhỏ",
+    "fitRoute": "Xem toàn bộ tuyến đường",
+    "stopPrefix": "Trạm",
+    "openGoogleMaps": "Mở Google Maps"
+  },
+  "room": {
+    "tabChat": "Thảo luận",
+    "tabPlan": "Lịch trình",
+    "tabMap": "Bản đồ",
+    "prepTitle": "Chuẩn bị chuyến đi",
+    "macroTitle": "Chủ đề & Hướng đi",
+    "emptyMacroHint": "Chưa có phương án hướng đi nào. Hãy mở Phụ lục · Chuẩn bị chuyến đi trong khung chat hoặc nhắn @TripMate để tạo phương án cho nhóm."
+  },
+  "modals": {
+    "foodSubtitle": "Món gợi ý cho nhóm",
+    "foodConfirm": "Đã ghi nhận cho cả nhóm",
+    "historyTitle": "Nhật ký phiên bản lịch trình",
+    "backupSubtitle": "Điểm dự phòng gần đó",
+    "backupTitlePrefix": "Đổi thay thế cho:",
+    "backupIndoor": "Có mái che",
+    "backupSwapBtn": "Chọn đổi ngay",
+    "backupPromptLabel": "Chưa ưng các quán trên? Nhắn thêm yêu cầu để tìm quán khác gần đó:",
+    "backupPromptPlaceholder": "Ví dụ: ưu tiên quán yên tĩnh, có điều hòa và trà thảo mộc",
+    "inviteTitle": "Quản lý phòng",
+    "inviteTabMembers": "Chế độ & Thành viên",
+    "inviteTabRequests": "Xin vào phòng",
+    "inviteTabFriends": "Mời bạn"
   },
   "plan": {
     "part1": "Phần 1 · Hướng đi tổng thể",

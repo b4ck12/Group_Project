@@ -9,6 +9,7 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { FriendContact, InvitePolicy, JoinRequest, MemberRole, RoomMember, TripEvent } from '../../types';
+import { useTranslation } from '../../i18n/context.ts';
 
 interface InviteModalProps {
   roomTitle: string;
@@ -61,6 +62,7 @@ export const InviteModal: React.FC<InviteModalProps> = ({
   onInviteFriendToRoom,
   onClose,
 }) => {
+  const { t } = useTranslation();
   const [modalTab, setModalTab] = useState<'room' | 'requests' | 'friends'>(initialTab);
   const [copied, setCopied] = useState(false);
   const [openPickerFriendId, setOpenPickerFriendId] = useState<string | null>(null);
@@ -119,7 +121,7 @@ export const InviteModal: React.FC<InviteModalProps> = ({
                   : 'border-transparent text-muted hover:text-ink font-medium'
               }`}
             >
-              <span>Xin vào phòng</span>
+              <span>{t('modals.inviteTabRequests')}</span>
               {pendingRequests.length > 0 && (
                 <span className="px-1.5 py-0.5 rounded-full bg-terracotta text-pureWhite text-[10px] font-semibold">
                   {pendingRequests.length}
@@ -138,7 +140,7 @@ export const InviteModal: React.FC<InviteModalProps> = ({
                   : 'border-transparent text-muted hover:text-ink font-medium'
               }`}
             >
-              Mời bạn ({acceptedFriends.length})
+              {t('modals.inviteTabFriends')} ({acceptedFriends.length})
             </button>
           </div>
         </div>

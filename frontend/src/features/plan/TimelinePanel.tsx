@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { Stop, ProposalOption, TripScope, FlightSelection, HotelSelection, Destination, MemberRole } from '../../types';
 import { PaneHeaderContext, PaneHeaderControls, PaneHeaderTitleGroup } from '../../components/WorkspaceDock';
+import { useTranslation } from '../../i18n/context.ts';
 
 function getGoogleMapsUrl(name: string, address?: string): string {
   const query = [name, address].filter(Boolean).join(', ');
@@ -180,6 +181,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   dockHeader,
   className = '',
 }) => {
+  const { t } = useTranslation();
   const [localPrepDest, setLocalPrepDest] = useState('');
   const [localPrepDays, setLocalPrepDays] = useState('');
   const [localPrepAvailableWindow, setLocalPrepAvailableWindow] = useState('');
@@ -268,7 +270,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         <div className="h-[48px] px-3.5 border-b border-ash bg-pureWhite flex items-center justify-between gap-2 shrink-0">
           <PaneHeaderTitleGroup
             ctx={dockHeader}
-            title={<h3 className="text-[14px] font-semibold text-ink truncate">Chuẩn bị chuyến đi</h3>}
+            title={<h3 className="text-[14px] font-semibold text-ink truncate">{t('room.prepTitle')}</h3>}
             badge={
               <span className="text-[12px] font-mono text-muted shrink-0">
                 · {readyCount}/{totalReadyMembers} sẵn sàng
@@ -497,13 +499,13 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           <div className="h-[48px] px-3.5 border-b border-ash bg-pureWhite flex items-center justify-between gap-2 shrink-0">
             <PaneHeaderTitleGroup
               ctx={dockHeader}
-              title={<h3 className="text-[14px] font-semibold text-ink truncate">Chủ đề &amp; Hướng đi</h3>}
+              title={<h3 className="text-[14px] font-semibold text-ink truncate">{t('room.macroTitle')}</h3>}
             />
             <PaneHeaderControls ctx={dockHeader} />
           </div>
           <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-3">
             <p className="text-[13.5px] text-muted max-w-sm">
-              Chưa có phương án hướng đi nào. Hãy mở <strong>Phụ lục · Chuẩn bị chuyến đi</strong> trong khung chat hoặc nhắn <strong>@TripMate</strong> để tạo phương án cho nhóm.
+              {t('room.emptyMacroHint')}
             </p>
           </div>
         </div>
@@ -525,7 +527,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         <div className="h-[48px] px-3.5 border-b border-ash bg-pureWhite flex items-center justify-between gap-2 shrink-0">
           <PaneHeaderTitleGroup
             ctx={dockHeader}
-            title={<h3 className="text-[14px] font-semibold text-ink truncate">Chủ đề &amp; Hướng đi</h3>}
+            title={<h3 className="text-[14px] font-semibold text-ink truncate">{t('room.macroTitle')}</h3>}
             badge={
               <span className={`text-[12px] font-mono font-medium shrink-0 ${isQuorumReached ? 'text-moss' : 'text-terracotta'}`}>
                 · {leadingVotes}/{totalMembers} chọn

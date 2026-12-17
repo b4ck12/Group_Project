@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { ChatMessage, MemberRole } from '../../types';
 import { PaneHeaderContext, PaneHeaderControls, PaneHeaderTitleGroup } from '../../components/WorkspaceDock';
+import { useTranslation } from '../../i18n/context.ts';
 
 interface ChatPanelProps {
   messages: ChatMessage[];
@@ -74,6 +75,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   dockHeader,
   className = ''
 }) => {
+  const { t } = useTranslation();
   const chatEndRef = useRef<HTMLDivElement>(null);
   const [expandedTraces, setExpandedTraces] = useState<Record<number, boolean>>({});
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
@@ -123,10 +125,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       <div className="h-[48px] px-3.5 border-b border-ash bg-pureWhite flex items-center justify-between gap-2 shrink-0">
         <PaneHeaderTitleGroup
           ctx={dockHeader}
-          title={<h3 className="text-[14px] font-semibold text-ink truncate">Thảo luận nhóm</h3>}
+          title={<h3 className="text-[14px] font-semibold text-ink truncate">{t('chat.title')}</h3>}
           badge={
             <span className="text-[12px] text-muted shrink-0">
-              · 3 người
+              · 3 {t('chat.people')}
             </span>
           }
         />
@@ -352,28 +354,28 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     type="text"
                     value={prepDest}
                     onChange={(e) => setPrepDest(e.target.value)}
-                    placeholder="Điểm đến (VD: Hội An, Đà Lạt)"
+                    placeholder={t('chat.prepDestPlaceholder')}
                     className="h-9 px-2.5 rounded-lg bg-pureWhite border border-[#dfd7c9] text-[12.5px] text-ink focus:outline-none focus:border-navy"
                   />
                   <input
                     type="text"
                     value={prepDays}
                     onChange={(e) => setPrepDays(e.target.value)}
-                    placeholder="Thời lượng (VD: 3 ngày 2 đêm)"
+                    placeholder={t('chat.prepDaysPlaceholder')}
                     className="h-9 px-2.5 rounded-lg bg-pureWhite border border-[#dfd7c9] text-[12.5px] text-ink focus:outline-none focus:border-navy"
                   />
                   <input
                     type="text"
                     value={prepWindow}
                     onChange={(e) => setPrepWindow(e.target.value)}
-                    placeholder="Thời gian rảnh (VD: Cuối tuần 12–14/12)"
+                    placeholder={t('chat.prepWindowPlaceholder')}
                     className="h-9 px-2.5 rounded-lg bg-pureWhite border border-[#dfd7c9] text-[12.5px] text-ink focus:outline-none focus:border-navy"
                   />
                   <input
                     type="text"
                     value={prepBudget}
                     onChange={(e) => setPrepBudget(e.target.value)}
-                    placeholder="Ngân sách / người (VD: ~4.5tr/ng)"
+                    placeholder={t('chat.prepBudgetPlaceholder')}
                     className="h-9 px-2.5 rounded-lg bg-pureWhite border border-[#dfd7c9] text-[12.5px] text-ink focus:outline-none focus:border-navy"
                   />
                 </div>
@@ -383,14 +385,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     type="text"
                     value={prepTheme}
                     onChange={(e) => setPrepTheme(e.target.value)}
-                    placeholder="Sở thích & lưu ý (VD: ăn chay, đi nhẹ nhàng...)"
+                    placeholder={t('chat.prepThemePlaceholder')}
                     className="flex-1 h-9 px-2.5 rounded-lg bg-pureWhite border border-[#dfd7c9] text-[12.5px] text-ink focus:outline-none focus:border-navy"
                   />
                   <button
                     type="submit"
                     className="h-9 px-3 rounded-lg bg-navy text-pureWhite text-[12px] font-medium hover:bg-navy/90 shrink-0"
                   >
-                    Gửi vào chat
+                    {t('chat.prepSubmit')}
                   </button>
                 </div>
               </form>
@@ -399,13 +401,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             {showEmojiPicker && (
               <div className="mx-3 mt-2 p-2.5 rounded-xl bg-canvas border border-[#dfd7c9] shadow-sm">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-[12px] font-medium text-ink px-1">Biểu tượng cảm xúc</span>
+                  <span className="text-[12px] font-medium text-ink px-1">{t('chat.emojiTitle')}</span>
                   <button
                     type="button"
                     onClick={() => setShowEmojiPicker(false)}
                     className="text-[11.5px] text-muted hover:text-ink px-1.5"
                   >
-                    Đóng
+                    {t('chat.close')}
                   </button>
                 </div>
 
@@ -433,7 +435,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                       setShowEmojiPicker(false);
                       setShowPrepForm((v) => !v);
                     }}
-                    title="Phụ lục: Chuẩn bị chuyến đi"
+                    title={t('chat.prepButton')}
                     className={`h-10 w-9 rounded-xl border inline-flex items-center justify-center shrink-0 transition-colors ${
                       showPrepForm
                         ? 'bg-navy text-pureWhite border-navy'
@@ -454,7 +456,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowEmojiPicker((p) => !p)}
-                  title="Biểu tượng cảm xúc"
+                  title={t('chat.emojiTitle')}
                   className={`h-10 w-9 rounded-xl border text-graphite hover:text-ink inline-flex items-center justify-center shrink-0 transition-colors ${
                     showEmojiPicker ? 'bg-surface border-navy text-navy' : 'bg-canvas border-[#dfd7c9]'
                   }`}
@@ -466,7 +468,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     type="text"
                     value={inputMsg}
                     onChange={(e) => setInputMsg(e.target.value)}
-                    placeholder="Nhắn với nhóm hoặc gắn @TripMate..."
+                    placeholder={t('chat.placeholder')}
                     className="w-full h-10 pl-3.5 pr-11 rounded-xl bg-canvas border border-[#dfd7c9] text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-navy"
                   />
                   <button

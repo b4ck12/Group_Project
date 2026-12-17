@@ -18,6 +18,7 @@ import { InviteModal } from './features/friends/InviteModal';
 import { useAppStore } from './store/useAppStore';
 import { tripApi } from './lib/apiClient';
 import { roomWsClient } from './lib/wsClient';
+import { useTranslation } from './i18n/context.ts';
 
 const ChatPanel = lazy(() =>
   import('./features/chat/ChatPanel').then((m) => ({ default: m.ChatPanel }))
@@ -90,6 +91,7 @@ import {
 } from './types';
 
 export function App() {
+  const { t } = useTranslation();
   const {
     currentTab,
     setCurrentTab,
@@ -2866,9 +2868,9 @@ export function App() {
             className="lg:hidden shrink-0 border-t border-ash bg-pureWhite px-2 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] flex items-center gap-1.5 z-30 shadow-[0_-2px_10px_rgba(24,34,48,0.06)]"
           >
             {[
-              { id: 'chat', label: 'Thảo luận', icon: MessageSquare },
-              { id: 'timeline', label: 'Lịch trình', icon: CalendarDays },
-              { id: 'map', label: 'Bản đồ', icon: MapPin },
+              { id: 'chat', label: t('room.tabChat'), icon: MessageSquare },
+              { id: 'timeline', label: t('room.tabPlan'), icon: CalendarDays },
+              { id: 'map', label: t('room.tabMap'), icon: MapPin },
             ].map((pane) => {
               const Icon = pane.icon;
               const isActive = mobileRoomPane === pane.id;
