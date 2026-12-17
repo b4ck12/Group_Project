@@ -70,7 +70,8 @@
 ### 2.2. Biến Môi Trường Trên Vercel Dashboard
 - `VITE_API_BASE_URL`: `https://tripmate-backend.onrender.com/api/v1`
 - `VITE_WS_BASE_URL`: `wss://tripmate-backend.onrender.com/ws`
-- `VITE_USE_MOCK`: `false` (sử dụng backend thật trên production)
+- `VITE_USE_MOCK`: `false` (sử dụng backend thật trên production; đặt `true` nếu muốn bật MSW offline)
+- `VITE_GOOGLE_CLIENT_ID`: Google OAuth Web Client ID (tùy chọn, dùng cho nút Google Sign-In)
 - `VITE_SUPABASE_URL`: URL dự án Supabase
 - `VITE_SUPABASE_ANON_KEY`: Supabase Anonymous Public Key
 

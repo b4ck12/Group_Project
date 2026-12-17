@@ -37,45 +37,45 @@
   - **Docs & Tracking**: Cập nhật `docs/06-design/design-tokens.md` + tick `[x]`.
 - [x] **`TASK-112`** **Login & Register UI Screens** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #1, #2
-  - **Target Files**: `frontend/src/features/auth/pages/LoginPage.tsx`, `RegisterPage.tsx`
-  - **Acceptance Criteria**: Form validation (Tên hiển thị, Email, Mật khẩu, Xác nhận mật khẩu), nút đăng nhập Google OAuth2, kết nối Auth API / MSW.
+  - **Target Files**: `frontend/src/features/auth/AuthModal.tsx`, `frontend/src/lib/apiClient.ts`
+  - **Acceptance Criteria**: Giao diện đăng nhập/đăng ký phẳng tối giản (Email, Mật khẩu, Tên hiển thị, Xác nhận mật khẩu, Google OAuth via `VITE_GOOGLE_CLIENT_ID`, Quên mật khẩu), kết nối `/api/v1/auth/*` (không có tài khoản thử nghiệm mẫu).
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
 - [x] **`TASK-113`** **Forgot Password & Profile Management UI** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #3, #5
-  - **Target Files**: `frontend/src/features/auth/pages/ForgotPasswordPage.tsx`, `ProfilePage.tsx`
+  - **Target Files**: `frontend/src/features/auth/AuthModal.tsx`, `frontend/src/features/auth/ProfileSettingsView.tsx`
   - **Acceptance Criteria**: Đổi thông tin họ tên, chỉnh Avatar (upload/emoji preset), cài đặt `showAllPlanDetails` & `showAgentTrace`.
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
 
 ### Sprint 2 — Room Dashboard & Leaflet Map Canvas
 - [x] **`TASK-212`** **Room Creation Modal & Dual Scope Selector** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #7
-  - **Target Files**: `frontend/src/features/event/components/CreateRoomModal.tsx`
+  - **Target Files**: `frontend/src/components/PlanningBar.tsx`, `frontend/src/features/event/TripsView.tsx`
   - **Acceptance Criteria**: Cho phép chọn phạm vi Day Hangout hoặc Vacation, ngày đi và ngân sách.
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
 - [x] **`TASK-213`** **Room Dashboard & Navigation Tabs** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #10
-  - **Target Files**: `frontend/src/features/event/pages/RoomDashboardPage.tsx`, `frontend/src/App.tsx`
-  - **Acceptance Criteria**: Hiển thị danh sách chuyến đi, các tab (Thảo luận, Lịch trình, Bản đồ, Nhật ký, Checklist, Bạn bè, Quản trị, Hồ sơ) và thanh chuyển 3 tab cố định ở đáy màn hình trên mobile (không có tab gói VIP/thanh toán).
+  - **Target Files**: `frontend/src/features/event/TripsView.tsx`, `frontend/src/store/useAppStore.ts`, `frontend/src/App.tsx`
+  - **Acceptance Criteria**: Hiển thị danh sách chuyến đi, đồng bộ URL route (`/`, `/trips`, `/rooms/:id`, `/memories`, `/checklist`, `/friends`, `/admin`, `/profile`, `/settings`) bằng Zustand + TanStack Query, và thanh chuyển 3 tab cố định ở đáy màn hình trên mobile (không có tab gói VIP/thanh toán).
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
 - [x] **`TASK-214`** **Member Invitation Modal & Shareable Link UI** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #8
-  - **Target Files**: `frontend/src/features/event/components/InviteModal.tsx`, `frontend/src/features/friends/pages/FriendsPage.tsx`
+  - **Target Files**: `frontend/src/features/friends/InviteModal.tsx`, `frontend/src/features/friends/FriendsView.tsx`
   - **Acceptance Criteria**: Nút sao chép link mời tức thì, hiển thị danh sách thành viên hiện tại trong phòng và duyệt yêu cầu tham gia.
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
 - [x] **`TASK-215`** **Interactive Leaflet Route Canvas** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #32
   - **Target Files**: `frontend/src/features/plan/MapPanel.tsx`
-  - **Acceptance Criteria**: Hiển thị markers cho các điểm dừng bằng **Leaflet** (OSM/Carto tiles miễn phí), vẽ tuyến đường nối giữa các điểm, liên kết mở Google Maps, header dùng icon bản đồ gọn gàng (bỏ chú thích đáy).
+  - **Acceptance Criteria**: Hiển thị markers cho các điểm dừng bằng **Leaflet** (CartoDB Voyager mặc định + nút chuyển lớp Vệ tinh Esri World Imagery miễn phí), vẽ tuyến đường nối giữa các điểm, liên kết mở Google Maps trực tiếp trong popup, header dùng icon bản đồ gọn gàng (bỏ chú thích đáy).
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
 
 ### Sprint 3 — Interactive Timeline & Consensus Header
 - [x] **`TASK-314`** **Interactive Timeline Component (Draggable Stop Cards)** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #33
-  - **Target Files**: `frontend/src/features/plan/components/InteractiveTimeline.tsx`
+  - **Target Files**: `frontend/src/features/plan/TimelinePanel.tsx`, `frontend/src/features/plan/PrepStageView.tsx`
   - **Acceptance Criteria**: Sắp xếp thứ tự điểm dừng, tab Tổng Quan (vé máy bay/lưu trú bấm mới mở chi tiết) và Ngày 1–3 gọn nhẹ (bỏ đếm `2/6`).
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
 - [x] **`TASK-316`** **Macro Lock & Final Confirmation Header UI** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #12, #15
-  - **Target Files**: `frontend/src/features/plan/components/ConsensusHeader.tsx`
+  - **Target Files**: `frontend/src/features/plan/TimelinePanel.tsx`, `frontend/src/features/plan/exportHelpers.ts`
   - **Acceptance Criteria**: Hiển thị nút "Chốt Khung Chính" (ở cuối Phần 1 & 2 Macro Plan) và nút "Khóa lịch" (Final Lock) trên header dành riêng cho Host, mở khóa 2 nút Xuất PDF và Lưu lịch (.ics) thiết kế cân bằng nhau.
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
