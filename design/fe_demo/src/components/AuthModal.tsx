@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowRight, X } from 'lucide-react';
+import { TripMateLogo } from './TripMateLogo';
 import { useTranslation } from '../i18n/context.ts';
 
 interface AuthModalProps {
@@ -53,20 +54,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return (
     <div className="tm-modal-scope fixed inset-0 z-50 bg-ink/35 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-pureWhite w-full max-w-[400px] rounded-[12px] border border-[#dfd7c9] px-7 py-8 relative">
+      <div className="bg-[#faf7f2] w-full max-w-[400px] rounded-[14px] border border-[#dfd7c9] px-7 py-8 relative">
         <button
           type="button"
           onClick={onClose}
           aria-label="Close"
-          style={{ border: 0, background: 'transparent', boxShadow: 'none' }}
-          className="absolute top-4 right-4 p-1.5 rounded-[8px] text-muted hover:text-ink transition-colors"
+          className="tm-menu-item absolute top-4 right-4 p-1.5 rounded-[8px] text-[#52606d] hover:text-[#182230]"
         >
           <X className="w-4 h-4" />
         </button>
 
-        <h3 className="text-[24px] font-semibold text-ink tracking-tight text-center mb-7">
-          {isSignUp ? t('auth.signupTitle') : t('auth.loginTitle')}
-        </h3>
+        <div className="flex flex-col items-center mb-6">
+          <TripMateLogo size={26} />
+          <h3 className="text-[24px] font-semibold text-[#182230] tracking-tight text-center mt-2.5">
+            {isSignUp ? t('auth.signupTitle') : t('auth.loginTitle')}
+          </h3>
+        </div>
 
         <form onSubmit={handleSubmit} className="space-y-3">
           {isSignUp && (
@@ -76,7 +79,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder={t('auth.displayName').toUpperCase()}
-              className="w-full h-12 px-4 rounded-[6px] bg-[#f4efe6]/75 focus:bg-[#f4efe6] border border-transparent focus:border-[#12305c]/30 text-[13px] font-medium text-ink placeholder:text-[11px] placeholder:font-semibold placeholder:tracking-wider placeholder:text-[#6b7a88] focus:outline-none transition-colors"
+              className="w-full h-11 px-4 rounded-[8px] bg-[#ffffff] border border-[#dfd7c9] hover:border-[#12305c]/40 focus:border-[#12305c] text-[13px] font-medium text-[#182230] placeholder:text-[11px] placeholder:font-semibold placeholder:tracking-wider placeholder:text-[#6b7a88] focus:outline-none transition-colors"
             />
           )}
 
@@ -86,7 +89,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder={t('auth.email').toUpperCase()}
-            className="w-full h-12 px-4 rounded-[6px] bg-[#f4efe6]/75 focus:bg-[#f4efe6] border border-transparent focus:border-[#12305c]/30 text-[13px] font-medium text-ink placeholder:text-[11px] placeholder:font-semibold placeholder:tracking-wider placeholder:text-[#6b7a88] focus:outline-none transition-colors"
+            className="w-full h-11 px-4 rounded-[8px] bg-[#ffffff] border border-[#dfd7c9] hover:border-[#12305c]/40 focus:border-[#12305c] text-[13px] font-medium text-[#182230] placeholder:text-[11px] placeholder:font-semibold placeholder:tracking-wider placeholder:text-[#6b7a88] focus:outline-none transition-colors"
           />
 
           <input
@@ -95,7 +98,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder={t('auth.password').toUpperCase()}
-            className="w-full h-12 px-4 rounded-[6px] bg-[#f4efe6]/75 focus:bg-[#f4efe6] border border-transparent focus:border-[#12305c]/30 text-[13px] font-medium text-ink placeholder:text-[11px] placeholder:font-semibold placeholder:tracking-wider placeholder:text-[#6b7a88] focus:outline-none transition-colors"
+            className="w-full h-11 px-4 rounded-[8px] bg-[#ffffff] border border-[#dfd7c9] hover:border-[#12305c]/40 focus:border-[#12305c] text-[13px] font-medium text-[#182230] placeholder:text-[11px] placeholder:font-semibold placeholder:tracking-wider placeholder:text-[#6b7a88] focus:outline-none transition-colors"
           />
 
           {isSignUp && (
@@ -105,7 +108,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder={t('auth.confirmPassword').toUpperCase()}
-              className="w-full h-12 px-4 rounded-[6px] bg-[#f4efe6]/75 focus:bg-[#f4efe6] border border-transparent focus:border-[#12305c]/30 text-[13px] font-medium text-ink placeholder:text-[11px] placeholder:font-semibold placeholder:tracking-wider placeholder:text-[#6b7a88] focus:outline-none transition-colors"
+              className="w-full h-11 px-4 rounded-[8px] bg-[#ffffff] border border-[#dfd7c9] hover:border-[#12305c]/40 focus:border-[#12305c] text-[13px] font-medium text-[#182230] placeholder:text-[11px] placeholder:font-semibold placeholder:tracking-wider placeholder:text-[#6b7a88] focus:outline-none transition-colors"
             />
           )}
 
@@ -113,7 +116,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <button
               type="button"
               onClick={() => onSuccess({ name: 'An', email: 'an.nguyen@gmail.com' })}
-              className="w-full h-10 rounded-[6px] border border-[#dfd7c9] bg-pureWhite hover:bg-[#faf7f2] text-[13px] font-medium text-ink flex items-center justify-center gap-2 transition-colors"
+              className="w-full h-10 rounded-[8px] border border-[#dfd7c9] bg-[#ffffff] hover:bg-[#f4efe6] hover:border-[#12305c]/30 text-[13px] font-medium text-[#182230] flex items-center justify-center gap-2 transition-colors"
             >
               <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                 <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
