@@ -37,7 +37,7 @@ flowchart LR
     S3 --> S4["4. Micro Spots<br/>• POIs, Quán ăn, Khách sạn<br/>• Gom cụm 2-3km<br/>• Pha 2: Micro State"]
     S4 --> S5["5. Candidate Stop Voting<br/>• Hiện các ứng viên đạt chuẩn<br/>• Vote chọn & Mở khóa tuần tự"]
     S5 --> S6{"6. Final Lock<br/>🔒 Chốt Kế Hoạch<br/>(Consensus 2)"}
-    S6 --> S7["7. Living Itinerary<br/>• Xuất PDF & Calendar .ics<br/>• Mapbox điều hướng<br/>• Đổi điểm khi trời mưa"]
+    S6 --> S7["7. Living Itinerary<br/>• Xuất PDF & Calendar .ics<br/>• Bản đồ Leaflet & Google Maps<br/>• Đổi điểm khi trời mưa"]
 
     style S1 fill:#f0f4f8,stroke:#12305c,stroke-width:1.5px;
     style S2 fill:#f0f4f8,stroke:#12305c,stroke-width:1.5px;
@@ -65,7 +65,7 @@ flowchart LR
 
 ### 4.2. Phòng Cộng Tác Chung & Bản Đồ Sống (Shared Room & Live Map Canvas)
 - **Mời qua Link & Phân Quyền**: Vào phòng tức thì qua link chia sẻ. Phân định rõ quyền **Host** (khóa kế hoạch, cài đặt phòng) và **Member** (chat, vote điểm dừng, swap địa điểm dự phòng).
-- **Dòng Thời Gian Tương Tác & Mapbox GL**: Các thẻ điểm dừng trực quan hiển thị hình ảnh thực tế, giờ mở cửa, thời lượng ước tính và lộ trình định tuyến trực tiếp trên nền Mapbox.
+- **Dòng Thời Gian Tương Tác & Bản Đồ Leaflet**: Các thẻ điểm dừng trực quan hiển thị hình ảnh thực tế, giờ mở cửa, thời lượng ước tính, lộ trình trên nền **Leaflet** (OpenStreetMap / Carto tiles) kèm liên kết mở trực tiếp **Google Maps**.
 
 ### 4.3. Động Cơ Đồng Thuận 2 Tầng (Two-Tier Consensus Engine)
 - **Tầng 1 (Macro Approval)**: Khóa khung chương trình trước khi gọi các API tốn kém token và chi phí.
@@ -74,7 +74,7 @@ flowchart LR
 ### 4.4. Chuẩn Giao Diện: Flexbox & Fully Responsive UI (Mobile-First)
 - **Bố cục Flexbox & Grid Hiện Đại**: Áp dụng triệt để `display: flex` và CSS Grid cho toàn bộ layout (Timeline, Chat, Voting Cards, Navbar, Modal).
 - **Đáp ứng mọi kích thước (Multi-Screen Breakpoints)**: Tối ưu liền mạch từ Mobile (375px+), Tablet (768px+) đến Desktop/Màn hình lớn (1024px+ / 1440px+).
-- **Adaptive Split-Pane & Drawer Layout**: Trên mobile hiển thị bottom-sheet / drawer vuốt mượt mà; trên desktop chuyển thành giao diện chia 3 cột (Chat - Interactive Timeline - Mapbox GL) không gây giật lag và zero layout shift (CLS < 0.1).
+- **Adaptive Split-Pane & Drawer Layout**: Trên mobile hiển thị bottom-sheet / drawer vuốt mượt mà; trên desktop chuyển thành giao diện chia 3 cột (Chat - Interactive Timeline - Leaflet Map) không gây giật lag và zero layout shift (CLS < 0.1).
 - **Chuẩn Công Thái Học & Tiếp Cận (WCAG AA)**: Kích thước vùng bấm chạm tối thiểu $44 \times 44$\,px trên mobile, độ tương phản văn bản chuẩn $\ge 4.5:1$.
 
 ---
@@ -93,7 +93,7 @@ Thay vì chia thành nhiều sub-agent rời rạc gây nghẽn độ trễ và 
 ```mermaid
 flowchart LR
     T1["Tier 1: Strict Schema<br/>• Pydantic Schema cố định<br/>• Không text tự do lan man"] --> T2["Tier 2: Live Map Check<br/>• Google Places & OSM<br/>• Xác thực Place ID & Giờ mở cửa"]
-    T2 --> T3["Tier 3: Distance Guard<br/>• Gom cụm Haversine + Mapbox<br/>• Bán kính <= 2.5km, di chuyển <= 20p"]
+    T2 --> T3["Tier 3: Distance Guard<br/>• Gom cụm Haversine & OSRM/Routing<br/>• Bán kính <= 2.5km, di chuyển <= 20p"]
     T3 --> T4["Tier 4: Candidate Venues Voting<br/>• Hiện các ứng viên đạt chuẩn<br/>• Vote chọn & Mở khóa tuần tự"]
 
     style T1 fill:#f7f9fc,stroke:#12305c,stroke-width:1.5px;
@@ -104,7 +104,7 @@ flowchart LR
 
 1. **Tier 1 (Strict Schema)**: Ràng buộc đầu ra của AI theo Pydantic schema nghiêm ngặt (tên địa điểm, danh mục, thời lượng dừng, phân khúc giá), ngăn chặn việc sinh text lan man hoặc thiếu trường dữ liệu.
 2. **Tier 2 (Live Map Check)**: Xác thực từng địa điểm qua các API đối tác và tìm kiếm: **Google Places (Google Maps), Google Search, Google Hotels, TripAdvisor, Airbnb, Trip.com, Hotels.com, Trivago, Expedia** để đảm bảo địa điểm có thật 100%, có giá phòng thực tế, đang mở cửa và đúng giờ hoạt động.
-3. **Tier 3 (Distance Guard)**: Áp dụng công thức khoảng cách Haversine và Mapbox định tuyến, đảm bảo các điểm dừng trong cùng một buổi sáng/chiều nằm trong bán kính $\le 2.5$\,km và thời gian di chuyển $\le 20$\,phút.
+3. **Tier 3 (Distance Guard)**: Áp dụng công thức khoảng cách Haversine và định tuyến lộ trình, đảm bảo các điểm dừng trong cùng một buổi sáng/chiều nằm trong bán kính $\le 2.5$\,km và thời gian di chuyển $\le 20$\,phút.
 4. **Tier 4 (Candidate Venues Multi-Choice Voting & Progressive Unlock)**: Mở thẻ trạm hiển thị đồng thời các ứng viên có mức độ phù hợp đạt chuẩn; từng thành viên trực tiếp bỏ phiếu chọn ứng viên ưng ý. Đạt Quorum tự động chốt trạm và mở khóa tuần tự trạm tiếp theo.
 
 ### 5.3. Cơ Chế Quản Lý Ngân Sách & Cân Đối Chi Tiêu Thông Minh (Intelligent Budget & Price Balancing Engine)

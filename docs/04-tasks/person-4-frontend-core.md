@@ -15,7 +15,7 @@
 | **Sprint 1** | 3 Tasks | 3/3 | ✅ Hoàn thành |
 | **Sprint 2** | 4 Tasks | 4/4 | ✅ Hoàn thành |
 | **Sprint 3** | 2 Tasks | 2/2 | ✅ Hoàn thành |
-| **Sprint 4** | 0 Tasks (Testing, Mapbox Polish & Mobile) | 0/0 | ✅ Hoàn thành |
+| **Sprint 4** | 0 Tasks (Testing, Map Polish & Mobile) | 0/0 | ✅ Hoàn thành |
 | **Tổng cộng** | **10 Tasks** | 10/10 | ✅ Hoàn thành 100% |
 
 ---
@@ -46,7 +46,7 @@
   - **Acceptance Criteria**: Đổi thông tin họ tên, chỉnh Avatar (upload/emoji preset), cài đặt `showAllPlanDetails` & `showAgentTrace`.
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
 
-### Sprint 2 — Room Dashboard & Mapbox GL Canvas
+### Sprint 2 — Room Dashboard & Leaflet Map Canvas
 - [x] **`TASK-212`** **Room Creation Modal & Dual Scope Selector** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #7
   - **Target Files**: `frontend/src/features/event/components/CreateRoomModal.tsx`
@@ -62,10 +62,10 @@
   - **Target Files**: `frontend/src/features/event/components/InviteModal.tsx`, `frontend/src/features/friends/pages/FriendsPage.tsx`
   - **Acceptance Criteria**: Nút sao chép link mời tức thì, hiển thị danh sách thành viên hiện tại trong phòng và duyệt yêu cầu tham gia.
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
-- [x] **`TASK-215`** **Interactive Mapbox GL Route Canvas** *(@HaDangHuy - 18/12/2026)*
+- [x] **`TASK-215`** **Interactive Leaflet Route Canvas** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #32
-  - **Target Files**: `frontend/src/components/map/MapboxCanvas.tsx`
-  - **Acceptance Criteria**: Hiển thị markers cho các điểm dừng, vẽ tuyến đường di chuyển giữa các điểm, header dùng icon bản đồ gọn gàng (bỏ chú thích đáy).
+  - **Target Files**: `frontend/src/features/plan/MapPanel.tsx`
+  - **Acceptance Criteria**: Hiển thị markers cho các điểm dừng bằng **Leaflet** (OSM/Carto tiles miễn phí), vẽ tuyến đường nối giữa các điểm, liên kết mở Google Maps, header dùng icon bản đồ gọn gàng (bỏ chú thích đáy).
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
 
 ### Sprint 3 — Interactive Timeline & Consensus Header

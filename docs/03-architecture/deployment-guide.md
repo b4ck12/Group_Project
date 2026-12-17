@@ -71,7 +71,6 @@
 - `VITE_API_BASE_URL`: `https://tripmate-backend.onrender.com/api/v1`
 - `VITE_WS_BASE_URL`: `wss://tripmate-backend.onrender.com/ws`
 - `VITE_USE_MOCK`: `false` (sử dụng backend thật trên production)
-- `VITE_MAPBOX_ACCESS_TOKEN`: Mapbox public token
 - `VITE_SUPABASE_URL`: URL dự án Supabase
 - `VITE_SUPABASE_ANON_KEY`: Supabase Anonymous Public Key
 

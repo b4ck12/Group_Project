@@ -241,7 +241,7 @@
   - **Target Files**: `backend/app/ai_agents/grounding/geo_clustering.py`
   - **Acceptance Criteria**: Gom cụm các điểm dừng trong cùng nửa ngày vào bán kính $\le 2.5$\,km ($\le 20$\,phút di chuyển) bằng công thức Haversine.
 
-### 2.4 UI Room Dashboard & Mapbox Route Canvas (Frontend Core)
+### 2.4 UI Room Dashboard & Leaflet Route Canvas (Frontend Core)
 
 - [x] **TASK-212** `[FE-A]` **Room Creation Modal & Dual Scope Selector** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #7
@@ -255,10 +255,10 @@
   - **Feature**: #8
   - **Target Files**: `frontend/src/features/event/components/InviteModal.tsx`
   - **Acceptance Criteria**: Nút sao chép link mời tức thì, hiển thị danh sách thành viên hiện tại trong phòng.
-- [x] **TASK-215** `[FE-A]` **Interactive Mapbox GL Route Canvas** *(@HaDangHuy - 18/12/2026)*
+- [x] **TASK-215** `[FE-A]` **Interactive Leaflet Route Canvas** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #32
-  - **Target Files**: `frontend/src/components/map/MapboxCanvas.tsx`
-  - **Acceptance Criteria**: Hiển thị markers cho các điểm dừng, vẽ tuyến đường di chuyển tối ưu giữa các điểm.
+  - **Target Files**: `frontend/src/features/plan/MapPanel.tsx`
+  - **Acceptance Criteria**: Hiển thị markers cho các điểm dừng bằng Leaflet (OSM/Carto tiles), vẽ tuyến đường nối giữa các điểm và mở Google Maps dẫn đường.
 
 ### 2.5 Backend Deployment — Render.com (FastAPI Gateway + Anti-Sleep Ping)
 
