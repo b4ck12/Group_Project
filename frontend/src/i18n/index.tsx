@@ -148,10 +148,9 @@ export function LanguageToggle({
                     setLocale(opt.code);
                     setOpen(false);
                   }}
-                  style={{ border: 0, boxShadow: 'none', background: 'transparent' }}
-                  className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-[12.5px] tracking-wide transition-colors ${
+                  className={`tm-menu-item w-full px-3 py-2 rounded-[6px] text-left flex items-center justify-between gap-2 text-[12.5px] tracking-wide ${
                     isActive
-                      ? 'text-[#182230] font-semibold'
+                      ? 'is-active text-[#12305c] font-semibold'
                       : 'text-[#6b7a88] hover:text-[#182230] font-medium'
                   }`}
                 >

@@ -132,9 +132,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           setAccountMenuOpen(false);
           setCurrentTab('trips');
         }}
-        style={{ border: 0, boxShadow: 'none', background: currentTab === 'trips' ? '#f4efe6' : 'transparent' }}
-        className={`w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center justify-between gap-2 ${
-          currentTab === 'trips' ? 'text-navy font-medium' : 'text-ink hover:bg-canvas'
+        className={`tm-menu-item w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center justify-between gap-2 ${
+          currentTab === 'trips' ? 'is-active text-navy font-medium' : 'text-ink'
         }`}
       >
         <span className="inline-flex items-center gap-2">
@@ -149,9 +148,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           setAccountMenuOpen(false);
           setCurrentTab('profile');
         }}
-        style={{ border: 0, boxShadow: 'none', background: currentTab === 'profile' ? '#f4efe6' : 'transparent' }}
-        className={`w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center gap-2 ${
-          currentTab === 'profile' ? 'text-navy font-medium' : 'text-ink hover:bg-canvas'
+        className={`tm-menu-item w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center gap-2 ${
+          currentTab === 'profile' ? 'is-active text-navy font-medium' : 'text-ink'
         }`}
       >
         <User className="w-3.5 h-3.5 text-navy" />
@@ -164,9 +162,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           setAccountMenuOpen(false);
           setCurrentTab('friends');
         }}
-        style={{ border: 0, boxShadow: 'none', background: currentTab === 'friends' ? '#f4efe6' : 'transparent' }}
-        className={`w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center justify-between gap-2 ${
-          currentTab === 'friends' ? 'text-navy font-medium' : 'text-ink hover:bg-canvas'
+        className={`tm-menu-item w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center justify-between gap-2 ${
+          currentTab === 'friends' ? 'is-active text-navy font-medium' : 'text-ink'
         }`}
       >
         <span className="inline-flex items-center gap-2">
@@ -186,9 +183,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           setAccountMenuOpen(false);
           setCurrentTab('settings');
         }}
-        style={{ border: 0, boxShadow: 'none', background: currentTab === 'settings' ? '#f4efe6' : 'transparent' }}
-        className={`w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center gap-2 ${
-          currentTab === 'settings' ? 'text-navy font-medium' : 'text-ink hover:bg-canvas'
+        className={`tm-menu-item w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center gap-2 ${
+          currentTab === 'settings' ? 'is-active text-navy font-medium' : 'text-ink'
         }`}
       >
         <Settings className="w-3.5 h-3.5 text-navy" />
@@ -208,9 +204,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onSwitchAccount(acc);
                 setAccountMenuOpen(false);
               }}
-              style={{ border: 0, boxShadow: 'none', background: userName === acc ? '#f4efe6' : 'transparent' }}
-              className={`w-full px-2.5 py-1.5 rounded-[8px] text-left text-[12px] flex items-center justify-between ${
-                userName === acc ? 'text-navy font-medium' : 'text-graphite hover:bg-canvas'
+              className={`tm-menu-item w-full px-2.5 py-1.5 rounded-[8px] text-left text-[12px] flex items-center justify-between ${
+                userName === acc ? 'is-active text-navy font-medium' : 'text-graphite'
               }`}
             >
               <span>{acc}</span>
@@ -229,8 +224,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             setAccountMenuOpen(false);
             onLogout();
           }}
-          style={{ border: 0, boxShadow: 'none', background: 'transparent' }}
-          className="w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] text-terracotta hover:bg-terracotta/10 flex items-center gap-2"
+          className="tm-menu-item w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] text-terracotta flex items-center gap-2"
         >
           <LogOut className="w-3.5 h-3.5" />
           <span>{t('nav.logout')}</span>

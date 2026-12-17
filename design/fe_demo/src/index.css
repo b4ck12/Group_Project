@@ -81,3 +81,30 @@
 }
 .typing-dot:nth-child(2) { animation-delay: 0.15s; }
 .typing-dot:nth-child(3) { animation-delay: 0.3s; }
+
+/* Flat modern dropdown menu items (overrides system.css default button background while preserving :hover) */
+button.tm-menu-item {
+  border: 0 !important;
+  box-shadow: none !important;
+  background-color: transparent !important;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+button.tm-menu-item:hover {
+  background-color: #f4efe6 !important;
+}
+
+button.tm-menu-item.is-active {
+  background-color: #efe9dd !important;
+}
+
+.nav__menu .menu-col a {
+  border-radius: 8px;
+  padding: 6px 8px;
+  margin-inline: -8px;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.nav__menu .menu-col a:hover {
+  background-color: #f4efe6;
+}
