@@ -32,7 +32,6 @@ interface NavbarProps {
   onEnterDemo: () => void;
   onQuickSelectDestination?: (dest: Destination) => void;
   activeRole?: MemberRole;
-  onSwitchAccount?: (accountName: 'An' | 'Bảo' | 'Dương') => void;
   activeScope?: TripScope;
   hasSelectedRoom?: boolean;
   planVersionLabel?: string;
@@ -73,7 +72,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onQuickSelectDestination,
   activeRole = 'host',
   hasSelectedRoom = false,
-  onSwitchAccount,
   tripsCount = 3,
   pendingRequestCount = 0,
   friendsCount = 0,
@@ -603,32 +601,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <Settings className="w-3.5 h-3.5 text-navy" />
                     <span>Cài đặt cá nhân</span>
                   </button>
-
-                  {onSwitchAccount && (
-                    <div className="pt-1 mt-1 border-t border-ash">
-                      <span className="px-2.5 py-1 block text-[11px] text-muted">
-                        Đổi nhanh tài khoản kiểm thử:
-                      </span>
-                      {(['An', 'Bảo', 'Dương'] as const).map((acc) => (
-                        <button
-                          key={acc}
-                          type="button"
-                          onClick={() => {
-                            onSwitchAccount(acc);
-                            setAccountMenuOpen(false);
-                          }}
-                          className={`w-full px-2.5 py-1.5 rounded-[8px] text-left text-[12px] flex items-center justify-between ${
-                            userName === acc ? 'bg-surface text-navy font-medium' : 'text-graphite hover:bg-canvas'
-                          }`}
-                        >
-                          <span>{acc}</span>
-                          <span className="text-[11px] text-muted">
-                            {acc === 'An' ? 'Trưởng nhóm Hội An' : acc === 'Bảo' ? 'Trưởng nhóm Đà Lạt' : 'Trưởng nhóm Phú Quốc'}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
 
                   <div className="pt-1 border-t border-ash">
                     <button

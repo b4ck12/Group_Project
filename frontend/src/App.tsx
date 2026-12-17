@@ -197,27 +197,6 @@ export function App() {
     activeTrip.members.find((m) => m.name.startsWith(currentUser))?.role || 'guest';
   const pendingRequestCount = activeTrip.joinRequests.filter((r) => r.status === 'pending').length;
 
-  const handleSwitchAccount = (accountName: 'An' | 'Bảo' | 'Dương') => {
-    const emailMap = {
-      An: 'an.nguyen@gmail.com',
-      Bảo: 'bao.tran@gmail.com',
-      Dương: 'duong.le@gmail.com',
-    };
-    const fullNameMap = {
-      An: 'Nguyễn Minh An',
-      Bảo: 'Trần Gia Bảo',
-      Dương: 'Lê Thùy Dương',
-    };
-    setIsLoggedIn(true);
-    setUserEmail(emailMap[accountName]);
-    setUserProfile((prev) => ({
-      ...prev,
-      shortName: accountName,
-      fullName: fullNameMap[accountName],
-      email: emailMap[accountName],
-    }));
-  };
-
   const handleJoinByCode = (code: string) => {
     const normalized = code.toLowerCase();
     const matched = trips.find(
@@ -2730,7 +2709,6 @@ export function App() {
         }
         activeRole={activeRole}
         hasSelectedRoom={hasSelectedRoom}
-        onSwitchAccount={handleSwitchAccount}
         activeScope={activeScope}
         planVersionLabel={planVersionLabel}
         tripsCount={trips.length}
@@ -2936,14 +2914,7 @@ export function App() {
               ...prev,
               shortName: account.name,
               email: account.email,
-              fullName:
-                account.name === 'An'
-                  ? 'Nguyễn Minh An'
-                  : account.name === 'Bảo'
-                  ? 'Trần Gia Bảo'
-                  : account.name === 'Dương'
-                  ? 'Lê Thùy Dương'
-                  : account.name,
+              fullName: account.name,
             }));
             setIsAuthModalOpen(false);
             setHasSelectedRoom(false);

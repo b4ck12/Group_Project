@@ -8,12 +8,6 @@ interface AuthModalProps {
   onSuccess: (account: { name: string; email: string }) => void;
 }
 
-const DEMO_ACCOUNTS = [
-  { name: 'An', email: 'an.nguyen@gmail.com', roleNote: 'Trưởng nhóm Hội An · Thành viên Đà Lạt' },
-  { name: 'Bảo', email: 'bao.tran@gmail.com', roleNote: 'Trưởng nhóm Đà Lạt' },
-  { name: 'Dương', email: 'duong.le@gmail.com', roleNote: 'Trưởng nhóm Phú Quốc' },
-];
-
 export const AuthModal: React.FC<AuthModalProps> = ({
   initialMode = 'login',
   onClose,
@@ -25,8 +19,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     if (!email.trim() || !password.trim()) return;
@@ -43,12 +38,44 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setErrorMsg('Mật khẩu xác nhận chưa khớp.');
         return;
       }
-      onSuccess({ name: fullName.trim(), email: email.trim() });
-      return;
     }
-    const rawName = email.split('@')[0].split('.')[0] || 'An';
-    const cleanName = rawName.charAt(0).toUpperCase() + rawName.slice(1);
-    onSuccess({ name: cleanName, email: email.trim() });
+
+    setIsSubmitting(true);
+    try {
+      const endpoint = isSignUp ? '/api/v1/auth/register' : '/api/v1/auth/login';
+      const payload = isSignUp
+        ? { email: email.trim(), password, display_name: fullName.trim() }
+        : { email: email.trim(), password };
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        setErrorMsg(body?.detail || (isSignUp ? 'Đăng ký thất bại.' : 'Email hoặc mật khẩu không đúng.'));
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (data?.access_token) {
+        localStorage.setItem('tripmate_access_token', data.access_token);
+      }
+      const resolvedName =
+        data?.user?.display_name ||
+        (isSignUp ? fullName.trim() : email.split('@')[0].split('.')[0] || 'Thành viên');
+      onSuccess({
+        name: resolvedName,
+        email: data?.user?.email || email.trim(),
+      });
+    } catch {
+      setErrorMsg('Không thể kết nối máy chủ xác thực. Vui lòng kiểm tra backend.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleGoogleLogin = () => {
+    setErrorMsg('Đăng nhập Google OAuth cần cấu hình Google Client ID trên backend.');
   };
 
   return (
@@ -75,7 +102,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
         <button
           type="button"
-          onClick={() => onSuccess({ name: 'An', email: 'an.nguyen@gmail.com' })}
+          onClick={handleGoogleLogin}
           className="w-full h-10 px-4 rounded-[8px] border border-[#dfd7c9] bg-canvas hover:bg-surface text-[13px] font-medium text-ink flex items-center justify-center gap-2.5 transition-colors"
         >
           <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -84,27 +111,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
             <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
           </svg>
-          <span>Tiếp tục với Google (An)</span>
+          <span>Tiếp tục với Google</span>
         </button>
 
-        <div className="my-4 space-y-1.5">
-          <span className="text-[11px] font-medium text-muted block">Tài khoản thử nghiệm:</span>
-          <div className="space-y-1">
-            {DEMO_ACCOUNTS.map((acc) => (
-              <button
-                key={acc.name}
-                type="button"
-                onClick={() => onSuccess({ name: acc.name, email: acc.email })}
-                className="w-full py-2 px-2.5 rounded-[8px] hover:bg-canvas text-left flex items-center justify-between gap-2 transition-colors"
-              >
-                <span className="text-[13px] font-medium text-ink">{acc.name}</span>
-                <span className="text-[12px] text-muted truncate">{acc.roleNote}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="relative my-3.5 text-center">
+        <div className="relative my-4 text-center">
           <div className="absolute inset-0 flex items-center">
             <div className="w-full border-t border-ash"></div>
           </div>
@@ -121,7 +131,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   required
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Nguyễn Minh An"
+                  placeholder="Nguyễn Văn A"
                   className="w-full h-10 pl-9 pr-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-navy"
                 />
                 <User className="w-4 h-4 text-muted absolute left-3 top-3" />
@@ -137,7 +147,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="an.nguyen@gmail.com"
+                placeholder="ten@example.com"
                 className="w-full h-10 pl-9 pr-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-navy"
               />
               <Mail className="w-4 h-4 text-muted absolute left-3 top-3" />
@@ -182,9 +192,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
           <button
             type="submit"
-            className="w-full h-10 mt-1 rounded-[8px] bg-navy hover:bg-navy/90 text-canvas font-medium text-[13px] transition-colors flex items-center justify-center"
+            disabled={isSubmitting}
+            className="w-full h-10 mt-1 rounded-[8px] bg-navy hover:bg-navy/90 disabled:opacity-60 text-canvas font-medium text-[13px] transition-colors flex items-center justify-center"
           >
-            {isSignUp ? 'Đăng ký & Vào bảng chuyến đi' : 'Đăng nhập & Vào bảng chuyến đi'}
+            {isSubmitting ? 'Đang xử lý...' : isSignUp ? 'Đăng ký & Vào bảng chuyến đi' : 'Đăng nhập & Vào bảng chuyến đi'}
           </button>
         </form>
 
