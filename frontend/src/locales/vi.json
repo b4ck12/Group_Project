@@ -128,8 +128,10 @@
     "submitting": "Đang xử lý...",
     "noAccount": "Chưa có tài khoản?",
     "hasAccount": "Đã có tài khoản?",
-    "switchSignup": "Đăng ký miễn phí",
-    "switchLogin": "Đăng nhập"
+    "switchSignup": "Tạo tài khoản",
+    "switchLogin": "Đăng nhập",
+    "staySignedIn": "Ghi nhớ đăng nhập",
+    "cantSignIn": "Quên mật khẩu?"
   },
   "settings": {
     "languageTitle": "Ngôn ngữ hiển thị",

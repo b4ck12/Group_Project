@@ -128,8 +128,10 @@
     "submitting": "Processing...",
     "noAccount": "Don't have an account?",
     "hasAccount": "Already have an account?",
-    "switchSignup": "Sign up free",
-    "switchLogin": "Log in"
+    "switchSignup": "Create account",
+    "switchLogin": "Sign in",
+    "staySignedIn": "Stay signed in",
+    "cantSignIn": "Can't sign in?"
   },
   "settings": {
     "languageTitle": "Display Language",
