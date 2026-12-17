@@ -3,6 +3,8 @@ import { Check, RotateCcw, Camera } from 'lucide-react';
 import { AppSettings, UserProfile } from '../types';
 import { DEFAULT_APP_SETTINGS, DEFAULT_USER_PROFILE } from '../data/mockData';
 import { CustomSelect } from './CustomSelect';
+import { LanguageToggle } from '../i18n/index.tsx';
+import { useTranslation } from '../i18n/context.ts';
 
 const AVATAR_PRESETS = ['🧭', '🎒', '🏖️', '🍜', '📸', '🌿', '✈️', '🦊'];
 
@@ -35,6 +37,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
   onSaveSettings,
   onBackToRoom,
 }) => {
+  const { t } = useTranslation();
   const [activeSection, setActiveSection] = useState<'profile' | 'settings'>(initialSection);
   const [draftProfile, setDraftProfile] = useState<UserProfile>(profile);
   const [draftSettings, setDraftSettings] = useState<AppSettings>(settings);
@@ -402,6 +405,14 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
             <div className="space-y-4">
               <h3 className="text-[16px] font-semibold text-ink">Trợ lý &amp; Thông báo</h3>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-ash">
+                <div>
+                  <span className="text-[14px] font-medium text-ink block">{t('settings.languageTitle')}</span>
+                  <span className="text-[12px] text-muted">{t('settings.languageDesc')}</span>
+                </div>
+                <LanguageToggle />
+              </div>
 
               <label className="flex items-start justify-between gap-3 cursor-pointer">
                 <span className="text-[14px] text-ink">Hiện chú thích nhật ký tác vụ của @TripMate</span>

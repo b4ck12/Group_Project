@@ -1,0 +1,104 @@
+{
+  "app": {
+    "name": "TripMate AI",
+    "tagline": "Collaborative group travel planning with @TripMate"
+  },
+  "nav": {
+    "room": "Trip Room",
+    "trips": "Trips",
+    "memories": "Memories",
+    "checklist": "Checklist",
+    "friends": "Friends",
+    "admin": "Admin",
+    "login": "Log in",
+    "signup": "Sign up",
+    "logout": "Log out",
+    "myTrips": "My Trips",
+    "createRoom": "Create Trip Room",
+    "workspace": "Workspace",
+    "destinations": "Destinations",
+    "features": "Features",
+    "workflow": "Workflow",
+    "history": "History",
+    "manage": "Manage",
+    "language": "English"
+  },
+  "landing": {
+    "heroNoticeBold": "Vietnam, Southeast Asia & Worldwide",
+    "heroNoticeRest": " — consensus group travel planning",
+    "heroTitle": "Great trips start the moment everyone nods yes",
+    "heroSubtitle": "Discuss in one place, calculate transit distances automatically, and lock your itinerary with @TripMate.",
+    "scopeVacation": "Multi-day Vacation",
+    "scopeDayHangout": "Day Hangout",
+    "ctaStart": "Create Trip Room",
+    "ctaDestinations": "Explore 3 Regions",
+    "ctaSignup": "Sign Up Free",
+    "step1Title": "1. Group Chat & Trip Prep Appendix",
+    "step1Desc": "Chat naturally or open the compact Prep Form inside Chat for @TripMate to draft plans.",
+    "step2Title": "2. Lock Macro Plan (Part 1 & 2)",
+    "step2Desc": "Like and suggest feedback on overall directions and daily themes before locking.",
+    "step3Title": "3. Vote & Adapt on Rain",
+    "step3Desc": "Full-aspect photos, Google Maps links, 1-Click Backup Swap, and balanced PDF / .ics export."
+  },
+  "auth": {
+    "loginTitle": "Log in",
+    "signupTitle": "Create account",
+    "googleBtn": "Continue with Google",
+    "orEmail": "or email",
+    "displayName": "Display name",
+    "email": "Email",
+    "password": "Password",
+    "confirmPassword": "Confirm password",
+    "loginSubmit": "Log in & Open Trips",
+    "signupSubmit": "Sign up & Open Trips",
+    "submitting": "Processing...",
+    "noAccount": "Don't have an account?",
+    "hasAccount": "Already have an account?",
+    "switchSignup": "Sign up free",
+    "switchLogin": "Log in"
+  },
+  "settings": {
+    "languageTitle": "Display Language",
+    "languageDesc": "Choose the interface language across your TripMate workspace."
+  },
+  "chat": {
+    "title": "Group Discussion",
+    "prepButton": "Appendix · Trip Prep",
+    "prepSubmit": "Send to chat",
+    "placeholder": "Message group or mention @TripMate...",
+    "emojiTitle": "Emojis"
+  },
+  "plan": {
+    "part1": "Part 1 · Overall Direction",
+    "part2": "Part 2 · Daily Themes",
+    "confirmMacro": "Lock Macro Plan",
+    "finalLock": "Lock Schedule",
+    "showAllDetails": "Show details",
+    "collapseDetails": "Collapse",
+    "like": "Like",
+    "suggestOther": "Suggest another",
+    "backupPool": "Backup Pool",
+    "menu": "Menu",
+    "googleMaps": "Google Maps",
+    "exportPdf": "Export PDF",
+    "exportIcs": "Save Calendar (.ics)"
+  },
+  "checklist": {
+    "title": "Packing Checklist",
+    "addPlaceholder": "Add packing item...",
+    "addButton": "Add item"
+  },
+  "memories": {
+    "title": "Trip Memories",
+    "searchPlaceholder": "Search posts by keyword, place, or author...",
+    "filterToggle": "Filter",
+    "empty": "No matching memory posts found"
+  },
+  "admin": {
+    "title": "System Monitoring Dashboard",
+    "activeRooms": "Active Rooms",
+    "tokensUsed": "Tokens Used",
+    "cacheHitRate": "Cache Hit Rate",
+    "avgLatency": "Avg Latency"
+  }
+}

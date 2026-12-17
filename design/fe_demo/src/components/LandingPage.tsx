@@ -3,6 +3,7 @@ import { Compass, ThumbsUp, Navigation } from 'lucide-react';
 import { CURATED_DESTINATIONS, SPOTLIGHT_PHOTO } from '../data/mockData';
 import { Destination, PlanningLaunchPayload, TripScope } from '../types';
 import { PlanningBar } from './PlanningBar';
+import { useTranslation } from '../i18n/context.ts';
 
 interface LandingPageProps {
   onLaunchRoom: (payload: PlanningLaunchPayload) => void;
@@ -24,6 +25,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onLaunchRoom,
   onRunFilterGuardDemo,
 }) => {
+  const { t } = useTranslation();
   const [regionFilter, setRegionFilter] = useState<RegionFilter>('featured');
   const [expandedDestId, setExpandedDestId] = useState<string | null>(null);
   const [barDest, setBarDest] = useState('Phố Cổ Hội An');
@@ -55,11 +57,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="hero-text">
             <div className="hero__c">
               <p className="hero-notice">
-                <b>Việt Nam, Đông Nam Á và Thế giới</b> — lập lịch trình nhóm đồng thuận
+                <b>{t('landing.heroNoticeBold')}</b>{t('landing.heroNoticeRest')}
               </p>
-              <h1>Chuyến đi vui bắt đầu từ lúc cả nhóm gật đầu</h1>
+              <h1>{t('landing.heroTitle')}</h1>
               <p className="hero__lead">
-                Bàn bạc chung một chỗ, tính sẵn khoảng cách di chuyển và chốt điểm đến cùng @TripMate.
+                {t('landing.heroSubtitle')}
               </p>
               <div className="btn-row">
                 <button
@@ -74,10 +76,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     })
                   }
                 >
-                  Tạo phòng nhóm
+                  {t('landing.ctaStart')}
                 </button>
                 <a className="btn btn--secondary" href="#destinations">
-                  Xem điểm đến 3 khu vực
+                  {t('landing.ctaDestinations')}
                 </a>
               </div>
             </div>

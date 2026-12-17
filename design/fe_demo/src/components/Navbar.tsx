@@ -4,6 +4,8 @@ import { CURATED_DESTINATIONS } from '../data/mockData';
 import { Destination, MemberRole, TripEvent, TripScope } from '../types';
 import { TripMateLogo } from './TripMateLogo';
 import { PaneId, PANE_LABELS, WorkspaceLayoutState } from './WorkspaceDock';
+import { LanguageToggle } from '../i18n/index.tsx';
+import { useTranslation } from '../i18n/context.ts';
 
 export type AppTab =
   | 'landing'
@@ -87,6 +89,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onTogglePaneFloat,
   onApplyLayoutPreset,
 }) => {
+  const { t } = useTranslation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
@@ -135,11 +138,11 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <nav className="nav__links" aria-label="Điều hướng chính">
             <div className="nav__item">
-              <a className="nav__link" href="#workspace" onClick={() => setMobileMenuOpen(false)}>Không gian</a>
+              <a className="nav__link" href="#workspace" onClick={() => setMobileMenuOpen(false)}>{t('nav.workspace')}</a>
             </div>
             <div className="nav__item">
               <a className="nav__link" href="#destinations" onClick={() => setMobileMenuOpen(false)}>
-                Điểm đến{' '}
+                {t('nav.destinations')}{' '}
                 <svg className="chev" viewBox="0 0 12 12" aria-hidden="true">
                   <path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
@@ -198,14 +201,15 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
             </div>
             <div className="nav__item">
-              <a className="nav__link" href="#features" onClick={() => setMobileMenuOpen(false)}>Cơ chế</a>
+              <a className="nav__link" href="#features" onClick={() => setMobileMenuOpen(false)}>{t('nav.features')}</a>
             </div>
             <div className="nav__item">
-              <a className="nav__link" href="#workflow" onClick={() => setMobileMenuOpen(false)}>Quy trình</a>
+              <a className="nav__link" href="#workflow" onClick={() => setMobileMenuOpen(false)}>{t('nav.workflow')}</a>
             </div>
           </nav>
 
           <div className="nav__actions">
+            <LanguageToggle compact className="shrink-0" />
             {isLoggedIn ? (
               <button
                 type="button"
@@ -216,7 +220,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 }}
                 title="Mở bảng chuyến đi của bạn"
               >
-                Bảng chuyến đi
+                {t('nav.myTrips')}
               </button>
             ) : (
               <button
@@ -227,7 +231,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   onOpenAuth();
                 }}
               >
-                Đăng nhập
+                {t('nav.login')}
               </button>
             )}
             <button
@@ -238,7 +242,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onEnterDemo();
               }}
             >
-              Tạo phòng nhóm
+              {t('nav.createRoom')}
             </button>
           </div>
 
@@ -264,9 +268,9 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const workspaceTabs: { id: AppTab; label: string; count?: number; alert?: boolean }[] = [
     { id: 'trips', label: 'Chuyến đi', count: tripsCount },
-    { id: 'room', label: 'Không Gian Nhóm' },
-    { id: 'memories', label: 'Nhật ký', count: memoriesCount },
-    { id: 'checklist', label: 'Hành Trang', count: checklistCount },
+    { id: 'room', label: t('nav.room') },
+    { id: 'memories', label: t('nav.memories'), count: memoriesCount },
+    { id: 'checklist', label: t('nav.checklist'), count: checklistCount },
   ];
 
   return (
@@ -487,6 +491,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           )}
 
+          <LanguageToggle compact className="hidden sm:inline-flex shrink-0" />
+
           {currentTab === 'room' && onOpenHistory && (
             <button
               type="button"
@@ -495,7 +501,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               title="Lịch sử thay đổi lịch trình"
             >
               <History className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Lịch sử</span>
+              <span className="hidden md:inline">{t('nav.history')}</span>
             </button>
           )}
 
@@ -507,7 +513,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               title="Quản lý phòng, thành viên & mời bạn"
             >
               <Users className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Quản lý</span>
+              <span className="hidden sm:inline">{t('nav.manage')}</span>
               {activeRole === 'host' && pendingRequestCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-terracotta text-pureWhite text-[10px] font-semibold">
                   {pendingRequestCount}
