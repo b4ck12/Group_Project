@@ -29,6 +29,7 @@ flowchart TD
 1. **Đăng ký & Hồ sơ (`AuthModal` + `ProfileSettingsView`)**:
    - Đăng ký mới và đăng nhập qua `/api/v1/auth/register` & `/api/v1/auth/login` (**Tên hiển thị**, **Email**, **Mật khẩu**, **Xác nhận mật khẩu**) hoặc Google OAuth (không dùng tài khoản thử nghiệm mẫu trong bản sản phẩm).
    - Chỉnh sửa **Avatar** (tải ảnh từ máy hoặc chọn biểu tượng nhanh) và bật/tắt `showAllPlanDetails` (mặc định `false`).
+   - Chuyển đổi ngôn ngữ **Tiếng Việt (`VI`) / English (`EN`)** qua `LanguageToggle` ngay trên thanh điều hướng (`Navbar`) hoặc trong **Cài đặt cá nhân (`ProfileSettingsView`)**, lưu qua `localStorage` (`tripmate_locale`) và đồng bộ `html[lang]`.
    - Không có gói VIP, nạp token hay phương thức thanh toán.
 2. **Bạn bè & Yêu cầu tham gia (`FriendsView` + `InviteModal`)**:
    - Kết bạn, duyệt lời mời kết bạn, mời bạn trực tiếp vào phòng.
