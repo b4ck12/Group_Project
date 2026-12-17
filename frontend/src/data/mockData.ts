@@ -15,7 +15,6 @@ import {
   WalletState,
   PlanTier,
 } from '../types';
-import hoiAnMock from './mockTest.json';
 
 export const DEFAULT_USER_PROFILE: UserProfile = {
   fullName: 'Nguyễn Minh An',
@@ -568,17 +567,17 @@ export const CURATED_DESTINATIONS: Destination[] = [
 
 export const VIETNAM_COLLAGE_DESTINATIONS: Destination[] = CURATED_DESTINATIONS.slice(0, 6);
 
-export const ALL_DAY_1_STOPS: Stop[] = hoiAnMock.day1Stops as Stop[];
-export const INITIAL_STOPS: Stop[] = ALL_DAY_1_STOPS.slice(0, 2);
-export const INITIAL_REVEALED_STOPS: Stop[] = [...INITIAL_STOPS];
+export const ALL_DAY_1_STOPS: Stop[] = [];
+export const INITIAL_STOPS: Stop[] = [];
+export const INITIAL_REVEALED_STOPS: Stop[] = [];
 
-export const ALL_DAY_2_STOPS: Stop[] = hoiAnMock.day2Stops as Stop[];
-export const INITIAL_DAY_2_REVEALED_STOPS: Stop[] = ALL_DAY_2_STOPS.slice(0, 1);
+export const ALL_DAY_2_STOPS: Stop[] = [];
+export const INITIAL_DAY_2_REVEALED_STOPS: Stop[] = [];
 
-export const ALL_DAY_3_STOPS: Stop[] = hoiAnMock.day3Stops as Stop[];
-export const INITIAL_DAY_3_REVEALED_STOPS: Stop[] = ALL_DAY_3_STOPS.slice(0, 1);
+export const ALL_DAY_3_STOPS: Stop[] = [];
+export const INITIAL_DAY_3_REVEALED_STOPS: Stop[] = [];
 
-export const PROPOSALS: Record<string, ProposalOption> = hoiAnMock.proposals as Record<string, ProposalOption>;
+export const PROPOSALS: Record<string, ProposalOption> = {};
 
 export const INITIAL_VERSION_HISTORY: PlanVersionSnapshot[] = [
   {
@@ -631,7 +630,7 @@ export interface DemoStep {
   desc: string;
 }
 
-export const DEMO_SCENARIO_STEPS: DemoStep[] = hoiAnMock.demoScenarioSteps as DemoStep[];
+export const DEMO_SCENARIO_STEPS: DemoStep[] = [];
 
 export interface DestinationSamplePreset {
   day1Stops: Stop[];
