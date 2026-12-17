@@ -93,7 +93,12 @@ export function LanguageToggle({
   const currentOption = LANGUAGE_OPTIONS.find((opt) => opt.code === locale) || LANGUAGE_OPTIONS[0];
 
   return (
-    <div ref={containerRef} className={`relative inline-block ${className}`}>
+    <div
+      ref={containerRef}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+      className={`relative inline-block ${className}`}
+    >
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
@@ -121,42 +126,41 @@ export function LanguageToggle({
       </button>
 
       {open && (
-        <div
-          role="listbox"
-          aria-label="Ngôn ngữ hiển thị"
-          className="absolute right-0 mt-2 w-44 rounded-[10px] bg-[#ffffff] border border-[#dfd7c9] shadow-[0_8px_24px_rgba(24,34,48,0.08)] p-1 z-50 space-y-0.5"
-        >
-          {LANGUAGE_OPTIONS.map((opt) => {
-            const isActive = opt.code === locale;
-            return (
-              <button
-                key={opt.code}
-                type="button"
-                role="option"
-                aria-selected={isActive}
-                onClick={() => {
-                  setLocale(opt.code);
-                  setOpen(false);
-                }}
-                style={{
-                  border: 0,
-                  boxShadow: 'none',
-                  background: isActive ? '#f4efe6' : 'transparent',
-                }}
-                className={`w-full px-2.5 py-2 rounded-[7px] text-left flex items-center justify-between gap-2 transition-colors hover:bg-[#faf7f2] ${
-                  isActive ? 'text-[#12305c] font-semibold' : 'text-[#182230] font-normal'
-                }`}
-              >
-                <div className="min-w-0">
-                  <span className="block text-[13px] leading-tight">{opt.label}</span>
-                  <span className="block text-[11px] text-[#52606d] leading-tight mt-0.5 font-normal">
-                    {opt.short} · {opt.nativeNote}
-                  </span>
-                </div>
-                {isActive && <Check className="w-3.5 h-3.5 text-[#12305c] shrink-0" />}
-              </button>
-            );
-          })}
+        <div className="absolute right-0 top-full pt-1.5 z-50">
+          <div
+            role="listbox"
+            aria-label="Ngôn ngữ hiển thị"
+            className="relative w-40 rounded-[8px] bg-[#ffffff] border border-[#dfd7c9] shadow-[0_10px_28px_rgba(24,34,48,0.10)] py-2 px-1"
+          >
+            <span
+              aria-hidden="true"
+              className="absolute -top-1.5 right-4 w-2.5 h-2.5 rotate-45 bg-[#ffffff] border-l border-t border-[#dfd7c9]"
+            />
+            {LANGUAGE_OPTIONS.map((opt) => {
+              const isActive = opt.code === locale;
+              return (
+                <button
+                  key={opt.code}
+                  type="button"
+                  role="option"
+                  aria-selected={isActive}
+                  onClick={() => {
+                    setLocale(opt.code);
+                    setOpen(false);
+                  }}
+                  style={{ border: 0, boxShadow: 'none', background: 'transparent' }}
+                  className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-[12.5px] tracking-wide transition-colors ${
+                    isActive
+                      ? 'text-[#182230] font-semibold'
+                      : 'text-[#6b7a88] hover:text-[#182230] font-medium'
+                  }`}
+                >
+                  <span>{opt.label.toUpperCase()}</span>
+                  {isActive && <Check className="w-3.5 h-3.5 text-[#12305c] shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>
