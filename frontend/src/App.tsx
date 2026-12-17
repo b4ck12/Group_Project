@@ -2549,13 +2549,6 @@ export function App() {
           agentLiveStatus={agentLiveStatus}
           showAgentTrace={appSettings.showAgentTrace}
           onSendChat={handleSendChat}
-          onSendPrompt={handleSendPrompt}
-          currentStepIndex={scriptStepIndex}
-          nextStep={nextStepObj}
-          onExecuteNextStep={() => executeScenarioStep(scriptStepIndex)}
-          onResetDemo={() => resetToDemoRoom()}
-          isAutoPlaying={isAutoPlaying}
-          onToggleAutoPlay={() => setIsAutoPlaying((prev) => !prev)}
           activeRole={activeRole}
           currentUser={currentUser}
           userAvatar={userProfile.avatar}
