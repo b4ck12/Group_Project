@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   Search,
   Plus,
@@ -63,10 +63,13 @@ export const TripsView: React.FC<TripsViewProps> = ({
     [trips]
   );
 
-  const getUserRoleInTrip = (trip: TripEvent): MemberRole | 'guest' => {
-    const found = trip.members.find((m) => m.name.startsWith(currentUser));
-    return found ? found.role : 'guest';
-  };
+  const getUserRoleInTrip = useCallback(
+    (trip: TripEvent): MemberRole | 'guest' => {
+      const found = trip.members.find((m) => m.name.startsWith(currentUser));
+      return found ? found.role : 'guest';
+    },
+    [currentUser]
+  );
 
   const filteredTrips = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -89,7 +92,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
         (dateFilter >= trip.startDate && dateFilter <= trip.endDate);
       return matchesRole && matchesQuery && matchesLocation && matchesDate;
     });
-  }, [trips, searchQuery, locationFilter, roleFilter, dateFilter, currentUser]);
+  }, [trips, searchQuery, locationFilter, roleFilter, dateFilter, getUserRoleInTrip]);
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();

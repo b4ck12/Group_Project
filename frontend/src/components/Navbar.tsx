@@ -3,7 +3,7 @@ import { History, Settings, Users, User, LogOut, LayoutGrid, Eye, EyeOff, Maximi
 import { CURATED_DESTINATIONS } from '../data/mockData';
 import { Destination, MemberRole, TripEvent, TripScope } from '../types';
 import { TripMateLogo } from './TripMateLogo';
-import { PaneId, PANE_LABELS, WorkspaceLayoutState } from './WorkspaceDock';
+import { PaneId, PANE_LABELS, WorkspaceLayoutState } from './workspaceDockUtils';
 import { LanguageToggle } from '../i18n/index.tsx';
 import { useTranslation } from '../i18n/context.ts';
 

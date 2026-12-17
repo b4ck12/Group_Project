@@ -3,7 +3,7 @@ import type { AppTab } from '../components/Navbar';
 import {
   createDefaultWorkspaceLayout,
   type WorkspaceLayoutState,
-} from '../components/WorkspaceDock';
+} from '../components/workspaceDockUtils';
 import { getAuthToken, setAuthToken } from '../lib/apiClient';
 
 export function parseRouteFromLocation(): { tab: AppTab; roomId?: string } {

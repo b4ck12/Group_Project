@@ -25,7 +25,8 @@ import {
   EyeOff
 } from 'lucide-react';
 import { Stop, ProposalOption, TripScope, FlightSelection, HotelSelection, Destination, MemberRole } from '../../types';
-import { PaneHeaderContext, PaneHeaderControls, PaneHeaderTitleGroup } from '../../components/WorkspaceDock';
+import { PaneHeaderControls, PaneHeaderTitleGroup } from '../../components/WorkspaceDock';
+import type { PaneHeaderContext } from '../../components/workspaceDockUtils';
 import { useTranslation } from '../../i18n/context.ts';
 
 function getGoogleMapsUrl(name: string, address?: string): string {
@@ -1272,12 +1273,14 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                         <div className="flex items-center gap-1 shrink-0">
                                           <button
                                             type="button"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              onReactCandidate
-                                                ? onReactCandidate(stop.id, cand.id, 'like')
-                                                : onVoteCandidate?.(stop.id, cand.id);
-                                            }}
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                if (onReactCandidate) {
+                                                  onReactCandidate(stop.id, cand.id, 'like');
+                                                } else {
+                                                  onVoteCandidate?.(stop.id, cand.id);
+                                                }
+                                              }}
                                             title={hasVoted ? `Đã thích (${cand.votes.length})` : 'Thích'}
                                             aria-label={hasVoted ? `Đã thích (${cand.votes.length})` : 'Thích'}
                                             className={`h-7 px-2 rounded-[6px] text-[12px] font-medium inline-flex items-center gap-1 transition-colors ${

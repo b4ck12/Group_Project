@@ -3,7 +3,8 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Stop } from '../../types';
 import { ZoomIn, ZoomOut, Maximize2, CloudRain, Sun, Map as MapIcon, Layers } from 'lucide-react';
-import { PaneHeaderContext, PaneHeaderControls, PaneHeaderTitleGroup } from '../../components/WorkspaceDock';
+import { PaneHeaderControls, PaneHeaderTitleGroup } from '../../components/WorkspaceDock';
+import type { PaneHeaderContext } from '../../components/workspaceDockUtils';
 import { useTranslation } from '../../i18n/context.ts';
 
 interface MapPanelProps {

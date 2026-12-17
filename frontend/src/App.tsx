@@ -4,12 +4,12 @@ import { MessageSquare, CalendarDays, MapPin } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { LandingPage } from './features/landing/LandingPage';
 import { Footer } from './components/Footer';
+import { WorkspaceDock } from './components/WorkspaceDock';
 import {
-  WorkspaceDock,
-  PaneId,
-  PaneHeaderContext,
   createDefaultWorkspaceLayout,
-} from './components/WorkspaceDock';
+  type PaneId,
+  type PaneHeaderContext,
+} from './components/workspaceDockUtils';
 import { AuthModal } from './features/auth/AuthModal';
 import { FoodModal } from './features/plan/FoodModal';
 import { PlanHistoryModal } from './features/plan/PlanHistoryModal';
@@ -57,7 +57,6 @@ import {
   INITIAL_VERSION_HISTORY,
   INITIAL_CHECKLIST,
   INITIAL_TRIP_EVENTS,
-  DEMO_SCENARIO_STEPS,
   CURATED_DESTINATIONS,
   DEFAULT_USER_PROFILE,
   DEFAULT_APP_SETTINGS,
@@ -151,8 +150,6 @@ export function App() {
   const [inputMsg, setInputMsg] = useState('');
   const [isConciergeTyping, setIsConciergeTyping] = useState(false);
   const [agentLiveStatus, setAgentLiveStatus] = useState('Đang đọc nhu cầu nhóm & kiểm tra phương án...');
-  const [scriptStepIndex, setScriptStepIndex] = useState<number>(1);
-  const [isAutoPlaying, setIsAutoPlaying] = useState(false);
 
   // Profile & Workspace Settings state
   const [userProfile, setUserProfile] = useState<UserProfile>(DEFAULT_USER_PROFILE);
@@ -830,19 +827,6 @@ export function App() {
     };
   }, [currentTab]);
 
-  // Auto-play demo interval
-  useEffect(() => {
-    if (!isAutoPlaying || currentTab !== 'room') return;
-    if (scriptStepIndex > DEMO_SCENARIO_STEPS.length) {
-      setIsAutoPlaying(false);
-      return;
-    }
-    const timer = setTimeout(() => {
-      executeScenarioStep(scriptStepIndex);
-    }, 3200);
-    return () => clearTimeout(timer);
-  }, [isAutoPlaying, scriptStepIndex, currentTab]);
-
   const currentStops =
     activeDayTab === 'day1'
       ? day1Stops
@@ -880,8 +864,6 @@ export function App() {
       setIsFinalLocked(false);
       setWeatherAlert(null);
       setVersionHistory(INITIAL_VERSION_HISTORY);
-      setScriptStepIndex(1);
-      setIsAutoPlaying(false);
       setMessages(preset.introMessages);
       return;
     }
@@ -898,8 +880,6 @@ export function App() {
     setIsFinalLocked(false);
     setWeatherAlert(null);
     setVersionHistory(INITIAL_VERSION_HISTORY);
-    setScriptStepIndex(1);
-    setIsAutoPlaying(false);
     setMessages(INITIAL_CHAT_MESSAGES);
   };
 
@@ -1743,447 +1723,6 @@ export function App() {
 
   const handleExportPdf = () => {
     window.print();
-  };
-
-  // Strict 11-step chronological scenario (Needs -> Flights -> Hotels -> Macro -> Day1..3 Voting -> Backups -> Finalize -> Rain Adapt)
-  const executeScenarioStep = (stepNum: number) => {
-    if (stepNum > DEMO_SCENARIO_STEPS.length) return;
-    consumeAgentTokens(750);
-
-    if (stepNum === 1) {
-      setPrepState({
-        dest: 'Phố Cổ Hội An',
-        days: '3 ngày 2 đêm',
-        availableWindow: '12/12 – 14/12',
-        budget: '~4.5 triệu / người',
-        theme: 'Di sản & Ẩm thực · Chay không cay · Dễ đi bộ',
-      });
-      setReadyMembers({ An: true, Minh: true, 'Huyền': true });
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: Date.now(),
-          sender: 'friend',
-          name: 'Minh',
-          time: '09:01',
-          text: 'Chốt thông tin cơ bản Hội An 3N2Đ (12/12–14/12), ngân sách ~4.5tr nhé. Tớ ăn chay trường không cay và thích nhịp vừa sức, đi bộ gần nhau.',
-        },
-        {
-          id: Date.now() + 1,
-          sender: 'user',
-          name: 'An (Trưởng nhóm)',
-          time: '09:02',
-          text: '@TripMate Đã có đủ thời gian, ngân sách và sở thích phong cách của cả nhóm rồi. Gợi ý giúp 3 hướng tổng thể và chủ đề nhiệm vụ chính từng ngày nhé!',
-        },
-      ]);
-      setAgentLiveStatus('Đang đọc thông tin cơ bản & chia chủ đề nhiệm vụ chính từng ngày...');
-      setIsConciergeTyping(true);
-      setTimeout(() => {
-        setIsConciergeTyping(false);
-        setPlanStage('proposals');
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: Date.now() + 2,
-            sender: 'concierge',
-            name: '@TripMate',
-            time: '09:02',
-            text: 'Dựa trên thời gian (12/12–14/12), ngân sách ~4.5tr và lưu ý món chay không cay, mình đã lên 3 hướng tổng thể kèm chủ đề nhiệm vụ chính cho Ngày 1–3 ở bảng giữa để cả nhóm bình chọn trước khi chọn quán:',
-            agentTrace: [
-              'Đọc thông tin cơ bản: Phố Cổ Hội An · 3N2Đ (12/12–14/12) · ~4.5tr/ng',
-              'Áp dụng ràng buộc phong cách: đi bộ vừa sức, có thực đơn chay tách gia vị cay',
-              'Tạo Macro Plan gồm 3 hướng tổng thể và phương án chủ đề cho Ngày 1, Ngày 2, Ngày 3',
-            ],
-            filterValidation: {
-              location: 'Phố Cổ Hội An',
-              duration: '3 Ngày 2 Đêm',
-              budget: '4.5tr / ng',
-              constraints: ['12/12 – 14/12', 'Chay không cay · Dễ đi bộ'],
-            },
-            options: Object.values(PROPOSALS),
-          },
-        ]);
-      }, 650);
-    } else if (stepNum === 2) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: Date.now(),
-          sender: 'user',
-          name: 'An (Trưởng nhóm)',
-          time: '09:03',
-          text: '@TripMate Trước khi chốt lịch chi tiết, tìm giúp tụi tớ vé máy bay khứ hồi Hà Nội ↔ Đà Nẵng đi sáng 12/12, về chiều 14/12 nhé!',
-        },
-      ]);
-      setAgentLiveStatus('Đang quét giờ bay HAN ↔ DAD (12/12 – 14/12) khớp giờ xe đón...');
-      setIsConciergeTyping(true);
-      setTimeout(() => {
-        setIsConciergeTyping(false);
-        setFlightInfo({
-          fromCity: 'Hà Nội (HAN)',
-          toAirport: 'Đà Nẵng (DAD)',
-          departDate: '2026-12-12',
-          returnDate: '2026-12-14',
-          departFlight: 'VN163 · 06:30 - 07:50',
-          returnFlight: 'VN174 · 16:15 - 17:40',
-          estPrice: '1.850.000đ khứ hồi / ng',
-        });
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: Date.now() + 1,
-            sender: 'concierge',
-            name: '@TripMate',
-            time: '09:03',
-            text: 'Mình đã tra 3 cặp vé khứ hồi Hà Nội ↔ Đà Nẵng khớp giờ xe đón 08:00 tại sân bay. Bạn có thể bấm chọn trực tiếp chuyến bay ưng ý dưới đây:',
-            agentTrace: [
-              'Đối chiếu 3 hãng bay khởi hành khung sáng 06:30–08:30 ngày 12/12',
-              'Khớp thời gian hạ cánh Đà Nẵng với chặng xe 7 chỗ về Hội An (08:00)',
-              'Tự động gắn phương án đề xuất VN163 / VN174 vào thẻ Tổng Quan',
-            ],
-            flightOptions: SAMPLE_FLIGHT_OPTIONS,
-          },
-        ]);
-      }, 650);
-    } else if (stepNum === 3) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: Date.now(),
-          sender: 'friend',
-          name: 'Huyền',
-          time: '09:04',
-          text: '@TripMate Tìm luôn giúp nhóm 3 khách sạn hoặc nhà nghỉ sạch sẽ gần Phố Cổ, đi bộ ra Chùa Cầu gần thôi và có bữa sáng món chay cho Minh nhé!',
-        },
-      ]);
-      setAgentLiveStatus('Đang lọc 3 khách sạn cách Phố Cổ ≤ 600m & kiểm tra bữa sáng chay...');
-      setIsConciergeTyping(true);
-      setTimeout(() => {
-        setIsConciergeTyping(false);
-        setHotelInfo(DEFAULT_HOIAN_HOTEL);
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: Date.now() + 1,
-            sender: 'concierge',
-            name: '@TripMate',
-            time: '09:04',
-            text: 'Mình đã lọc ra 3 chỗ ở cách trục đi bộ Phố Cổ dưới 600m, cho gửi hành lý sớm từ 09:15 và có thực đơn bữa sáng chay riêng cho Minh:',
-            agentTrace: [
-              'Lọc lưu trú bán kính ≤ 600m quanh trục Trần Phú / Chùa Cầu',
-              'Kiểm tra chính sách gửi hành lý sớm lúc 09:15 khớp giờ xe đến',
-              'Xác nhận có thực đơn sáng chay không cay · Gắn mặc định Little Riverside',
-            ],
-            hotelOptions: SAMPLE_HOTEL_OPTIONS,
-          },
-        ]);
-      }, 650);
-    } else if (stepNum === 4) {
-      setProposals((prev) =>
-        prev.map((p) => (p.key === 'A' ? { ...p, votes: ['An', 'Minh', 'Huyền'] } : p))
-      );
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: Date.now(),
-          sender: 'friend',
-          name: 'Huyền',
-          time: '09:05',
-          text: 'Hướng Di sản Phố Cổ chuẩn gu rồi! Ngày 1 đi Phố Cổ & Hoa Đăng, Ngày 2 Rừng Dừa - Trà Quế - An Bàng, Ngày 3 Làng Gốm Thanh Hà là đủ trải nghiệm.',
-        },
-        {
-          id: Date.now() + 1,
-          sender: 'friend',
-          name: 'Minh',
-          time: '09:05',
-          text: 'Tớ đồng ý hết chủ đề 3 ngày đó nha An. Chốt khung luôn để chuyển sang chọn quán ăn & điểm dừng chi tiết nhé!',
-        },
-      ]);
-      setTimeout(() => {
-        setPlanStage('detailed');
-        setActiveDayTab('overview');
-        setDay1Stops(INITIAL_REVEALED_STOPS);
-        setPlanVersionLabel('Bản 1 · Đang bình chọn');
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: Date.now() + 2,
-            sender: 'concierge',
-            name: '@TripMate',
-            time: '09:06',
-            isSystemEvent: true,
-            text: 'Cả nhóm đã chốt hướng Phố Cổ & Chủ đề 3 ngày (3/3 đồng ý) · Mở Tổng quan và danh sách điểm dừng chi tiết để chọn từng quán.',
-          },
-        ]);
-      }, 600);
-    } else if (stepNum === 5) {
-      setActiveDayTab('day1');
-      setDay1Stops([
-        ALL_DAY_1_STOPS[0],
-        {
-          ...ALL_DAY_1_STOPS[1],
-          name: 'Bánh Mì Phượng (Bỏ riêng ớt)',
-          selectedCandidateId: 'cand-banhmi-1',
-          isSlotConfirmed: true,
-          status: 'SELECTED_AFTER_VOTE',
-          votesUp: 3,
-          voters: ['An', 'Minh', 'Huyền'],
-        },
-        ALL_DAY_1_STOPS[2],
-      ]);
-      setActiveStopId('stop-2');
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: Date.now(),
-          sender: 'friend',
-          name: 'Huyền',
-          time: '09:10',
-          text: 'Sáng đầu tớ thấy ghé Bánh Mì Phượng ổn áp hơn Madam Khánh, vỏ giòn với tiện đường đi bộ sang Hội Quán luôn.',
-        },
-        {
-          id: Date.now() + 1,
-          sender: 'friend',
-          name: 'Minh',
-          time: '09:11',
-          text: 'Được luôn, miễn quán chịu bỏ riêng ớt với làm được ổ nấm đậu hũ chay cho tớ là quá ổn.',
-        },
-      ]);
-    } else if (stepNum === 6) {
-      setActiveDayTab('day1');
-      setDay1Stops([
-        ...ALL_DAY_1_STOPS.slice(0, 4).map((s) =>
-          s.id === 'stop-1' || s.id === 'stop-2' || s.id === 'stop-3'
-            ? {
-                ...s,
-                name: s.id === 'stop-3' ? 'Bếp Cuốn Hội An (Thực Đơn Chay & Mặn)' : s.id === 'stop-2' ? 'Hội Quán Quảng Đông & Chùa Cầu' : 'Bánh Mì Phượng (Bỏ riêng ớt)',
-                selectedCandidateId: s.id === 'stop-3' ? 'cand-lunch-2' : s.id === 'stop-2' ? 'cand-her-1' : 'cand-banhmi-1',
-                isSlotConfirmed: true,
-                status: 'SELECTED_AFTER_VOTE' as const,
-                votesUp: 3,
-                voters: ['An', 'Minh', 'Huyền'],
-              }
-            : s
-        ),
-        ALL_DAY_1_STOPS[4],
-      ]);
-      setActiveStopId('stop-3');
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: Date.now(),
-          sender: 'user',
-          name: 'An',
-          time: '09:15',
-          text: 'Ghé Hội Quán Quảng Đông chụp ảnh xong trưa sang Bếp Cuốn Hội An ăn luôn nhé.',
-        },
-        {
-          id: Date.now() + 1,
-          sender: 'friend',
-          name: 'Huyền',
-          time: '09:15',
-          text: '@TripMate Từ Hội Quán Quảng Đông qua Bếp Cuốn đi bộ có xa không, với Minh ăn chay trường có món riêng ngồi chung bàn được không?',
-        },
-        {
-          id: Date.now() + 2,
-          sender: 'concierge',
-          name: '@TripMate',
-          time: '09:16',
-          text: 'Từ Hội Quán sang Bếp Cuốn chỉ khoảng 800m đi bộ (~10 phút). Quán có sẵn suất Đậu Hũ Nấm Chay Không Cay cho Minh dùng chung bàn với Mẹt cuốn thịt nướng của An và Huyền.',
-          agentTrace: [
-            'Tính khoảng cách thực tế Trần Phú → Trần Cao Vân: 800m (~10 phút đi bộ)',
-            'Xác minh thực đơn Bếp Cuốn có riêng suất đậu hũ nấm chay tách gia vị cay',
-          ],
-        },
-        {
-          id: Date.now() + 3,
-          sender: 'friend',
-          name: 'Minh',
-          time: '09:17',
-          text: 'Ngồi chung bàn được là quá chuẩn luôn rồi, tớ thấy quán này hợp lý nhất.',
-        },
-      ]);
-    } else if (stepNum === 7) {
-      setActiveDayTab('day1');
-      setDay1Stops(
-        ALL_DAY_1_STOPS.map((s) => {
-          if (s.id === 'stop-4') {
-            return {
-              ...s,
-              name: 'Faifo Coffee Sân Thượng Ngắm Mái Ngói',
-              selectedCandidateId: 'cand-aft-1',
-              isSlotConfirmed: true,
-              status: 'SELECTED_AFTER_VOTE',
-              votesUp: 3,
-              voters: ['An', 'Minh', 'Huyền'],
-            };
-          }
-          if (s.id === 'stop-5') return s;
-          return {
-            ...s,
-            name: s.id === 'stop-3' ? 'Bếp Cuốn Hội An (Thực Đơn Chay & Mặn)' : s.id === 'stop-2' ? 'Hội Quán Quảng Đông & Chùa Cầu' : s.id === 'stop-1' ? 'Bánh Mì Phượng (Bỏ riêng ớt)' : s.name,
-            selectedCandidateId: s.id === 'stop-3' ? 'cand-lunch-2' : s.id === 'stop-2' ? 'cand-her-1' : s.id === 'stop-1' ? 'cand-banhmi-1' : undefined,
-            isSlotConfirmed: true,
-            status: 'SELECTED_AFTER_VOTE',
-            votesUp: 3,
-            voters: ['An', 'Minh', 'Huyền'],
-          };
-        })
-      );
-      setActiveStopId('stop-4');
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: Date.now(),
-          sender: 'friend',
-          name: 'Huyền',
-          time: '09:21',
-          text: 'Chiều 14:45 hay chạy thẳng ra biển An Bàng hóng gió đi mọi người? Tớ thấy ra biển chụp ảnh mát hơn.',
-        },
-        {
-          id: Date.now() + 1,
-          sender: 'user',
-          name: 'An',
-          time: '09:22',
-          text: 'Biển An Bàng cách Phố Cổ tới 3.8km lận, tối mình còn quay về thả hoa đăng sông Hoài nữa. Tớ thấy chiều Ngày 1 ngồi Faifo ngay Trần Phú (cách 500m) rồi dời An Bàng sang chiều Ngày 2 đỡ mất công đi lại.',
-        },
-        {
-          id: Date.now() + 2,
-          sender: 'friend',
-          name: 'Huyền',
-          time: '09:22',
-          text: 'À đúng rồi ha, nghe hợp lý đấy! Vậy chiều nay ngồi Faifo nha.',
-        },
-      ]);
-    } else if (stepNum === 8) {
-      const confirmAll = (arr: Stop[]): Stop[] =>
-        arr.map((s) => ({
-          ...s,
-          name:
-            s.id === 'stop-3'
-              ? 'Bếp Cuốn Hội An (Thực Đơn Chay & Mặn)'
-              : s.id === 'stop-2'
-              ? 'Hội Quán Quảng Đông & Chùa Cầu'
-              : s.id === 'stop-1'
-              ? 'Bánh Mì Phượng (Bỏ riêng ớt)'
-              : s.id === 'stop-4'
-              ? 'Faifo Coffee Sân Thượng Ngắm Mái Ngói'
-              : s.id === 'stop-5'
-              ? 'Thuyền Hoa Đăng Sông Hoài & Phố Đèn Lồng'
-              : s.name,
-          isSlotConfirmed: true,
-          status: 'SELECTED_AFTER_VOTE',
-          votesUp: 3,
-          voters: ['An', 'Minh', 'Huyền'],
-        }));
-      setDay1Stops(confirmAll(ALL_DAY_1_STOPS));
-      setDay2Stops(confirmAll(ALL_DAY_2_STOPS));
-      setDay3Stops(confirmAll(ALL_DAY_3_STOPS));
-      setActiveDayTab('day1');
-      setActiveStopId('stop-5');
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: Date.now(),
-          sender: 'friend',
-          name: 'Minh',
-          time: '09:28',
-          text: 'Tối đi thuyền hoa đăng sông Hoài nhẹ nhàng, Ngày 2 đi Rừng Dừa - Trà Quế - biển An Bàng, sáng Ngày 3 ghé Làng Gốm Thanh Hà rồi trưa ra sân bay là vừa sức lắm. Tớ đồng ý hết các chặng còn lại nha.',
-        },
-        {
-          id: Date.now() + 1,
-          sender: 'concierge',
-          name: 'Trợ lý TripMate',
-          time: '09:28',
-          isSystemEvent: true,
-          text: 'Đã xác nhận đủ 12 chặng Ngày 1, Ngày 2 (Rừng Dừa, Trà Quế, An Bàng) và Ngày 3 (Làng Gốm Thanh Hà)!',
-        },
-      ]);
-    } else if (stepNum === 9) {
-      const aftStop = day1Stops.find((s) => s.id === 'stop-4') || ALL_DAY_1_STOPS[4];
-      setActiveStopId('stop-4');
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: Date.now(),
-          sender: 'friend',
-          name: 'Huyền',
-          time: '09:34',
-          text: 'À mà ngồi sân thượng Faifo lỡ mai chiều trời nắng gắt quá hoặc mưa bất chợt thì chạy đâu hả mọi người?',
-        },
-        {
-          id: Date.now() + 1,
-          sender: 'user',
-          name: 'An',
-          time: '09:35',
-          text: `@TripMate Giữ giúp tụi tớ sẵn rổ quán có mái che quanh 300–350m cho khung 14:45 nhé (${aftStop.backupPool?.length || 3} điểm), chưa cần đổi lịch chính đâu.`,
-        },
-        {
-          id: Date.now() + 2,
-          sender: 'concierge',
-          name: '@TripMate',
-          time: '09:35',
-          text: 'Đã lưu sẵn rổ 3 phương án dự phòng trong nhà cách dưới 400m cho khung 14:45–16:45 (Nhà Cổ Tấn Ký, Xưởng Gốm Trà Lụa, Bảo tàng Trần Phú) nếu thời tiết thay đổi.',
-          agentTrace: [
-            'Quét điểm trong nhà bán kính ≤ 400m quanh Faifo Coffee',
-            'Lưu 3 điểm vào Rổ dự phòng của chặng 14:45 mà giữ nguyên lịch chính',
-          ],
-        },
-      ]);
-    } else if (stepNum === 10) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: Date.now(),
-          sender: 'user',
-          name: 'An (Trưởng nhóm)',
-          time: '11:58',
-          text: 'Mọi người xem kỹ lại hết 3 ngày nhé, không còn ai đổi ý nữa thì tớ bấm đóng băng Bản 2 trước giờ khởi hành luôn nha!',
-        },
-      ]);
-      handleFinalLock();
-    } else if (stepNum === 11) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: Date.now(),
-          sender: 'friend',
-          name: 'Huyền',
-          time: '15:23',
-          text: 'Ủa mọi người ơi, Hội An đang kéo mây đen xì với báo mưa dông lúc 15:30 đúng giờ ngồi Faifo sân thượng ngoài trời rồi!',
-        },
-        {
-          id: Date.now() + 1,
-          sender: 'friend',
-          name: 'Minh',
-          time: '15:24',
-          text: '@TripMate Trời sắp mưa dông 15:30 đúng khung Faifo ngoài trời rồi, đổi giúp tụi tớ sang điểm có mái che gần nhất mà vẫn giữ nguyên lịch sử Bản 2 nhé!',
-        },
-      ]);
-      setAgentLiveStatus('Phát hiện mưa dông 15:30 · Đang trích điểm trong nhà cách 300m...');
-      setIsConciergeTyping(true);
-      setTimeout(() => {
-        setIsConciergeTyping(false);
-        triggerRainAdaptation();
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: Date.now() + 2,
-            sender: 'concierge',
-            name: '@TripMate',
-            time: '15:25',
-            text: 'Đã nhân bản Bản 2 → Bản 3 (Đang thực hiện). Chặng "Faifo Coffee Sân Thượng" được đánh dấu Bỏ qua (vẫn lưu lịch sử Bản 2) và chèn "Nhà Cổ Tấn Ký & Thưởng Trà Trong Nhà" cách 300m.',
-            agentTrace: [
-              'Kiểm tra cảnh báo thời tiết 24°C · mưa dông 15:30 trùng điểm ngoài trời',
-              'Giữ nguyên toàn bộ Bản 2 trong Nhật ký phiên bản để đối chiếu',
-              'Tạo Bản 3 chèn Nhà Cổ Tấn Ký (trong nhà, cách 300m đi bộ dưới hiên)',
-            ],
-          },
-        ]);
-      }, 650);
-    }
-
-    setScriptStepIndex((prev) => prev + 1);
   };
 
   const handleSendChat = (e: React.FormEvent) => {

@@ -12,7 +12,8 @@ import {
   X
 } from 'lucide-react';
 import { ChatMessage, MemberRole } from '../../types';
-import { PaneHeaderContext, PaneHeaderControls, PaneHeaderTitleGroup } from '../../components/WorkspaceDock';
+import { PaneHeaderControls, PaneHeaderTitleGroup } from '../../components/WorkspaceDock';
+import type { PaneHeaderContext } from '../../components/workspaceDockUtils';
 import { useTranslation } from '../../i18n/context.ts';
 
 interface ChatPanelProps {
