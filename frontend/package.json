@@ -11,6 +11,12 @@
     "test:types": "node --experimental-strip-types --test src/types/__tests__/types-contract.test.ts"
   },
   "dependencies": {
+    "@types/canvas-confetti": "^1.9.0",
+    "@types/leaflet": "^1.9.23",
+    "canvas-confetti": "^1.9.4",
+    "clsx": "^2.1.1",
+    "leaflet": "^1.9.4",
+    "lucide-react": "^1.94.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },
