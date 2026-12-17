@@ -17,15 +17,15 @@ import {
 } from '../types';
 
 export const DEFAULT_USER_PROFILE: UserProfile = {
-  fullName: 'Nguyễn Minh An',
-  shortName: 'An',
-  email: 'an.nguyen@gmail.com',
+  fullName: '',
+  shortName: '',
+  email: '',
   homeCity: 'Hà Nội',
-  emergencyContact: '0912 345 678',
-  dietaryTags: ['Không giới hạn', 'Ưu tiên quán sạch sẽ'],
+  emergencyContact: '',
+  dietaryTags: ['Không giới hạn'],
   pacePreference: 'Nhẹ nhàng (đi bộ gần)',
   transportPreference: 'Đi bộ & Xe nhóm',
-  defaultBudget: '4.500.000đ / người',
+  defaultBudget: '',
 };
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -149,14 +149,7 @@ export const INITIAL_WALLET_STATE: WalletState = {
   ],
 };
 
-export const INITIAL_FRIENDS: FriendContact[] = [
-  { id: 'fr-1', name: 'Minh', note: 'Ăn chay không cay, đi bộ gần', mutualCount: 4, status: 'accepted', online: true },
-  { id: 'fr-2', name: 'Huyền', note: 'Cafe thoáng mát, hóng gió', mutualCount: 3, status: 'accepted', online: true },
-  { id: 'fr-3', name: 'Bảo', note: 'Nhóm Đà Lạt · điều phối xe 7 chỗ', mutualCount: 5, status: 'accepted', online: true },
-  { id: 'fr-4', name: 'Dương', note: 'Nhóm Phú Quốc · Nam Đảo', mutualCount: 2, status: 'accepted', online: false },
-  { id: 'fr-req-1', name: 'Ngọc Hà', note: 'Bạn chung nhóm Đà Lạt với Linh', mutualCount: 3, status: 'pending_incoming', requestedAt: '2 giờ trước' },
-  { id: 'fr-req-2', name: 'Khánh Duy', note: 'Cùng nhóm chạy bộ Hồ Tây', mutualCount: 1, status: 'pending_incoming', requestedAt: 'Hôm qua' },
-];
+export const INITIAL_FRIENDS: FriendContact[] = [];
 
 export const SAMPLE_FLIGHT_OPTIONS: AgentFlightOption[] = [
   {
@@ -579,40 +572,11 @@ export const INITIAL_DAY_3_REVEALED_STOPS: Stop[] = [];
 
 export const PROPOSALS: Record<string, ProposalOption> = {};
 
-export const INITIAL_VERSION_HISTORY: PlanVersionSnapshot[] = [
-  {
-    version: 'v1',
-    stageLabel: 'Khung hướng đi & chọn quán từng ngày',
-    status: 'VOTING',
-    createdAt: '09:05 · Chọn hướng Phố Cổ',
-    note: 'Cả nhóm thống nhất hướng Di sản & Ẩm thực Phố Cổ và bắt đầu chọn quán ăn, điểm tham quan cho 3 ngày.',
-    day1Summary: [
-      { name: 'Ga Đà Nẵng -> Hội An', time: '08:00 - 09:15', status: 'SELECTED_AFTER_VOTE' },
-      { name: 'Bữa sáng: Bánh Mì Phố Cổ (2 gợi ý)', time: '09:30 - 10:30', status: 'VOTING_OPEN' },
-      { name: 'Cụm Di Sản & Hội Quán (2 gợi ý)', time: '10:45 - 12:00', status: 'VOTING_OPEN' },
-      { name: 'Bữa Trưa: Chay & Mặn (2 gợi ý)', time: '12:15 - 14:15', status: 'VOTING_OPEN' },
-      { name: 'Chiều 14:45 (3 gợi ý)', time: '14:45 - 16:45', status: 'VOTING_OPEN' },
-      { name: 'Đêm Hoa Đăng Sông Hoài', time: '18:15 - 20:30', status: 'VOTING_OPEN' }
-    ]
-  }
-];
+export const INITIAL_VERSION_HISTORY: PlanVersionSnapshot[] = [];
 
-export const INITIAL_CHECKLIST: ChecklistItem[] = [
-  { id: 1, text: 'Đặt xe 7 chỗ đón ga/sân bay Đà Nẵng về Phố Cổ', category: 'Di chuyển', assignedTo: 'An', done: true },
-  { id: 2, text: 'Xác nhận bàn riêng món chay & không ớt tại Bếp Cuốn', category: 'Ăn uống', assignedTo: 'Minh', done: false },
-  { id: 3, text: 'Chuẩn bị ô gọn nhẹ & áo mưa mỏng cho khung chiều 15:30', category: 'Hành lý', assignedTo: 'Huyền', done: false },
-  { id: 4, text: 'Mua vé tham quan Phố Cổ Hội An (120.000đ/người)', category: 'Vé & Hồ sơ', assignedTo: 'An', done: true }
-];
+export const INITIAL_CHECKLIST: ChecklistItem[] = [];
 
-export const INITIAL_CHAT_MESSAGES: ChatMessage[] = [
-  {
-    id: 1,
-    sender: 'user',
-    name: 'An (Trưởng phòng)',
-    time: '09:00',
-    text: 'T vừa mở phòng Hội An 3N2Đ cuối tuần tới nè. Minh với Huyền nhắn thử thời gian, ngân sách hay món kiêng ở đây nhé, lúc nào cần gợi ý lịch thì mình gọi @TripMate.',
-  },
-];
+export const INITIAL_CHAT_MESSAGES: ChatMessage[] = [];
 
 export const MEMBER_DESIRES = [
   { name: 'An', color: 'bg-navy text-white', want: 'Thích chụp ảnh Phố Cổ, thử Cao Lầu và đi thuyền sông Hoài' },
@@ -745,257 +709,4 @@ export function getDestinationSamplePreset(destinationName: string): Destination
   };
 }
 
-export const INITIAL_TRIP_EVENTS: TripEvent[] = [
-  {
-    id: 'trip-hoian',
-    title: 'Phố Cổ Hội An · 3 ngày 2 đêm',
-    destination: 'Phố Cổ Hội An',
-    startDate: '2026-12-12',
-    endDate: '2026-12-14',
-    duration: '3 ngày 2 đêm',
-    scope: 'VACATION',
-    coverImage: 'assets/img/photo-f196906146.webp',
-    status: 'PLANNING',
-    invitePolicy: 'APPROVAL_REQUIRED',
-    allowGuestPreview: true,
-    members: [
-      { id: 'm1', name: 'An (Bạn)', role: 'host', note: 'Chụp ảnh Phố Cổ, thử Cao Lầu', joinedAt: '08:50' },
-      { id: 'm2', name: 'Minh', role: 'member', note: 'Ăn chay không cay, đi bộ gần', joinedAt: '08:55' },
-      { id: 'm3', name: 'Huyền', role: 'member', note: 'Cafe thoáng mát, gió biển', joinedAt: '08:58' },
-    ],
-    joinRequests: [
-      {
-        id: 'req-1',
-        name: 'Tuấn Anh',
-        note: 'Mình là bạn cấp 3 của Minh, xin vào xem lịch để ghép đi chung Ngày 2 nhé!',
-        requestedAt: '09:12',
-        status: 'pending',
-      },
-    ],
-    planStage: 'proposals',
-    selectedProposalKey: 'A',
-    planVersionLabel: 'Bản 1 · Đang bình chọn',
-    isFinalLocked: false,
-    hotelInfo: DEFAULT_HOIAN_HOTEL,
-    day1Stops: INITIAL_REVEALED_STOPS,
-    day2Stops: ALL_DAY_2_STOPS.slice(0, 1),
-    day3Stops: ALL_DAY_3_STOPS.slice(0, 1),
-    messages: INITIAL_CHAT_MESSAGES,
-    checklist: INITIAL_CHECKLIST,
-    memories: [
-      {
-        id: 'mem-ha-1',
-        title: 'Đêm hoa đăng sông Hoài & bữa cơm chung bàn tại Phố Cổ',
-        locationArea: 'Phố Cổ Hội An',
-        rating: 5,
-        author: 'An',
-        stopName: 'Bờ sông Hoài · Hội An',
-        dayLabel: 'Ngày 1 · Buổi tối',
-        caption: 'Đi bộ dọc trục Trần Phú chưa tới 800m đã gom đủ Hội Quán, Bếp Cuốn có riêng suất chay cho Minh và bến thuyền Bạch Đằng. Lúc trời kéo mưa nhẹ 15:30 cả nhóm chuyển thẳng vào Nhà Cổ Tấn Ký cách 300m nên không lỡ một nhịp nào.',
-        image: 'assets/img-stops/photo-f67525416.webp',
-        createdAt: 'Hôm nay · 09:20',
-        likes: ['Minh', 'Huyền'],
-        comments: [
-          { id: 'c1', author: 'Huyền', text: 'Ánh đèn lồng buổi tối đẹp quá, nhớ giữ lịch thuyền 18h30 cho nhóm sau nhé!', time: '09:22' },
-        ],
-      },
-      {
-        id: 'mem-ha-2',
-        title: 'Sáng sớm làng gốm Thanh Hà ven sông Thu Bồn',
-        locationArea: 'Phố Cổ Hội An',
-        rating: 5,
-        author: 'Minh',
-        stopName: 'Làng Gốm Thanh Hà · Hội An',
-        dayLabel: 'Ngày 3 · Buổi sáng',
-        caption: 'Không khí buổi sáng ở làng gốm rất dịu và ít đông, nghệ nhân hướng dẫn tận tình cách chuốt đất sét. Sau đó ghé quán trà thảo mộc nghỉ chân trước khi xe đón ra sân bay Đà Nẵng.',
-        image: 'assets/img-stops/photo-f154802554-960.webp',
-        createdAt: 'Hôm nay · 10:15',
-        likes: ['An'],
-        comments: [],
-      },
-    ],
-    ratings: [
-      {
-        id: 'rat-ha-1',
-        member: 'Minh',
-        rating: 5,
-        favoriteStop: 'Bếp Cuốn Hội An',
-        review: 'Lịch trình gom cụm đi bộ rất vừa sức, có sẵn gợi ý món chay riêng ngồi chung bàn.',
-        time: '09:30',
-      },
-    ],
-  },
-  {
-    id: 'trip-dalat',
-    title: 'Đà Lạt Mùa Hoa · 4 ngày 3 đêm',
-    destination: 'Đà Lạt',
-    startDate: '2026-11-15',
-    endDate: '2026-11-18',
-    duration: '4 ngày 3 đêm',
-    scope: 'VACATION',
-    coverImage: 'assets/img/photo-f105606766-960.webp',
-    status: 'COMPLETED',
-    invitePolicy: 'OPEN_FRIENDS',
-    allowGuestPreview: true,
-    members: [
-      { id: 'dl1', name: 'Bảo', role: 'host', note: 'Trưởng nhóm điều phối xe 7 chỗ', joinedAt: '10/11' },
-      { id: 'dl2', name: 'An (Bạn)', role: 'member', note: 'Chụp ảnh & tổng hợp nhật ký', joinedAt: '10/11' },
-      { id: 'dl3', name: 'Linh', role: 'member', note: 'Thích cafe view thung lũng', joinedAt: '11/11' },
-      { id: 'dl4', name: 'Huy', role: 'member', note: 'Lẩu gà lá é buổi tối', joinedAt: '11/11' },
-      { id: 'dl5', name: 'Trang', role: 'member', note: 'Đi cùng lịch trình nhóm', joinedAt: '12/11' },
-    ],
-    joinRequests: [],
-    planStage: 'finalized',
-    selectedProposalKey: 'A',
-    planVersionLabel: 'Bản 2 · Đã chốt',
-    isFinalLocked: true,
-    day1Stops: [
-      buildGenericStop('dl-s1', 'Hồ Xuân Hương & Quảng trường Lâm Viên', '08:30 - 11:00', 'outdoor', 'Trung tâm TP. Đà Lạt', 'Miễn phí', 'assets/img/photo-f105606766-960.webp', 'Tập trung đón nhóm 5 người, chụp ảnh và uống sữa đậu nành nóng.', 11.9404, 108.4383, 'Xuất phát', '10 phút', 'Xe 7 chỗ'),
-      buildGenericStop('dl-s2', 'Lẩu Gà Lá É Tao Ngộ', '12:00 - 13:45', 'food', 'Đường 3 Tháng 4, Đà Lạt', '140.000đ / ng', 'assets/img-stops/photo-f105753425.webp', 'Bữa trưa ấm bụng giữa tiết trời se lạnh, gần trung tâm.', 11.9345, 108.4451, '1.4 km', '8 phút', 'Xe 7 chỗ'),
-    ],
-    day2Stops: [
-      buildGenericStop('dl-s3', 'Đồi Chè Cầu Đất & Cafe Gỗ', '07:00 - 11:30', 'sightseeing', 'Xuân Trường, Đà Lạt', '90.000đ / ng', 'assets/img/photo-f105606766-960.webp', 'Săn mây sớm và thưởng thức cà phê rang xay tại đồi chè.', 11.8832, 108.5321, '22 km', '35 phút', 'Xe nhóm'),
-    ],
-    day3Stops: [
-      buildGenericStop('dl-s4', 'Chợ Đà Lạt · Mua đặc sản & Trả phòng', '09:00 - 12:00', 'indoor', 'Nguyễn Thị Minh Khai, Đà Lạt', 'Tùy chọn', 'assets/img/photo-f67525414.webp', 'Mua dâu tây, mứt hoa quả và ra sân bay Liên Khương.', 11.9422, 108.4372, '1.1 km', '6 phút', 'Đi bộ'),
-    ],
-    messages: [
-      { id: 801, sender: 'user', name: 'An (Trưởng phòng)', time: '14/11', text: 'Nhóm 5 người Đà Lạt đã chốt xong lịch trình 4N3Đ rồi nhé, mọi người xem lại tab Ngày 1-3.' },
-      { id: 802, sender: 'friend', name: 'Linh', time: '18/11', text: 'Chuyến đi xong xuôi vui quá! Mình vừa đăng ảnh check-in đồi chè sang mục Kỷ niệm & Đánh giá nhé.' },
-    ],
-    checklist: [
-      { id: 21, text: 'Đặt villa 5 người gần Hồ Xuân Hương', category: 'Lưu trú', assignedTo: 'An', done: true },
-      { id: 22, text: 'Thuê xe 7 chỗ đi Cầu Đất', category: 'Di chuyển', assignedTo: 'Bảo', done: true },
-      { id: 23, text: 'Mang áo khoác giữ ấm 14°C', category: 'Hành trang', assignedTo: 'Cả nhóm', done: true },
-    ],
-    memories: [
-      {
-        id: 'mem-dl-1',
-        title: 'Săn mây lúc 7 giờ sáng trên Đồi Chè Cầu Đất',
-        locationArea: 'Đà Lạt',
-        rating: 5,
-        author: 'Linh',
-        stopName: 'Đồi Chè Cầu Đất · Đà Lạt',
-        dayLabel: 'Ngày 2 · 07:30',
-        caption: 'Buổi sáng sương giăng nhẹ trên từng luống chè xanh mướt, cả 5 người kịp lưu lại tấm ảnh chung dưới ánh nắng đầu ngày rồi ghé quán gỗ uống cà phê rang xay.',
-        image: 'assets/img/photo-f105606766-960.webp',
-        createdAt: '18/11 · 19:40',
-        likes: ['An', 'Bảo', 'Huy'],
-        comments: [
-          { id: 'dlc1', author: 'Bảo', text: 'Góc này ánh sáng đẹp thật sự, chuyến sau đi Tây Bắc tiếp nhé!', time: '18/11 · 20:05' },
-        ],
-      },
-      {
-        id: 'mem-dl-2',
-        title: 'Chiều dạo bờ Hồ Xuân Hương & nồi lẩu gà nóng',
-        locationArea: 'Đà Lạt',
-        rating: 5,
-        author: 'Huy',
-        stopName: 'Hồ Xuân Hương · Đà Lạt',
-        dayLabel: 'Ngày 1 · 17:15',
-        caption: 'Hoàng hôn bên bờ hồ rất dịu trong tiết trời se lạnh 16°C, cả nhóm đi bộ vòng quảng trường rồi ghé đường 3 Tháng 4 ăn tối ngay gần khách sạn.',
-        image: 'assets/img/photo-f67525414.webp',
-        createdAt: '18/11 · 20:15',
-        likes: ['An', 'Linh'],
-        comments: [],
-      },
-    ],
-    ratings: [
-      {
-        id: 'rat-dl-1',
-        member: 'Bảo',
-        rating: 5,
-        favoriteStop: 'Đồi Chè Cầu Đất & Cafe Gỗ',
-        review: 'Nhờ gom cụm hợp lý nên nhóm 5 người không bị trễ giờ săn mây.',
-        time: '19/11',
-      },
-      {
-        id: 'rat-dl-2',
-        member: 'Linh',
-        rating: 5,
-        favoriteStop: 'Hồ Xuân Hương & Quảng trường Lâm Viên',
-        review: 'Ảnh kỷ niệm và đánh giá lưu riêng tách khỏi chat tìm lại rất tiện!',
-        time: '19/11',
-      },
-    ],
-  },
-  {
-    id: 'trip-phuquoc',
-    title: 'Phú Quốc Biển Đảo · 3 ngày 2 đêm',
-    destination: 'Phú Quốc',
-    startDate: '2027-01-10',
-    endDate: '2027-01-12',
-    duration: '3 ngày 2 đêm',
-    scope: 'VACATION',
-    coverImage: 'assets/img/photo-f108162444.webp',
-    status: 'PLANNING',
-    invitePolicy: 'APPROVAL_REQUIRED',
-    allowGuestPreview: true,
-    members: [
-      { id: 'pq1', name: 'Dương', role: 'host', note: 'Trưởng nhóm đặt phòng biển Nam Đảo', joinedAt: 'Hôm qua' },
-      { id: 'pq2', name: 'An (Bạn)', role: 'guest', note: 'Đang xem qua lịch trình', joinedAt: 'Hôm nay' },
-      { id: 'pq3', name: 'Hà', role: 'member', note: 'Ngắm hoàng hôn bãi biển', joinedAt: 'Hôm qua' },
-      { id: 'pq4', name: 'Khánh', role: 'member', note: 'Bún quậy Kiến Xây', joinedAt: 'Hôm qua' },
-      { id: 'pq5', name: 'Lan', role: 'member', note: 'Đi cáp treo Hòn Thơm', joinedAt: 'Hôm nay' },
-      { id: 'pq6', name: 'Minh', role: 'member', note: 'Ăn chay phần riêng', joinedAt: 'Hôm nay' },
-      { id: 'pq7', name: 'Nam', role: 'member', note: 'Chợ đêm Dương Đông', joinedAt: 'Hôm nay' },
-      { id: 'pq8', name: 'Vy', role: 'member', note: 'Chụp ảnh hoàng hôn', joinedAt: 'Hôm nay' },
-    ],
-    joinRequests: [
-      {
-        id: 'pq-req-1',
-        name: 'Quốc Bảo',
-        note: 'Xin vào phòng Phú Quốc tháng 1/2027 cùng team 8 người nhé An!',
-        requestedAt: '10:05',
-        status: 'pending',
-      },
-    ],
-    planStage: 'proposals',
-    selectedProposalKey: 'B',
-    planVersionLabel: 'Bản 1 · Đang bình chọn',
-    isFinalLocked: false,
-    day1Stops: [
-      buildGenericStop('pq-s1', 'Dương Đông · Bún Quậy & Check-in Resort', '10:30 - 13:30', 'food', 'Dương Đông, Phú Quốc', '120.000đ / ng', 'assets/img/photo-f108162444.webp', 'Ăn trưa nhẹ rồi nhận phòng cho đoàn 8 người.', 10.2179, 103.9574, 'Xuất phát', '15 phút', 'Xe 16 chỗ'),
-    ],
-    day2Stops: [
-      buildGenericStop('pq-s2', 'Cáp Treo Hòn Thơm & Nam Đảo', '08:30 - 15:30', 'outdoor', 'An Thới, Phú Quốc', '650.000đ / ng', 'assets/img/photo-f85839492.webp', 'Trải nghiệm tuyến cáp treo vượt biển và lặn ngắm san hô.', 10.0235, 104.0176, '24 km', '32 phút', 'Xe 16 chỗ'),
-    ],
-    day3Stops: [
-      buildGenericStop('pq-s3', 'Chợ Đêm & Mua Nước Mắm Truyền Thống', '09:00 - 11:30', 'indoor', 'Dương Đông, Phú Quốc', '200.000đ / ng', 'assets/img/photo-f108162444.webp', 'Tham quan nhà thùng nước mắm trước giờ ra sân bay.', 10.2211, 103.9612, '2.0 km', '8 phút', 'Xe nhóm'),
-    ],
-    messages: [
-      { id: 901, sender: 'user', name: 'An (Trưởng phòng)', time: '10:00', text: 'Nhóm 8 người Phú Quốc tháng 1/2027 đang mở bình chọn hướng đi nhé mọi người!' },
-      { id: 902, sender: 'friend', name: 'Dương', time: '10:03', text: 'Mình chọn phương án Nam Đảo đi cáp treo Hòn Thơm nha, có sẵn xe 16 chỗ đón đoàn.' },
-    ],
-    checklist: [
-      { id: 31, text: 'Đặt xe 16 chỗ cho đoàn 8 người', category: 'Di chuyển', assignedTo: 'An', done: false },
-      { id: 32, text: 'Xác nhận vé cáp treo Hòn Thơm', category: 'Vé tham quan', assignedTo: 'Lan', done: false },
-    ],
-    memories: [
-      {
-        id: 'mem-pq-1',
-        title: 'Cáp treo Hòn Thơm & hoàng hôn biển Dương Đông',
-        locationArea: 'Phú Quốc',
-        rating: 5,
-        author: 'Dương',
-        stopName: 'Hòn Thơm · Phú Quốc',
-        dayLabel: 'Tiền trạm Nam Đảo',
-        caption: 'Khảo sát trước tuyến xe 16 chỗ từ Dương Đông xuống ga An Thới chỉ mất khoảng 30 phút, cáp treo vượt biển ngắm toàn cảnh quần đảo Nam Phú Quốc rất thoáng.',
-        image: 'assets/img/photo-f108162444.webp',
-        createdAt: 'Hôm qua · 17:45',
-        likes: ['Lan', 'Hà'],
-        comments: [],
-      },
-    ],
-    ratings: [
-      {
-        id: 'rat-pq-1',
-        member: 'Dương',
-        rating: 5,
-        favoriteStop: 'Cáp Treo Hòn Thơm & Nam Đảo',
-        review: 'Đoàn 8 người đi xe 16 chỗ ghép tuyến Nam Đảo cực kỳ gọn giờ.',
-        time: 'Hôm qua',
-      },
-    ],
-  },
-];
+export const INITIAL_TRIP_EVENTS: TripEvent[] = [];
