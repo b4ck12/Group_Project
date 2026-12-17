@@ -1,0 +1,447 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, Search, Shield, UserMinus, UserPlus, Users } from 'lucide-react';
+import { FriendContact, FriendRequestPolicy, TripEvent } from '../types';
+
+interface FriendsViewProps {
+  friends: FriendContact[];
+  trips: TripEvent[];
+  friendRequestPolicy: FriendRequestPolicy;
+  onChangeFriendRequestPolicy: (next: FriendRequestPolicy) => void;
+  onAcceptFriend: (friendId: string) => void;
+  onRemoveFriend: (friendId: string) => void;
+  onAddFriend: (name: string, note?: string) => void;
+  onInviteFriendToRoom: (friendId: string, targetTripId: string) => void;
+}
+
+const FRIEND_POLICY_OPTIONS: {
+  id: FriendRequestPolicy;
+  title: string;
+  desc: string;
+}[] = [
+  {
+    id: 'MANUAL_CONFIRM',
+    title: 'Cần bạn xác nhận lời mời',
+    desc: 'Lời mời kết bạn từ người khác sẽ vào hàng chờ để bạn bấm Xác nhận hoặc Xóa.',
+  },
+  {
+    id: 'AUTO_IN_ROOM',
+    title: 'Tự động kết bạn khi chung phòng',
+    desc: 'Thành viên cùng tham gia một chuyến đi có thể tự động kết bạn với nhau.',
+  },
+  {
+    id: 'NO_NEW_REQUESTS',
+    title: 'Tạm tắt nhận lời mời kết bạn',
+    desc: 'Không nhận lời mời kết bạn mới từ người lạ; chỉ bạn chủ động thêm bạn.',
+  },
+];
+
+export const FriendsView: React.FC<FriendsViewProps> = ({
+  friends,
+  trips,
+  friendRequestPolicy,
+  onChangeFriendRequestPolicy,
+  onAcceptFriend,
+  onRemoveFriend,
+  onAddFriend,
+  onInviteFriendToRoom,
+}) => {
+  const [subTab, setSubTab] = useState<'all' | 'requests' | 'policy'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [newFriendName, setNewFriendName] = useState('');
+  const [openInviteForFriendId, setOpenInviteForFriendId] = useState<string | null>(null);
+  const [recentInviteFeedback, setRecentInviteFeedback] = useState<string | null>(null);
+  const popoverRootRef = useRef<HTMLDivElement>(null);
+
+  const acceptedFriends = useMemo(
+    () => friends.filter((f) => f.status === 'accepted'),
+    [friends]
+  );
+  const incomingFriends = useMemo(
+    () => friends.filter((f) => f.status === 'pending_incoming'),
+    [friends]
+  );
+
+  const filteredAccepted = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return acceptedFriends;
+    return acceptedFriends.filter(
+      (f) =>
+        f.name.toLowerCase().includes(q) ||
+        (f.note && f.note.toLowerCase().includes(q))
+    );
+  }, [acceptedFriends, searchQuery]);
+
+  const filteredIncoming = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return incomingFriends;
+    return incomingFriends.filter(
+      (f) =>
+        f.name.toLowerCase().includes(q) ||
+        (f.note && f.note.toLowerCase().includes(q))
+    );
+  }, [incomingFriends, searchQuery]);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (popoverRootRef.current && !popoverRootRef.current.contains(e.target as Node)) {
+        setOpenInviteForFriendId(null);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  const handleInviteToTrip = (friend: FriendContact, trip: TripEvent) => {
+    onInviteFriendToRoom(friend.id, trip.id);
+    setRecentInviteFeedback(`Đã mời ${friend.name} vào phòng "${trip.title.split('·')[0].trim()}".`);
+    setTimeout(() => setRecentInviteFeedback(null), 3000);
+  };
+
+  return (
+    <div ref={popoverRootRef} className="max-w-[1160px] w-full mx-auto px-5 sm:px-8 lg:px-16 py-10 space-y-6">
+      {/* Header + Add Friend */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h2 className="text-[28px] lg:text-[34px] font-semibold text-ink tracking-[-0.025em] leading-tight">
+            Bạn bè
+          </h2>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!newFriendName.trim()) return;
+            onAddFriend(newFriendName.trim());
+            setNewFriendName('');
+            setSubTab('all');
+          }}
+          className="flex items-center gap-2"
+        >
+          <input
+            type="text"
+            value={newFriendName}
+            onChange={(e) => setNewFriendName(e.target.value)}
+            placeholder="Nhập tên để kết bạn..."
+            className="h-10 w-52 sm:w-60 px-3.5 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[13.5px] text-ink focus:outline-none focus:border-navy"
+          />
+          <button
+            type="submit"
+            className="h-10 px-4 rounded-[8px] bg-navy hover:bg-navyLight text-canvas text-[13.5px] font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>Kết bạn</span>
+          </button>
+        </form>
+      </div>
+
+      {/* Single Outer Card Frame holding clean Navigation Tabs + Flat List */}
+      <div className="bg-pureWhite border border-[#dfd7c9] rounded-[12px] p-6 space-y-6">
+        {/* Top Bar: Separated Sub-Tabs + Search */}
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-ash pb-0">
+          <div role="tablist" aria-label="Quản lý bạn bè" className="flex items-center gap-6">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'all'}
+              onClick={() => setSubTab('all')}
+              className={`pb-3.5 text-[14px] border-b-2 transition-colors inline-flex items-center gap-2 ${
+                subTab === 'all'
+                  ? 'border-navy text-ink font-semibold'
+                  : 'border-transparent text-muted hover:text-ink font-medium'
+              }`}
+            >
+              <Users className="w-4 h-4" />
+              <span>Danh sách bạn bè ({acceptedFriends.length})</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'requests'}
+              onClick={() => setSubTab('requests')}
+              className={`pb-3.5 text-[14px] border-b-2 transition-colors inline-flex items-center gap-2 ${
+                subTab === 'requests'
+                  ? 'border-navy text-ink font-semibold'
+                  : 'border-transparent text-muted hover:text-ink font-medium'
+              }`}
+            >
+              <span>Lời mời kết bạn</span>
+              {incomingFriends.length > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-terracotta text-pureWhite text-[11px] font-semibold">
+                  {incomingFriends.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'policy'}
+              onClick={() => setSubTab('policy')}
+              className={`pb-3.5 text-[14px] border-b-2 transition-colors inline-flex items-center gap-2 ${
+                subTab === 'policy'
+                  ? 'border-navy text-ink font-semibold'
+                  : 'border-transparent text-muted hover:text-ink font-medium'
+              }`}
+            >
+              <Shield className="w-4 h-4" />
+              <span>Chế độ kết bạn</span>
+            </button>
+          </div>
+
+          {subTab !== 'policy' && (
+            <div className="relative pb-2.5 w-full sm:w-64">
+              <Search className="w-3.5 h-3.5 text-muted absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm bạn theo tên..."
+                className="w-full h-9 pl-8 pr-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
+              />
+            </div>
+          )}
+        </div>
+
+        {recentInviteFeedback && (
+          <div className="px-3.5 py-2 rounded-[8px] bg-moss/10 text-moss text-[13px] font-medium flex items-center gap-2">
+            <Check className="w-4 h-4 shrink-0" />
+            <span>{recentInviteFeedback}</span>
+          </div>
+        )}
+
+        {/* TAB 1: Confirmed Friends List + Multi-Room Invite Picker */}
+        {subTab === 'all' && (
+          <div>
+            {filteredAccepted.length === 0 ? (
+              <p className="text-[14px] text-muted py-8 text-center">
+                Không tìm thấy bạn bè phù hợp.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2">
+                {filteredAccepted.map((fr) => {
+                  const isPopoverOpen = openInviteForFriendId === fr.id;
+                  const joinedRoomsCount = trips.filter((t) =>
+                    t.members.some((m) => m.name.startsWith(fr.name) && m.role !== 'guest')
+                  ).length;
+
+                  return (
+                    <div
+                      key={fr.id}
+                      className="relative px-3 py-3 -mx-3 rounded-[10px] hover:bg-canvas/80 transition-colors flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="relative shrink-0">
+                          <div className="w-11 h-11 rounded-full bg-navy/10 text-navy text-[13px] font-semibold flex items-center justify-center">
+                            {fr.name.slice(0, 2).toUpperCase()}
+                          </div>
+                          {fr.online && (
+                            <span
+                              title="Đang trực tuyến"
+                              className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-moss ring-2 ring-pureWhite"
+                            />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <strong className="text-[14.5px] font-semibold text-ink truncate">
+                              {fr.name}
+                            </strong>
+                            {joinedRoomsCount > 0 && (
+                              <span className="text-[11.5px] text-muted shrink-0">
+                                · Chung {joinedRoomsCount} phòng
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[12.5px] text-muted truncate">
+                            {fr.note || (fr.mutualCount ? `${fr.mutualCount} bạn chung` : 'Bạn bè TripMate')}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenInviteForFriendId(isPopoverOpen ? null : fr.id)
+                            }
+                            aria-expanded={isPopoverOpen}
+                            className="h-9 px-3 rounded-[8px] bg-navy/10 hover:bg-navy text-navy hover:text-pureWhite text-[12.5px] font-medium inline-flex items-center gap-1 transition-colors"
+                          >
+                            <span>Mời vào phòng</span>
+                            <ChevronDown className="w-3.5 h-3.5" />
+                          </button>
+
+                          {isPopoverOpen && (
+                            <div
+                              role="menu"
+                              aria-label={`Chọn phòng để mời ${fr.name}`}
+                              className="absolute right-0 mt-1.5 w-72 rounded-[10px] bg-pureWhite border border-[#dfd7c9] shadow-lg z-40 p-1.5 space-y-0.5"
+                            >
+                              <p className="px-2.5 py-1.5 text-[11.5px] font-medium text-muted">
+                                Chọn chuyến đi để mời {fr.name}
+                              </p>
+                              {trips.map((trip) => {
+                                const alreadyInRoom = trip.members.some(
+                                  (m) => m.name.startsWith(fr.name) && m.role !== 'guest'
+                                );
+                                return (
+                                  <button
+                                    key={trip.id}
+                                    type="button"
+                                    disabled={alreadyInRoom}
+                                    onClick={() => {
+                                      handleInviteToTrip(fr, trip);
+                                      setOpenInviteForFriendId(null);
+                                    }}
+                                    className={`w-full px-2.5 py-2 rounded-[7px] text-left flex items-center justify-between gap-2 text-[12.5px] transition-colors ${
+                                      alreadyInRoom
+                                        ? 'text-muted cursor-default'
+                                        : 'text-ink hover:bg-surface'
+                                    }`}
+                                  >
+                                    <span className="truncate font-medium">
+                                      {trip.title.split('·')[0].trim()}
+                                    </span>
+                                    {alreadyInRoom ? (
+                                      <span className="text-[11.5px] text-moss font-medium shrink-0">
+                                        Đã vào
+                                      </span>
+                                    ) : (
+                                      <span className="text-[11.5px] text-navy font-semibold shrink-0">
+                                        Mời
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => onRemoveFriend(fr.id)}
+                          title={`Hủy kết bạn với ${fr.name}`}
+                          aria-label={`Hủy kết bạn với ${fr.name}`}
+                          className="h-9 w-9 rounded-[8px] text-muted hover:text-terracotta hover:bg-terracotta/10 flex items-center justify-center transition-colors"
+                        >
+                          <UserMinus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 2: Separated Facebook-style Friend Requests */}
+        {subTab === 'requests' && (
+          <div className="space-y-4">
+            {friendRequestPolicy === 'NO_NEW_REQUESTS' && (
+              <p className="text-[12.5px] text-muted">
+                Bạn đang bật chế độ tạm tắt nhận lời mời kết bạn mới (chỉnh trong mục Chế độ kết bạn).
+              </p>
+            )}
+            {filteredIncoming.length === 0 ? (
+              <p className="text-[14px] text-muted py-8 text-center">
+                Hiện không có lời mời kết bạn nào đang chờ.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-5">
+                {filteredIncoming.map((fr) => (
+                  <div key={fr.id} className="flex items-start gap-3.5 py-1">
+                    <div className="w-12 h-12 rounded-full bg-surface text-ink text-[13px] font-semibold flex items-center justify-center shrink-0">
+                      {fr.name.slice(0, 2).toUpperCase()}
+                    </div>
+                    <div className="flex-1 min-w-0 space-y-2.5">
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <strong className="text-[15px] font-semibold text-ink truncate">
+                            {fr.name}
+                          </strong>
+                          {fr.requestedAt && (
+                            <span className="text-[12px] text-muted shrink-0">
+                              {fr.requestedAt}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[12.5px] text-muted truncate mt-0.5">
+                          {fr.mutualCount ? `${fr.mutualCount} bạn chung · ` : ''}
+                          {fr.note || 'Gửi lời mời kết bạn'}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onAcceptFriend(fr.id)}
+                          className="flex-1 h-9 px-3 rounded-[8px] bg-navy hover:bg-navyLight text-pureWhite text-[13px] font-medium transition-colors"
+                        >
+                          Xác nhận
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onRemoveFriend(fr.id)}
+                          className="flex-1 h-9 px-3 rounded-[8px] bg-surface hover:bg-ash/60 text-ink text-[13px] font-medium transition-colors"
+                        >
+                          Xóa
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: Friend Request Mode / Privacy Settings */}
+        {subTab === 'policy' && (
+          <div className="max-w-xl space-y-3">
+            <h3 className="text-[15px] font-semibold text-ink">
+              Ai có thể gửi lời mời kết bạn với bạn?
+            </h3>
+
+            <div role="radiogroup" aria-label="Chế độ kết bạn" className="space-y-1.5">
+              {FRIEND_POLICY_OPTIONS.map((opt) => {
+                const selected = friendRequestPolicy === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => onChangeFriendRequestPolicy(opt.id)}
+                    className={`w-full text-left px-3.5 py-3 -mx-3.5 rounded-[10px] flex items-start gap-3 transition-colors ${
+                      selected ? 'bg-navy/[0.06]' : 'hover:bg-canvas'
+                    }`}
+                  >
+                    <span
+                      className={`mt-0.5 w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                        selected ? 'border-navy' : 'border-graphite/35'
+                      }`}
+                    >
+                      {selected && <span className="w-2 h-2 rounded-full bg-navy" />}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-[14px] font-semibold text-ink">
+                        {opt.title}
+                      </span>
+                      <span className="block text-[12.5px] text-muted mt-0.5">
+                        {opt.desc}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
