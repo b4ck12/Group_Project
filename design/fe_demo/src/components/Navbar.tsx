@@ -114,6 +114,12 @@ export const Navbar: React.FC<NavbarProps> = ({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
+  const roleLabel: Record<MemberRole, string> = {
+    host: t('nav.roleHost'),
+    member: t('nav.roleMember'),
+    guest: t('nav.roleGuest'),
+  };
+
   const renderAccountDropdown = () => (
     <div className="absolute right-0 mt-1.5 w-64 rounded-[12px] bg-pureWhite border border-[#dfd7c9] shadow-lg p-2 z-50 space-y-1 text-left">
       <div className="px-2.5 py-2 border-b border-ash">
@@ -121,7 +127,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         <p className="text-[11px] text-muted truncate">{userEmail}</p>
         {activeTripTitle && (
           <p className="text-[11px] text-navy font-medium mt-1">
-            {activeTripTitle.split('·')[0].trim()}: {ROLE_LABEL[activeRole]}
+            {activeTripTitle.split('·')[0].trim()}: {roleLabel[activeRole]}
           </p>
         )}
       </div>
@@ -403,7 +409,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   }
 
   const workspaceTabs: { id: AppTab; label: string; count?: number; alert?: boolean }[] = [
-    { id: 'trips', label: 'Chuyến đi', count: tripsCount },
+    { id: 'trips', label: t('nav.trips'), count: tripsCount },
     { id: 'room', label: t('nav.room') },
     { id: 'memories', label: t('nav.memories'), count: memoriesCount },
     { id: 'checklist', label: t('nav.checklist'), count: checklistCount },
@@ -470,7 +476,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                               {trip.title.split('·')[0].trim()}
                             </span>
                             <span className="block text-[11.5px] text-muted truncate">
-                              {trip.duration} · {ROLE_LABEL[roleInTrip]}
+                              {trip.duration} · {roleLabel[roleInTrip]}
                             </span>
                           </div>
                           {isCurrent && <Check className="w-4 h-4 text-navy shrink-0" />}
@@ -486,7 +492,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         }}
                         className="w-full px-2.5 py-1.5 rounded-[7px] text-left text-[12px] font-medium text-navy hover:bg-canvas"
                       >
-                        Xem tất cả chuyến đi ({trips.length})
+                        {t('nav.viewAllTrips')} ({trips.length})
                       </button>
                     </div>
                   </div>

@@ -24,6 +24,10 @@
     "profile": "Profile",
     "settings": "Settings",
     "invites": "invites",
+    "viewAllTrips": "View all trips",
+    "roleHost": "Host",
+    "roleMember": "Member",
+    "roleGuest": "Guest",
     "vietnam": "Vietnam",
     "asean": "ASEAN",
     "world": "Worldwide",
@@ -159,10 +163,46 @@
     "exportPdf": "Export PDF",
     "exportIcs": "Save Calendar (.ics)"
   },
+  "trips": {
+    "headingOf": "Trips by",
+    "joinByCode": "Join by invite code",
+    "createHost": "Create Trip (Host)",
+    "filterAll": "All Rooms",
+    "filterHost": "I'm Host",
+    "filterMember": "Member & Guest",
+    "searchPlaceholder": "Search trip name...",
+    "allLocations": "All destinations",
+    "byMonth": "By month...",
+    "reset": "Reset",
+    "emptyTitle": "No matching trips found",
+    "emptyDesc": "Try changing your keyword, role, or destination.",
+    "badgeHost": "You are Host",
+    "badgeMember": "Member",
+    "badgeGuest": "Guest Preview",
+    "joinRequests": "requests",
+    "people": "people",
+    "openRoom": "Open Trip Room",
+    "enterRoom": "Enter Room",
+    "memoriesBtn": "Memories",
+    "messages": "messages",
+    "stops": "stops",
+    "posts": "posts",
+    "cancel": "Cancel",
+    "sendJoin": "Send join request",
+    "createSubmit": "Create Room as Host"
+  },
+  "friends": {
+    "title": "Friends & Groups",
+    "addPlaceholder": "Enter name to add friend...",
+    "addBtn": "Add Friend",
+    "listTab": "Friends List",
+    "requestsTab": "Friend Requests"
+  },
   "checklist": {
     "title": "Packing Checklist",
+    "backToRoom": "Back to Room",
     "addPlaceholder": "Add packing item...",
-    "addButton": "Add item"
+    "addButton": "Add"
   },
   "memories": {
     "title": "Trip Memories",

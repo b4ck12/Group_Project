@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { TripEvent, TripMemoryPost, TripSatisfactionVote, MemberRole } from '../types';
 import { CustomSelect } from './CustomSelect';
+import { useTranslation } from '../i18n/context.ts';
 
 interface MemoriesViewProps {
   trips: TripEvent[];
@@ -52,6 +53,7 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
   onSubmitRating,
   onRequestJoin,
 }) => {
+  const { t } = useTranslation();
   const [searchOpen, setSearchOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -176,7 +178,7 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
       <div className="max-w-[780px] mx-auto space-y-3">
         <div className="flex items-center justify-between gap-4">
           <h2 className="text-[28px] lg:text-[34px] font-semibold text-ink tracking-[-0.025em] leading-tight">
-            Nhật ký chuyến đi
+            {t('memories.title')}
           </h2>
 
           <button
@@ -214,7 +216,7 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
                   autoFocus
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Tìm bài viết theo từ khóa, địa điểm, người đăng..."
+                  placeholder={t('memories.searchPlaceholder')}
                   className="w-full h-10 pl-9 pr-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13.5px] text-ink focus:outline-none focus:border-navy"
                 />
               </div>
