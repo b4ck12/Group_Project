@@ -1,12 +1,55 @@
 @tailwind base;
 @tailwind components;
+
+/* Scoped Preflight resets ONLY for Workspace & Modals (keeps Landing kit untouched; :where ensures 0 specificity) */
+:where(.tm-workspace-header, .tm-workspace-shell, .tm-modal-scope) *,
+:where(.tm-workspace-header, .tm-workspace-shell, .tm-modal-scope) *::before,
+:where(.tm-workspace-header, .tm-workspace-shell, .tm-modal-scope) *::after {
+  box-sizing: border-box;
+  border-width: 0;
+  border-style: solid;
+  border-color: #e6dfd3;
+}
+
+:where(.tm-workspace-header, .tm-workspace-shell, .tm-modal-scope) button {
+  background-color: transparent;
+  background-image: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+:where(.tm-workspace-shell, .tm-modal-scope) .grid > * {
+  grid-column: auto;
+}
+
+.tm-workspace-header,
+.tm-workspace-shell,
+.tm-modal-scope {
+  font-family: var(--font-text, "Be Vietnam Pro", system-ui, -apple-system, sans-serif);
+  -webkit-font-smoothing: antialiased;
+  color: #182230;
+}
+
+:where(.tm-workspace-header, .tm-workspace-shell, .tm-modal-scope) .font-mono {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+:where(.tm-workspace-shell, .tm-modal-scope) :is(h1, h2, h3, h4) {
+  font-family: var(--font-display, "Be Vietnam Pro", system-ui, -apple-system, sans-serif);
+  letter-spacing: -0.02em;
+}
+
 @tailwind utilities;
 
-body {
-  font-family: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
-  background-color: #faf7f2;
-  color: #182230;
-  margin: 0;
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 .tm-scroll {
@@ -17,7 +60,24 @@ body {
   width: 6px;
   height: 6px;
 }
+.tm-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
 .tm-scroll::-webkit-scrollbar-thumb {
   background: #d6cfc2;
   border-radius: 999px;
 }
+.tm-scroll::-webkit-scrollbar-thumb:hover {
+  background: #bfb6a6;
+}
+
+/* Typing pulse for concierge stream indicator */
+@keyframes typingPulse {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
+}
+.typing-dot {
+  animation: typingPulse 1s infinite ease-in-out;
+}
+.typing-dot:nth-child(2) { animation-delay: 0.15s; }
+.typing-dot:nth-child(3) { animation-delay: 0.3s; }
