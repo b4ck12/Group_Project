@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   DICTIONARIES,
   I18nContext,
@@ -8,8 +8,20 @@ import {
   type Locale,
 } from './context.ts';
 
+const LOCALE_STORAGE_KEY = 'tripmate_locale';
+
+function getInitialLocale(fallback: Locale): Locale {
+  try {
+    const saved = localStorage.getItem(LOCALE_STORAGE_KEY);
+    if (saved === 'vi' || saved === 'en') return saved;
+  } catch {
+    // Ignore storage access errors
+  }
+  return fallback;
+}
+
 /**
- * Lightweight Bilingual i18n Provider (TASK-115: Tiếng Việt & English).
+ * Lightweight Bilingual i18n Provider (Tiếng Việt & English).
  */
 export function I18nProvider({
   initialLocale = 'vi',
@@ -18,28 +30,65 @@ export function I18nProvider({
   initialLocale?: Locale;
   children: ReactNode;
 }) {
-  const [locale, setLocale] = useState<Locale>(initialLocale);
+  const [locale, setLocaleState] = useState<Locale>(() => getInitialLocale(initialLocale));
+
+  const setLocale = (next: Locale) => {
+    setLocaleState(next);
+    try {
+      localStorage.setItem(LOCALE_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage access errors
+    }
+  };
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   const value: I18nContextValue = {
     locale,
     setLocale,
-    toggleLocale: () => setLocale((prev) => (prev === 'vi' ? 'en' : 'vi')),
+    toggleLocale: () => setLocale(locale === 'vi' ? 'en' : 'vi'),
     t: (key: string) => resolveTranslationPath(DICTIONARIES[locale], key),
   };
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 
-export function LanguageToggle({ className = '' }: { className?: string }) {
-  const { locale, toggleLocale } = useTranslation();
+export function LanguageToggle({
+  className = '',
+  compact = false,
+}: {
+  className?: string;
+  compact?: boolean;
+}) {
+  const { locale, setLocale } = useTranslation();
   return (
-    <button
-      type="button"
-      onClick={toggleLocale}
+    <div
+      role="group"
       aria-label="Chuyển ngôn ngữ / Switch language"
-      className={`h-9 px-3 rounded-[8px] border border-[#dfd7c9] bg-[#ffffff] hover:bg-[#f4efe6] text-[12.5px] font-medium text-[#182230] transition-colors ${className}`}
+      className={`inline-flex items-center rounded-[8px] border border-[#dfd7c9] bg-[#ffffff] p-0.5 text-[11.5px] font-semibold ${className}`}
     >
-      {locale === 'vi' ? 'VI · Tiếng Việt' : 'EN · English'}
-    </button>
+      <button
+        type="button"
+        onClick={() => setLocale('vi')}
+        aria-pressed={locale === 'vi'}
+        className={`px-2 py-1 rounded-[6px] transition-colors ${
+          locale === 'vi' ? 'bg-[#12305c] text-[#faf7f2]' : 'text-[#52606d] hover:text-[#182230]'
+        }`}
+      >
+        {compact ? 'VI' : 'VI · Tiếng Việt'}
+      </button>
+      <button
+        type="button"
+        onClick={() => setLocale('en')}
+        aria-pressed={locale === 'en'}
+        className={`px-2 py-1 rounded-[6px] transition-colors ${
+          locale === 'en' ? 'bg-[#12305c] text-[#faf7f2]' : 'text-[#52606d] hover:text-[#182230]'
+        }`}
+      >
+        {compact ? 'EN' : 'EN · English'}
+      </button>
+    </div>
   );
 }

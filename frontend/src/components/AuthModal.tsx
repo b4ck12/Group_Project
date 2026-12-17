@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Mail, Lock, User } from 'lucide-react';
 import { TripMateLogo } from './TripMateLogo';
+import { useTranslation } from '../i18n/context.ts';
 
 interface AuthModalProps {
   initialMode?: 'login' | 'signup';
@@ -13,6 +14,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   onSuccess,
 }) => {
+  const { t } = useTranslation();
   const [isSignUp, setIsSignUp] = useState(initialMode === 'signup');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -96,7 +98,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <span className="text-[15px] font-semibold tracking-tight text-ink">TripMate</span>
           </div>
           <h3 className="text-[22px] font-medium text-ink tracking-tight leading-snug">
-            {isSignUp ? 'Tạo tài khoản' : 'Đăng nhập'}
+            {isSignUp ? t('auth.signupTitle') : t('auth.loginTitle')}
           </h3>
         </div>
 
@@ -111,14 +113,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
             <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
           </svg>
-          <span>Tiếp tục với Google</span>
+          <span>{t('auth.googleBtn')}</span>
         </button>
 
         <div className="relative my-4 text-center">
           <div className="absolute inset-0 flex items-center">
             <div className="w-full border-t border-ash"></div>
           </div>
-          <span className="relative px-3 bg-pureWhite text-[12px] text-muted">hoặc email</span>
+          <span className="relative px-3 bg-pureWhite text-[12px] text-muted">{t('auth.orEmail')}</span>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3">
@@ -195,18 +197,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             disabled={isSubmitting}
             className="w-full h-10 mt-1 rounded-[8px] bg-navy hover:bg-navy/90 disabled:opacity-60 text-canvas font-medium text-[13px] transition-colors flex items-center justify-center"
           >
-            {isSubmitting ? 'Đang xử lý...' : isSignUp ? 'Đăng ký & Vào bảng chuyến đi' : 'Đăng nhập & Vào bảng chuyến đi'}
+            {isSubmitting ? t('auth.submitting') : isSignUp ? t('auth.signupSubmit') : t('auth.loginSubmit')}
           </button>
         </form>
 
         <div className="mt-4 pt-3 border-t border-ash text-center text-[13px] text-muted">
-          <span>{isSignUp ? 'Đã có tài khoản?' : 'Chưa có tài khoản?'}</span>{' '}
+          <span>{isSignUp ? t('auth.hasAccount') : t('auth.noAccount')}</span>{' '}
           <button
             type="button"
             onClick={() => setIsSignUp(!isSignUp)}
             className="font-medium text-navy hover:underline ml-1"
           >
-            {isSignUp ? 'Đăng nhập' : 'Đăng ký miễn phí'}
+            {isSignUp ? t('auth.switchLogin') : t('auth.switchSignup')}
           </button>
         </div>
       </div>
