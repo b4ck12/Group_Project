@@ -1,29 +1,51 @@
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, lazy, useState, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { MessageSquare, CalendarDays, MapPin } from 'lucide-react';
-import { Navbar, AppTab } from './components/Navbar';
+import { Navbar } from './components/Navbar';
 import { LandingPage } from './features/landing/LandingPage';
 import { Footer } from './components/Footer';
-import { ChatPanel } from './features/chat/ChatPanel';
-import { TimelinePanel } from './features/plan/TimelinePanel';
-import { MapPanel } from './features/plan/MapPanel';
 import {
   WorkspaceDock,
-  WorkspaceLayoutState,
   PaneId,
   PaneHeaderContext,
   createDefaultWorkspaceLayout,
 } from './components/WorkspaceDock';
-import { ChecklistView } from './features/checklist/ChecklistView';
-import { FriendsView } from './features/friends/FriendsView';
-import { AdminView } from './features/admin/AdminView';
-import { TripsView } from './features/event/TripsView';
-import { MemoriesView } from './features/memories/MemoriesView';
-import { ProfileSettingsView } from './features/auth/ProfileSettingsView';
 import { AuthModal } from './features/auth/AuthModal';
 import { FoodModal } from './features/plan/FoodModal';
 import { PlanHistoryModal } from './features/plan/PlanHistoryModal';
 import { AlternativeOptionsModal } from './features/plan/AlternativeOptionsModal';
 import { InviteModal } from './features/friends/InviteModal';
+import { useAppStore } from './store/useAppStore';
+import { tripApi } from './lib/apiClient';
+import { roomWsClient } from './lib/wsClient';
+
+const ChatPanel = lazy(() =>
+  import('./features/chat/ChatPanel').then((m) => ({ default: m.ChatPanel }))
+);
+const TimelinePanel = lazy(() =>
+  import('./features/plan/TimelinePanel').then((m) => ({ default: m.TimelinePanel }))
+);
+const MapPanel = lazy(() =>
+  import('./features/plan/MapPanel').then((m) => ({ default: m.MapPanel }))
+);
+const ChecklistView = lazy(() =>
+  import('./features/checklist/ChecklistView').then((m) => ({ default: m.ChecklistView }))
+);
+const FriendsView = lazy(() =>
+  import('./features/friends/FriendsView').then((m) => ({ default: m.FriendsView }))
+);
+const AdminView = lazy(() =>
+  import('./features/admin/AdminView').then((m) => ({ default: m.AdminView }))
+);
+const TripsView = lazy(() =>
+  import('./features/event/TripsView').then((m) => ({ default: m.TripsView }))
+);
+const MemoriesView = lazy(() =>
+  import('./features/memories/MemoriesView').then((m) => ({ default: m.MemoriesView }))
+);
+const ProfileSettingsView = lazy(() =>
+  import('./features/auth/ProfileSettingsView').then((m) => ({ default: m.ProfileSettingsView }))
+);
 import {
   INITIAL_REVEALED_STOPS,
   ALL_DAY_1_STOPS,
@@ -68,14 +90,27 @@ import {
 } from './types';
 
 export function App() {
-  const [currentTab, setCurrentTab] = useState<AppTab>('landing');
-  const [mobileRoomPane, setMobileRoomPane] = useState<'chat' | 'timeline' | 'map'>('timeline');
-  const [workspaceLayout, setWorkspaceLayout] = useState<WorkspaceLayoutState>(createDefaultWorkspaceLayout);
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [userEmail, setUserEmail] = useState('');
+  const {
+    currentTab,
+    setCurrentTab,
+    activeTripId,
+    setActiveTripId,
+    mobileRoomPane,
+    setMobileRoomPane,
+    workspaceLayout,
+    setWorkspaceLayout,
+    isLoggedIn,
+    userEmail,
+    setAuthSession,
+    logoutSession,
+    syncFromLocation,
+  } = useAppStore();
+
+  const setIsLoggedIn = (loggedIn: boolean) => setAuthSession(loggedIn);
+  const setUserEmail = (email: string) => setAuthSession(useAppStore.getState().isLoggedIn, email);
+
   const [activeScope, setActiveScope] = useState<TripScope>('VACATION');
   const [trips, setTrips] = useState<TripEvent[]>(INITIAL_TRIP_EVENTS);
-  const [activeTripId, setActiveTripId] = useState<string>('');
   const [hasSelectedRoom, setHasSelectedRoom] = useState<boolean>(false);
   const [blogTripFilter, setBlogTripFilter] = useState<string>('ALL');
   const [tripTitle, setTripTitle] = useState('Chuyến đi mới');
@@ -205,23 +240,53 @@ export function App() {
     ratings: [],
   };
 
-  // Hydrate trips from real backend API when available (silently falls back to initial state if offline)
+  // Sync browser Back/Forward navigation with Zustand URL route store
   useEffect(() => {
-    const controller = new AbortController();
-    fetch('/api/v1/events', { signal: controller.signal })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setTrips(data);
-        } else if (data && Array.isArray(data.items) && data.items.length > 0) {
-          setTrips(data.items);
-        }
-      })
-      .catch(() => {
-        // Backend server not running yet; keep local state
-      });
-    return () => controller.abort();
-  }, []);
+    const onPopState = () => syncFromLocation();
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [syncFromLocation]);
+
+  // Hydrate trips from real backend API via TanStack Query
+  const { data: remoteEvents } = useQuery({
+    queryKey: ['events', isLoggedIn],
+    queryFn: () => tripApi.listEvents(),
+    enabled: isLoggedIn,
+  });
+
+  useEffect(() => {
+    if (remoteEvents && remoteEvents.length > 0) {
+      setTrips(remoteEvents);
+    }
+  }, [remoteEvents]);
+
+  // Live WebSocket subscription when inside an active room
+  useEffect(() => {
+    if (currentTab !== 'room' || !activeTripId || activeTripId === 'empty-room') {
+      roomWsClient.disconnect();
+      return;
+    }
+    roomWsClient.connect(activeTripId);
+    const unsub = roomWsClient.subscribe((evt) => {
+      if (evt.type === 'chat:message' && evt.payload?.text) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: Date.now(),
+            sender: evt.payload?.sender === 'concierge' ? 'concierge' : 'user',
+            name: String(evt.payload?.name || '@TripMate'),
+            time: String(evt.payload?.time || 'Vừa xong'),
+            text: String(evt.payload?.text || ''),
+            isSystemEvent: Boolean(evt.payload?.isSystemEvent),
+          },
+        ]);
+      }
+    });
+    return () => {
+      unsub();
+      roomWsClient.disconnect();
+    };
+  }, [currentTab, activeTripId]);
   const activeTrip = trips.find((t) => t.id === activeTripId) || trips[0] || EMPTY_TRIP_FALLBACK;
   const activeRole: MemberRole =
     activeTrip.members.find((m) => m.name.startsWith(currentUser))?.role || 'guest';
@@ -426,6 +491,19 @@ export function App() {
     duration: string;
   }) => {
     const newId = `trip-${Date.now()}`;
+    if (isLoggedIn) {
+      tripApi
+        .createEvent({
+          title: input.title,
+          destination: input.destination,
+          start_date: input.startDate || new Date().toISOString().slice(0, 10),
+          end_date: input.endDate || new Date().toISOString().slice(0, 10),
+          scope: 'VACATION',
+        })
+        .catch(() => {
+          // Offline or backend not running; local optimistic room stays active
+        });
+    }
     const newTrip: TripEvent = {
       id: newId,
       title: input.title,
@@ -2694,9 +2772,8 @@ export function App() {
           setIsAuthModalOpen(true);
         }}
         onLogout={() => {
-          setIsLoggedIn(false);
+          logoutSession();
           setHasSelectedRoom(false);
-          setCurrentTab('landing');
         }}
         onEnterDemo={handleOpenRoomOrAuth}
         onQuickSelectDestination={(dest) =>
@@ -2741,6 +2818,13 @@ export function App() {
         </>
       )}
 
+      <Suspense
+        fallback={
+          <div className="min-h-[50vh] flex items-center justify-center bg-canvas text-[13px] text-muted">
+            TripMate...
+          </div>
+        }
+      >
       {currentTab === 'trips' && (
         <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
           <TripsView
@@ -2892,6 +2976,17 @@ export function App() {
             onSaveProfile={(next) => {
               setUserProfile(next);
               setUserEmail(next.email);
+              if (isLoggedIn) {
+                tripApi
+                  .updateProfile({
+                    display_name: next.fullName || next.shortName,
+                    avatar_url: next.avatar,
+                    dietary_notes: next.dietaryTags.join(', '),
+                  })
+                  .catch(() => {
+                    // Backend offline; keep local profile
+                  });
+              }
             }}
             onSaveSettings={setAppSettings}
             onBackToRoom={() => setCurrentTab('room')}
@@ -2899,6 +2994,7 @@ export function App() {
           <Footer variant="compact" onEnterDemo={() => setCurrentTab('room')} />
         </div>
       )}
+      </Suspense>
 
       {isAuthModalOpen && (
         <AuthModal
