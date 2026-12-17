@@ -211,39 +211,53 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="nav__actions">
             <LanguageToggle compact className="shrink-0" />
             {isLoggedIn ? (
-              <button
-                type="button"
-                className="nav__link"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  setCurrentTab('trips');
-                }}
-                title="Mở bảng chuyến đi của bạn"
-              >
-                {t('nav.myTrips')}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="nav__link"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setCurrentTab('trips');
+                  }}
+                  title="Mở bảng chuyến đi của bạn"
+                >
+                  {t('nav.myTrips')}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onEnterDemo();
+                  }}
+                >
+                  {t('nav.createRoom')}
+                </button>
+              </>
             ) : (
-              <button
-                type="button"
-                className="nav__link"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onOpenAuth();
-                }}
-              >
-                {t('nav.login')}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="nav__link"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenAuth('login');
+                  }}
+                >
+                  {t('nav.login')}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenAuth('signup');
+                  }}
+                >
+                  {t('auth.switchSignup')}
+                </button>
+              </>
             )}
-            <button
-              type="button"
-              className="btn btn--primary"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onEnterDemo();
-              }}
-            >
-              {t('nav.createRoom')}
-            </button>
           </div>
 
           <button
