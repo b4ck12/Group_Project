@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { FriendContact, InvitePolicy, MemberRole, TripEvent } from '../../types';
 import { CustomSelect } from '../../components/CustomSelect';
+import { useTranslation } from '../../i18n/context.ts';
 
 interface AdminViewProps {
   trips: TripEvent[];
@@ -48,6 +49,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   onInviteFriendToRoom,
   onGoToRoom,
 }) => {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const [rightTab, setRightTab] = useState<'members' | 'invite'>('members');
   const [openRoomMenuForId, setOpenRoomMenuForId] = useState<string | null>(null);
@@ -79,7 +81,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-[28px] lg:text-[34px] font-semibold text-ink tracking-[-0.025em] leading-tight">
-            Quản lý phòng
+            {t('modals.inviteTitle')}
           </h2>
         </div>
 
@@ -97,7 +99,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
             onClick={onGoToRoom}
             className="h-10 px-4 rounded-[8px] bg-navy text-canvas text-[14px] font-medium inline-flex items-center gap-1.5"
           >
-            <span>Vào phòng</span>
+            <span>{t('trips.enterRoom')}</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>

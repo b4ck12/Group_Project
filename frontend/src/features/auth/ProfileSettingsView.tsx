@@ -118,15 +118,15 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
       <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-[#dfd7c9]">
         <div>
           <h2 className="text-[28px] lg:text-[34px] font-semibold text-ink tracking-[-0.025em] leading-tight">
-            Cài đặt cá nhân
+            {t('nav.settings')}
           </h2>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex flex-wrap items-center gap-1.5" role="tablist">
             {[
-              { id: 'profile', label: 'Hồ sơ' },
-              { id: 'settings', label: 'Tùy chỉnh' },
+              { id: 'profile', label: t('nav.profile') },
+              { id: 'settings', label: t('nav.settings') },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -149,7 +149,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
             onClick={onBackToRoom}
             className="h-9 px-4 rounded-[8px] border border-[#182230]/15 text-[13.5px] font-medium text-ink hover:bg-surface"
           >
-            Quay lại
+            {t('checklist.backToRoom')}
           </button>
         </div>
       </div>

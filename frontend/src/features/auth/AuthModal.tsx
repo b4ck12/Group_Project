@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ArrowRight, X } from 'lucide-react';
 import { TripMateLogo } from '../../components/TripMateLogo';
 import { useTranslation } from '../../i18n/context.ts';
+import { ApiError, setAuthToken, tripApi } from '../../lib/apiClient';
 
 interface AuthModalProps {
   initialMode?: 'login' | 'signup';
@@ -9,12 +10,28 @@ interface AuthModalProps {
   onSuccess: (account: { name: string; email: string }) => void;
 }
 
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        id?: {
+          initialize: (cfg: {
+            client_id: string;
+            callback: (resp: { credential?: string }) => void;
+          }) => void;
+          prompt: () => void;
+        };
+      };
+    };
+  }
+}
+
 export const AuthModal: React.FC<AuthModalProps> = ({
   initialMode = 'login',
   onClose,
   onSuccess,
 }) => {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const [isSignUp, setIsSignUp] = useState(initialMode === 'signup');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -36,64 +53,120 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     if (!email.trim() || !password.trim()) return;
     if (isSignUp) {
       if (!fullName.trim()) {
-        setErrorMsg('Vui lòng nhập tên hiển thị.');
+        setErrorMsg(locale === 'en' ? 'Please enter your display name.' : 'Vui lòng nhập tên hiển thị.');
         return;
       }
       if (password.length < 6) {
-        setErrorMsg('Mật khẩu cần ít nhất 6 ký tự.');
+        setErrorMsg(locale === 'en' ? 'Password must be at least 6 characters.' : 'Mật khẩu cần ít nhất 6 ký tự.');
         return;
       }
       if (password !== confirmPassword) {
-        setErrorMsg('Mật khẩu xác nhận chưa khớp.');
+        setErrorMsg(locale === 'en' ? 'Passwords do not match.' : 'Mật khẩu xác nhận chưa khớp.');
         return;
       }
     }
 
     setIsSubmitting(true);
     try {
-      const endpoint = isSignUp ? '/api/v1/auth/register' : '/api/v1/auth/login';
-      const payload = isSignUp
-        ? { email: email.trim(), password, display_name: fullName.trim() }
-        : { email: email.trim(), password };
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => null);
-        setErrorMsg(body?.detail || (isSignUp ? 'Đăng ký thất bại.' : 'Email hoặc mật khẩu không đúng.'));
-        return;
-      }
-      const data = await res.json().catch(() => ({}));
+      const data = isSignUp
+        ? await tripApi.register({
+            email: email.trim(),
+            full_name: fullName.trim(),
+            password,
+          })
+        : await tripApi.login({
+            email: email.trim(),
+            password,
+          });
+
       if (data?.access_token && staySignedIn) {
-        localStorage.setItem('tripmate_access_token', data.access_token);
+        setAuthToken(data.access_token);
       }
+
       const resolvedName =
-        data?.user?.display_name ||
-        (isSignUp ? fullName.trim() : email.split('@')[0].split('.')[0] || 'Thành viên');
+        data?.user?.full_name ||
+        (isSignUp ? fullName.trim() : email.split('@')[0].split('.')[0] || 'Member');
       onSuccess({
         name: resolvedName,
         email: data?.user?.email || email.trim(),
       });
-    } catch {
-      setErrorMsg('Không thể kết nối máy chủ xác thực. Vui lòng kiểm tra backend.');
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setErrorMsg(err.message);
+      } else {
+        setErrorMsg(
+          locale === 'en'
+            ? 'Cannot reach authentication server. Please verify backend is running.'
+            : 'Không thể kết nối máy chủ xác thực. Vui lòng kiểm tra backend.'
+        );
+      }
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleGoogleLogin = () => {
-    setErrorMsg('Đăng nhập Google OAuth cần cấu hình Google Client ID trên backend.');
-  };
-
-  const handleForgotPassword = () => {
     setErrorMsg('');
-    if (!email.trim()) {
-      setInfoMsg('Nhập email của bạn ở trên rồi bấm lại để nhận liên kết khôi phục.');
+    setInfoMsg('');
+    const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+    if (googleClientId && window.google?.accounts?.id) {
+      window.google.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: async ({ credential }) => {
+          if (!credential) return;
+          setIsSubmitting(true);
+          try {
+            const data = await tripApi.loginWithGoogle({ id_token: credential });
+            if (data?.access_token && staySignedIn) {
+              setAuthToken(data.access_token);
+            }
+            onSuccess({
+              name: data?.user?.full_name || 'Google User',
+              email: data?.user?.email || '',
+            });
+          } catch (err) {
+            setErrorMsg(err instanceof ApiError ? err.message : 'Google Sign-In failed.');
+          } finally {
+            setIsSubmitting(false);
+          }
+        },
+      });
+      window.google.accounts.id.prompt();
       return;
     }
-    setInfoMsg(`Nếu ${email.trim()} đã đăng ký, hướng dẫn đặt lại mật khẩu sẽ được gửi qua backend.`);
+
+    setInfoMsg(
+      locale === 'en'
+        ? 'Google OAuth requires VITE_GOOGLE_CLIENT_ID configured in frontend/.env.'
+        : 'Đăng nhập Google OAuth cần cấu hình VITE_GOOGLE_CLIENT_ID trong frontend/.env.'
+    );
+  };
+
+  const handleForgotPassword = async () => {
+    setErrorMsg('');
+    setInfoMsg('');
+    if (!email.trim()) {
+      setInfoMsg(
+        locale === 'en'
+          ? 'Enter your email above, then click again to receive a recovery link.'
+          : 'Nhập email của bạn ở trên rồi bấm lại để nhận liên kết khôi phục.'
+      );
+      return;
+    }
+    try {
+      await tripApi.forgotPassword({ email: email.trim() });
+      setInfoMsg(
+        locale === 'en'
+          ? `Recovery instructions sent to ${email.trim()} if registered.`
+          : `Nếu ${email.trim()} đã đăng ký, hướng dẫn đặt lại mật khẩu đã được gửi.`
+      );
+    } catch {
+      setInfoMsg(
+        locale === 'en'
+          ? `Cannot reach backend right now to send recovery link to ${email.trim()}.`
+          : `Chưa kết nối được backend để gửi email khôi phục tới ${email.trim()}.`
+      );
+    }
   };
 
   return (
@@ -210,8 +283,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <button
               type="button"
               onClick={handleForgotPassword}
-              style={{ border: 0, background: 'transparent', boxShadow: 'none' }}
-              className="text-[11px] font-semibold tracking-wider uppercase text-[#6b7a88] hover:text-ink transition-colors"
+              className="tm-menu-item px-2 py-1 rounded-[6px] text-[11px] font-semibold tracking-wider uppercase text-[#6b7a88] hover:text-ink"
             >
               {t('auth.cantSignIn')}
             </button>
@@ -223,8 +295,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               setInfoMsg('');
               setIsSignUp(!isSignUp);
             }}
-            style={{ border: 0, background: 'transparent', boxShadow: 'none' }}
-            className="text-[11px] font-semibold tracking-wider uppercase text-[#6b7a88] hover:text-ink transition-colors"
+            className="tm-menu-item px-2 py-1 rounded-[6px] text-[11px] font-semibold tracking-wider uppercase text-[#6b7a88] hover:text-ink"
           >
             {isSignUp ? t('auth.switchLogin') : t('auth.switchSignup')}
           </button>

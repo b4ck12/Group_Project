@@ -19,6 +19,7 @@ import { useAppStore } from './store/useAppStore';
 import { tripApi } from './lib/apiClient';
 import { roomWsClient } from './lib/wsClient';
 import { useTranslation } from './i18n/context.ts';
+import { exportItineraryIcs, exportItineraryPdf } from './features/plan/exportHelpers';
 
 const ChatPanel = lazy(() =>
   import('./features/chat/ChatPanel').then((m) => ({ default: m.ChatPanel }))
@@ -493,7 +494,7 @@ export function App() {
     if (isLoggedIn) {
       tripApi
         .createEvent({
-          title: input.title,
+          name: input.title,
           destination: input.destination,
           start_date: input.startDate || new Date().toISOString().slice(0, 10),
           end_date: input.endDate || new Date().toISOString().slice(0, 10),
@@ -594,6 +595,9 @@ export function App() {
   };
 
   const handleApproveRequest = (reqId: string) => {
+    if (isLoggedIn && activeTripId) {
+      tripApi.approveJoinRequest(activeTripId, reqId).catch(() => {});
+    }
     if (activeRole !== 'host') return;
     const req = activeTrip.joinRequests.find((r) => r.id === reqId);
     if (!req) return;
@@ -640,6 +644,9 @@ export function App() {
   };
 
   const handleAcceptFriend = (friendId: string) => {
+    if (isLoggedIn) {
+      tripApi.acceptFriend(friendId).catch(() => {});
+    }
     setFriends((prev) =>
       prev.map((f) => (f.id === friendId ? { ...f, status: 'accepted', online: true } : f))
     );
@@ -650,6 +657,9 @@ export function App() {
   };
 
   const handleAddFriend = (name: string, note?: string) => {
+    if (isLoggedIn) {
+      tripApi.addFriend(name).catch(() => {});
+    }
     const clean = name.trim();
     if (!clean) return;
     const exists = friends.some((f) => f.name.toLowerCase() === clean.toLowerCase());
@@ -1268,6 +1278,9 @@ export function App() {
   };
 
   const handleConfirmProposal = (opt: ProposalOption) => {
+    if (isLoggedIn && activeTripId) {
+      tripApi.lockMacroPlan(activeTripId, opt.key).catch(() => {});
+    }
     if (activeRole !== 'host') return;
     setSelectedProposalKey(opt.key);
     setPlanStage('detailed');
@@ -1493,6 +1506,9 @@ export function App() {
   };
 
   const handleFinalLock = () => {
+    if (isLoggedIn && activeTripId) {
+      tripApi.finalLockPlan(activeTripId, 'current').catch(() => {});
+    }
     if (activeRole !== 'host' || isFinalLocked) return;
 
     const finalizeList = (list: Stop[]): Stop[] =>
@@ -1697,32 +1713,11 @@ export function App() {
   };
 
   const handleExportIcs = () => {
-    const events = [...day1Stops, ...day2Stops, ...day3Stops]
-      .filter((s) => s.status !== 'SKIPPED_ON_TRIP')
-      .map((s, idx) =>
-        [
-          'BEGIN:VEVENT',
-          `UID:tripmate-${s.id}-${idx}@tripmate.app`,
-          `SUMMARY:${s.name.replace(/[,;]/g, ' ')}`,
-          `LOCATION:${s.address.replace(/[,;]/g, ' ')}`,
-          `DESCRIPTION:${s.time} - ${s.cost}`,
-          'END:VEVENT',
-        ].join('\r\n')
-      )
-      .join('\r\n');
-
-    const icsContent = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//TripMate//Itinerary//VI', events, 'END:VCALENDAR'].join('\r\n');
-    const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'TripMate-HoiAn-3N2D.ics';
-    a.click();
-    URL.revokeObjectURL(url);
+    exportItineraryIcs([...day1Stops, ...day2Stops, ...day3Stops], tripTitle);
   };
 
   const handleExportPdf = () => {
-    window.print();
+    exportItineraryPdf();
   };
 
   const handleSendChat = (e: React.FormEvent) => {
@@ -1733,6 +1728,10 @@ export function App() {
   };
 
   const handleSendPrompt = (text: string) => {
+    if (isLoggedIn && activeTripId) {
+      tripApi.sendChatMessage(activeTripId, { content: text, role: 'USER', message_type: 'CHAT' }).catch(() => {});
+      roomWsClient.send({ type: 'chat:message', payload: { text, name: currentUser, sender: 'user' } });
+    }
     const lower = text.toLowerCase();
     const mentionsAgent = lower.includes('@tripmate') || lower.includes('@agent');
 
@@ -2520,9 +2519,9 @@ export function App() {
               if (isLoggedIn) {
                 tripApi
                   .updateProfile({
-                    display_name: next.fullName || next.shortName,
+                    full_name: next.fullName || next.shortName,
                     avatar_url: next.avatar,
-                    dietary_notes: next.dietaryTags.join(', '),
+                    dietary_preferences: { tags: next.dietaryTags },
                   })
                   .catch(() => {
                     // Backend offline; keep local profile
