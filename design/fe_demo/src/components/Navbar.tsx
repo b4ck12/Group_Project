@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { History, Settings, Users, User, LogOut, LayoutGrid, Eye, EyeOff, Maximize2, Minimize2, RotateCcw, ChevronsUpDown, Check } from 'lucide-react';
+import { History, Settings, Users, User, LogOut, LayoutGrid, Eye, EyeOff, Maximize2, Minimize2, RotateCcw, ChevronsUpDown, Check, Compass, ChevronDown } from 'lucide-react';
 import { CURATED_DESTINATIONS } from '../data/mockData';
 import { Destination, MemberRole, TripEvent, TripScope } from '../types';
 import { TripMateLogo } from './TripMateLogo';
@@ -114,6 +114,131 @@ export const Navbar: React.FC<NavbarProps> = ({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
+  const renderAccountDropdown = () => (
+    <div className="absolute right-0 mt-1.5 w-64 rounded-[12px] bg-pureWhite border border-[#dfd7c9] shadow-lg p-2 z-50 space-y-1 text-left">
+      <div className="px-2.5 py-2 border-b border-ash">
+        <p className="text-[13px] font-medium text-ink">{userName}</p>
+        <p className="text-[11px] text-muted truncate">{userEmail}</p>
+        {activeTripTitle && (
+          <p className="text-[11px] text-navy font-medium mt-1">
+            {activeTripTitle.split('·')[0].trim()}: {ROLE_LABEL[activeRole]}
+          </p>
+        )}
+      </div>
+
+      <button
+        type="button"
+        onClick={() => {
+          setAccountMenuOpen(false);
+          setCurrentTab('trips');
+        }}
+        style={{ border: 0, boxShadow: 'none' }}
+        className={`w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center justify-between gap-2 ${
+          currentTab === 'trips' ? 'bg-surface text-navy font-medium' : 'text-ink hover:bg-canvas'
+        }`}
+      >
+        <span className="inline-flex items-center gap-2">
+          <Compass className="w-3.5 h-3.5 text-navy" />
+          <span>{t('nav.myTrips')} ({tripsCount})</span>
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          setAccountMenuOpen(false);
+          setCurrentTab('profile');
+        }}
+        style={{ border: 0, boxShadow: 'none' }}
+        className={`w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center gap-2 ${
+          currentTab === 'profile' ? 'bg-surface text-navy font-medium' : 'text-ink hover:bg-canvas'
+        }`}
+      >
+        <User className="w-3.5 h-3.5 text-navy" />
+        <span>Hồ sơ cá nhân</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          setAccountMenuOpen(false);
+          setCurrentTab('friends');
+        }}
+        style={{ border: 0, boxShadow: 'none' }}
+        className={`w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center justify-between gap-2 ${
+          currentTab === 'friends' ? 'bg-surface text-navy font-medium' : 'text-ink hover:bg-canvas'
+        }`}
+      >
+        <span className="inline-flex items-center gap-2">
+          <Users className="w-3.5 h-3.5 text-navy" />
+          <span>Bạn bè ({friendsCount})</span>
+        </span>
+        {pendingFriendRequestsCount > 0 && (
+          <span className="px-1.5 py-0.5 rounded-full bg-terracotta text-pureWhite text-[10px] font-semibold">
+            {pendingFriendRequestsCount} lời mời
+          </span>
+        )}
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          setAccountMenuOpen(false);
+          setCurrentTab('settings');
+        }}
+        style={{ border: 0, boxShadow: 'none' }}
+        className={`w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center gap-2 ${
+          currentTab === 'settings' ? 'bg-surface text-navy font-medium' : 'text-ink hover:bg-canvas'
+        }`}
+      >
+        <Settings className="w-3.5 h-3.5 text-navy" />
+        <span>Cài đặt cá nhân</span>
+      </button>
+
+      {onSwitchAccount && (
+        <div className="pt-1 mt-1 border-t border-ash">
+          <span className="px-2.5 py-1 block text-[11px] text-muted">
+            Đổi nhanh tài khoản kiểm thử:
+          </span>
+          {(['An', 'Bảo', 'Dương'] as const).map((acc) => (
+            <button
+              key={acc}
+              type="button"
+              onClick={() => {
+                onSwitchAccount(acc);
+                setAccountMenuOpen(false);
+              }}
+              style={{ border: 0, boxShadow: 'none' }}
+              className={`w-full px-2.5 py-1.5 rounded-[8px] text-left text-[12px] flex items-center justify-between ${
+                userName === acc ? 'bg-surface text-navy font-medium' : 'text-graphite hover:bg-canvas'
+              }`}
+            >
+              <span>{acc}</span>
+              <span className="text-[11px] text-muted">
+                {acc === 'An' ? 'Trưởng nhóm Hội An' : acc === 'Bảo' ? 'Trưởng nhóm Đà Lạt' : 'Trưởng nhóm Phú Quốc'}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="pt-1 border-t border-ash">
+        <button
+          type="button"
+          onClick={() => {
+            setAccountMenuOpen(false);
+            onLogout();
+          }}
+          style={{ border: 0, boxShadow: 'none' }}
+          className="w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] text-terracotta hover:bg-terracotta/10 flex items-center gap-2"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          <span>Đăng xuất</span>
+        </button>
+      </div>
+    </div>
+  );
+
   if (currentTab === 'landing') {
     const vnList = CURATED_DESTINATIONS.filter((d) => d.region === 'vietnam').slice(0, 3);
     const aseanList = CURATED_DESTINATIONS.filter((d) => d.region === 'asean');
@@ -212,17 +337,35 @@ export const Navbar: React.FC<NavbarProps> = ({
             <LanguageToggle compact className="shrink-0" />
             {isLoggedIn ? (
               <>
-                <button
-                  type="button"
-                  className="nav__link"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    setCurrentTab('trips');
-                  }}
-                  title="Mở bảng chuyến đi của bạn"
-                >
-                  {t('nav.myTrips')}
-                </button>
+                <div className="relative" ref={menuRef}>
+                  <button
+                    type="button"
+                    onClick={() => setAccountMenuOpen((o) => !o)}
+                    aria-label={`Tài khoản ${userName}`}
+                    style={{ border: 0, background: 'transparent', boxShadow: 'none' }}
+                    className="inline-flex items-center gap-2 h-9 px-1.5 text-[13.5px] font-medium text-ink hover:text-navy transition-colors"
+                  >
+                    <span className="relative w-7 h-7 rounded-full bg-navy text-canvas text-[11px] font-semibold flex items-center justify-center shrink-0">
+                      {userAvatar ? (
+                        userAvatar.startsWith('data:') || userAvatar.startsWith('http') || userAvatar.startsWith('assets/') ? (
+                          <img src={userAvatar} alt={userName} className="w-full h-full rounded-full object-cover" />
+                        ) : (
+                          <span className="text-[13px] leading-none">{userAvatar}</span>
+                        )
+                      ) : (
+                        userName.slice(0, 2).toUpperCase()
+                      )}
+                      {pendingFriendRequestsCount > 0 && (
+                        <span className="absolute -top-1 -right-1 min-w-[14px] h-3.5 px-1 rounded-full bg-terracotta text-pureWhite text-[9px] font-semibold flex items-center justify-center ring-2 ring-pureWhite">
+                          {pendingFriendRequestsCount}
+                        </span>
+                      )}
+                    </span>
+                    <span className="max-w-[110px] truncate">{userName}</span>
+                    <ChevronDown className="w-3.5 h-3.5 text-muted" />
+                  </button>
+                  {accountMenuOpen && renderAccountDropdown()}
+                </div>
                 <button
                   type="button"
                   className="btn btn--primary"
@@ -561,110 +704,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 )}
               </button>
 
-              {accountMenuOpen && (
-                <div className="absolute right-0 mt-1.5 w-64 rounded-[12px] bg-pureWhite border border-[#dfd7c9] shadow-lg p-2 z-50 space-y-1">
-                  <div className="px-2.5 py-2 border-b border-ash">
-                    <p className="text-[13px] font-medium text-ink">{userName}</p>
-                    <p className="text-[11px] text-muted truncate">{userEmail}</p>
-                    {activeTripTitle && (
-                      <p className="text-[11px] text-navy font-medium mt-1">
-                        {activeTripTitle.split('·')[0].trim()}: {ROLE_LABEL[activeRole]}
-                      </p>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAccountMenuOpen(false);
-                      setCurrentTab('profile');
-                    }}
-                    className={`w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center gap-2 ${
-                      currentTab === 'profile' ? 'bg-surface text-navy font-medium' : 'text-ink hover:bg-canvas'
-                    }`}
-                  >
-                    <User className="w-3.5 h-3.5 text-navy" />
-                    <span>Hồ sơ cá nhân</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAccountMenuOpen(false);
-                      setCurrentTab('friends');
-                    }}
-                    className={`w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center justify-between gap-2 ${
-                      currentTab === 'friends' ? 'bg-surface text-navy font-medium' : 'text-ink hover:bg-canvas'
-                    }`}
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <Users className="w-3.5 h-3.5 text-navy" />
-                      <span>Bạn bè ({friendsCount})</span>
-                    </span>
-                    {pendingFriendRequestsCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-terracotta text-pureWhite text-[10px] font-semibold">
-                        {pendingFriendRequestsCount} lời mời
-                      </span>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAccountMenuOpen(false);
-                      setCurrentTab('settings');
-                    }}
-                    className={`w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center gap-2 ${
-                      currentTab === 'settings'
-                        ? 'bg-surface text-navy font-medium'
-                        : 'text-ink hover:bg-canvas'
-                    }`}
-                  >
-                    <Settings className="w-3.5 h-3.5 text-navy" />
-                    <span>Cài đặt cá nhân</span>
-                  </button>
-
-                  {onSwitchAccount && (
-                    <div className="pt-1 mt-1 border-t border-ash">
-                      <span className="px-2.5 py-1 block text-[11px] text-muted">
-                        Đổi nhanh tài khoản kiểm thử:
-                      </span>
-                      {(['An', 'Bảo', 'Dương'] as const).map((acc) => (
-                        <button
-                          key={acc}
-                          type="button"
-                          onClick={() => {
-                            onSwitchAccount(acc);
-                            setAccountMenuOpen(false);
-                          }}
-                          className={`w-full px-2.5 py-1.5 rounded-[8px] text-left text-[12px] flex items-center justify-between ${
-                            userName === acc ? 'bg-surface text-navy font-medium' : 'text-graphite hover:bg-canvas'
-                          }`}
-                        >
-                          <span>{acc}</span>
-                          <span className="text-[11px] text-muted">
-                            {acc === 'An' ? 'Trưởng nhóm Hội An' : acc === 'Bảo' ? 'Trưởng nhóm Đà Lạt' : 'Trưởng nhóm Phú Quốc'}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="pt-1 border-t border-ash">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAccountMenuOpen(false);
-                        onLogout();
-                      }}
-                      className="w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] text-terracotta hover:bg-terracotta/10 flex items-center gap-2"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      <span>Đăng xuất</span>
-                    </button>
-                  </div>
-                </div>
-              )}
+              {accountMenuOpen && renderAccountDropdown()}
             </div>
           ) : (
             <div className="flex items-center gap-2">
