@@ -9,24 +9,37 @@ interface FooterProps {
 export const Footer: React.FC<FooterProps> = ({ onEnterDemo, variant = 'landing' }) => {
   const { t } = useTranslation();
 
+  if (variant === 'compact') {
+    return (
+      <footer className="bg-[#f4efe6] border-t border-[#dfd7c9] px-6 py-4 text-[12.5px] text-[#52606d]">
+        <div className="max-w-[1280px] mx-auto flex flex-wrap items-center justify-between gap-3">
+          <span>&copy; 2026 TripMate · {t('footer.brandLede')}</span>
+          <div className="flex flex-wrap items-center gap-5">
+            <a href="privacy.html" className="hover:text-[#182230] transition-colors">{t('footer.privacy')}</a>
+            <a href="terms.html" className="hover:text-[#182230] transition-colors">{t('footer.terms')}</a>
+            <a href="credits.html" className="hover:text-[#182230] transition-colors">{t('footer.credits')}</a>
+          </div>
+        </div>
+      </footer>
+    );
+  }
+
   return (
     <footer className="footer closing ground-surface">
       <div className="wrap">
-        {variant === 'landing' && (
-          <div className="closing__cta close--type">
+        <div className="closing__cta close--type">
             <div className="section-head" style={{ marginBottom: 0 }}>
               <h2 id="close-h">{t('footer.ctaTitle')}</h2>
               <p className="t-lead">
                 {t('footer.ctaDesc')}
               </p>
             </div>
-            <div className="btn-row">
-              <button type="button" className="btn btn--primary" onClick={onEnterDemo}>
-                {t('nav.createRoom')}
-              </button>
-            </div>
+          <div className="btn-row">
+            <button type="button" className="btn btn--primary" onClick={onEnterDemo}>
+              {t('nav.createRoom')}
+            </button>
           </div>
-        )}
+        </div>
 
         <div className="closing__links">
           <div className="grid">
