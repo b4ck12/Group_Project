@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Check, ChevronDown, Globe } from 'lucide-react';
 import {
   DICTIONARIES,
   I18nContext,
@@ -9,6 +10,11 @@ import {
 } from './context.ts';
 
 const LOCALE_STORAGE_KEY = 'tripmate_locale';
+
+const LANGUAGE_OPTIONS: { code: Locale; label: string; short: string; nativeNote: string }[] = [
+  { code: 'vi', label: 'Tiếng Việt', short: 'VI', nativeNote: 'Việt Nam' },
+  { code: 'en', label: 'English', short: 'EN', nativeNote: 'International' },
+];
 
 function getInitialLocale(fallback: Locale): Locale {
   try {
@@ -63,32 +69,88 @@ export function LanguageToggle({
   compact?: boolean;
 }) {
   const { locale, setLocale } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [open]);
+
+  const currentOption = LANGUAGE_OPTIONS.find((opt) => opt.code === locale) || LANGUAGE_OPTIONS[0];
+
   return (
-    <div
-      role="group"
-      aria-label="Chuyển ngôn ngữ / Switch language"
-      className={`inline-flex items-center rounded-[8px] border border-[#dfd7c9] bg-[#ffffff] p-0.5 text-[11.5px] font-semibold ${className}`}
-    >
+    <div ref={containerRef} className={`relative inline-block ${className}`}>
       <button
         type="button"
-        onClick={() => setLocale('vi')}
-        aria-pressed={locale === 'vi'}
-        className={`px-2 py-1 rounded-[6px] transition-colors ${
-          locale === 'vi' ? 'bg-[#12305c] text-[#faf7f2]' : 'text-[#52606d] hover:text-[#182230]'
+        onClick={() => setOpen((prev) => !prev)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label="Chọn ngôn ngữ / Select language"
+        className={`inline-flex items-center gap-1.5 rounded-[8px] transition-colors ${
+          compact
+            ? 'h-9 px-2.5 text-[13px] font-medium text-[#52606d] hover:text-[#182230] hover:bg-[#f4efe6]/80'
+            : 'h-9 px-3 border border-[#dfd7c9] bg-[#ffffff] hover:bg-[#f4efe6] text-[13px] font-medium text-[#182230]'
         }`}
       >
-        {compact ? 'VI' : 'VI · Tiếng Việt'}
+        <Globe className="w-3.5 h-3.5 text-[#12305c] shrink-0" />
+        <span>{compact ? currentOption.short : currentOption.label}</span>
+        <ChevronDown
+          className={`w-3.5 h-3.5 text-[#52606d] transition-transform duration-150 ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
       </button>
-      <button
-        type="button"
-        onClick={() => setLocale('en')}
-        aria-pressed={locale === 'en'}
-        className={`px-2 py-1 rounded-[6px] transition-colors ${
-          locale === 'en' ? 'bg-[#12305c] text-[#faf7f2]' : 'text-[#52606d] hover:text-[#182230]'
-        }`}
-      >
-        {compact ? 'EN' : 'EN · English'}
-      </button>
+
+      {open && (
+        <div
+          role="listbox"
+          aria-label="Ngôn ngữ hiển thị"
+          className="absolute right-0 mt-1.5 w-44 rounded-[12px] bg-[#ffffff] border border-[#dfd7c9] shadow-lg p-1.5 z-50 space-y-0.5"
+        >
+          {LANGUAGE_OPTIONS.map((opt) => {
+            const isActive = opt.code === locale;
+            return (
+              <button
+                key={opt.code}
+                type="button"
+                role="option"
+                aria-selected={isActive}
+                onClick={() => {
+                  setLocale(opt.code);
+                  setOpen(false);
+                }}
+                className={`w-full px-2.5 py-2 rounded-[8px] text-left flex items-center justify-between gap-2 transition-colors ${
+                  isActive
+                    ? 'bg-[#f4efe6] text-[#12305c] font-semibold'
+                    : 'text-[#182230] hover:bg-[#faf7f2]'
+                }`}
+              >
+                <div className="min-w-0">
+                  <span className="block text-[13px] leading-tight">{opt.label}</span>
+                  <span className="block text-[11px] text-[#52606d] leading-tight mt-0.5">
+                    {opt.short} · {opt.nativeNote}
+                  </span>
+                </div>
+                {isActive && <Check className="w-3.5 h-3.5 text-[#12305c] shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
