@@ -100,13 +100,18 @@ export function LanguageToggle({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label="Chọn ngôn ngữ / Select language"
-        className={`inline-flex items-center gap-1.5 rounded-[8px] transition-colors ${
+        style={
           compact
-            ? 'h-9 px-2.5 text-[13px] font-medium text-[#52606d] hover:text-[#182230] hover:bg-[#f4efe6]/80'
-            : 'h-9 px-3 border border-[#dfd7c9] bg-[#ffffff] hover:bg-[#f4efe6] text-[13px] font-medium text-[#182230]'
+            ? { border: 0, background: 'transparent', boxShadow: 'none' }
+            : { boxShadow: 'none' }
+        }
+        className={`inline-flex items-center gap-1.5 transition-colors ${
+          compact
+            ? 'h-9 px-2 text-[14px] font-medium text-[#182230] hover:text-[#12305c]'
+            : 'h-9 px-3 rounded-[8px] border border-[#dfd7c9] bg-[#ffffff] hover:bg-[#f4efe6] text-[13px] font-medium text-[#182230]'
         }`}
       >
-        <Globe className="w-3.5 h-3.5 text-[#12305c] shrink-0" />
+        <Globe className="w-3.5 h-3.5 text-[#52606d] shrink-0" />
         <span>{compact ? currentOption.short : currentOption.label}</span>
         <ChevronDown
           className={`w-3.5 h-3.5 text-[#52606d] transition-transform duration-150 ${
@@ -119,7 +124,7 @@ export function LanguageToggle({
         <div
           role="listbox"
           aria-label="Ngôn ngữ hiển thị"
-          className="absolute right-0 mt-1.5 w-44 rounded-[12px] bg-[#ffffff] border border-[#dfd7c9] shadow-lg p-1.5 z-50 space-y-0.5"
+          className="absolute right-0 mt-2 w-44 rounded-[10px] bg-[#ffffff] border border-[#dfd7c9] shadow-[0_8px_24px_rgba(24,34,48,0.08)] p-1 z-50 space-y-0.5"
         >
           {LANGUAGE_OPTIONS.map((opt) => {
             const isActive = opt.code === locale;
@@ -133,15 +138,18 @@ export function LanguageToggle({
                   setLocale(opt.code);
                   setOpen(false);
                 }}
-                className={`w-full px-2.5 py-2 rounded-[8px] text-left flex items-center justify-between gap-2 transition-colors ${
-                  isActive
-                    ? 'bg-[#f4efe6] text-[#12305c] font-semibold'
-                    : 'text-[#182230] hover:bg-[#faf7f2]'
+                style={{
+                  border: 0,
+                  boxShadow: 'none',
+                  background: isActive ? '#f4efe6' : 'transparent',
+                }}
+                className={`w-full px-2.5 py-2 rounded-[7px] text-left flex items-center justify-between gap-2 transition-colors hover:bg-[#faf7f2] ${
+                  isActive ? 'text-[#12305c] font-semibold' : 'text-[#182230] font-normal'
                 }`}
               >
                 <div className="min-w-0">
                   <span className="block text-[13px] leading-tight">{opt.label}</span>
-                  <span className="block text-[11px] text-[#52606d] leading-tight mt-0.5">
+                  <span className="block text-[11px] text-[#52606d] leading-tight mt-0.5 font-normal">
                     {opt.short} · {opt.nativeNote}
                   </span>
                 </div>
