@@ -4,7 +4,6 @@ import {
   Navigation,
   AlertCircle,
   CheckCircle2,
-  Compass,
   ArrowRight,
   Layers,
   Clock,
@@ -28,6 +27,7 @@ import { Stop, ProposalOption, TripScope, FlightSelection, HotelSelection, Desti
 import { PaneHeaderControls, PaneHeaderTitleGroup } from '../../components/WorkspaceDock';
 import type { PaneHeaderContext } from '../../components/workspaceDockUtils';
 import { useTranslation } from '../../i18n/context.ts';
+import { PrepStageView } from './PrepStageView';
 
 function getGoogleMapsUrl(name: string, address?: string): string {
   const query = [name, address].filter(Boolean).join(', ');
@@ -266,229 +266,32 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   // VIEW 1: UNIFIED PREPARATION FORM + READY-TO-FIND LOBBY
   if (planStage === 'empty') {
     return (
-      <div className={`h-full w-full min-h-0 bg-pureWhite flex flex-col overflow-hidden ${className}`}>
-        {/* Unified 48px Pane Header */}
-        <div className="h-[48px] px-3.5 border-b border-ash bg-pureWhite flex items-center justify-between gap-2 shrink-0">
-          <PaneHeaderTitleGroup
-            ctx={dockHeader}
-            title={<h3 className="text-[14px] font-semibold text-ink truncate">{t('room.prepTitle')}</h3>}
-            badge={
-              <span className="text-[12px] font-mono text-muted shrink-0">
-                · {readyCount}/{totalReadyMembers} sẵn sàng
-              </span>
-            }
-          />
-          <PaneHeaderControls ctx={dockHeader} />
-        </div>
-
-        <div className="flex-1 min-h-0 overflow-y-auto tm-scroll px-5 py-4 bg-pureWhite space-y-5">
-          {activeRole === 'guest' && (
-            <div className="pb-3 border-b border-ash flex flex-wrap items-center justify-between gap-2 text-[12px]">
-              <span className="text-ink">
-                Bạn đang <strong>xem qua lịch trình</strong> · Cần được duyệt để cùng chọn điểm.
-              </span>
-              {onRequestJoin && (
-                <button
-                  type="button"
-                  onClick={onRequestJoin}
-                  className="px-2.5 py-1 rounded-[7px] bg-navy text-pureWhite font-medium"
-                >
-                  Xin vào nhóm
-                </button>
-              )}
-            </div>
-          )}
-          <div className="space-y-3.5">
-            <div>
-              <label className="text-[12px] font-medium text-ink block mb-1">
-                Điểm đến
-              </label>
-              <input
-                type="text"
-                value={prepDest}
-                onChange={(e) => setPrepDest(e.target.value)}
-                placeholder="VD: Phố Cổ Hội An, Đà Lạt (hoặc để trống)..."
-                className="w-full h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-[12px] font-medium text-ink block mb-1">Thời lượng</label>
-                <input
-                  type="text"
-                  value={prepDays}
-                  onChange={(e) => setPrepDays(e.target.value)}
-                  placeholder="VD: 3 ngày 2 đêm, cuối tuần..."
-                  className="w-full h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
-                />
-              </div>
-              <div>
-                <label className="text-[12px] font-medium text-ink block mb-1">Ngân sách dự kiến</label>
-                <input
-                  type="text"
-                  value={prepBudget}
-                  onChange={(e) => setPrepBudget(e.target.value)}
-                  placeholder="VD: ~4.5 triệu / người"
-                  className="w-full h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="text-[12px] font-medium text-ink block mb-1">
-                Thời gian có thể sắp xếp để đi
-              </label>
-              <input
-                type="text"
-                value={prepAvailableWindow}
-                onChange={(e) => setPrepAvailableWindow(e.target.value)}
-                placeholder="VD: 12/12 - 15/12 hoặc rảnh thứ 6 - CN hàng tuần..."
-                className="w-full h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
-              />
-            </div>
-
-            <div>
-              <label className="text-[12px] font-medium text-ink block mb-1.5">Phong cách chuyến đi</label>
-              <div className="flex flex-wrap gap-1.5 mb-2">
-                {['Di sản & Ẩm thực', 'Biển & Làng nghề', 'Nghỉ dưỡng nhẹ nhàng', 'Khám phá tự do'].map((theme) => (
-                  <button
-                    key={theme}
-                    type="button"
-                    onClick={() => setPrepTheme(theme)}
-                    className={`px-3 py-1 rounded-[7px] text-[12px] font-medium border transition-colors ${
-                      prepTheme === theme
-                        ? 'bg-navy text-pureWhite border-navy'
-                        : 'bg-canvas border-[#dfd7c9] text-graphite hover:bg-surface'
-                    }`}
-                  >
-                    {theme}
-                  </button>
-                ))}
-              </div>
-              <input
-                type="text"
-                value={prepTheme}
-                onChange={(e) => setPrepTheme(e.target.value)}
-                placeholder="Hoặc tự gõ phong cách riêng (VD: Chụp ảnh, đi chill, cafe...)"
-                className="w-full h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
-              />
-            </div>
-
-            <div className="pt-4 border-t border-ash space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[12px] font-medium text-ink">
-                  Trạng thái sẵn sàng của nhóm
-                </span>
-                <span className={`text-[12px] font-medium ${allMembersReady ? 'text-moss' : 'text-muted'}`}>
-                  {readyCount}/{totalReadyMembers} thành viên đã sẵn sàng
-                </span>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                {Object.entries(readyMembers).map(([member, isReady]) => (
-                  <button
-                    key={member}
-                    type="button"
-                    onClick={() => handleToggleReady(member)}
-                    className={`px-2.5 py-1 rounded-[7px] text-[12px] font-medium border flex items-center gap-1 transition-colors ${
-                      isReady
-                        ? 'bg-moss/10 border-moss/30 text-moss'
-                        : 'bg-canvas border-[#dfd7c9] text-muted'
-                    }`}
-                  >
-                    {isReady ? <Check className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
-                    <span>{member === currentUser ? `${member} (Bạn)` : member}</span>
-                    <span>· {isReady ? 'Sẵn sàng' : 'Đang đợi'}</span>
-                  </button>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={activeRole === 'guest'}
-                  onClick={() => handleToggleReady(currentUser)}
-                  className={`h-10 rounded-[8px] text-[13px] font-medium flex items-center justify-center gap-1.5 border transition-colors ${
-                    activeRole === 'guest'
-                      ? 'bg-surface border-ash text-muted cursor-not-allowed'
-                      : isCurrentUserReady
-                      ? 'bg-moss/10 border-moss/40 text-moss hover:bg-moss/15'
-                      : 'bg-pureWhite border-navy text-navy hover:bg-surface'
-                  }`}
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>
-                    {activeRole === 'guest'
-                      ? 'Cần tham gia để xác nhận'
-                      : isCurrentUserReady
-                      ? 'Đã xác nhận sẵn sàng'
-                      : 'Xác nhận sẵn sàng'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!allMembersReady || activeRole === 'guest'}
-                  onClick={handleCallAgentAfterReady}
-                  className={`h-10 rounded-[8px] text-[13px] font-medium flex items-center justify-center gap-1.5 transition-colors ${
-                    allMembersReady && activeRole !== 'guest'
-                      ? 'bg-navy hover:bg-navy/90 text-pureWhite cursor-pointer'
-                      : 'bg-surface border border-ash text-muted cursor-not-allowed'
-                  }`}
-                >
-                  <Compass className="w-4 h-4" />
-                  <span>
-                    {allMembersReady
-                      ? 'Gọi @TripMate tìm & tính ngày giờ'
-                      : `Chờ chốt đủ (${readyCount}/${totalReadyMembers})`}
-                  </span>
-                </button>
-              </div>
-            </div>
-
-          </div>
-
-          {/* Suggested Destinations when destination was left blank */}
-          {suggestedDestinations.length > 0 && (
-            <div className="pt-4 border-t border-ash">
-              <p className="text-[12px] font-medium text-ink mb-2">
-                Gợi ý điểm đến từ @TripMate:
-              </p>
-              <div className="divide-y divide-ash">
-                {suggestedDestinations.map((dest) => (
-                  <div
-                    key={dest.id}
-                    className="py-3 flex items-start gap-3"
-                  >
-                    <img
-                      src={dest.image}
-                      alt={dest.name}
-                      className="w-20 h-16 rounded-[8px] object-cover shrink-0 bg-surface"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <h4 className="text-[13px] font-medium text-ink truncate">{dest.name}</h4>
-                        <span className="text-[11px] text-muted shrink-0">{dest.country}</span>
-                      </div>
-                      <p className="text-[12px] text-graphite line-clamp-2 mt-0.5">{dest.desc}</p>
-                      {onSelectSuggestedDestination && (
-                        <button
-                          type="button"
-                          onClick={() => onSelectSuggestedDestination(dest)}
-                          className="mt-2 h-8 px-3 rounded-[7px] bg-navy text-pureWhite text-[12px] font-medium"
-                        >
-                          Chọn &amp; Lên lịch
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
+      <PrepStageView
+        dockHeader={dockHeader}
+        className={className}
+        activeRole={activeRole}
+        currentUser={currentUser}
+        onRequestJoin={onRequestJoin}
+        prepDest={prepDest}
+        setPrepDest={setPrepDest}
+        prepDays={prepDays}
+        setPrepDays={setPrepDays}
+        prepAvailableWindow={prepAvailableWindow}
+        setPrepAvailableWindow={setPrepAvailableWindow}
+        prepBudget={prepBudget}
+        setPrepBudget={setPrepBudget}
+        prepTheme={prepTheme}
+        setPrepTheme={setPrepTheme}
+        readyMembers={readyMembers}
+        readyCount={readyCount}
+        totalReadyMembers={totalReadyMembers}
+        allMembersReady={allMembersReady}
+        isCurrentUserReady={isCurrentUserReady}
+        onToggleReady={handleToggleReady}
+        onCallAgentAfterReady={handleCallAgentAfterReady}
+        suggestedDestinations={suggestedDestinations}
+        onSelectSuggestedDestination={onSelectSuggestedDestination}
+      />
     );
   }
 
@@ -543,7 +346,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           <div className="rounded-[10px] bg-pureWhite border border-[#dfd7c9] p-3 space-y-2">
             <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-ash">
               <span className="text-[12.5px] font-semibold text-ink truncate">
-                <span className="text-navy">Phần 1</span> · Hướng đi tổng thể
+                {t('plan.part1')}
               </span>
               {onToggleShowAllDetails && (
                 <button
@@ -552,7 +355,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                   className="inline-flex items-center gap-1 text-[11.5px] font-medium text-navy hover:underline shrink-0"
                 >
                   {showAllPlanDetails ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  <span>{showAllPlanDetails ? 'Thu gọn' : 'Mở chi tiết'}</span>
+                  <span>{showAllPlanDetails ? t('plan.collapseDetails') : t('plan.showAllDetails')}</span>
                 </button>
               )}
             </div>
@@ -932,7 +735,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         {isMultiPaneTabs ? (
           <PaneHeaderTitleGroup
             ctx={dockHeader}
-            title={<h3 className="text-[14px] font-semibold text-ink">Lịch trình</h3>}
+            title={<h3 className="text-[14px] font-semibold text-ink">{t('room.tabPlan')}</h3>}
           />
         ) : (
           <PaneHeaderTitleGroup
@@ -955,7 +758,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               title={activeRole === 'host' ? 'Khóa lịch trình cuối' : 'Chỉ Trưởng nhóm được khóa'}
             >
               <Lock className="w-3 h-3" />
-              <span className="hidden sm:inline">{activeRole === 'host' ? 'Khóa lịch' : 'Chỉ Host'}</span>
+              <span className="hidden sm:inline">{activeRole === 'host' ? t('plan.finalLock') : 'Host'}</span>
             </button>
           )}
           <PaneHeaderControls ctx={dockHeader} />
@@ -1376,7 +1179,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                     className="h-8 px-2.5 rounded-[7px] bg-pureWhite text-[12px] font-medium text-ink hover:bg-surface inline-flex items-center gap-1"
                                   >
                                     <Plus className="w-3.5 h-3.5" />
-                                    <span>Đề xuất khác</span>
+                                    <span>{t('plan.suggestOther')}</span>
                                   </button>
 
                                   {onConfirmStop && (
@@ -1412,7 +1215,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                             className="h-8 px-3 rounded-[7px] text-[12px] font-medium text-navy bg-pureWhite hover:bg-surface inline-flex items-center gap-1.5"
                           >
                             <RefreshCw className="w-3.5 h-3.5" />
-                            <span>Rổ dự phòng</span>
+                            <span>{t('plan.backupPool')}</span>
                           </button>
                         )}
                         {stop.dishes && stop.dishes.length > 0 && (
@@ -1422,7 +1225,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                             className="h-8 px-3 rounded-[7px] text-[12px] font-medium text-ink bg-pureWhite hover:bg-surface inline-flex items-center gap-1.5"
                           >
                             <Utensils className="w-3.5 h-3.5 text-terracotta" />
-                            <span>Thực đơn quán</span>
+                            <span>{t('plan.menu')}</span>
                           </button>
                         )}
                       </div>
