@@ -1,0 +1,1242 @@
+import React, { useState } from 'react';
+import {
+  Utensils,
+  Navigation,
+  AlertCircle,
+  CheckCircle2,
+  ArrowRight,
+  Layers,
+  Clock,
+  ShieldCheck,
+  Check,
+  Lock,
+  Download,
+  Printer,
+  RefreshCw,
+  CloudRain,
+  Plus,
+  ThumbsUp,
+  Plane,
+  Building2,
+  ExternalLink,
+  MapPin,
+  Eye,
+  EyeOff
+} from 'lucide-react';
+import { Stop, ProposalOption, TripScope, FlightSelection, HotelSelection, Destination, MemberRole } from '../../types';
+import { PaneHeaderControls, PaneHeaderTitleGroup } from '../../components/WorkspaceDock';
+import type { PaneHeaderContext } from '../../components/workspaceDockUtils';
+import { useTranslation } from '../../i18n/context.ts';
+import { PrepStageView } from './PrepStageView';
+
+function getGoogleMapsUrl(name: string, address?: string): string {
+  const query = [name, address].filter(Boolean).join(', ');
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
+interface TimelinePanelProps {
+  planStage: 'empty' | 'proposals' | 'detailed' | 'finalized';
+  proposals: ProposalOption[];
+  selectedProposalKey: string;
+  onSelectProposal: (key: string) => void;
+  onVoteProposal: (key: string) => void;
+  onDislikeProposal?: (key: string) => void;
+  onReactDayTheme?: (
+    proposalKey: string,
+    dayNum: number,
+    themeId: string,
+    reaction: 'like' | 'dislike'
+  ) => void;
+  onConfirmProposal: (opt: ProposalOption) => void;
+  onCreateMacroProposals?: (input: {
+    destination: string;
+    duration: string;
+    availableWindow: string;
+    budget: string;
+    theme: string;
+  }) => void;
+  onAddCustomCandidate?: (
+    stopId: string,
+    candidate: { name: string; desc: string; cost: string }
+  ) => void;
+  onReactCandidate?: (stopId: string, candidateId: string, reaction: 'like' | 'dislike') => void;
+  onSuggestMacroOption?: (feedback: string) => void;
+  onSuggestDayTheme?: (proposalKey: string, dayNum: number, feedback: string) => void;
+  showAllPlanDetails?: boolean;
+  onToggleShowAllDetails?: () => void;
+  prepState?: {
+    dest: string;
+    days: string;
+    availableWindow: string;
+    budget: string;
+    theme: string;
+  };
+  onUpdatePrepState?: React.Dispatch<
+    React.SetStateAction<{
+      dest: string;
+      days: string;
+      availableWindow: string;
+      budget: string;
+      theme: string;
+    }>
+  >;
+  readyMembers?: Record<string, boolean>;
+  onToggleReadyMember?: (memberName: string) => void;
+  flightInfo?: FlightSelection;
+  onUpdateFlightInfo?: (next: FlightSelection) => void;
+  hotelInfo?: HotelSelection;
+  onUpdateHotelInfo?: (next: HotelSelection) => void;
+  suggestedDestinations?: Destination[];
+  onSuggestDestinations?: (prefs: {
+    vibe: string;
+    duration: string;
+    availableWindow: string;
+    budget: string;
+  }) => void;
+  onSelectSuggestedDestination?: (dest: Destination) => void;
+  stops: Stop[];
+  activeStopId: string;
+  setActiveStopId: (id: string) => void;
+  onVote: (stopId: string, type: 'up' | 'down' | 'heart') => void;
+  onVoteCandidate?: (stopId: string, candidateId: string) => void;
+  onConfirmStop?: (stopId: string) => void;
+  onOpenFoodModal: (stop: Stop) => void;
+  onOpenBackupModal: (stop: Stop) => void;
+  onOpenHistory: () => void;
+  onFinalLock?: () => void;
+  onExportIcs?: () => void;
+  onExportPdf?: () => void;
+  activeDayTab: 'overview' | 'day1' | 'day2' | 'day3';
+  setActiveDayTab: (tab: 'overview' | 'day1' | 'day2' | 'day3') => void;
+  day1Count: number;
+  day2Count: number;
+  day3Count: number;
+  totalDay1?: number;
+  totalDay2?: number;
+  totalDay3?: number;
+  activeRole?: MemberRole;
+  onRequestJoin?: () => void;
+  currentUser?: string;
+  activeScope?: TripScope;
+  planVersionLabel?: string;
+  isFinalLocked?: boolean;
+  tripTitle?: string;
+  dockHeader?: PaneHeaderContext;
+  className?: string;
+}
+
+export const TimelinePanel: React.FC<TimelinePanelProps> = ({
+  planStage,
+  proposals,
+  selectedProposalKey,
+  onSelectProposal,
+  onVoteProposal,
+  onDislikeProposal: _onDislikeProposal,
+  onReactDayTheme,
+  onConfirmProposal,
+  onCreateMacroProposals,
+  onAddCustomCandidate,
+  onReactCandidate,
+  onSuggestMacroOption,
+  onSuggestDayTheme,
+  showAllPlanDetails = false,
+  onToggleShowAllDetails,
+  prepState,
+  onUpdatePrepState,
+  readyMembers: readyMembersProp,
+  onToggleReadyMember,
+  flightInfo,
+  onUpdateFlightInfo: _onUpdateFlightInfo,
+  hotelInfo,
+  onUpdateHotelInfo: _onUpdateHotelInfo,
+  suggestedDestinations = [],
+  onSuggestDestinations,
+  onSelectSuggestedDestination,
+  stops,
+  activeStopId: _activeStopId,
+  setActiveStopId,
+  onVote: _onVote,
+  onVoteCandidate,
+  onConfirmStop,
+  onOpenFoodModal,
+  onOpenBackupModal,
+  onOpenHistory: _onOpenHistory,
+  onFinalLock,
+  onExportIcs,
+  onExportPdf,
+  activeDayTab,
+  setActiveDayTab,
+  day1Count: _day1Count,
+  day2Count: _day2Count,
+  day3Count: _day3Count,
+  totalDay1: _totalDay1 = 6,
+  totalDay2: _totalDay2 = 3,
+  totalDay3: _totalDay3 = 3,
+  activeRole = 'host',
+  onRequestJoin,
+  currentUser = 'An',
+  activeScope = 'VACATION',
+  planVersionLabel = 'Đang bàn',
+  isFinalLocked = false,
+  tripTitle = 'Phố Cổ Hội An · 3 ngày 2 đêm',
+  dockHeader,
+  className = '',
+}) => {
+  const { t } = useTranslation();
+  const [localPrepDest, setLocalPrepDest] = useState('');
+  const [localPrepDays, setLocalPrepDays] = useState('');
+  const [localPrepAvailableWindow, setLocalPrepAvailableWindow] = useState('');
+  const [localPrepBudget, setLocalPrepBudget] = useState('');
+  const [localPrepTheme, setLocalPrepTheme] = useState('');
+  const [localReadyMembers, setLocalReadyMembers] = useState<Record<string, boolean>>({
+    An: false,
+    Minh: true,
+    'Huyền': true,
+  });
+
+  const prepDest = prepState ? prepState.dest : localPrepDest;
+  const prepDays = prepState ? prepState.days : localPrepDays;
+  const prepAvailableWindow = prepState ? prepState.availableWindow : localPrepAvailableWindow;
+  const prepBudget = prepState ? prepState.budget : localPrepBudget;
+  const prepTheme = prepState ? prepState.theme : localPrepTheme;
+  const readyMembers = readyMembersProp || localReadyMembers;
+
+  const setPrepDest = (v: string) =>
+    onUpdatePrepState ? onUpdatePrepState((p) => ({ ...p, dest: v })) : setLocalPrepDest(v);
+  const setPrepDays = (v: string) =>
+    onUpdatePrepState ? onUpdatePrepState((p) => ({ ...p, days: v })) : setLocalPrepDays(v);
+  const setPrepAvailableWindow = (v: string) =>
+    onUpdatePrepState ? onUpdatePrepState((p) => ({ ...p, availableWindow: v })) : setLocalPrepAvailableWindow(v);
+  const setPrepBudget = (v: string) =>
+    onUpdatePrepState ? onUpdatePrepState((p) => ({ ...p, budget: v })) : setLocalPrepBudget(v);
+  const setPrepTheme = (v: string) =>
+    onUpdatePrepState ? onUpdatePrepState((p) => ({ ...p, theme: v })) : setLocalPrepTheme(v);
+
+  const [addingForStopId, setAddingForStopId] = useState<string | null>(null);
+  const [customName, setCustomName] = useState('');
+  const [addingMacroFeedback, setAddingMacroFeedback] = useState(false);
+  const [macroFeedbackText, setMacroFeedbackText] = useState('');
+  const [addingThemeDay, setAddingThemeDay] = useState<number | null>(null);
+  const [dayThemeFeedback, setDayThemeFeedback] = useState('');
+  const [expandedStopId, setExpandedStopId] = useState<string | null>(null);
+  const [collapsedPendingIds, setCollapsedPendingIds] = useState<Record<string, boolean>>({});
+  const [expandedCandId, setExpandedCandId] = useState<string | null>(null);
+  const [flightDetailsOpen, setFlightDetailsOpen] = useState(false);
+  const [hotelDetailsOpen, setHotelDetailsOpen] = useState(false);
+
+  const readyCount = Object.values(readyMembers).filter(Boolean).length;
+  const totalReadyMembers = Object.keys(readyMembers).length;
+  const allMembersReady = readyCount === totalReadyMembers;
+  const isCurrentUserReady = Boolean(readyMembers[currentUser]);
+
+  const handleToggleReady = (memberName: string) => {
+    if (onToggleReadyMember) {
+      onToggleReadyMember(memberName);
+      return;
+    }
+    setLocalReadyMembers((prev) => ({
+      ...prev,
+      [memberName]: !prev[memberName],
+    }));
+  };
+
+  const handleCallAgentAfterReady = () => {
+    if (!allMembersReady) return;
+    const trimmedDest = prepDest.trim();
+    if (!trimmedDest && onSuggestDestinations) {
+      onSuggestDestinations({
+        vibe: prepTheme.trim(),
+        duration: prepDays.trim(),
+        availableWindow: prepAvailableWindow.trim(),
+        budget: prepBudget.trim(),
+      });
+      return;
+    }
+    if (onCreateMacroProposals) {
+      onCreateMacroProposals({
+        destination: trimmedDest,
+        duration: prepDays.trim(),
+        availableWindow: prepAvailableWindow.trim(),
+        budget: prepBudget.trim(),
+        theme: prepTheme.trim(),
+      });
+    }
+  };
+
+  // VIEW 1: UNIFIED PREPARATION FORM + READY-TO-FIND LOBBY
+  if (planStage === 'empty') {
+    return (
+      <PrepStageView
+        dockHeader={dockHeader}
+        className={className}
+        activeRole={activeRole}
+        currentUser={currentUser}
+        onRequestJoin={onRequestJoin}
+        prepDest={prepDest}
+        setPrepDest={setPrepDest}
+        prepDays={prepDays}
+        setPrepDays={setPrepDays}
+        prepAvailableWindow={prepAvailableWindow}
+        setPrepAvailableWindow={setPrepAvailableWindow}
+        prepBudget={prepBudget}
+        setPrepBudget={setPrepBudget}
+        prepTheme={prepTheme}
+        setPrepTheme={setPrepTheme}
+        readyMembers={readyMembers}
+        readyCount={readyCount}
+        totalReadyMembers={totalReadyMembers}
+        allMembersReady={allMembersReady}
+        isCurrentUserReady={isCurrentUserReady}
+        onToggleReady={handleToggleReady}
+        onCallAgentAfterReady={handleCallAgentAfterReady}
+        suggestedDestinations={suggestedDestinations}
+        onSelectSuggestedDestination={onSelectSuggestedDestination}
+      />
+    );
+  }
+
+  // VIEW 2: MACRO PROPOSALS VOTING (Consensus Stage 1: Direction + Per-Day Theme & Main Mission)
+  if (planStage === 'proposals') {
+    if (proposals.length === 0) {
+      return (
+        <div className={`h-full w-full min-h-0 bg-surface flex flex-col overflow-hidden ${className}`}>
+          <div className="h-[48px] px-3.5 border-b border-ash bg-pureWhite flex items-center justify-between gap-2 shrink-0">
+            <PaneHeaderTitleGroup
+              ctx={dockHeader}
+              title={<h3 className="text-[14px] font-semibold text-ink truncate">{t('room.macroTitle')}</h3>}
+            />
+            <PaneHeaderControls ctx={dockHeader} />
+          </div>
+          <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-3">
+            <p className="text-[13.5px] text-muted max-w-sm">
+              {t('room.emptyMacroHint')}
+            </p>
+          </div>
+        </div>
+      );
+    }
+
+    const totalMembers = 3;
+    const leadingProp = proposals.reduce(
+      (prev, current) => ((current.votes?.length || 0) > (prev.votes?.length || 0) ? current : prev),
+      proposals[0]
+    );
+    const activeMacro = proposals.find((p) => p.key === selectedProposalKey) || leadingProp;
+    const leadingVotes = leadingProp?.votes?.length || 0;
+    const isQuorumReached = leadingVotes >= 2;
+
+    return (
+      <div className={`h-full w-full min-h-0 bg-surface flex flex-col overflow-hidden ${className}`}>
+        {/* Unified 48px Pane Header */}
+        <div className="h-[48px] px-3.5 border-b border-ash bg-pureWhite flex items-center justify-between gap-2 shrink-0">
+          <PaneHeaderTitleGroup
+            ctx={dockHeader}
+            title={<h3 className="text-[14px] font-semibold text-ink truncate">{t('room.macroTitle')}</h3>}
+            badge={
+              <span className={`text-[12px] font-mono font-medium shrink-0 ${isQuorumReached ? 'text-moss' : 'text-terracotta'}`}>
+                · {leadingVotes}/{totalMembers} chọn
+              </span>
+            }
+          />
+          <PaneHeaderControls ctx={dockHeader} />
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto tm-scroll px-3.5 py-3 space-y-3 bg-surface">
+          {/* PHẦN 1: HƯỚNG ĐI TỔNG THỂ */}
+          <div className="rounded-[10px] bg-pureWhite border border-[#dfd7c9] p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-ash">
+              <span className="text-[12.5px] font-semibold text-ink truncate">
+                {t('plan.part1')}
+              </span>
+              {onToggleShowAllDetails && (
+                <button
+                  type="button"
+                  onClick={onToggleShowAllDetails}
+                  className="inline-flex items-center gap-1 text-[11.5px] font-medium text-navy hover:underline shrink-0"
+                >
+                  {showAllPlanDetails ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  <span>{showAllPlanDetails ? t('plan.collapseDetails') : t('plan.showAllDetails')}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-1">
+              {proposals.map((prop) => {
+                const isSelected = selectedProposalKey === prop.key;
+                const hasUserVoted = prop.votes?.includes(currentUser);
+                const isExpanded = showAllPlanDetails || expandedCandId === `macro-${prop.key}`;
+
+                return (
+                  <div
+                    key={prop.key}
+                    onClick={() => {
+                      onSelectProposal(prop.key);
+                      setExpandedCandId((prev) =>
+                        prev === `macro-${prop.key}` ? null : `macro-${prop.key}`
+                      );
+                    }}
+                    className={`py-2 px-2.5 rounded-[8px] border transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-canvas border-navy/40'
+                        : isExpanded
+                        ? 'bg-canvas border-[#dfd7c9]'
+                        : 'bg-canvas/55 border-transparent hover:bg-canvas hover:border-[#dfd7c9]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[13px] font-semibold text-ink truncate">
+                        {prop.title}
+                      </span>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onVoteProposal(prop.key);
+                          }}
+                          title={hasUserVoted ? `Đã thích (${prop.votes?.length || 0})` : 'Thích'}
+                          aria-label={hasUserVoted ? `Đã thích ${prop.title}` : `Thích ${prop.title}`}
+                          className={`h-7 px-2.5 rounded-[6px] text-[12px] font-medium inline-flex items-center gap-1 transition-colors ${
+                            hasUserVoted
+                              ? 'bg-moss/15 text-moss'
+                              : 'text-muted hover:text-ink hover:bg-surface'
+                          }`}
+                        >
+                          <ThumbsUp className="w-3.5 h-3.5" />
+                          {(prop.votes?.length || 0) > 0 && <span>{prop.votes?.length}</span>}
+                        </button>
+                      </div>
+                    </div>
+
+                    {isExpanded && (
+                      <div className="mt-2.5 space-y-2 text-[12.5px] text-graphite">
+                        {prop.image && (
+                          <div className="w-full rounded-[10px] overflow-hidden bg-surface">
+                            <img src={prop.image} alt={prop.title} className="w-full h-auto max-h-[420px] object-contain block" />
+                          </div>
+                        )}
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <span className="text-muted">{prop.tag}</span>
+                            <a
+                              href={getGoogleMapsUrl(prepDest || 'Hội An', prop.title)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="inline-flex items-center gap-1 text-[12px] font-medium text-navy hover:underline shrink-0"
+                            >
+                              <MapPin className="w-3 h-3" />
+                              <span>Google Maps</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </div>
+                          <span className="font-medium text-navy">{prop.estCost}</span>
+                        </div>
+                        <p className="leading-relaxed">{prop.vibe}</p>
+                        {prop.totalTripEst && (
+                          <p className="text-[11.5px] text-muted">{prop.totalTripEst}</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {onSuggestMacroOption && (
+              addingMacroFeedback ? (
+                <div className="pt-1 flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={macroFeedbackText}
+                    onChange={(e) => setMacroFeedbackText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && macroFeedbackText.trim()) {
+                        onSuggestMacroOption(macroFeedbackText.trim());
+                        setMacroFeedbackText('');
+                        setAddingMacroFeedback(false);
+                      }
+                    }}
+                    placeholder="Góp ý hoặc đề xuất hướng đi khác cho @TripMate..."
+                    className="flex-1 h-9 px-3 rounded-[8px] bg-pureWhite text-[12.5px] text-ink focus:outline-none focus:ring-1 focus:ring-navy"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!macroFeedbackText.trim()) return;
+                      onSuggestMacroOption(macroFeedbackText.trim());
+                      setMacroFeedbackText('');
+                      setAddingMacroFeedback(false);
+                    }}
+                    className="h-9 px-3 rounded-[8px] bg-navy text-pureWhite text-[12px] font-medium shrink-0"
+                  >
+                    Gửi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddingMacroFeedback(false);
+                      setMacroFeedbackText('');
+                    }}
+                    className="h-9 px-2.5 rounded-[8px] text-[12px] text-muted hover:text-ink shrink-0"
+                  >
+                    Hủy
+                  </button>
+                </div>
+              ) : (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setAddingMacroFeedback(true)}
+                    className="h-8 px-2.5 rounded-[7px] bg-pureWhite text-[12px] font-medium text-ink hover:bg-surface inline-flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Góp ý / Đề xuất hướng đi</span>
+                  </button>
+                </div>
+              )
+            )}
+          </div>
+
+          {/* PHẦN 2: CHỦ ĐỀ & NHIỆM VỤ TỪNG NGÀY */}
+          {activeMacro?.daysOverview && (
+            <div className="rounded-[10px] bg-pureWhite border border-[#dfd7c9] p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-ash">
+                <span className="text-[12.5px] font-semibold text-ink truncate">
+                  <span className="text-moss">Phần 2</span> · Chủ đề từng ngày
+                </span>
+              </div>
+
+              {activeMacro.daysOverview.map((dayPlan) => {
+                const selectedOpt =
+                  dayPlan.themeOptions?.find((t) => t.id === dayPlan.selectedThemeId) ||
+                  dayPlan.themeOptions?.[0];
+
+                return (
+                  <div
+                    key={dayPlan.day}
+                    className="rounded-[8px] bg-canvas border border-[#e6dfd3] px-3 py-2 space-y-1.5"
+                  >
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-semibold text-navy block">
+                        Ngày {dayPlan.day}
+                      </span>
+                      <h4 className="text-[13.5px] font-semibold text-ink truncate">
+                        {selectedOpt ? selectedOpt.themeTitle : dayPlan.title}
+                      </h4>
+                    </div>
+
+                    {dayPlan.themeOptions && dayPlan.themeOptions.length > 0 ? (
+                      <div className="space-y-1">
+                        {dayPlan.themeOptions.map((opt) => {
+                          const hasVoted = opt.votes.includes(currentUser);
+                          const isExpanded = showAllPlanDetails || expandedCandId === opt.id;
+                          return (
+                            <div
+                              key={opt.id}
+                              onClick={() =>
+                                setExpandedCandId((prev) => (prev === opt.id ? null : opt.id))
+                              }
+                              className={`py-2 px-2.5 rounded-[8px] border transition-colors cursor-pointer ${
+                                isExpanded
+                                  ? 'bg-pureWhite border-[#dfd7c9]'
+                                  : 'bg-pureWhite/70 border-transparent hover:bg-pureWhite hover:border-[#dfd7c9]'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[13px] font-medium text-ink truncate">
+                                  {opt.themeTitle}
+                                </span>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onReactDayTheme?.(
+                                        activeMacro.key,
+                                        dayPlan.day,
+                                        opt.id,
+                                        'like'
+                                      );
+                                    }}
+                                    title={hasVoted ? `Đã thích (${opt.votes.length})` : 'Thích'}
+                                    aria-label={hasVoted ? `Đã thích (${opt.votes.length})` : 'Thích'}
+                                    className={`h-7 px-2.5 rounded-[6px] text-[12px] font-medium inline-flex items-center gap-1 transition-colors ${
+                                      hasVoted
+                                        ? 'bg-moss/15 text-moss'
+                                        : 'text-muted hover:text-ink hover:bg-surface'
+                                    }`}
+                                  >
+                                    <ThumbsUp className="w-3.5 h-3.5" />
+                                    {opt.votes.length > 0 && <span>{opt.votes.length}</span>}
+                                  </button>
+                                </div>
+                              </div>
+                              {isExpanded && (
+                                <p className="mt-2 text-[12.5px] text-graphite leading-relaxed">
+                                  {opt.mainMission}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-[12.5px] text-graphite leading-relaxed">{dayPlan.desc}</p>
+                    )}
+
+                    {onSuggestDayTheme && activeMacro && (
+                      addingThemeDay === dayPlan.day ? (
+                        <div className="pt-1 flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={dayThemeFeedback}
+                            onChange={(e) => setDayThemeFeedback(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && dayThemeFeedback.trim()) {
+                                onSuggestDayTheme(activeMacro.key, dayPlan.day, dayThemeFeedback.trim());
+                                setDayThemeFeedback('');
+                                setAddingThemeDay(null);
+                              }
+                            }}
+                            placeholder={`Góp ý / sửa chủ đề Ngày ${dayPlan.day} cho @TripMate...`}
+                            className="flex-1 h-9 px-3 rounded-[8px] bg-pureWhite text-[12.5px] text-ink focus:outline-none focus:ring-1 focus:ring-navy"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!dayThemeFeedback.trim()) return;
+                              onSuggestDayTheme(activeMacro.key, dayPlan.day, dayThemeFeedback.trim());
+                              setDayThemeFeedback('');
+                              setAddingThemeDay(null);
+                            }}
+                            className="h-9 px-3 rounded-[8px] bg-navy text-pureWhite text-[12px] font-medium shrink-0"
+                          >
+                            Gửi
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAddingThemeDay(null);
+                              setDayThemeFeedback('');
+                            }}
+                            className="h-9 px-2.5 rounded-[8px] text-[12px] text-muted hover:text-ink shrink-0"
+                          >
+                            Hủy
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAddingThemeDay(dayPlan.day);
+                              setDayThemeFeedback('');
+                            }}
+                            className="h-8 px-2.5 rounded-[7px] bg-pureWhite text-[12px] font-medium text-ink hover:bg-surface inline-flex items-center gap-1"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Góp ý / Sửa chủ đề Ngày {dayPlan.day}</span>
+                          </button>
+                        </div>
+                      )
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="pt-1 pb-2 flex justify-end">
+            <button
+              type="button"
+              disabled={!isQuorumReached || activeRole !== 'host'}
+              onClick={() => onConfirmProposal(leadingProp)}
+              className={`h-10 px-5 rounded-[10px] text-[13px] font-semibold inline-flex items-center gap-1.5 transition-all ${
+                isQuorumReached && activeRole === 'host'
+                  ? 'bg-navy text-pureWhite hover:bg-navy/90 shadow-sm'
+                  : 'bg-ash text-muted border border-[#dfd7c9] cursor-not-allowed opacity-70'
+              }`}
+            >
+              <span>Chốt Khung Chính</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // VIEW 3: DETAILED TIMELINE & FINAL LOCK + ON-TRIP ADAPTATION
+  const dayTabsInline = (
+    <div className="flex items-center gap-3.5 h-full overflow-x-auto no-scrollbar">
+      <button
+        type="button"
+        onClick={() => setActiveDayTab('overview')}
+        className={`h-full text-[13px] transition-colors inline-flex items-center gap-1 shrink-0 border-b-2 ${
+          activeDayTab === 'overview'
+            ? 'border-navy text-ink font-semibold'
+            : 'border-transparent text-muted hover:text-ink font-medium'
+        }`}
+      >
+        <Layers className="w-3.5 h-3.5" />
+        <span>Tổng Quan</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => setActiveDayTab('day1')}
+        className={`h-full text-[13px] transition-colors inline-flex items-center gap-1 shrink-0 border-b-2 ${
+          activeDayTab === 'day1'
+            ? 'border-navy text-ink font-semibold'
+            : 'border-transparent text-muted hover:text-ink font-medium'
+        }`}
+      >
+        <Clock className="w-3.5 h-3.5" />
+        <span>Ngày 1</span>
+      </button>
+
+      {activeScope !== 'DAY_HANGOUT' && (
+        <>
+          <button
+            type="button"
+            onClick={() => setActiveDayTab('day2')}
+            className={`h-full text-[13px] transition-colors shrink-0 border-b-2 inline-flex items-center ${
+              activeDayTab === 'day2'
+                ? 'border-navy text-ink font-semibold'
+                : 'border-transparent text-muted hover:text-ink font-medium'
+            }`}
+          >
+            <span>Ngày 2</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveDayTab('day3')}
+            className={`h-full text-[13px] transition-colors shrink-0 border-b-2 inline-flex items-center ${
+              activeDayTab === 'day3'
+                ? 'border-navy text-ink font-semibold'
+                : 'border-transparent text-muted hover:text-ink font-medium'
+            }`}
+          >
+            <span>Ngày 3</span>
+          </button>
+        </>
+      )}
+    </div>
+  );
+
+  const isMultiPaneTabs = Boolean(dockHeader && dockHeader.tabGroup.length > 1);
+
+  return (
+    <div className={`h-full w-full min-h-0 bg-surface flex flex-col overflow-hidden ${className}`}>
+      {/* Unified 48px Pane Header */}
+      <div className="h-[48px] px-3.5 border-b border-ash bg-pureWhite flex items-center justify-between gap-2 shrink-0">
+        {isMultiPaneTabs ? (
+          <PaneHeaderTitleGroup
+            ctx={dockHeader}
+            title={<h3 className="text-[14px] font-semibold text-ink">{t('room.tabPlan')}</h3>}
+          />
+        ) : (
+          <PaneHeaderTitleGroup
+            ctx={dockHeader}
+            title={dayTabsInline}
+          />
+        )}
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {!isFinalLocked && onFinalLock && (
+            <button
+              type="button"
+              disabled={activeRole !== 'host'}
+              onClick={onFinalLock}
+              className={`h-7 px-2.5 rounded-[6px] text-[12px] font-medium inline-flex items-center gap-1 ${
+                activeRole === 'host'
+                  ? 'bg-moss text-pureWhite hover:bg-moss/90'
+                  : 'bg-surface text-muted cursor-not-allowed'
+              }`}
+              title={activeRole === 'host' ? 'Khóa lịch trình cuối' : 'Chỉ Trưởng nhóm được khóa'}
+            >
+              <Lock className="w-3 h-3" />
+              <span className="hidden sm:inline">{activeRole === 'host' ? t('plan.finalLock') : 'Host'}</span>
+            </button>
+          )}
+          <PaneHeaderControls ctx={dockHeader} />
+        </div>
+      </div>
+
+      {/* Sub-tabs row ONLY when merged with another pane's tab header */}
+      {isMultiPaneTabs && (
+        <div className="h-[38px] px-4 border-b border-ash bg-canvas/40 flex items-center justify-between gap-2 shrink-0">
+          {dayTabsInline}
+        </div>
+      )}
+
+      {/* Compact Export / Rain Status strip ONLY when finalized/locked */}
+      {isFinalLocked && (
+        <div className="px-4 py-2 border-b border-ash bg-moss/5 flex flex-wrap items-center justify-between gap-2 text-[12px] shrink-0">
+          <span className="font-medium text-moss flex items-center gap-1.5">
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>{planVersionLabel.includes('Bản 3') || planVersionLabel.includes('v3') || planVersionLabel.includes('mưa') ? 'Đã cập nhật điểm trú mưa 15:30' : 'Đã khóa lịch trình cuối'}</span>
+          </span>
+          <div className="flex items-center gap-2">
+            {onExportPdf && (
+              <button
+                type="button"
+                onClick={onExportPdf}
+                className="h-7 px-2.5 rounded-[6px] border border-[#dfd7c9] bg-pureWhite text-ink font-medium hover:bg-surface inline-flex items-center gap-1 text-[12px]"
+              >
+                <Printer className="w-3.5 h-3.5" /> Xuất PDF
+              </button>
+            )}
+            {onExportIcs && (
+              <button
+                type="button"
+                onClick={onExportIcs}
+                className="h-7 px-2.5 rounded-[6px] border border-[#dfd7c9] bg-pureWhite text-ink font-medium hover:bg-surface inline-flex items-center gap-1 text-[12px]"
+              >
+                <Download className="w-3.5 h-3.5" /> Lưu lịch (.ics)
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* OVERVIEW TAB — Clean scannable cards */}
+      {activeDayTab === 'overview' ? (
+        <div className="flex-1 min-h-0 overflow-y-auto tm-scroll px-3.5 sm:px-5 py-4 space-y-3 bg-surface">
+          <div className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] p-3.5 space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[15px] font-semibold text-ink">{tripTitle}</h3>
+              <span className="text-[12px] font-mono font-medium text-navy shrink-0">~3.2tr ăn chơi / ng</span>
+            </div>
+          </div>
+
+          {flightInfo && (
+            <div
+              onClick={() => setFlightDetailsOpen((v) => !v)}
+              className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3 cursor-pointer hover:bg-canvas/70 transition-colors"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Plane className="w-4 h-4 text-navy shrink-0" />
+                  <span className="text-[13px] font-semibold text-ink truncate">
+                    Vé máy bay: {flightInfo.fromCity} → {flightInfo.toAirport}
+                  </span>
+                </div>
+                <span className="text-[12px] font-mono font-medium text-moss shrink-0">{flightInfo.estPrice}</span>
+              </div>
+              {flightDetailsOpen && (
+                <p className="text-[12px] text-muted mt-1.5 pl-6">
+                  Đi {flightInfo.departDate} ({flightInfo.departFlight}) · Về {flightInfo.returnDate} ({flightInfo.returnFlight})
+                </p>
+              )}
+            </div>
+          )}
+
+          {hotelInfo && (
+            <div
+              onClick={() => setHotelDetailsOpen((v) => !v)}
+              className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3 cursor-pointer hover:bg-canvas/70 transition-colors"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Building2 className="w-4 h-4 text-moss shrink-0" />
+                  <span className="text-[13px] font-semibold text-ink truncate">
+                    Lưu trú: {hotelInfo.name} ({hotelInfo.distanceToCenter})
+                  </span>
+                </div>
+                <span className="text-[12px] font-mono font-medium text-navy shrink-0">{hotelInfo.perPersonEst}</span>
+              </div>
+              {hotelDetailsOpen && (
+                <p className="text-[12px] text-muted mt-1.5 pl-6">
+                  {hotelInfo.area} · Nhận {hotelInfo.checkIn} – Trả {hotelInfo.checkOut} · {hotelInfo.amenities.join(', ')}
+                </p>
+              )}
+            </div>
+          )}
+
+          <div className="space-y-2 pt-1">
+            <div
+              onClick={() => setActiveDayTab('day1')}
+              className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3 hover:bg-canvas/70 cursor-pointer transition-colors"
+            >
+              <span className="text-[13.5px] font-semibold text-ink">Ngày 1 · Di sản &amp; Phố Đèn Lồng</span>
+            </div>
+
+            {activeScope !== 'DAY_HANGOUT' && (
+              <>
+                <div
+                  onClick={() => setActiveDayTab('day2')}
+                  className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3 hover:bg-canvas/70 cursor-pointer transition-colors"
+                >
+                  <span className="text-[13.5px] font-semibold text-ink">Ngày 2 · Rừng Dừa, Trà Quế &amp; Biển An Bàng</span>
+                </div>
+
+                <div
+                  onClick={() => setActiveDayTab('day3')}
+                  className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3 hover:bg-canvas/70 cursor-pointer transition-colors"
+                >
+                  <span className="text-[13.5px] font-semibold text-ink">Ngày 3 · Làng Gốm Thanh Hà &amp; Trở Về</span>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      ) : (
+        /* DETAILED DAY STOPS LIST — Calm collapsed rows, click to expand details & menu/backup */
+        <div className="flex-1 min-h-0 overflow-y-auto tm-scroll px-3.5 py-3 space-y-2 bg-surface">
+          {onToggleShowAllDetails && (
+            <div className="px-1 pb-1 flex items-center justify-end text-[12.5px]">
+              <button
+                type="button"
+                onClick={onToggleShowAllDetails}
+                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-navy hover:underline"
+              >
+                {showAllPlanDetails ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                <span>{showAllPlanDetails ? 'Thu gọn chi tiết' : 'Mở hết chi tiết'}</span>
+              </button>
+            </div>
+          )}
+
+          {stops.map((stop, index) => {
+            const isSkipped = stop.status === 'SKIPPED_ON_TRIP';
+            const isAdapted = stop.status === 'ADAPTED_ON_TRIP';
+            const isPendingVote = !stop.isSlotConfirmed && !isSkipped && !isAdapted;
+            const isExpanded = showAllPlanDetails
+              ? true
+              : isPendingVote
+              ? !collapsedPendingIds[stop.id]
+              : expandedStopId === stop.id;
+            const isProposalActive = stop.votesDown >= 2 && !stop.isSwapped && !isSkipped;
+
+            return (
+              <div
+                key={stop.id}
+                onClick={() => {
+                  setActiveStopId(stop.id);
+                  if (isPendingVote) {
+                    setCollapsedPendingIds((prev) => ({ ...prev, [stop.id]: !prev[stop.id] }));
+                  } else {
+                    setExpandedStopId((cur) => (cur === stop.id ? null : stop.id));
+                  }
+                }}
+                className={`px-3.5 py-3 rounded-[12px] border transition-colors cursor-pointer ${
+                  isSkipped
+                    ? 'bg-pureWhite/60 border-[#e6dfd3] opacity-75'
+                    : isAdapted
+                    ? 'bg-moss/10 border-moss/30'
+                    : isExpanded
+                    ? 'bg-pureWhite border-navy/30 shadow-[0_1px_2px_rgba(24,34,48,0.04)]'
+                    : 'bg-pureWhite border-[#dfd7c9] hover:border-navy/30'
+                }`}
+              >
+                {/* Collapsed Single-Line Clean Summary */}
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`w-5 h-5 rounded-full text-[11px] font-semibold flex items-center justify-center shrink-0 ${
+                        isSkipped ? 'bg-muted text-pureWhite' : isAdapted ? 'bg-moss text-pureWhite' : 'bg-navy text-pureWhite'
+                      }`}
+                    >
+                      {index + 1}
+                    </span>
+                    {stop.isSlotConfirmed && (
+                      <span className="text-[13px] text-muted shrink-0">
+                        {stop.time.split(/\s*[—-]\s*/)[0]}
+                      </span>
+                    )}
+                    <h4 className={`text-[13.5px] font-medium truncate ${isSkipped ? 'line-through text-terracotta' : 'text-ink'}`}>
+                      {stop.name}
+                    </h4>
+                    {isSkipped && (
+                      <span className="text-[12px] text-terracotta shrink-0 inline-flex items-center gap-1">
+                        <CloudRain className="w-3.5 h-3.5" /> Bỏ qua
+                      </span>
+                    )}
+                    {isAdapted && (
+                      <span className="text-[12px] text-moss shrink-0 inline-flex items-center gap-1">
+                        <ShieldCheck className="w-3.5 h-3.5" /> Mái che
+                      </span>
+                    )}
+                    {!stop.isSlotConfirmed && !isSkipped && !isAdapted && (
+                      <span className="text-[12px] text-navy shrink-0">· Đang chọn</span>
+                    )}
+                  </div>
+                  {stop.isSlotConfirmed && (
+                    <span className="text-[13px] text-muted shrink-0">{stop.cost}</span>
+                  )}
+                </div>
+
+                {/* Expanded Stop Details */}
+                {isExpanded && (
+                  <div className="mt-3 pl-7.5 space-y-3" onClick={(e) => e.stopPropagation()}>
+                    {/* Only show transit, banner photo & full itinerary info once Stop is confirmed or adapted */}
+                    {stop.isSlotConfirmed && stop.transitFromPrev && (
+                      <p className="text-[12.5px] text-muted flex items-center gap-1.5">
+                        <Navigation className="w-3.5 h-3.5 text-navy rotate-90 shrink-0" />
+                        <span>
+                          {stop.transitFromPrev.mode} ({stop.transitFromPrev.distance} · {stop.transitFromPrev.duration})
+                        </span>
+                      </p>
+                    )}
+
+                    {(stop.isSlotConfirmed || isAdapted || !stop.candidates || stop.candidates.length === 0) && (
+                      <p className="text-[13px] text-graphite leading-relaxed">{stop.desc}</p>
+                    )}
+
+                    {stop.agentUpdateNote && (
+                      <p className="text-[12.5px] text-navy">
+                        <strong>@TripMate: </strong>
+                        {stop.agentUpdateNote.replace(/^@TripMate đã ghi nhận /, '')}
+                      </p>
+                    )}
+
+                    {isAdapted && stop.replacedFromName && (
+                      <p className="text-[12.5px] text-moss">
+                        <strong>Bản 2 → Bản 3:</strong> {stop.adaptationReason || `Thay cho ${stop.replacedFromName} để tránh mưa lớn.`}
+                      </p>
+                    )}
+
+                    {(stop.isSlotConfirmed || isAdapted) && stop.image && (
+                      <div className="w-full rounded-[10px] overflow-hidden bg-surface">
+                        <img src={stop.image} alt={stop.name} className="w-full h-auto max-h-[420px] object-contain block" />
+                      </div>
+                    )}
+
+                    {isAdapted && stop.address && (
+                      <p className="text-[12.5px] text-graphite inline-flex items-center gap-1.5 flex-wrap">
+                        <span>{stop.address}</span>
+                        <a
+                          href={getGoogleMapsUrl(stop.name, stop.address)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-1 text-navy hover:underline font-medium"
+                        >
+                          <MapPin className="w-3 h-3" />
+                          <span>Google Maps</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </p>
+                    )}
+
+                    {isProposalActive && (
+                      <p className="text-[12.5px] text-ochre flex items-center gap-1.5">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>{stop.votesDown}/3 phiếu đề xuất đổi — mở Rổ dự phòng bên dưới.</span>
+                      </p>
+                    )}
+
+                    {/* Candidates List: Default = ONLY Name + Like/Dislike icons. Click row = Full details (photo, price, address, review)! */}
+                    {((stop.candidates && stop.candidates.length > 0) || onAddCustomCandidate) && !isSkipped && !isAdapted && (
+                      <div className="space-y-1.5 pt-1">
+                        {stop.isSlotConfirmed ? (
+                          <p className="text-[12.5px] text-moss inline-flex items-center gap-1.5 flex-wrap">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Đã chốt · {stop.address}</span>
+                            {stop.address && (
+                              <a
+                                href={getGoogleMapsUrl(stop.name, stop.address)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center gap-1 text-navy hover:underline font-medium ml-1"
+                              >
+                                <MapPin className="w-3 h-3" />
+                                <span>Google Maps</span>
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            )}
+                          </p>
+                        ) : (
+                          <>
+                            {stop.candidates && stop.candidates.length > 0 && (
+                              <div className="space-y-1.5">
+                                {stop.candidates.map((cand) => {
+                                  const hasVoted = cand.votes?.includes(currentUser);
+                                  const isCandOpen = showAllPlanDetails || expandedCandId === cand.id;
+
+                                  return (
+                                    <div
+                                      key={cand.id}
+                                      onClick={() =>
+                                        setExpandedCandId((cur) => (cur === cand.id ? null : cand.id))
+                                      }
+                                      className={`py-2 px-3 rounded-[9px] border transition-colors cursor-pointer ${
+                                        isCandOpen
+                                          ? 'bg-canvas border-[#dfd7c9]'
+                                          : 'bg-canvas/55 border-transparent hover:bg-surface hover:border-[#dfd7c9]'
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="text-[13px] font-medium text-ink truncate">
+                                          {cand.name}
+                                        </span>
+                                        <div className="flex items-center gap-1 shrink-0">
+                                          <button
+                                            type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                if (onReactCandidate) {
+                                                  onReactCandidate(stop.id, cand.id, 'like');
+                                                } else {
+                                                  onVoteCandidate?.(stop.id, cand.id);
+                                                }
+                                              }}
+                                            title={hasVoted ? `Đã thích (${cand.votes.length})` : 'Thích'}
+                                            aria-label={hasVoted ? `Đã thích (${cand.votes.length})` : 'Thích'}
+                                            className={`h-7 px-2 rounded-[6px] text-[12px] font-medium inline-flex items-center gap-1 transition-colors ${
+                                              hasVoted
+                                                ? 'bg-moss/15 text-moss'
+                                                : 'text-muted hover:text-ink hover:bg-surface'
+                                            }`}
+                                          >
+                                            <ThumbsUp className="w-3.5 h-3.5" />
+                                            {cand.votes.length > 0 && <span>{cand.votes.length}</span>}
+                                          </button>
+                                        </div>
+                                      </div>
+
+                                      {/* Expanded Rich Details on Click (photo, price, address, review, preference match) */}
+                                      {isCandOpen && (
+                                        <div className="mt-2.5 space-y-2 text-[12.5px] text-graphite">
+                                          {cand.image && (
+                                            <div className="w-full rounded-[10px] overflow-hidden bg-surface">
+                                              <img src={cand.image} alt={cand.name} className="w-full h-auto max-h-[420px] object-contain block" />
+                                            </div>
+                                          )}
+                                          <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
+                                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                              <span className="text-muted">{cand.address}</span>
+                                              {cand.address && (
+                                                <a
+                                                  href={getGoogleMapsUrl(cand.name, cand.address)}
+                                                  target="_blank"
+                                                  rel="noopener noreferrer"
+                                                  onClick={(e) => e.stopPropagation()}
+                                                  className="inline-flex items-center gap-1 text-[12px] font-medium text-navy hover:underline shrink-0"
+                                                >
+                                                  <MapPin className="w-3 h-3" />
+                                                  <span>Google Maps</span>
+                                                  <ExternalLink className="w-3 h-3" />
+                                                </a>
+                                              )}
+                                            </div>
+                                            <span className="font-medium text-navy shrink-0">{cand.cost}</span>
+                                          </div>
+                                          <p className="leading-relaxed">{cand.desc}</p>
+                                          {cand.matchedDesire && (
+                                            <p className="text-[12px] text-moss">
+                                              Hợp {cand.matchedDesire.member}: {cand.matchedDesire.desire}
+                                            </p>
+                                          )}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {onAddCustomCandidate && (
+                              addingForStopId === stop.id ? (
+                                <div className="pt-2 space-y-2">
+                                  <div className="flex items-center gap-2">
+                                    <input
+                                      type="text"
+                                      value={customName}
+                                      onChange={(e) => setCustomName(e.target.value)}
+                                      placeholder="Đề xuất quán khác cho @TripMate..."
+                                      className="flex-1 h-9 px-3 rounded-[8px] bg-pureWhite text-[12.5px] text-ink focus:outline-none focus:ring-1 focus:ring-navy"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (!customName.trim()) return;
+                                        onAddCustomCandidate(stop.id, { name: customName, desc: '', cost: '' });
+                                        setCustomName('');
+                                        setAddingForStopId(null);
+                                      }}
+                                      className="h-9 px-3 rounded-[8px] bg-navy text-pureWhite text-[12px] font-medium shrink-0"
+                                    >
+                                      Gửi
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setAddingForStopId(null)}
+                                      className="h-9 px-2.5 rounded-[8px] text-[12px] text-muted hover:text-ink shrink-0"
+                                    >
+                                      Hủy
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="flex flex-wrap items-center gap-2 pt-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setAddingForStopId(stop.id)}
+                                    className="h-8 px-2.5 rounded-[7px] bg-pureWhite text-[12px] font-medium text-ink hover:bg-surface inline-flex items-center gap-1"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    <span>{t('plan.suggestOther')}</span>
+                                  </button>
+
+                                  {onConfirmStop && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onConfirmStop(stop.id)}
+                                      disabled={activeRole !== 'host'}
+                                      className={`h-8 px-3 rounded-[7px] text-[12px] font-medium flex items-center gap-1 ${
+                                        activeRole === 'host'
+                                          ? 'bg-navy text-pureWhite hover:bg-navy/90'
+                                          : 'bg-surface text-muted cursor-not-allowed'
+                                      }`}
+                                    >
+                                      <Check className="w-3.5 h-3.5" />
+                                      <span>{activeRole === 'host' ? 'Chốt điểm này' : 'Chỉ Host chốt'}</span>
+                                    </button>
+                                  )}
+                                </div>
+                              )
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Backup Pool & Menu — strictly inside expanded stop view */}
+                    {(((stop.backupPool || stop.backupOption) && !isSkipped) || (stop.dishes && stop.dishes.length > 0)) && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        {(stop.backupPool || stop.backupOption) && !isSkipped && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenBackupModal(stop)}
+                            className="h-8 px-3 rounded-[7px] text-[12px] font-medium text-navy bg-pureWhite hover:bg-surface inline-flex items-center gap-1.5"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            <span>{t('plan.backupPool')}</span>
+                          </button>
+                        )}
+                        {stop.dishes && stop.dishes.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenFoodModal(stop)}
+                            className="h-8 px-3 rounded-[7px] text-[12px] font-medium text-ink bg-pureWhite hover:bg-surface inline-flex items-center gap-1.5"
+                          >
+                            <Utensils className="w-3.5 h-3.5 text-terracotta" />
+                            <span>{t('plan.menu')}</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};

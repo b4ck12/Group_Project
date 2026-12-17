@@ -1,9 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { History, Settings, Users, User, LogOut, LayoutGrid, Eye, EyeOff, Maximize2, Minimize2, RotateCcw, ChevronsUpDown, Check } from 'lucide-react';
+import { History, Settings, Users, User, LogOut, LayoutGrid, Eye, EyeOff, Maximize2, Minimize2, RotateCcw, ChevronsUpDown, Check, Compass } from 'lucide-react';
 import { CURATED_DESTINATIONS } from '../data/mockData';
 import { Destination, MemberRole, TripEvent, TripScope } from '../types';
 import { TripMateLogo } from './TripMateLogo';
 import { PaneId, PANE_LABELS, WorkspaceLayoutState } from './WorkspaceDock';
+import { LanguageToggle } from '../i18n/index.tsx';
+import { useTranslation } from '../i18n/context.ts';
 
 export type AppTab =
   | 'landing'
@@ -87,6 +89,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onTogglePaneFloat,
   onApplyLayoutPreset,
 }) => {
+  const { t } = useTranslation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
@@ -110,6 +113,131 @@ export const Navbar: React.FC<NavbarProps> = ({
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
+
+  const roleLabel: Record<MemberRole, string> = {
+    host: t('nav.roleHost'),
+    member: t('nav.roleMember'),
+    guest: t('nav.roleGuest'),
+  };
+
+  const renderAccountDropdown = () => (
+    <div className="absolute right-0 mt-1.5 w-64 rounded-[12px] bg-pureWhite border border-[#dfd7c9] shadow-lg p-2 z-50 space-y-1 text-left">
+      <div className="px-2.5 py-2 border-b border-ash">
+        <p className="text-[13px] font-medium text-ink">{userName}</p>
+        <p className="text-[11px] text-muted truncate">{userEmail}</p>
+        {activeTripTitle && (
+          <p className="text-[11px] text-navy font-medium mt-1">
+            {activeTripTitle.split('·')[0].trim()}: {roleLabel[activeRole]}
+          </p>
+        )}
+      </div>
+
+      <button
+        type="button"
+        onClick={() => {
+          setAccountMenuOpen(false);
+          setCurrentTab('trips');
+        }}
+        className={`tm-menu-item w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center justify-between gap-2 ${
+          currentTab === 'trips' ? 'is-active text-navy font-medium' : 'text-ink'
+        }`}
+      >
+        <span className="inline-flex items-center gap-2">
+          <Compass className="w-3.5 h-3.5 text-navy" />
+          <span>{t('nav.myTrips')} ({tripsCount})</span>
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          setAccountMenuOpen(false);
+          setCurrentTab('profile');
+        }}
+        className={`tm-menu-item w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center gap-2 ${
+          currentTab === 'profile' ? 'is-active text-navy font-medium' : 'text-ink'
+        }`}
+      >
+        <User className="w-3.5 h-3.5 text-navy" />
+        <span>{t('nav.profile')}</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          setAccountMenuOpen(false);
+          setCurrentTab('friends');
+        }}
+        className={`tm-menu-item w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center justify-between gap-2 ${
+          currentTab === 'friends' ? 'is-active text-navy font-medium' : 'text-ink'
+        }`}
+      >
+        <span className="inline-flex items-center gap-2">
+          <Users className="w-3.5 h-3.5 text-navy" />
+          <span>{t('nav.friends')} ({friendsCount})</span>
+        </span>
+        {pendingFriendRequestsCount > 0 && (
+          <span className="px-1.5 py-0.5 rounded-full bg-terracotta text-pureWhite text-[10px] font-semibold">
+            {pendingFriendRequestsCount} {t('nav.invites')}
+          </span>
+        )}
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          setAccountMenuOpen(false);
+          setCurrentTab('settings');
+        }}
+        className={`tm-menu-item w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center gap-2 ${
+          currentTab === 'settings' ? 'is-active text-navy font-medium' : 'text-ink'
+        }`}
+      >
+        <Settings className="w-3.5 h-3.5 text-navy" />
+        <span>{t('nav.settings')}</span>
+      </button>
+
+      {onSwitchAccount && (
+        <div className="pt-1 mt-1 border-t border-ash">
+          <span className="px-2.5 py-1 block text-[11px] text-muted">
+            Đổi nhanh tài khoản kiểm thử:
+          </span>
+          {(['An', 'Bảo', 'Dương'] as const).map((acc) => (
+            <button
+              key={acc}
+              type="button"
+              onClick={() => {
+                onSwitchAccount(acc);
+                setAccountMenuOpen(false);
+              }}
+              className={`tm-menu-item w-full px-2.5 py-1.5 rounded-[8px] text-left text-[12px] flex items-center justify-between ${
+                userName === acc ? 'is-active text-navy font-medium' : 'text-graphite'
+              }`}
+            >
+              <span>{acc}</span>
+              <span className="text-[11px] text-muted">
+                {acc === 'An' ? 'Trưởng nhóm Hội An' : acc === 'Bảo' ? 'Trưởng nhóm Đà Lạt' : 'Trưởng nhóm Phú Quốc'}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="pt-1 border-t border-ash">
+        <button
+          type="button"
+          onClick={() => {
+            setAccountMenuOpen(false);
+            onLogout();
+          }}
+          className="tm-menu-item w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] text-terracotta flex items-center gap-2"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          <span>{t('nav.logout')}</span>
+        </button>
+      </div>
+    </div>
+  );
 
   if (currentTab === 'landing') {
     const vnList = CURATED_DESTINATIONS.filter((d) => d.region === 'vietnam').slice(0, 3);
@@ -135,11 +263,11 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <nav className="nav__links" aria-label="Điều hướng chính">
             <div className="nav__item">
-              <a className="nav__link" href="#workspace" onClick={() => setMobileMenuOpen(false)}>Không gian</a>
+              <a className="nav__link" href="#workspace" onClick={() => setMobileMenuOpen(false)}>{t('nav.workspace')}</a>
             </div>
             <div className="nav__item">
               <a className="nav__link" href="#destinations" onClick={() => setMobileMenuOpen(false)}>
-                Điểm đến{' '}
+                {t('nav.destinations')}{' '}
                 <svg className="chev" viewBox="0 0 12 12" aria-hidden="true">
                   <path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
@@ -147,7 +275,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <div className="nav__menu">
                 <div className="wrap grid">
                   <div className="menu-col span-4">
-                    <p className="t-label">Việt Nam</p>
+                    <p className="t-label">{t('nav.vietnam')}</p>
                     {vnList.map((dest) => (
                       <a
                         key={dest.id}
@@ -163,7 +291,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     ))}
                   </div>
                   <div className="menu-col span-4">
-                    <p className="t-label">ASEAN</p>
+                    <p className="t-label">{t('nav.asean')}</p>
                     {aseanList.map((dest) => (
                       <a
                         key={dest.id}
@@ -179,7 +307,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     ))}
                   </div>
                   <div className="menu-col span-4">
-                    <p className="t-label">Thế giới</p>
+                    <p className="t-label">{t('nav.world')}</p>
                     {worldList.map((dest) => (
                       <a
                         key={dest.id}
@@ -198,48 +326,61 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
             </div>
             <div className="nav__item">
-              <a className="nav__link" href="#features" onClick={() => setMobileMenuOpen(false)}>Cơ chế</a>
+              <a className="nav__link" href="#features" onClick={() => setMobileMenuOpen(false)}>{t('nav.features')}</a>
             </div>
             <div className="nav__item">
-              <a className="nav__link" href="#workflow" onClick={() => setMobileMenuOpen(false)}>Quy trình</a>
+              <a className="nav__link" href="#workflow" onClick={() => setMobileMenuOpen(false)}>{t('nav.workflow')}</a>
             </div>
           </nav>
 
           <div className="nav__actions">
+            <LanguageToggle compact className="shrink-0" />
             {isLoggedIn ? (
-              <button
-                type="button"
-                className="nav__link"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  setCurrentTab('trips');
-                }}
-                title="Mở bảng chuyến đi của bạn"
-              >
-                Bảng chuyến đi
-              </button>
+              <>
+                <div className="relative" ref={menuRef}>
+                  <button
+                    type="button"
+                    onClick={() => setAccountMenuOpen((o) => !o)}
+                    aria-label={`Tài khoản ${userName}`}
+                    title={`${userName} · Mở menu tài khoản`}
+                    style={{ border: 0, boxShadow: 'none', background: '#12305c' }}
+                    className="relative w-9 h-9 rounded-full bg-navy text-canvas text-[12px] font-semibold flex items-center justify-center hover:bg-navy/90 transition-colors overflow-visible"
+                  >
+                    {userAvatar ? (
+                      userAvatar.startsWith('data:') || userAvatar.startsWith('http') || userAvatar.startsWith('assets/') ? (
+                        <img src={userAvatar} alt={userName} className="w-full h-full rounded-full object-cover" />
+                      ) : (
+                        <span className="text-[16px] leading-none">{userAvatar}</span>
+                      )
+                    ) : (
+                      userName.slice(0, 2).toUpperCase()
+                    )}
+                  </button>
+                  {accountMenuOpen && renderAccountDropdown()}
+                </div>
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onEnterDemo();
+                  }}
+                >
+                  {t('nav.createRoom')}
+                </button>
+              </>
             ) : (
               <button
                 type="button"
-                className="nav__link"
+                className="btn btn--primary"
                 onClick={() => {
                   setMobileMenuOpen(false);
-                  onOpenAuth();
+                  onOpenAuth('login');
                 }}
               >
-                Đăng nhập
+                {t('nav.login')}
               </button>
             )}
-            <button
-              type="button"
-              className="btn btn--primary"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onEnterDemo();
-              }}
-            >
-              Tạo phòng nhóm
-            </button>
           </div>
 
           <button
@@ -263,10 +404,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   }
 
   const workspaceTabs: { id: AppTab; label: string; count?: number; alert?: boolean }[] = [
-    { id: 'trips', label: 'Chuyến đi', count: tripsCount },
-    { id: 'room', label: 'Không Gian Nhóm' },
-    { id: 'memories', label: 'Nhật ký', count: memoriesCount },
-    { id: 'checklist', label: 'Hành Trang', count: checklistCount },
+    { id: 'trips', label: t('nav.trips'), count: tripsCount },
+    { id: 'room', label: t('nav.room') },
+    { id: 'memories', label: t('nav.memories'), count: memoriesCount },
+    { id: 'checklist', label: t('nav.checklist'), count: checklistCount },
   ];
 
   return (
@@ -330,7 +471,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                               {trip.title.split('·')[0].trim()}
                             </span>
                             <span className="block text-[11.5px] text-muted truncate">
-                              {trip.duration} · {ROLE_LABEL[roleInTrip]}
+                              {trip.duration} · {roleLabel[roleInTrip]}
                             </span>
                           </div>
                           {isCurrent && <Check className="w-4 h-4 text-navy shrink-0" />}
@@ -346,7 +487,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         }}
                         className="w-full px-2.5 py-1.5 rounded-[7px] text-left text-[12px] font-medium text-navy hover:bg-canvas"
                       >
-                        Xem tất cả chuyến đi ({trips.length})
+                        {t('nav.viewAllTrips')} ({trips.length})
                       </button>
                     </div>
                   </div>
@@ -487,6 +628,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           )}
 
+          <LanguageToggle compact className="hidden sm:inline-flex shrink-0" />
+
           {currentTab === 'room' && onOpenHistory && (
             <button
               type="button"
@@ -495,7 +638,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               title="Lịch sử thay đổi lịch trình"
             >
               <History className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Lịch sử</span>
+              <span className="hidden md:inline">{t('nav.history')}</span>
             </button>
           )}
 
@@ -507,7 +650,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               title="Quản lý phòng, thành viên & mời bạn"
             >
               <Users className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Quản lý</span>
+              <span className="hidden sm:inline">{t('nav.manage')}</span>
               {activeRole === 'host' && pendingRequestCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-terracotta text-pureWhite text-[10px] font-semibold">
                   {pendingRequestCount}
@@ -534,117 +677,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 ) : (
                   userName.slice(0, 2).toUpperCase()
                 )}
-                {pendingFriendRequestsCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-terracotta text-pureWhite text-[10px] font-semibold flex items-center justify-center ring-2 ring-pureWhite">
-                    {pendingFriendRequestsCount}
-                  </span>
-                )}
               </button>
 
-              {accountMenuOpen && (
-                <div className="absolute right-0 mt-1.5 w-64 rounded-[12px] bg-pureWhite border border-[#dfd7c9] shadow-lg p-2 z-50 space-y-1">
-                  <div className="px-2.5 py-2 border-b border-ash">
-                    <p className="text-[13px] font-medium text-ink">{userName}</p>
-                    <p className="text-[11px] text-muted truncate">{userEmail}</p>
-                    {activeTripTitle && (
-                      <p className="text-[11px] text-navy font-medium mt-1">
-                        {activeTripTitle.split('·')[0].trim()}: {ROLE_LABEL[activeRole]}
-                      </p>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAccountMenuOpen(false);
-                      setCurrentTab('profile');
-                    }}
-                    className={`w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center gap-2 ${
-                      currentTab === 'profile' ? 'bg-surface text-navy font-medium' : 'text-ink hover:bg-canvas'
-                    }`}
-                  >
-                    <User className="w-3.5 h-3.5 text-navy" />
-                    <span>Hồ sơ cá nhân</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAccountMenuOpen(false);
-                      setCurrentTab('friends');
-                    }}
-                    className={`w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center justify-between gap-2 ${
-                      currentTab === 'friends' ? 'bg-surface text-navy font-medium' : 'text-ink hover:bg-canvas'
-                    }`}
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <Users className="w-3.5 h-3.5 text-navy" />
-                      <span>Bạn bè ({friendsCount})</span>
-                    </span>
-                    {pendingFriendRequestsCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-terracotta text-pureWhite text-[10px] font-semibold">
-                        {pendingFriendRequestsCount} lời mời
-                      </span>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAccountMenuOpen(false);
-                      setCurrentTab('settings');
-                    }}
-                    className={`w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center gap-2 ${
-                      currentTab === 'settings'
-                        ? 'bg-surface text-navy font-medium'
-                        : 'text-ink hover:bg-canvas'
-                    }`}
-                  >
-                    <Settings className="w-3.5 h-3.5 text-navy" />
-                    <span>Cài đặt cá nhân</span>
-                  </button>
-
-                  {onSwitchAccount && (
-                    <div className="pt-1 mt-1 border-t border-ash">
-                      <span className="px-2.5 py-1 block text-[11px] text-muted">
-                        Đổi nhanh tài khoản kiểm thử:
-                      </span>
-                      {(['An', 'Bảo', 'Dương'] as const).map((acc) => (
-                        <button
-                          key={acc}
-                          type="button"
-                          onClick={() => {
-                            onSwitchAccount(acc);
-                            setAccountMenuOpen(false);
-                          }}
-                          className={`w-full px-2.5 py-1.5 rounded-[8px] text-left text-[12px] flex items-center justify-between ${
-                            userName === acc ? 'bg-surface text-navy font-medium' : 'text-graphite hover:bg-canvas'
-                          }`}
-                        >
-                          <span>{acc}</span>
-                          <span className="text-[11px] text-muted">
-                            {acc === 'An' ? 'Trưởng nhóm Hội An' : acc === 'Bảo' ? 'Trưởng nhóm Đà Lạt' : 'Trưởng nhóm Phú Quốc'}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="pt-1 border-t border-ash">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAccountMenuOpen(false);
-                        onLogout();
-                      }}
-                      className="w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] text-terracotta hover:bg-terracotta/10 flex items-center gap-2"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      <span>Đăng xuất</span>
-                    </button>
-                  </div>
-                </div>
-              )}
+              {accountMenuOpen && renderAccountDropdown()}
             </div>
           ) : (
             <div className="flex items-center gap-2">

@@ -96,7 +96,7 @@ flowchart TD
 ```mermaid
 flowchart LR
     T1["Tier 1: Strict Schema<br/>• Pydantic Schema cố định<br/>• Loại bỏ text tự do lan man"] --> T2["Tier 2: Live Map & Hotel Check<br/>• Maps, Search, Hotels & Stays<br/>• Xác thực Place ID, giá & giờ mở cửa"]
-    T2 --> T3["Tier 3: Distance Guard<br/>• Gom cụm Haversine + Mapbox<br/>• Bán kính <= 2.5km, di chuyển <= 20p"]
+    T2 --> T3["Tier 3: Distance Guard<br/>• Gom cụm Haversine & Routing<br/>• Bán kính <= 2.5km, di chuyển <= 20p"]
     T3 --> T4["Tier 4: Candidate Venues Voting<br/>• Hiện các ứng viên đạt chuẩn<br/>• Vote chọn & Mở khóa tuần tự"]
 
     style T1 fill:#f7f9fc,stroke:#12305c,stroke-width:1.5px;
@@ -117,7 +117,7 @@ flowchart LR
 3. **Tier 3 (Distance Guard — Gom Cụm Thông Minh)**:
    - Sử dụng công thức khoảng cách Haversine:
      $$d = 2r \arcsin\left(\sqrt{\sin^2\left(\frac{\Delta \phi}{2}\right) + \cos(\phi_1)\cos(\phi_2)\sin^2\left(\frac{\Delta \lambda}{2}\right)}\right)$$
-   - Kết hợp Mapbox Matrix API: Các điểm dừng trong cùng nửa ngày bắt buộc phải nằm trong bán kính **$2.0$--$2.5$\,km** và thời gian di chuyển **$\le 20$\,phút**. Loại bỏ hoàn toàn lộ trình ziczac qua lại giữa các quận xa nhau (triển khai tại `backend/app/ai_agents/grounding/geo_clustering.py` với `GeoClusteringService`, `optimize_route_order()`, `validate_itinerary_distances()` và tool `evaluate_distance_guard`).
+   - Kết hợp định tuyến khoảng cách thực tế: Các điểm dừng trong cùng nửa ngày bắt buộc phải nằm trong bán kính **$2.0$--$2.5$\,km** và thời gian di chuyển **$\le 20$\,phút**. Loại bỏ hoàn toàn lộ trình ziczac qua lại giữa các quận xa nhau (triển khai tại `backend/app/ai_agents/grounding/geo_clustering.py` với `GeoClusteringService`, `optimize_route_order()`, `validate_itinerary_distances()` và tool `evaluate_distance_guard`).
 4. **Tier 4 (Candidate Venues Multi-Choice Voting & Progressive Unlock — Mở Thẻ Trạm Hiện Đồng Thời Ứng Viên & Vote Trực Tiếp)**:
    - **Đặt quyền quyết định vào tay người dùng**: Khi mở thẻ trạm, hệ thống không chỉ đưa ra 1 điểm duy nhất mà **hiển thị trực tiếp danh sách tất cả các ứng viên có mức độ phù hợp đạt chuẩn** cùng lúc (vượt qua bộ lọc: cùng phân khúc ngân sách, đúng phong cách/khẩu vị và cự ly $\le 2.5\text{km}$). Số lượng ứng viên mang tính động theo thực tế các địa điểm đạt chuẩn matching score.
    - **Biểu quyết trực tiếp và minh bạch**:

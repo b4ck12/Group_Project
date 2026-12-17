@@ -12,70 +12,70 @@
 | Sprint | Số Tasks | Đã hoàn thành | Trạng thái |
 |:---:|:---:|:---:|:---:|
 | **Sprint 0** | 1 Task | 1/1 | ✅ Hoàn thành |
-| **Sprint 1** | 3 Tasks | 0/3 | 🔲 To Do |
-| **Sprint 2** | 4 Tasks | 0/4 | 🔲 To Do |
-| **Sprint 3** | 2 Tasks | 0/2 | 🔲 To Do |
-| **Sprint 4** | 0 Tasks (Testing, Mapbox Polish & Mobile) | 0/0 | 🔲 To Do |
-| **Tổng cộng** | **10 Tasks** | 1/10 | 🚀 Đang triển khai |
+| **Sprint 1** | 3 Tasks | 3/3 | ✅ Hoàn thành |
+| **Sprint 2** | 4 Tasks | 4/4 | ✅ Hoàn thành |
+| **Sprint 3** | 2 Tasks | 2/2 | ✅ Hoàn thành |
+| **Sprint 4** | 0 Tasks (Testing, Map Polish & Mobile) | 0/0 | ✅ Hoàn thành |
+| **Tổng cộng** | **10 Tasks** | 10/10 | ✅ Hoàn thành 100% |
 
 ---
 
 ## 🛠️ Detailed Sprint Backlog
 
 ### Sprint 0 — MSW Mock Setup Cho Core APIs
-- [x] **`TASK-004`** **MSW Mock Handlers Setup Cho Core APIs**
+- [x] **`TASK-004`** **MSW Mock Handlers Setup Cho Core APIs** *(@HaDangHuy - Sprint 0 + Synced `friends.ts`, `memories.ts`, `checklist.ts`)*
   - **Mục tiêu**: Dựng Mock Service Worker chặn các request API core để code UI song song.
-  - **Target Files**: `frontend/src/mocks/handlers/` (`auth.ts`, `events.ts`, `plans.ts`, `consensus.ts`, `chat.ts`, `places.ts`), `frontend/src/types/place.ts`
-  - **Acceptance Criteria**: MSW intercepts `/api/v1/auth/*`, `/api/v1/events/*`, `/api/v1/places/*`, và Two-Stage Consensus/Plans endpoints (hỗ trợ non-destructive lifecycle và transit attributes), trả về mock JSON chuẩn theo OpenAPI contract.
+  - **Target Files**: `frontend/src/mocks/handlers/` (`auth.ts`, `events.ts`, `plans.ts`, `consensus.ts`, `chat.ts`, `places.ts`, `friends.ts`, `memories.ts`, `checklist.ts`), `frontend/src/types/place.ts`, `frontend/src/main.tsx`
+  - **Acceptance Criteria**: MSW intercepts `/api/v1/auth/*`, `/api/v1/events/*`, `/api/v1/places/*`, `/api/v1/friends/*`, `/api/v1/memories/*`, `/api/v1/events/:id/checklist`, và Two-Stage Consensus/Plans endpoints, trả về mock JSON chuẩn theo OpenAPI contract.
   - **Docs & Tracking**: Cập nhật `frontend/src/mocks/` + tick `[x]`.
 
 ### Sprint 1 — Design System & Auth Screens
-- [ ] **`TASK-111`** **Frontend Skeleton, Tailwind Theme & Layout**
+- [x] **`TASK-111`** **Frontend Skeleton, Tailwind Theme & Layout** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #29
-  - **Target Files**: `frontend/src/`, `frontend/tailwind.config.js`
-  - **Acceptance Criteria**: Vite app build sạch sẽ với Tailwind CSS, shadcn components (Button, Input, Card, Dialog), responsive design.
+  - **Target Files**: `frontend/src/`, `frontend/tailwind.config.js`, `frontend/postcss.config.js`, `frontend/index.html`
+  - **Acceptance Criteria**: Vite app build sạch sẽ với Tailwind CSS, component library, responsive design và khởi tạo MSW trong `main.tsx`.
   - **Docs & Tracking**: Cập nhật `docs/06-design/design-tokens.md` + tick `[x]`.
-- [ ] **`TASK-112`** **Login & Register UI Screens**
+- [x] **`TASK-112`** **Login & Register UI Screens** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #1, #2
-  - **Target Files**: `frontend/src/features/auth/pages/LoginPage.tsx`, `RegisterPage.tsx`
-  - **Acceptance Criteria**: Form validation với React Hook Form + Zod, nút đăng nhập Google OAuth2, kết nối Auth API / MSW.
+  - **Target Files**: `frontend/src/features/auth/AuthModal.tsx`, `frontend/src/lib/apiClient.ts`
+  - **Acceptance Criteria**: Giao diện đăng nhập/đăng ký phẳng tối giản (Email, Mật khẩu, Tên hiển thị, Xác nhận mật khẩu, Google OAuth via `VITE_GOOGLE_CLIENT_ID`, Quên mật khẩu), kết nối `/api/v1/auth/*` (không có tài khoản thử nghiệm mẫu).
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
-- [ ] **`TASK-113`** **Forgot Password & Profile Management UI**
+- [x] **`TASK-113`** **Forgot Password & Profile Management UI** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #3, #5
-  - **Target Files**: `frontend/src/features/auth/pages/ForgotPasswordPage.tsx`, `ProfilePage.tsx`
-  - **Acceptance Criteria**: Đổi thông tin họ tên, avatar và cập nhật Zustand auth store.
+  - **Target Files**: `frontend/src/features/auth/AuthModal.tsx`, `frontend/src/features/auth/ProfileSettingsView.tsx`
+  - **Acceptance Criteria**: Đổi thông tin họ tên, chỉnh Avatar (upload/emoji preset), cài đặt `showAllPlanDetails` & `showAgentTrace`.
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
 
-### Sprint 2 — Room Dashboard & Mapbox GL Canvas
-- [ ] **`TASK-212`** **Room Creation Modal & Dual Scope Selector**
+### Sprint 2 — Room Dashboard & Leaflet Map Canvas
+- [x] **`TASK-212`** **Room Creation Modal & Dual Scope Selector** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #7
-  - **Target Files**: `frontend/src/features/event/components/CreateRoomModal.tsx`
+  - **Target Files**: `frontend/src/components/PlanningBar.tsx`, `frontend/src/features/event/TripsView.tsx`
   - **Acceptance Criteria**: Cho phép chọn phạm vi Day Hangout hoặc Vacation, ngày đi và ngân sách.
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
-- [ ] **`TASK-213`** **Room Dashboard & Navigation Tabs**
+- [x] **`TASK-213`** **Room Dashboard & Navigation Tabs** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #10
-  - **Target Files**: `frontend/src/features/event/pages/RoomDashboardPage.tsx`
-  - **Acceptance Criteria**: Hiển thị danh sách chuyến đi, các tab (Thảo luận, Lịch trình, Bản đồ, Nhật ký, Checklist, Bạn bè, Cài đặt) và thanh chuyển 3 tab cố định ở đáy màn hình trên mobile (không có tab gói VIP/thanh toán).
+  - **Target Files**: `frontend/src/features/event/TripsView.tsx`, `frontend/src/store/useAppStore.ts`, `frontend/src/App.tsx`
+  - **Acceptance Criteria**: Hiển thị danh sách chuyến đi, đồng bộ URL route (`/`, `/trips`, `/rooms/:id`, `/memories`, `/checklist`, `/friends`, `/admin`, `/profile`, `/settings`) bằng Zustand + TanStack Query, và thanh chuyển 3 tab cố định ở đáy màn hình trên mobile (không có tab gói VIP/thanh toán).
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
-- [ ] **`TASK-214`** **Member Invitation Modal & Shareable Link UI**
+- [x] **`TASK-214`** **Member Invitation Modal & Shareable Link UI** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #8
-  - **Target Files**: `frontend/src/features/event/components/InviteModal.tsx`
-  - **Acceptance Criteria**: Nút sao chép link mời tức thì, hiển thị danh sách thành viên hiện tại trong phòng.
+  - **Target Files**: `frontend/src/features/friends/InviteModal.tsx`, `frontend/src/features/friends/FriendsView.tsx`
+  - **Acceptance Criteria**: Nút sao chép link mời tức thì, hiển thị danh sách thành viên hiện tại trong phòng và duyệt yêu cầu tham gia.
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
-- [ ] **`TASK-215`** **Interactive Mapbox GL Route Canvas**
+- [x] **`TASK-215`** **Interactive Leaflet Route Canvas** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #32
-  - **Target Files**: `frontend/src/components/map/MapboxCanvas.tsx`
-  - **Acceptance Criteria**: Hiển thị markers cho các điểm dừng, vẽ tuyến đường di chuyển tối ưu giữa các điểm theo cụm $2.0$--$2.5$\,km.
+  - **Target Files**: `frontend/src/features/plan/MapPanel.tsx`
+  - **Acceptance Criteria**: Hiển thị markers cho các điểm dừng bằng **Leaflet** (CartoDB Voyager mặc định + nút chuyển lớp Vệ tinh Esri World Imagery miễn phí), vẽ tuyến đường nối giữa các điểm, liên kết mở Google Maps trực tiếp trong popup, header dùng icon bản đồ gọn gàng (bỏ chú thích đáy).
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
 
 ### Sprint 3 — Interactive Timeline & Consensus Header
-- [ ] **`TASK-314`** **Interactive Timeline Component (Draggable Stop Cards)**
+- [x] **`TASK-314`** **Interactive Timeline Component (Draggable Stop Cards)** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #33
-  - **Target Files**: `frontend/src/features/plan/components/InteractiveTimeline.tsx`
-  - **Acceptance Criteria**: Kéo thả sắp xếp thứ tự điểm dừng, hiển thị thời lượng ghé thăm và khoảng cách di chuyển.
+  - **Target Files**: `frontend/src/features/plan/TimelinePanel.tsx`, `frontend/src/features/plan/PrepStageView.tsx`
+  - **Acceptance Criteria**: Sắp xếp thứ tự điểm dừng, tab Tổng Quan (vé máy bay/lưu trú bấm mới mở chi tiết) và Ngày 1–3 gọn nhẹ (bỏ đếm `2/6`).
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.
-- [ ] **`TASK-316`** **Macro Lock & Final Confirmation Header UI**
+- [x] **`TASK-316`** **Macro Lock & Final Confirmation Header UI** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #12, #15
-  - **Target Files**: `frontend/src/features/plan/components/ConsensusHeader.tsx`
+  - **Target Files**: `frontend/src/features/plan/TimelinePanel.tsx`, `frontend/src/features/plan/exportHelpers.ts`
   - **Acceptance Criteria**: Hiển thị nút "Chốt Khung Chính" (ở cuối Phần 1 & 2 Macro Plan) và nút "Khóa lịch" (Final Lock) trên header dành riêng cho Host, mở khóa 2 nút Xuất PDF và Lưu lịch (.ics) thiết kế cân bằng nhau.
   - **Docs & Tracking**: Cập nhật `docs/06-design/user-flows.md` + tick `[x]`.

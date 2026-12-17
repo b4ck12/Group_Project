@@ -1,6 +1,7 @@
 import React from 'react';
 import { Utensils, X, MapPin, ExternalLink } from 'lucide-react';
 import { Stop } from '../types';
+import { useTranslation } from '../i18n/context.ts';
 
 interface FoodModalProps {
   stop: Stop;
@@ -8,6 +9,7 @@ interface FoodModalProps {
 }
 
 export const FoodModal: React.FC<FoodModalProps> = ({ stop, onClose }) => {
+  const { t } = useTranslation();
   return (
     <div className="tm-modal-scope fixed inset-0 z-50 bg-ink/35 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="bg-pureWhite w-full max-w-lg rounded-2xl border border-[#dfd7c9] p-6 relative">
@@ -21,7 +23,7 @@ export const FoodModal: React.FC<FoodModalProps> = ({ stop, onClose }) => {
 
         <div className="flex items-center gap-2 mb-1 text-muted text-[12px] font-medium">
           <Utensils className="w-3.5 h-3.5 text-terracotta" />
-          <span>Món gợi ý cho nhóm</span>
+          <span>{t('modals.foodSubtitle')}</span>
         </div>
         <h3 className="text-lg font-medium text-ink tracking-tight">{stop.name}</h3>
         <p className="text-[13px] text-muted mt-0.5 flex flex-wrap items-center gap-2">
@@ -57,7 +59,7 @@ export const FoodModal: React.FC<FoodModalProps> = ({ stop, onClose }) => {
           onClick={onClose}
           className="w-full h-10 rounded-xl bg-navy hover:bg-navy/90 text-pureWhite font-medium text-[13px] transition-colors"
         >
-          Đã ghi nhận cho cả nhóm
+          {t('modals.foodConfirm')}
         </button>
       </div>
     </div>

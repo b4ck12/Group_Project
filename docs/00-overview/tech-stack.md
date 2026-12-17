@@ -26,11 +26,11 @@
 - **UI & Layout (Flexbox & CSS Grid)**: Áp dụng triệt để **Flexbox (`display: flex`)** và CSS Grid, thiết kế theo tiêu chuẩn Mobile-First, responsive hoàn hảo trên mọi breakpoint:
   - Mobile (375px+): Giao diện 1 cột với bottom-sheet / drawer vuốt mượt mà cho Room Chat và Stop Voting.
   - Tablet (768px+): Bố cục 2 cột linh hoạt tối ưu không gian hiển thị.
-  - Desktop (1024px+ / 1440px+): Split-pane 3 cột đồng thời (Chat - Interactive Timeline - Mapbox GL Canvas) không gây giật lag và zero layout shift (CLS < 0.1).
+  - Desktop (1024px+ / 1440px+): Split-pane 3 cột đồng thời (Chat - Interactive Timeline - Leaflet Map) không gây giật lag và zero layout shift (CLS < 0.1).
 - **Component-Driven Modular Design**: Chia nhỏ giao diện theo atomic components (shadcn/ui + Tailwind CSS), độc lập trạng thái, đầy đủ 6 states: Default, Hover, Active, Disabled, Skeleton Loading, Empty, Error.
-- **State Management**: **Zustand** quản lý client state gọn nhẹ (Room Context, Auth User, Active Stops, Voting Status).
-- **Data Fetching & Caching**: **TanStack Query (React Query v5)** tự động cache, revalidate, quản lý loading/error state khi gọi Gateway.
-- **Map Canvas**: **Mapbox GL JS** hiển thị bản đồ tương tác, vẽ tuyến đường di chuyển tối ưu giữa các điểm dừng trong cùng một buổi.
+- **State Management & URL Routing**: **Zustand** (`frontend/src/store/useAppStore.ts`) quản lý client state (Auth Session, Active Tab/URL Route `/`, `/trips`, `/rooms/:id`, `/memories`, `/checklist`, `/friends`, `/settings`, Workspace Dock Layout).
+- **Data Fetching, WebSocket & Caching**: **TanStack Query (React Query v5)** + `apiClient.ts` (tự đính kèm JWT Bearer token) + `wsClient.ts` (WebSocket `/ws/rooms/{room_id}` tự động reconnect) + `React.lazy` code-splitting cho từng màn hình.
+- **Map Canvas**: **Leaflet** kết hợp tile **CartoDB Voyager** sắc nét (mặc định) và nút chuyển lớp **Vệ tinh (Esri World Imagery)** miễn phí 100%, đánh số trạm, vẽ tuyến đường nối các điểm dừng và liên kết mở **Google Maps** dẫn đường trực tiếp trong popup.
 - **Mocking Strategy**: **Mock Service Worker (MSW)** giả lập API response theo đúng hợp đồng OpenAPI từ Sprint 0.
 
 ### 2.2. Backend Gateway (FastAPI Python 3.11+)

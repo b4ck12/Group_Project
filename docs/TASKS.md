@@ -148,15 +148,15 @@
 
 ### 1.4 Frontend Foundations & Auth UI
 
-- [ ] **TASK-111** `[FE-A]` **Frontend Skeleton, Tailwind Theme & Layout**
+- [x] **TASK-111** `[FE-A]` **Frontend Skeleton, Tailwind Theme & Layout** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #29
   - **Target Files**: `frontend/src/`, `frontend/tailwind.config.js`
   - **Acceptance Criteria**: Khởi tạo project React 18 + Vite + TS, tích hợp Tailwind palette theo proposal.
-- [ ] **TASK-112** `[FE-A]` **Login & Register UI Screens**
+- [x] **TASK-112** `[FE-A]` **Login & Register UI Screens** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #1, #2
   - **Target Files**: `frontend/src/features/auth/pages/LoginPage.tsx`, `RegisterPage.tsx`
   - **Acceptance Criteria**: Form validation với React Hook Form + Zod, nút đăng nhập Google OAuth2.
-- [ ] **TASK-113** `[FE-A]` **Forgot Password & Profile Management UI**
+- [x] **TASK-113** `[FE-A]` **Forgot Password & Profile Management UI** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #3, #5
   - **Target Files**: `frontend/src/features/auth/pages/ForgotPasswordPage.tsx`, `ProfilePage.tsx`
   - **Acceptance Criteria**: Đổi thông tin họ tên, avatar và cập nhật Zustand auth store.
@@ -241,24 +241,24 @@
   - **Target Files**: `backend/app/ai_agents/grounding/geo_clustering.py`
   - **Acceptance Criteria**: Gom cụm các điểm dừng trong cùng nửa ngày vào bán kính $\le 2.5$\,km ($\le 20$\,phút di chuyển) bằng công thức Haversine.
 
-### 2.4 UI Room Dashboard & Mapbox Route Canvas (Frontend Core)
+### 2.4 UI Room Dashboard & Leaflet Route Canvas (Frontend Core)
 
-- [ ] **TASK-212** `[FE-A]` **Room Creation Modal & Dual Scope Selector**
+- [x] **TASK-212** `[FE-A]` **Room Creation Modal & Dual Scope Selector** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #7
   - **Target Files**: `frontend/src/features/event/components/CreateRoomModal.tsx`
   - **Acceptance Criteria**: Cho phép chọn phạm vi Day Hangout hoặc Vacation, ngày đi và ngân sách.
-- [ ] **TASK-213** `[FE-A]` **Room Dashboard & Navigation Tabs**
+- [x] **TASK-213** `[FE-A]` **Room Dashboard & Navigation Tabs** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #10
   - **Target Files**: `frontend/src/features/event/pages/RoomDashboardPage.tsx`
   - **Acceptance Criteria**: Hiển thị danh sách chuyến đi, các tab (Timeline, Chat, Bản đồ, Chi phí, Cài đặt).
-- [ ] **TASK-214** `[FE-A]` **Member Invitation Modal & Shareable Link UI**
+- [x] **TASK-214** `[FE-A]` **Member Invitation Modal & Shareable Link UI** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #8
   - **Target Files**: `frontend/src/features/event/components/InviteModal.tsx`
   - **Acceptance Criteria**: Nút sao chép link mời tức thì, hiển thị danh sách thành viên hiện tại trong phòng.
-- [ ] **TASK-215** `[FE-A]` **Interactive Mapbox GL Route Canvas**
+- [x] **TASK-215** `[FE-A]` **Interactive Leaflet Route Canvas** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #32
-  - **Target Files**: `frontend/src/components/map/MapboxCanvas.tsx`
-  - **Acceptance Criteria**: Hiển thị markers cho các điểm dừng, vẽ tuyến đường di chuyển tối ưu giữa các điểm.
+  - **Target Files**: `frontend/src/features/plan/MapPanel.tsx`
+  - **Acceptance Criteria**: Hiển thị markers cho các điểm dừng bằng Leaflet (OSM/Carto tiles), vẽ tuyến đường nối giữa các điểm và mở Google Maps dẫn đường.
 
 ### 2.5 Backend Deployment — Render.com (FastAPI Gateway + Anti-Sleep Ping)
 
@@ -334,7 +334,7 @@
 
 ### 3.4 Interactive Timeline, Voting Cards & Packing Checklist UI (Frontend)
 
-- [ ] **TASK-314** `[FE-A]` **Interactive Timeline Component (Draggable Stop Cards)**
+- [x] **TASK-314** `[FE-A]` **Interactive Timeline Component (Draggable Stop Cards)** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #33
   - **Target Files**: `frontend/src/features/plan/components/InteractiveTimeline.tsx`
   - **Acceptance Criteria**: Kéo thả sắp xếp thứ tự điểm dừng, hiển thị thời lượng ghé thăm và khoảng cách di chuyển.
@@ -342,7 +342,7 @@
   - **Feature**: #35
   - **Target Files**: `frontend/src/features/plan/components/StopVotingCard.tsx`, `frontend/src/features/plan/components/AlternativeOptionsModal.tsx`
   - **Acceptance Criteria**: Thẻ trạm hiển thị danh sách ứng viên đạt chuẩn (`candidate_options`) với ảnh nguyên tỉ lệ (`object-contain`), link Google Maps, nút **Thích** (không Dislike), ô **Góp ý cho `@TripMate`** và tùy chọn **Mở chi tiết / Thu gọn** (`showAllPlanDetails`); kèm modal `backup_options` 1-Click Swap.
-- [ ] **TASK-316** `[FE-A]` **Macro Lock & Final Confirmation Header UI**
+- [x] **TASK-316** `[FE-A]` **Macro Lock & Final Confirmation Header UI** *(@HaDangHuy - 18/12/2026)*
   - **Feature**: #12, #15
   - **Target Files**: `frontend/src/features/plan/components/ConsensusHeader.tsx`
   - **Acceptance Criteria**: Hiển thị nút "Chốt Khung Chính" (ở cuối Phần 1 & 2 Macro Plan) và nút "Khóa lịch" (Final Lock) dành riêng cho Host, mở khóa 2 nút Xuất PDF và Lưu lịch (.ics) cân bằng nhau.
