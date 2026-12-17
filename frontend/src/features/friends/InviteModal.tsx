@@ -54,7 +54,7 @@ export const InviteModal: React.FC<InviteModalProps> = ({
   friends,
   onChangeInvitePolicy,
   onToggleGuestPreview,
-  onSimulateJoinRequest,
+  onSimulateJoinRequest: _onSimulateJoinRequest,
   onApproveRequest,
   onRejectRequest,
   onKickMember,
@@ -63,8 +63,6 @@ export const InviteModal: React.FC<InviteModalProps> = ({
 }) => {
   const [modalTab, setModalTab] = useState<'room' | 'requests' | 'friends'>(initialTab);
   const [copied, setCopied] = useState(false);
-  const [guestName, setGuestName] = useState('');
-  const [guestNote, setGuestNote] = useState('');
   const [openPickerFriendId, setOpenPickerFriendId] = useState<string | null>(null);
 
   const inviteUrl = `https://tripmate.app/join/${activeTripId}?mode=${

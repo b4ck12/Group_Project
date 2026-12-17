@@ -27,12 +27,6 @@ interface TripsViewProps {
   onJoinByCode: (code: string, asRoleIntent: 'member' | 'request') => void;
 }
 
-const ROLE_BADGE: Record<MemberRole, string> = {
-  host: 'Bạn là Trưởng nhóm',
-  member: 'Bạn là Thành viên',
-  guest: 'Đang xem qua',
-};
-
 export const TripsView: React.FC<TripsViewProps> = ({
   trips,
   activeTripId,

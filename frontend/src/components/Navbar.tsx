@@ -51,12 +51,6 @@ interface NavbarProps {
   onApplyLayoutPreset?: (preset: 'default' | 'stacked' | 'focus') => void;
 }
 
-const ROLE_LABEL: Record<MemberRole, string> = {
-  host: 'Trưởng nhóm',
-  member: 'Thành viên',
-  guest: 'Đang xem qua',
-};
-
 export const Navbar: React.FC<NavbarProps> = ({
   currentTab,
   setCurrentTab,
@@ -73,7 +67,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onEnterDemo,
   onQuickSelectDestination,
   activeRole = 'host',
-  hasSelectedRoom = false,
+  hasSelectedRoom: _hasSelectedRoom = false,
   tripsCount = 3,
   pendingRequestCount = 0,
   friendsCount = 0,

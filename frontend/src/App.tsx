@@ -55,8 +55,6 @@ import {
   TripScope,
   FlightSelection,
   HotelSelection,
-  AgentFlightOption,
-  AgentHotelOption,
   UserProfile,
   AppSettings,
   Destination,
@@ -716,53 +714,7 @@ export function App() {
     updateTripById(tripId, (t) => ({ ...t, ratings: [nextRating, ...t.ratings] }));
   };
 
-  const handleSelectFlightOption = (opt: AgentFlightOption) => {
-    const [fromCity, toAirport] = opt.route.split('↔').map((s) => s.trim());
-    setFlightInfo({
-      fromCity: fromCity || 'Hà Nội (HAN)',
-      toAirport: toAirport || 'Đà Nẵng (DAD)',
-      departDate: '2026-12-12',
-      returnDate: '2026-12-14',
-      departFlight: `${opt.code.split('/')[0]?.trim() || opt.code} · ${opt.departTime.replace('Đi ', '')}`,
-      returnFlight: `${opt.code.split('/')[1]?.trim() || opt.code} · ${opt.returnTime.replace('Về ', '')}`,
-      estPrice: opt.price,
-    });
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: Date.now(),
-        sender: 'concierge',
-        name: '@TripMate',
-        time: 'Vừa xong',
-        isSystemEvent: true,
-        text: `Đã cập nhật vé ${opt.airline} (${opt.code} · ${opt.price}) vào thẻ Chuyến bay ở mục Tổng Quan.`,
-      },
-    ]);
-  };
-
-  const handleSelectHotelOption = (opt: AgentHotelOption) => {
-    setHotelInfo({
-      name: opt.name,
-      area: opt.area,
-      distanceToCenter: opt.distance,
-      checkIn: '12/12 (gửi đồ 09:15)',
-      checkOut: '14/12 (12:00)',
-      pricePerNight: opt.pricePerNight,
-      perPersonEst: opt.perPersonEst,
-      amenities: opt.amenities,
-    });
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: Date.now(),
-        sender: 'concierge',
-        name: '@TripMate',
-        time: 'Vừa xong',
-        isSystemEvent: true,
-        text: `Đã chốt khách sạn "${opt.name}" (${opt.distance} · ${opt.perPersonEst}) vào bảng Tổng Quan lịch trình.`,
-      },
-    ]);
-  };
+  // Scenario step autoplay (unused in production mode when DEMO_SCENARIO_STEPS is empty)
 
   // Re-initialize kit behaviors when Landing Page mounts or switches back
   useEffect(() => {
@@ -2468,8 +2420,6 @@ export function App() {
       }, 500);
     }
   };
-
-  const nextStepObj = DEMO_SCENARIO_STEPS.find((s) => s.stepIndex === scriptStepIndex) || null;
 
   const handleTogglePaneVisibility = (paneId: PaneId) => {
     setWorkspaceLayout((prev) => {
