@@ -5,6 +5,9 @@ import { consensusHandlers } from './consensus.ts';
 import { chatHandlers } from './chat.ts';
 import { placeHandlers } from './places.ts';
 import { aiHandlers } from './ai.ts';
+import { friendHandlers } from './friends.ts';
+import { memoryHandlers } from './memories.ts';
+import { checklistHandlers } from './checklist.ts';
 
 export { authHandlers } from './auth.ts';
 export { eventHandlers } from './events.ts';
@@ -13,6 +16,9 @@ export { consensusHandlers } from './consensus.ts';
 export { chatHandlers } from './chat.ts';
 export { placeHandlers } from './places.ts';
 export { aiHandlers } from './ai.ts';
+export { friendHandlers } from './friends.ts';
+export { memoryHandlers } from './memories.ts';
+export { checklistHandlers } from './checklist.ts';
 
 export const handlers = [
   ...authHandlers,
@@ -22,4 +28,7 @@ export const handlers = [
   ...chatHandlers,
   ...placeHandlers,
   ...aiHandlers,
+  ...friendHandlers,
+  ...memoryHandlers,
+  ...checklistHandlers,
 ];
