@@ -2936,8 +2936,6 @@ export function App() {
             }));
             setIsAuthModalOpen(false);
             setHasSelectedRoom(false);
-            setCurrentTab('trips');
-            window.scrollTo(0, 0);
           }}
         />
       )}

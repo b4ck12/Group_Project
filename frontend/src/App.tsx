@@ -2973,9 +2973,11 @@ export function App() {
               launchRoomAuthenticated(queued);
               return;
             }
-            setHasSelectedRoom(false);
-            setCurrentTab('trips');
-            window.scrollTo(0, 0);
+            if (queued === 'open_trips') {
+              setHasSelectedRoom(trips.length > 0);
+              setCurrentTab(trips.length > 0 ? 'room' : 'trips');
+              window.scrollTo(0, 0);
+            }
           }}
         />
       )}
