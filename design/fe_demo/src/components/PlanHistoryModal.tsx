@@ -1,6 +1,7 @@
 import React from 'react';
 import { X, ArrowRight } from 'lucide-react';
 import { PlanVersionSnapshot, StopStatus } from '../types';
+import { useTranslation } from '../i18n/context.ts';
 
 interface PlanHistoryModalProps {
   versions: PlanVersionSnapshot[];
@@ -24,11 +25,12 @@ const planStatusLabelMap: Record<PlanVersionSnapshot['status'], string> = {
 };
 
 export const PlanHistoryModal: React.FC<PlanHistoryModalProps> = ({ versions, onClose }) => {
+  const { t } = useTranslation();
   return (
     <div className="tm-modal-scope fixed inset-0 z-50 bg-ink/35 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="bg-pureWhite border border-[#dfd7c9] rounded-2xl max-w-4xl w-full max-h-[88vh] flex flex-col overflow-hidden">
         <div className="px-6 py-4 bg-pureWhite border-b border-ash flex items-center justify-between">
-          <h3 className="text-base font-semibold text-ink leading-tight">Nhật ký phiên bản lịch trình</h3>
+          <h3 className="text-base font-semibold text-ink leading-tight">{t('modals.historyTitle')}</h3>
           <button
             type="button"
             onClick={onClose}
