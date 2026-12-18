@@ -8,11 +8,11 @@
 ## ☁️ 1. Tổng Quan Kiến Trúc Triển Khai Đám Mây (Multi-Cloud Distribution)
 
 ```
-[GitHub Repository: minhduc1212/Group_Project]
+[GitHub Repository: b4ck12/Group_Project]
   │
   ├── merge 'main' ──► GitHub Actions CI/CD Pipeline
   │                         │
-  │                         ├──► 1. Vercel Global Edge CDN (Frontend React 18 SPA)
+  │                         ├──► 1. Vercel Global Edge CDN (Frontend React 19 + Vite SPA)
   │                         │       • Zero Cold-Start Edge Network
   │                         │       • VITE_API_BASE_URL trỏ về Render Gateway
   │                         │
@@ -39,14 +39,18 @@
 
 ---
 
-## 🌐 2. Frontend Deployment — Vercel Edge CDN
+## 🌐 2. Frontend Deployment — Vercel Edge CDN (TASK-118)
 
-### 2.1. Cấu hình `vercel.json`
+### 2.1. Cấu hình `vercel.json` (Monorepo Root)
+File [vercel.json](../../vercel.json) nằm tại thư mục gốc repo, cấu hình Vercel build trực tiếp thư mục `frontend/` bằng `npm` (Node 22), cache bất biến 1 năm cho `/assets/*`, gắn HTTP security headers ở tầng Edge và rewrite toàn bộ SPA routes về `/index.html`:
+
 ```json
 {
-  "buildCommand": "pnpm build",
-  "outputDirectory": "dist",
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
+  "installCommand": "cd frontend && npm ci",
+  "buildCommand": "cd frontend && npm run build",
+  "outputDirectory": "frontend/dist",
   "headers": [
     {
       "source": "/assets/(.*)",
@@ -55,6 +59,15 @@
           "key": "Cache-Control",
           "value": "public, max-age=31536000, immutable"
         }
+      ]
+    },
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "Permissions-Policy", "value": "geolocation=(), microphone=(), camera=()" }
       ]
     }
   ],
@@ -67,13 +80,35 @@
 }
 ```
 
-### 2.2. Biến Môi Trường Trên Vercel Dashboard
-- `VITE_API_BASE_URL`: `https://tripmate-backend.onrender.com/api/v1`
-- `VITE_WS_BASE_URL`: `wss://tripmate-backend.onrender.com/ws`
-- `VITE_USE_MOCK`: `false` (sử dụng backend thật trên production; đặt `true` nếu muốn bật MSW offline)
-- `VITE_GOOGLE_CLIENT_ID`: Google OAuth Web Client ID (tùy chọn, dùng cho nút Google Sign-In)
-- `VITE_SUPABASE_URL`: URL dự án Supabase
-- `VITE_SUPABASE_ANON_KEY`: Supabase Anonymous Public Key
+### 2.2. Pipeline Tự Động Hóa (`.github/workflows/cd-frontend.yml`)
+Workflow [cd-frontend.yml](../../.github/workflows/cd-frontend.yml) triển khai theo 3 job:
+1. **`build-and-verify`** (chạy trên mọi PR và push vào `main` có thay đổi `frontend/**`, `vercel.json` hoặc workflow):
+   - Validate schema `vercel.json`, cài `npm ci`, chạy `npm run lint` (`oxlint`), `npm run test:types`, `npm run build` (`tsc -b && vite build`), kiểm tra `frontend/dist/index.html` và `frontend/dist/assets`.
+2. **`deploy-preview`** (tự động khi mở/cập nhật PR):
+   - `vercel pull --environment=preview` → `vercel build` → `vercel deploy --prebuilt`.
+   - Tự động chạy **Smoke Test** (HTTP `200 OK`, TTFB, header `X-Content-Type-Options: nosniff`) và comment trực tiếp Preview URL lên Pull Request.
+3. **`deploy-production`** (tự động khi merge vào `main` hoặc chạy tay qua `workflow_dispatch`):
+   - `vercel pull --environment=production` → `vercel build --prod` → `vercel deploy --prebuilt --prod`.
+   - Tự động chạy **Smoke Test Production** kiểm tra HTTP `200 OK` tại `/` và SPA route `/rooms/smoke-check`, đo TTFB (zero cold-start Edge CDN) và cập nhật URL lên GitHub Environment `production`.
+
+### 2.3. Thiết Lập GitHub Secrets & Biến Môi Trường Vercel
+1. **Liên kết dự án một lần (để lấy Org ID & Project ID)**:
+   ```bash
+   npx vercel login
+   npx vercel link
+   # Đọc orgId và projectId trong file .vercel/project.json (không commit thư mục .vercel/)
+   ```
+2. **Khai báo 3 GitHub Repository Secrets** (`Settings → Secrets and variables → Actions → Secrets`):
+   - `VERCEL_TOKEN`: Personal Access Token tạo tại Vercel Dashboard → Account Settings → Tokens.
+   - `VERCEL_ORG_ID`: `orgId` từ `.vercel/project.json`.
+   - `VERCEL_PROJECT_ID`: `projectId` từ `.vercel/project.json`.
+   > *(Nếu chưa cấu hình 3 secrets này, `build-and-verify` vẫn chạy và pass bình thường; các job deploy sẽ ghi `::notice::` hướng dẫn cấu hình mà không làm đỏ PR.)*
+3. **Biến Môi Trường Frontend** (khai báo trên Vercel Dashboard & GitHub Actions Variables, đồng bộ với `frontend/.env.example`):
+   - `VITE_API_BASE_URL`: `https://tripmate-gateway.onrender.com/api/v1`
+   - `VITE_WS_BASE_URL`: `wss://tripmate-gateway.onrender.com/ws`
+   - `VITE_USE_MOCK`: `false` (đặt `true` nếu cần chạy demo MSW độc lập không có backend)
+   - `VITE_GOOGLE_CLIENT_ID`: Google OAuth Web Client ID (tùy chọn cho Google Sign-In)
+   > **Lưu ý bảo mật**: Không đặt bất kỳ secret backend nào (`DATABASE_URL`, `SECRET_KEY`, `DEEPSEEK_API_KEY`) vào biến `VITE_*` vì mọi biến `VITE_*` đều được bundle công khai xuống trình duyệt.
 
 ---
 

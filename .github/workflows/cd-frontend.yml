@@ -1,0 +1,222 @@
+name: CD Frontend (Vercel Edge CDN)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - "vercel.json"
+      - ".github/workflows/cd-frontend.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - "vercel.json"
+      - ".github/workflows/cd-frontend.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+  deployments: write
+
+concurrency:
+  group: cd-frontend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-verify:
+    name: Build & Verify Frontend Bundle
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Validate vercel.json configuration
+        run: |
+          node -e '
+            const fs = require("fs");
+            const cfg = JSON.parse(fs.readFileSync("vercel.json", "utf8"));
+            if (cfg.framework !== "vite") throw new Error("Expected framework=vite");
+            if (cfg.outputDirectory !== "frontend/dist") throw new Error("Expected outputDirectory=frontend/dist");
+            if (!Array.isArray(cfg.rewrites) || cfg.rewrites.length === 0) throw new Error("Missing SPA rewrites");
+            if (!Array.isArray(cfg.headers) || cfg.headers.length === 0) throw new Error("Missing Edge CDN headers");
+            console.log("vercel.json validated successfully");
+          '
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Lint frontend
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Type contract tests
+        working-directory: frontend
+        run: npm run test:types
+
+      - name: Build production bundle
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || '/api/v1' }}
+          VITE_WS_BASE_URL: ${{ vars.VITE_WS_BASE_URL || 'wss://tripmate-gateway.onrender.com/ws' }}
+          VITE_USE_MOCK: ${{ vars.VITE_USE_MOCK || 'false' }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID || '' }}
+        run: npm run build
+
+      - name: Verify dist output
+        run: |
+          test -f frontend/dist/index.html
+          test -d frontend/dist/assets
+          echo "Frontend production bundle verified (index.html + hashed assets)."
+
+  deploy-preview:
+    name: Deploy Vercel Preview (PR)
+    needs: build-and-verify
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Vercel secrets
+        id: check_secrets
+        run: |
+          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
+            echo "::notice::Bỏ qua bước deploy Vercel Preview vì chưa cấu hình đủ secrets (VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID)."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node.js 22
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Vercel CLI
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: npm install --global vercel@latest
+
+      - name: Pull Vercel Preview environment
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: vercel pull --yes --environment=preview --token="$VERCEL_TOKEN"
+
+      - name: Build Vercel Preview artifacts
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: vercel build --token="$VERCEL_TOKEN"
+
+      - name: Deploy Preview to Vercel Edge CDN
+        id: deploy
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: |
+          PREVIEW_URL=$(vercel deploy --prebuilt --token="$VERCEL_TOKEN")
+          echo "url=$PREVIEW_URL" >> "$GITHUB_OUTPUT"
+          echo "Deployed Preview URL: $PREVIEW_URL"
+
+      - name: Smoke test Preview URL (Edge CDN + Security Headers)
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: |
+          URL="${{ steps.deploy.outputs.url }}"
+          STATUS=$(curl -sS -o /dev/null -w "%{http_code}" "$URL")
+          TTFB=$(curl -sS -o /dev/null -w "%{time_starttransfer}" "$URL")
+          echo "Preview HTTP status: $STATUS | TTFB: ${TTFB}s"
+          test "$STATUS" -eq 200
+          curl -sSI "$URL" | grep -i "x-content-type-options: nosniff"
+
+      - name: Comment Preview URL on Pull Request
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const url = "${{ steps.deploy.outputs.url }}";
+            const body = [
+              "### ▲ Vercel Preview Deployment",
+              `- **Preview URL:** ${url}`,
+              "- **Smoke Test:** ✅ HTTP 200 OK + Edge Security Headers verified",
+            ].join("\n");
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body,
+            });
+
+  deploy-production:
+    name: Deploy Vercel Production (main)
+    needs: build-and-verify
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Vercel secrets
+        id: check_secrets
+        run: |
+          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
+            echo "::notice::Bỏ qua bước deploy Vercel Production vì chưa cấu hình đủ secrets (VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID)."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node.js 22
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Vercel CLI
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: npm install --global vercel@latest
+
+      - name: Pull Vercel Production environment
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+
+      - name: Build Vercel Production artifacts
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: vercel build --prod --token="$VERCEL_TOKEN"
+
+      - name: Deploy Production to Vercel Edge CDN
+        id: deploy
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: |
+          PROD_URL=$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")
+          echo "url=$PROD_URL" >> "$GITHUB_OUTPUT"
+          echo "Deployed Production URL: $PROD_URL"
+
+      - name: Smoke test Production URL (Zero Cold-Start + SPA Fallback)
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: |
+          URL="${{ steps.deploy.outputs.url }}"
+          STATUS_ROOT=$(curl -sS -o /dev/null -w "%{http_code}" "$URL")
+          TTFB=$(curl -sS -o /dev/null -w "%{time_starttransfer}" "$URL")
+          STATUS_SPA=$(curl -sS -o /dev/null -w "%{http_code}" "$URL/rooms/smoke-check")
+          echo "Production / => $STATUS_ROOT (TTFB: ${TTFB}s) | /rooms/smoke-check => $STATUS_SPA"
+          test "$STATUS_ROOT" -eq 200
+          test "$STATUS_SPA" -eq 200
+          curl -sSI "$URL" | grep -i "x-content-type-options: nosniff"

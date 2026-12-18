@@ -179,7 +179,7 @@
   - **Feature**: Security
   - **Target Files**: `backend/app/api/v1/auth.py`
   - **Acceptance Criteria**: Kiểm tra bcrypt cost $\ge 10$, JWT secret length $\ge 32$ chars, rate limit 10 req/min.
-- [ ] **TASK-118** `[SEC/DEVOPS]` **Vercel Edge CDN Deploy Pipeline (Preview + Production)**
+- [x] **TASK-118** `[SEC/DEVOPS]` **Vercel Edge CDN Deploy Pipeline (Preview + Production)**
   - **Feature**: DevOps
   - **Target Files**: `vercel.json`, `.github/workflows/cd-frontend.yml`, `docs/03-architecture/deployment-guide.md`
   - **Acceptance Criteria**: Deploy tự động khi merge `main`, tự sinh Preview URL cho PR. Smoke test domain Vercel live.
