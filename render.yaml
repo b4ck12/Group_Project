@@ -1,0 +1,76 @@
+# ==============================================================================
+# render.yaml — Render Blueprint cho TripMate AI (TASK-216)
+# Khởi tạo đồng bộ:
+#   1. tripmate-gateway   (FastAPI Web Service — REST API & WebSockets)
+#   2. tripmate-ai-worker (Background Worker — AsyncIO OpenAI SDK + Redis Streams)
+# ==============================================================================
+services:
+  - type: web
+    name: tripmate-gateway
+    runtime: docker
+    repo: https://github.com/b4ck12/Group_Project
+    branch: main
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile.prod
+    plan: free
+    region: singapore
+    autoDeploy: true
+    healthCheckPath: /api/healthz
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: PORT
+        value: "8000"
+      - key: FRONTEND_URL
+        sync: false # Domain Vercel Production, VD: https://tripmate-ai.vercel.app
+      - key: CORS_ORIGINS
+        sync: false # Danh sách origin bổ sung phân tách bằng dấu phẩy
+      - key: ALLOWED_HOSTS
+        value: "*.onrender.com,localhost,127.0.0.1"
+      - key: DATABASE_URL
+        sync: false # Supabase Supavisor Pooler (port 6543, Transaction Mode)
+      - key: DIRECT_URL
+        sync: false # Supabase Direct Connection (port 5432, dùng cho Alembic)
+      - key: REDIS_URL
+        sync: false # Upstash Redis Serverless TLS (rediss://...)
+      - key: SECRET_KEY
+        generateValue: true # Render tự sinh chuỗi bí mật ngẫu nhiên >= 32 ký tự
+      - key: ALGORITHM
+        value: HS256
+      - key: RATE_LIMIT_AUTH_PER_MINUTE
+        value: "10"
+      - key: DEEPSEEK_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+
+  - type: worker
+    name: tripmate-ai-worker
+    runtime: docker
+    repo: https://github.com/b4ck12/Group_Project
+    branch: main
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile.worker
+    plan: free
+    region: singapore
+    autoDeploy: true
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: SECRET_KEY
+        fromService:
+          type: web
+          name: tripmate-gateway
+          envVarKey: SECRET_KEY
+      - key: DEEPSEEK_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false

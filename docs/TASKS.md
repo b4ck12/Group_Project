@@ -262,7 +262,7 @@
 
 ### 2.5 Backend Deployment — Render.com (FastAPI Gateway + Anti-Sleep Ping)
 
-- [ ] **TASK-216** `[SEC/DEVOPS]` **Render Deploy Pipeline & Keep-Alive Ping Setup**
+- [x] **TASK-216** `[SEC/DEVOPS]` **Render Deploy Pipeline & Keep-Alive Ping Setup**
   - **Feature**: DevOps
   - **Target Files**: `render.yaml`, `backend/Dockerfile.prod`, `backend/app/api/healthz.py`, `.github/workflows/cd-backend.yml`
   - **Acceptance Criteria**: Deploy FastAPI Web Service lên Render. Endpoint `/api/healthz` phản hồi 200 OK. Thiết lập cron ping 10 phút chống sleep.

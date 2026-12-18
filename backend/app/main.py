@@ -2,9 +2,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
-from app.core.redis import init_redis_pool, close_redis_pool, check_redis_health
+from app.core.redis import init_redis_pool, close_redis_pool
 from app.core.redis_events import redis_pubsub_listener
 from app.core.http_client import init_http_client, close_http_client
+from app.api import healthz
 from app.api.v1 import (
     auth,
     chat,
@@ -75,21 +76,9 @@ app.include_router(ai.router, prefix="/api/v1")
 app.include_router(utils.router, prefix="/api/v1")
 app.include_router(export.router, prefix="/api/v1")
 app.include_router(ws.router, prefix="/api/v1")
+app.include_router(healthz.router)
 
 
 @app.get("/")
 def root():
     return {"status": "ok"}
-
-
-@app.get("/api/v1/healthz")
-@app.get("/api/healthz")
-async def health_check():
-    """Endpoint kiểm tra sức khỏe hệ thống và kết nối Redis."""
-    redis_health = await check_redis_health()
-    overall_status = "healthy" if redis_health.get("connected") else "degraded"
-    return {
-        "status": overall_status,
-        "service": "tripmate-gateway",
-        "redis": redis_health,
-    }
