@@ -5,7 +5,23 @@ from app.core.config import settings
 from app.core.redis import init_redis_pool, close_redis_pool, check_redis_health
 from app.core.redis_events import redis_pubsub_listener
 from app.core.http_client import init_http_client, close_http_client
-from app.api.v1 import auth, chat, checklist, events, invitations, places, plans, votes, ai, users, utils, export, ws
+from app.api.v1 import (
+    auth,
+    chat,
+    checklist,
+    events,
+    invitations,
+    places,
+    plans,
+    votes,
+    ai,
+    users,
+    utils,
+    export,
+    ws,
+)
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from app.core.middleware import SecurityHeadersMiddleware
 
 
 @asynccontextmanager
@@ -30,10 +46,20 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.FRONTEND_URL],
+    allow_origins=settings.cors_origins_list,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-ID"],
+)
+
+app.add_middleware(
+    SecurityHeadersMiddleware,
+    enable_hsts=settings.ENVIRONMENT.lower() == "production",
+)
+
+app.add_middleware(
+    TrustedHostMiddleware,
+    allowed_hosts=settings.allowed_hosts_list,
 )
 
 app.include_router(auth.router, prefix="/api/v1")
@@ -49,6 +75,7 @@ app.include_router(ai.router, prefix="/api/v1")
 app.include_router(utils.router, prefix="/api/v1")
 app.include_router(export.router, prefix="/api/v1")
 app.include_router(ws.router, prefix="/api/v1")
+
 
 @app.get("/")
 def root():

@@ -9,21 +9,91 @@
 
 Trong môi trường có nhiều nhóm bạn cùng lập kế hoạch song song, việc cô lập dữ liệu là ưu tiên hàng đầu:
 
-- **Nguyên tắc**: Không chỉ kiểm tra quyền ở tầng FastAPI Gateway, hệ thống kích hoạt **Row Level Security (RLS)** trên toàn bộ các bảng trong schema `core` (`events`, `plans`, `plan_stops`, `chat_messages`).
-- **Thực thi**:
-  ```sql
-  -- Người dùng chỉ được SELECT hoặc INSERT vào phòng mà họ là thành viên hợp lệ
-  CREATE POLICY room_member_isolation_policy ON core.chat_messages
-      FOR ALL
-      USING (
-          EXISTS (
-              SELECT 1 FROM core.event_members em
-              WHERE em.event_id = core.chat_messages.event_id
-                AND em.user_id = auth.uid()
-          )
-      );
-  ```
-- **Lợi ích**: Ngay cả khi xảy ra lỗi logic ở code ứng dụng, database vẫn kiên quyết từ chối việc truy xuất chéo dữ liệu giữa các phòng khác nhau.
+- **Nguyên tắc Defense-in-Depth**:
+  - **Lớp 1 (FastAPI Gateway)**: Xác thực JWT Access Token + phân quyền `RolesGuard` (`HOST` vs `MEMBER`) trên mọi route phòng.
+  - **Lớp 2 (Supabase PostgreSQL RLS)**: Kích hoạt **Row Level Security (RLS)** trên toàn bộ **10 bảng** trong schema `core` (`backend/app/models/`). Vì khóa `id`/`user_id` trong `Base` dùng chuỗi UUID (`VARCHAR`), policy đối chiếu qua `auth.uid()::text`.
+  - Backend FastAPI kết nối qua Supavisor pooler với database role có quyền ứng dụng (bypass RLS sau khi đã kiểm tra JWT + `RolesGuard`), còn RLS chặn tuyệt đối mọi truy cập chéo hoặc rò rỉ dữ liệu nếu truy vấn trực tiếp qua Supabase PostgREST (`anon`/`authenticated` key).
+
+### Bảng Audit Chính Sách RLS (Schema `core` — TASK-116)
+
+| Bảng | RLS Enabled | Quyền `SELECT` | Quyền `INSERT` / `UPDATE` / `DELETE` | Ghi chú kiểm toán |
+|---|:---:|---|---|---|
+| `core.users` | ✅ | Chỉ chính user (`id = auth.uid()::text`) | Chỉ chính user (`UPDATE`); không cho client tự `DELETE` | Chặn lộ `hashed_password`, email, token reset |
+| `core.events` | ✅ | Thành viên trong `core.event_members` | User đăng nhập được `INSERT`; chỉ `HOST` được `UPDATE`/`DELETE` | Chặn xem trộm thông tin phòng & ngân sách nhóm khác |
+| `core.event_members` | ✅ | Thành viên cùng `event_id` | Chỉ `HOST` được sửa role/xóa thành viên; user tự rời phòng (`user_id = auth.uid()::text`) | Bảo vệ ranh giới thành viên phòng |
+| `core.invitations` | ✅ | Thành viên cùng `event_id` hoặc người được mời (`invited_user_id = auth.uid()::text`) | Chỉ `HOST` được `INSERT`/`UPDATE`/`DELETE` lời mời | Tránh rò rỉ `token` lời mời sang người ngoài |
+| `core.plans` | ✅ | Thành viên cùng `event_id` | Thành viên phòng hoặc `service_role` (AI Worker) | Cô lập phiên bản lịch trình (`macro_roadmap`, ngân sách) |
+| `core.plan_stops` | ✅ | Thành viên phòng của `plans.event_id` | Thành viên phòng / `HOST` khi lock stop hoặc `service_role` | Kiểm tra bắc cầu qua `core.plans` → `core.event_members` |
+| `core.plan_votes` | ✅ | Thành viên phòng của `plan_stops` → `plans.event_id` | User chỉ được `INSERT`/`UPDATE`/`DELETE` vote của chính mình (`user_id = auth.uid()::text`) | Kết hợp `UNIQUE(stop_id, user_id)` chống giả mạo vote |
+| `core.chat_messages` | ✅ | Thành viên cùng `event_id` | Thành viên phòng (`user_id = auth.uid()::text`) hoặc `service_role` (tin nhắn AI) | Cô lập hoàn toàn lịch sử chat giữa các phòng |
+| `core.checklist_items` | ✅ | Thành viên cùng `event_id` | Thành viên cùng `event_id` được tạo/cập nhật/xóa mục đồ dùng | Cô lập danh sách chuẩn bị theo từng phòng |
+| `core.agent_logs` | ✅ | **Chặn `anon`/`authenticated`** (chỉ `service_role` / `ADMIN`) | Chỉ `service_role` (Backend & AI Worker) | Bảo vệ telemetry token, latency và log nội bộ |
+
+### SQL Mẫu Triển Khai Trên Supabase
+
+```sql
+-- 1. Kích hoạt RLS trên toàn bộ 10 bảng schema core
+ALTER TABLE core.users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE core.events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE core.event_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE core.invitations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE core.plans ENABLE ROW LEVEL SECURITY;
+ALTER TABLE core.plan_stops ENABLE ROW LEVEL SECURITY;
+ALTER TABLE core.plan_votes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE core.chat_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE core.checklist_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE core.agent_logs ENABLE ROW LEVEL SECURITY;
+
+-- 2. Cô lập hồ sơ người dùng (self-only)
+CREATE POLICY users_self_isolation_policy ON core.users
+    FOR SELECT USING (id = auth.uid()::text);
+
+CREATE POLICY users_self_update_policy ON core.users
+    FOR UPDATE USING (id = auth.uid()::text)
+    WITH CHECK (id = auth.uid()::text);
+
+-- 3. Cô lập tin nhắn chat theo thành viên phòng
+CREATE POLICY room_member_chat_isolation_policy ON core.chat_messages
+    FOR ALL
+    USING (
+        EXISTS (
+            SELECT 1 FROM core.event_members em
+            WHERE em.event_id = core.chat_messages.event_id
+              AND em.user_id = auth.uid()::text
+        )
+    )
+    WITH CHECK (
+        EXISTS (
+            SELECT 1 FROM core.event_members em
+            WHERE em.event_id = core.chat_messages.event_id
+              AND em.user_id = auth.uid()::text
+        )
+    );
+
+-- 4. Cô lập bình chọn: xem trong phòng, chỉ ghi trên vote của chính mình
+CREATE POLICY plan_votes_member_select_policy ON core.plan_votes
+    FOR SELECT
+    USING (
+        EXISTS (
+            SELECT 1
+            FROM core.plan_stops ps
+            JOIN core.plans p ON p.id = ps.plan_id
+            JOIN core.event_members em ON em.event_id = p.event_id
+            WHERE ps.id = core.plan_votes.stop_id
+              AND em.user_id = auth.uid()::text
+        )
+    );
+
+CREATE POLICY plan_votes_owner_write_policy ON core.plan_votes
+    FOR ALL
+    USING (user_id = auth.uid()::text)
+    WITH CHECK (user_id = auth.uid()::text);
+
+-- 5. Khóa cứng core.agent_logs với client thường (không tạo policy cho anon/authenticated)
+REVOKE ALL ON core.agent_logs FROM anon, authenticated;
+```
+
+- **Lợi ích**: Ngay cả khi xảy ra lỗi logic ở code ứng dụng hoặc lộ `SUPABASE_ANON_KEY`, database vẫn kiên quyết từ chối việc truy xuất chéo dữ liệu giữa các phòng khác nhau.
 
 ---
 
@@ -79,3 +149,32 @@ Người dùng có thể cố tình gửi các tin nhắn độc hại vào room
   - Biến môi trường trên **Vercel**: Chỉ chứa các biến công khai (`VITE_API_BASE_URL`, `VITE_MAPBOX_ACCESS_TOKEN`).
   - Biến môi trường trên **Render**: Quản lý bí mật qua Render Environment Dashboard (`DATABASE_URL`, `REDIS_URL`, `DEEPSEEK_API_KEY`, `JWT_SECRET`).
 - **Mã hóa mật khẩu**: Sử dụng thuật toán `bcrypt` với cost factor $\ge 10$ cho toàn bộ mật khẩu người dùng local.
+
+---
+
+## 🛡️ 6. FastAPI Security Middlewares & HTTP Security Headers (TASK-116)
+
+Để bảo vệ tầng API Gateway (`backend/app/main.py` & `backend/app/core/middleware.py`) khỏi các tấn công web phổ biến (Host Header Injection, CSRF/CORS quá rộng, Clickjacking, MIME-sniffing), hệ thống áp dụng chuỗi middleware theo thứ tự từ ngoài vào trong:
+
+1. **`TrustedHostMiddleware`** (ngoài cùng — kiểm tra ngay khi nhận request):
+   - Chỉ chấp nhận các `Host` hợp lệ khai báo trong biến môi trường `ALLOWED_HOSTS` (phân tách bằng dấu phẩy).
+   - Môi trường dev/CI mặc định: `localhost,127.0.0.1,testserver,test`. Production cấu hình tên miền thực tế (VD: `api.tripmate.ai,*.onrender.com`).
+   - Mọi request có `Host` giả mạo bị từ chối ngay với mã `400 Bad Request`.
+2. **`SecurityHeadersMiddleware`** (pure ASGI middleware — tương thích hoàn toàn với WebSocket `/api/v1/ws` và response streaming):
+   - Tự động chèn các HTTP security headers chuẩn OWASP lên mọi HTTP response:
+
+| Header | Giá trị | Mục đích bảo mật |
+|---|---|---|
+| `X-Content-Type-Options` | `nosniff` | Ngăn trình duyệt đoán sai MIME type (chống script execution qua file upload) |
+| `X-Frame-Options` | `DENY` | Chặn nhúng trang/API vào `<iframe>` (chống Clickjacking) |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | Tránh rò rỉ path/token trong URL sang domain bên thứ ba |
+| `Permissions-Policy` | `geolocation=(), microphone=(), camera=()` | Tắt quyền truy cập phần cứng không cần thiết |
+| `X-XSS-Protection` | `0` | Tắt XSS filter cũ có lỗ hổng trên trình duyệt legacy theo khuyến nghị OWASP |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` | Chỉ bật khi `ENVIRONMENT=production`, ép trình duyệt luôn dùng HTTPS |
+
+3. **`CORSMiddleware`** (restricted origins, methods & headers):
+   - **Origins**: Gộp từ `FRONTEND_URL` và `CORS_ORIGINS` (`Settings.cors_origins_list`), tự động chuẩn hóa bỏ dấu `/` cuối và **chặn tuyệt đối wildcard `*`** khi bật `allow_credentials=True`.
+   - **Methods**: Giới hạn rõ ràng `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS` (không dùng `["*"]`).
+   - **Headers**: Giới hạn rõ ràng `Authorization`, `Content-Type`, `Accept`, `X-Request-ID` (không dùng `["*"]`).
+
+- **Kiểm thử tự động**: Toàn bộ 3 lớp middleware và logic parse `Settings` được bao phủ bởi bộ unit test tại `backend/tests/test_security_middlewares.py`.
