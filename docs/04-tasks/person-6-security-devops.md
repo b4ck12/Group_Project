@@ -11,11 +11,11 @@
 | Sprint | Số Tasks | Đã hoàn thành | Trạng thái |
 |:---:|:---:|:---:|:---:|
 | **Sprint 0** | 3 Tasks | 3/3 | ✅ Done |
-| **Sprint 1** | 3 Tasks | 1/3 | 🟡 In Progress |
+| **Sprint 1** | 3 Tasks | 2/3 | 🟡 In Progress |
 | **Sprint 2** | 1 Task | 0/1 | 🔲 To Do |
 | **Sprint 3** | 0 Tasks (Hỗ trợ Tracing & Chaos Test) | 0/0 | 🔲 To Do |
 | **Sprint 4** | 4 Tasks | 0/4 | 🔲 To Do |
-| **Tổng cộng** | **11 Tasks** | 4/11 | 🟡 In Progress |
+| **Tổng cộng** | **11 Tasks** | 5/11 | 🟡 In Progress |
 
 ---
 
@@ -44,11 +44,11 @@
   - **Target Files**: `backend/app/main.py`, `backend/app/core/config.py`, `backend/app/core/middleware.py`, `backend/tests/test_security_middlewares.py`, `docs/05-security/security-guidelines.md`
   - **Acceptance Criteria**: Cấu hình CORS restricted origins, TrustedHost, security headers, audit chính sách RLS trên Supabase.
   - **Docs & Tracking**: Đã hoàn thành triển khai `CORSMiddleware` (restricted origins/methods/headers), `TrustedHostMiddleware`, pure ASGI `SecurityHeadersMiddleware`, bổ sung unit tests và cập nhật bảng audit RLS cho 10 bảng schema `core` trong `docs/05-security/security-guidelines.md` (branch `feature/TASK-116-security-middlewares-rls`).
-- [ ] **`TASK-117`** **Auth Security Audit**
+- [x] **`TASK-117`** **Auth Security Audit**
   - **Feature**: Security
-  - **Target Files**: `backend/app/api/v1/auth.py`
+  - **Target Files**: `backend/app/api/v1/auth.py`, `backend/app/core/security.py`, `backend/app/core/config.py`, `backend/app/core/rate_limit.py`, `backend/tests/test_auth_security_audit.py`
   - **Acceptance Criteria**: Kiểm tra bcrypt cost $\ge 10$, JWT secret length $\ge 32$ chars, rate limit 10 req/min.
-  - **Docs & Tracking**: Cập nhật `docs/05-security/security-guidelines.md` + tick `[x]`.
+  - **Docs & Tracking**: Đã kiểm toán `bcrypt` rounds=12 ($\ge 10$), bổ sung kiểm tra `SECRET_KEY` $\ge 32$ ký tự & JWT algorithm allowlist, gắn rate limit 10 req/phút (Redis + in-memory fallback) cho toàn bộ `/api/v1/auth/*`, bổ sung unit tests và cập nhật mục 7 trong `docs/05-security/security-guidelines.md` (branch `feature/TASK-117-auth-security-audit`).
 - [ ] **`TASK-118`** **Vercel Edge CDN Deploy Pipeline (Preview + Production)**
   - **Feature**: DevOps
   - **Target Files**: `vercel.json`, `.github/workflows/cd-frontend.yml`, `docs/03-architecture/deployment-guide.md`

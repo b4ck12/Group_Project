@@ -7,9 +7,11 @@ Dùng pydantic-settings để: (1) tự validate kiểu dữ liệu (VD PORT ph�
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
+MIN_JWT_SECRET_LENGTH = 32
 
 
 class Settings(BaseSettings):
@@ -113,6 +115,23 @@ class Settings(BaseSettings):
         """Danh sách Host hợp lệ cho TrustedHostMiddleware."""
         hosts = [h.strip() for h in self.ALLOWED_HOSTS.split(",") if h.strip()]
         return hosts or ["localhost", "127.0.0.1", "testserver", "test"]
+
+    @model_validator(mode="after")
+    def validate_jwt_secret_strength(self) -> "Settings":
+        """Kiểm tra SECRET_KEY phải >= 32 ký tự (bắt buộc ở production/staging hoặc khi đã cấu hình)."""
+        env_name = self.ENVIRONMENT.lower()
+        secret = self.SECRET_KEY.strip()
+        if secret and len(secret) < MIN_JWT_SECRET_LENGTH:
+            raise ValueError(
+                f"SECRET_KEY phải có độ dài tối thiểu {MIN_JWT_SECRET_LENGTH} ký tự "
+                f"(hiện tại: {len(secret)})."
+            )
+        if env_name in {"production", "staging"} and len(secret) < MIN_JWT_SECRET_LENGTH:
+            raise ValueError(
+                f"Môi trường {env_name} bắt buộc SECRET_KEY tối thiểu "
+                f"{MIN_JWT_SECRET_LENGTH} ký tự."
+            )
+        return self
 
     # Đọc từ file .env ở thư mục backend hoặc repo root, bỏ qua các biến VITE_* của frontend
     model_config = SettingsConfigDict(
