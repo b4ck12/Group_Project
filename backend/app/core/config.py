@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     API_V1_STR: str = "/api/v1"
     FRONTEND_URL: str = "http://localhost:5173"
+    CORS_ORIGINS: str = ""  # Danh sách bổ sung phân tách bằng dấu phẩy
+    ALLOWED_HOSTS: str = "localhost,127.0.0.1,testserver,test"
 
     # --- Database ---
     DATABASE_URL: str = ""
@@ -94,6 +96,23 @@ class Settings(BaseSettings):
     # --- Rate Limit ---
     RATE_LIMIT_AI_PER_MINUTE: int = 20
     RATE_LIMIT_AUTH_PER_MINUTE: int = 10
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        """Gộp FRONTEND_URL và CORS_ORIGINS thành danh sách origin sạch, chặn wildcard '*'."""
+        raw_items = [self.FRONTEND_URL, *self.CORS_ORIGINS.split(",")]
+        origins: list[str] = []
+        for item in raw_items:
+            origin = item.strip().rstrip("/")
+            if origin and origin != "*" and origin not in origins:
+                origins.append(origin)
+        return origins
+
+    @property
+    def allowed_hosts_list(self) -> list[str]:
+        """Danh sách Host hợp lệ cho TrustedHostMiddleware."""
+        hosts = [h.strip() for h in self.ALLOWED_HOSTS.split(",") if h.strip()]
+        return hosts or ["localhost", "127.0.0.1", "testserver", "test"]
 
     # Đọc từ file .env ở thư mục backend hoặc repo root, bỏ qua các biến VITE_* của frontend
     model_config = SettingsConfigDict(

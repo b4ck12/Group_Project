@@ -171,7 +171,7 @@
 
 ### 1.5 Security & Vercel Edge CDN Deploy
 
-- [ ] **TASK-116** `[SEC/DEVOPS]` **FastAPI Security Middlewares & Supabase RLS Audit**
+- [x] **TASK-116** `[SEC/DEVOPS]` **FastAPI Security Middlewares & Supabase RLS Audit**
   - **Feature**: #6
   - **Target Files**: `backend/app/main.py`, `docs/05-security/security-guidelines.md`
   - **Acceptance Criteria**: Cấu hình CORS restricted origins, TrustedHost, security headers, audit chính sách RLS.

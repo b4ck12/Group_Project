@@ -11,11 +11,11 @@
 | Sprint | Số Tasks | Đã hoàn thành | Trạng thái |
 |:---:|:---:|:---:|:---:|
 | **Sprint 0** | 3 Tasks | 3/3 | ✅ Done |
-| **Sprint 1** | 3 Tasks | 0/3 | 🔲 To Do |
+| **Sprint 1** | 3 Tasks | 1/3 | 🟡 In Progress |
 | **Sprint 2** | 1 Task | 0/1 | 🔲 To Do |
 | **Sprint 3** | 0 Tasks (Hỗ trợ Tracing & Chaos Test) | 0/0 | 🔲 To Do |
 | **Sprint 4** | 4 Tasks | 0/4 | 🔲 To Do |
-| **Tổng cộng** | **11 Tasks** | 3/11 | 🟡 In Progress |
+| **Tổng cộng** | **11 Tasks** | 4/11 | 🟡 In Progress |
 
 ---
 
@@ -39,11 +39,11 @@
   - **Docs & Tracking**: Cập nhật `docs/02-standards/coding-conventions.md` + tick `[x]`.
 
 ### Sprint 1 — Security Middlewares, Supabase RLS & Vercel Edge Deploy
-- [ ] **`TASK-116`** **FastAPI Security Middlewares & Supabase RLS Audit**
+- [x] **`TASK-116`** **FastAPI Security Middlewares & Supabase RLS Audit**
   - **Feature**: #6
-  - **Target Files**: `backend/app/main.py`, `docs/05-security/security-guidelines.md`
+  - **Target Files**: `backend/app/main.py`, `backend/app/core/config.py`, `backend/app/core/middleware.py`, `backend/tests/test_security_middlewares.py`, `docs/05-security/security-guidelines.md`
   - **Acceptance Criteria**: Cấu hình CORS restricted origins, TrustedHost, security headers, audit chính sách RLS trên Supabase.
-  - **Docs & Tracking**: Cập nhật `docs/05-security/security-guidelines.md` + tick `[x]`.
+  - **Docs & Tracking**: Đã hoàn thành triển khai `CORSMiddleware` (restricted origins/methods/headers), `TrustedHostMiddleware`, pure ASGI `SecurityHeadersMiddleware`, bổ sung unit tests và cập nhật bảng audit RLS cho 10 bảng schema `core` trong `docs/05-security/security-guidelines.md` (branch `feature/TASK-116-security-middlewares-rls`).
 - [ ] **`TASK-117`** **Auth Security Audit**
   - **Feature**: Security
   - **Target Files**: `backend/app/api/v1/auth.py`
