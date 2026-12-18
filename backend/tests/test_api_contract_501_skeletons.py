@@ -7,18 +7,10 @@ from app.main import app
 
 @pytest.mark.asyncio
 async def test_new_chat_plan_and_vote_501_skeletons():
-    """All delegated chat, plan versioning, dish, fetch-more, and candidate vote endpoints must return 501."""
+    """All remaining delegated plan versioning, dish, and fetch-more endpoints must return 501."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        # Chat skeletons
-        r_chat_list = await client.get("/api/v1/events/ev-1/chat")
-        assert r_chat_list.status_code == 501
-
-        r_chat_post = await client.post(
-            "/api/v1/events/ev-1/chat",
-            json={"content": "Hello", "message_type": "CHAT"},
-        )
-        assert r_chat_post.status_code == 501
+        # GET/POST /events/{event_id}/chat implemented in TASK-404; tested in test_input_filter_and_chat_api.py
 
         # Plan generate & Input Filter validation
         r_gen_bad = await client.post(
