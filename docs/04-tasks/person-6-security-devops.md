@@ -11,11 +11,11 @@
 | Sprint | Số Tasks | Đã hoàn thành | Trạng thái |
 |:---:|:---:|:---:|:---:|
 | **Sprint 0** | 3 Tasks | 3/3 | ✅ Done |
-| **Sprint 1** | 3 Tasks | 2/3 | 🟡 In Progress |
+| **Sprint 1** | 3 Tasks | 3/3 | ✅ Done |
 | **Sprint 2** | 1 Task | 0/1 | 🔲 To Do |
 | **Sprint 3** | 0 Tasks (Hỗ trợ Tracing & Chaos Test) | 0/0 | 🔲 To Do |
 | **Sprint 4** | 4 Tasks | 0/4 | 🔲 To Do |
-| **Tổng cộng** | **11 Tasks** | 5/11 | 🟡 In Progress |
+| **Tổng cộng** | **11 Tasks** | 6/11 | 🟡 In Progress |
 
 ---
 
@@ -49,11 +49,11 @@
   - **Target Files**: `backend/app/api/v1/auth.py`, `backend/app/core/security.py`, `backend/app/core/config.py`, `backend/app/core/rate_limit.py`, `backend/tests/test_auth_security_audit.py`
   - **Acceptance Criteria**: Kiểm tra bcrypt cost $\ge 10$, JWT secret length $\ge 32$ chars, rate limit 10 req/min.
   - **Docs & Tracking**: Đã kiểm toán `bcrypt` rounds=12 ($\ge 10$), bổ sung kiểm tra `SECRET_KEY` $\ge 32$ ký tự & JWT algorithm allowlist, gắn rate limit 10 req/phút (Redis + in-memory fallback) cho toàn bộ `/api/v1/auth/*`, bổ sung unit tests và cập nhật mục 7 trong `docs/05-security/security-guidelines.md` (branch `feature/TASK-117-auth-security-audit`).
-- [ ] **`TASK-118`** **Vercel Edge CDN Deploy Pipeline (Preview + Production)**
+- [x] **`TASK-118`** **Vercel Edge CDN Deploy Pipeline (Preview + Production)**
   - **Feature**: DevOps
   - **Target Files**: `vercel.json`, `.github/workflows/cd-frontend.yml`, `docs/03-architecture/deployment-guide.md`
   - **Acceptance Criteria**: Deploy tự động khi merge `main`, tự sinh Preview URL cho PR. Smoke test domain Vercel live với zero cold-start.
-  - **Docs & Tracking**: Cập nhật `docs/03-architecture/deployment-guide.md` + tick `[x]`.
+  - **Docs & Tracking**: Đã tạo `vercel.json` (Vite monorepo build, immutable Edge caching, OWASP headers, SPA rewrites), `.github/workflows/cd-frontend.yml` (tự động build/lint/type-test + Preview PR deploy + Production deploy kèm live HTTP smoke test) và cập nhật `docs/03-architecture/deployment-guide.md` (branch `feature/TASK-118-vercel-cd-pipeline`).
 
 ### Sprint 2 — Backend Deploy Pipeline (Render Web Service + Worker)
 - [ ] **`TASK-216`** **Render Deploy Pipeline & Keep-Alive Ping Setup**
