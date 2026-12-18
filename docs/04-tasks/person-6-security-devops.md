@@ -12,10 +12,10 @@
 |:---:|:---:|:---:|:---:|
 | **Sprint 0** | 3 Tasks | 3/3 | ✅ Done |
 | **Sprint 1** | 3 Tasks | 3/3 | ✅ Done |
-| **Sprint 2** | 1 Task | 0/1 | 🔲 To Do |
+| **Sprint 2** | 1 Task | 1/1 | ✅ Done |
 | **Sprint 3** | 0 Tasks (Hỗ trợ Tracing & Chaos Test) | 0/0 | 🔲 To Do |
 | **Sprint 4** | 4 Tasks | 0/4 | 🔲 To Do |
-| **Tổng cộng** | **11 Tasks** | 6/11 | 🟡 In Progress |
+| **Tổng cộng** | **11 Tasks** | 7/11 | 🟡 In Progress |
 
 ---
 
@@ -56,11 +56,11 @@
   - **Docs & Tracking**: Đã tạo `vercel.json` (Vite monorepo build, immutable Edge caching, OWASP headers, SPA rewrites), `.github/workflows/cd-frontend.yml` (tự động build/lint/type-test + Preview PR deploy + Production deploy kèm live HTTP smoke test) và cập nhật `docs/03-architecture/deployment-guide.md` (branch `feature/TASK-118-vercel-cd-pipeline`).
 
 ### Sprint 2 — Backend Deploy Pipeline (Render Web Service + Worker)
-- [ ] **`TASK-216`** **Render Deploy Pipeline & Keep-Alive Ping Setup**
+- [x] **`TASK-216`** **Render Deploy Pipeline & Keep-Alive Ping Setup**
   - **Feature**: DevOps
-  - **Target Files**: `render.yaml`, `backend/Dockerfile.prod`, `backend/app/api/healthz.py`, `.github/workflows/cd-backend.yml`
+  - **Target Files**: `render.yaml`, `backend/Dockerfile.prod`, `backend/Dockerfile.worker`, `backend/app/api/healthz.py`, `backend/app/worker.py`, `.github/workflows/cd-backend.yml`, `backend/tests/test_healthz_and_render_deploy.py`
   - **Acceptance Criteria**: Render Blueprint (`render.yaml`) khởi tạo FastAPI web service + AI Agent worker (OpenAI SDK). Endpoint `/api/healthz` phản hồi 200 OK. Thiết lập cron ping 10 phút chống sleep.
-  - **Docs & Tracking**: Cập nhật `docs/03-architecture/deployment-guide.md` + tick `[x]`.
+  - **Docs & Tracking**: Đã tách module `backend/app/api/healthz.py`, xây dựng `backend/app/worker.py`, hoàn thiện multi-stage `Dockerfile.prod` & `Dockerfile.worker`, `render.yaml`, `.github/workflows/cd-backend.yml` (kèm cron `*/10 * * * *` Keep-Alive ping), bổ sung unit tests và cập nhật `docs/03-architecture/deployment-guide.md` (branch `feature/TASK-216-render-deploy-keepalive`).
 
 ### Sprint 4 — Pentest, Grounding Benchmark & Locust Load Testing
 - [ ] **`TASK-411`** **Input Sanitization & Prompt Injection Defense Audit**

@@ -112,63 +112,35 @@ Workflow [cd-frontend.yml](../../.github/workflows/cd-frontend.yml) triển khai
 
 ---
 
-## ⚙️ 3. Backend Gateway & AI Worker Deployment — Render.com
+## ⚙️ 3. Backend Gateway & AI Worker Deployment — Render.com (TASK-216)
 
-### 3.1. Blueprint Cấu Hình `render.yaml`
-```yaml
-services:
-  # 1. FastAPI Web Service (Gateway & WebSockets)
-  - type: web
-    name: tripmate-gateway
-    runtime: docker
-    repo: https://github.com/minhduc1212/Group_Project
-    dockerContext: ./backend
-    dockerfilePath: ./backend/Dockerfile.prod
-    plan: free
-    region: singapore
-    envVars:
-      - key: ENVIRONMENT
-        value: production
-      - key: PORT
-        value: 8000
-      - key: DATABASE_URL
-        sync: false # Kết nối Supavisor Pooler port 6543 trên Supabase
-      - key: REDIS_URL
-        sync: false # Upstash Redis Connection String (rediss://...)
-      - key: SECRET_KEY
-        generateValue: true
-      - key: DEEPSEEK_API_KEY
-        sync: false
-    healthCheckPath: /api/healthz
+### 3.1. Blueprint Cấu Hình `render.yaml` & Dockerfiles Production
+File [render.yaml](../../render.yaml) tại thư mục gốc khởi tạo đồng bộ 2 Docker service trên Render (region `singapore`):
+1. **`tripmate-gateway`** (`type: web`, [Dockerfile.prod](../../backend/Dockerfile.prod)):
+   - Multi-stage Python 3.11-slim, chạy non-root user (`appuser`), bật `--proxy-headers --forwarded-allow-ips='*'` và lắng nghe biến `$PORT` của Render.
+   - `healthCheckPath: /api/healthz` trỏ tới [healthz.py](../../backend/app/api/healthz.py) — phản hồi HTTP `200 OK` tức thì (không truy vấn DB), kèm trạng thái Redis, `environment` và `timestamp`.
+   - Biến môi trường bảo mật: `SECRET_KEY` dùng `generateValue: true` ($\ge 32$ ký tự), `ALLOWED_HOSTS="*.onrender.com,localhost,127.0.0.1"`, `FRONTEND_URL`/`CORS_ORIGINS` trỏ domain Vercel.
+2. **`tripmate-ai-worker`** (`type: worker`, [Dockerfile.worker](../../backend/Dockerfile.worker)):
+   - Chạy tiến trình AsyncIO [worker.py](../../backend/app/worker.py) (`python -m app.worker`), lắng nghe Redis Streams `ai:tasks` qua Consumer Group `tripmate-ai-workers`, tối ưu bộ nhớ $\le 512$\,MB RAM.
+   - Chia sẻ chung `SECRET_KEY` từ `tripmate-gateway` qua `fromService`.
 
-  # 2. AI Agent Background Worker (OpenAI SDK)
-  - type: worker
-    name: tripmate-ai-worker
-    runtime: docker
-    repo: https://github.com/minhduc1212/Group_Project
-    dockerContext: ./backend
-    dockerfilePath: ./backend/Dockerfile.worker
-    plan: free
-    region: singapore
-    envVars:
-      - key: ENVIRONMENT
-        value: production
-      - key: DATABASE_URL
-        sync: false
-      - key: REDIS_URL
-        sync: false
-      - key: DEEPSEEK_API_KEY
-        sync: false
-      - key: OPENAI_API_KEY
-        sync: false
-```
+### 3.2. Pipeline CD & Anti-Sleep Keep-Alive Ping (`.github/workflows/cd-backend.yml`)
+Workflow [cd-backend.yml](../../.github/workflows/cd-backend.yml) gồm 3 job:
+1. **`verify-backend`** (chạy trên PR và push vào `main`):
+   - Chạy `ruff check .`, `pytest`, kiểm tra hợp lệ `render.yaml`, và build thử cả `backend/Dockerfile.prod` lẫn `backend/Dockerfile.worker` để phát hiện lỗi image trước khi merge.
+2. **`deploy-render`** (khi merge `main` hoặc `workflow_dispatch`):
+   - Kích hoạt `RENDER_DEPLOY_HOOK_URL` (và tùy chọn `RENDER_WORKER_DEPLOY_HOOK_URL`), sau đó chạy post-deploy smoke test `GET ${RENDER_BACKEND_URL}/api/healthz` kiểm tra HTTP `200 OK`.
+   - *(Nếu chưa khai báo secret `RENDER_DEPLOY_HOOK_URL`, workflow chỉ ghi `::notice::` — chế độ `autoDeploy: true` của Render Blueprint vẫn tự hoạt động độc lập.)*
+3. **`keep-alive-ping`** (chạy định kỳ **mỗi 10 phút** theo lịch `cron: "*/10 * * * *"`):
+   - Tự động gửi HTTP GET tới `${RENDER_BACKEND_URL}/api/healthz` nhằm giữ container Render Free Tier luôn nóng, chống ngủ đông sau 15 phút không có traffic.
+   - **Dự phòng song song (tùy chọn)**: Có thể bổ sung thêm monitor trên **cron-job.org** hoặc **UptimeRobot** ping cùng URL `https://tripmate-gateway.onrender.com/api/healthz` mỗi 10 phút.
 
-### 3.2. Cấu Hình Anti-Sleep Keep-Alive Ping (Ngăn Render Free Tier Ngủ Đông)
-- Dùng **cron-job.org** hoặc **UptimeRobot** thiết lập gửi HTTP GET request định kỳ mỗi **10 phút** tới endpoint:
-  ```
-  https://tripmate-gateway.onrender.com/api/healthz
-  ```
-- Endpoint này phản hồi ngay HTTP `200 OK` (`{"status": "healthy", "service": "tripmate-gateway"}`) mà không tốn tài nguyên truy vấn cơ sở dữ liệu.
+### 3.3. Biến & Secrets Cần Khai Báo Trên GitHub (khi kết nối Render thật)
+- **GitHub Repository Variables**:
+  - `RENDER_BACKEND_URL`: URL công khai của Web Service trên Render (VD: `https://tripmate-gateway.onrender.com`).
+- **GitHub Repository Secrets**:
+  - `RENDER_DEPLOY_HOOK_URL`: Deploy Hook URL của `tripmate-gateway` (Render Dashboard → Service → Settings → Deploy Hook).
+  - `RENDER_WORKER_DEPLOY_HOOK_URL` *(tùy chọn)*: Deploy Hook URL của `tripmate-ai-worker`.
 
 ---
 

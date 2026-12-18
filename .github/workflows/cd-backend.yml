@@ -1,0 +1,137 @@
+name: CD Backend (Render & Keep-Alive)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "render.yaml"
+      - ".github/workflows/cd-backend.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "render.yaml"
+      - ".github/workflows/cd-backend.yml"
+  schedule:
+    # Anti-sleep Keep-Alive Ping mỗi 10 phút tới /api/healthz (chống Render Free Tier ngủ đông)
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-backend-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-backend:
+    name: Verify Backend, Blueprint & Dockerfiles
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql+asyncpg://test:test@localhost:5432/test
+      SECRET_KEY: ci-only-secret-key-at-least-32-characters
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint & unit tests
+        working-directory: backend
+        run: |
+          ruff check .
+          pytest
+
+      - name: Validate render.yaml Blueprint
+        run: |
+          python -c "
+          import pathlib, yaml
+          data = yaml.safe_load(pathlib.Path('render.yaml').read_text(encoding='utf-8'))
+          services = {s['name']: s for s in data['services']}
+          assert 'tripmate-gateway' in services, 'Missing tripmate-gateway web service'
+          assert 'tripmate-ai-worker' in services, 'Missing tripmate-ai-worker background worker'
+          assert services['tripmate-gateway']['type'] == 'web'
+          assert services['tripmate-gateway']['healthCheckPath'] == '/api/healthz'
+          assert services['tripmate-ai-worker']['type'] == 'worker'
+          print('render.yaml Blueprint validated successfully')
+          "
+
+      - name: Verify production Docker images build
+        run: |
+          docker build -f backend/Dockerfile.prod -t tripmate-gateway:ci ./backend
+          docker build -f backend/Dockerfile.worker -t tripmate-ai-worker:ci ./backend
+
+  deploy-render:
+    name: Trigger Render Deploy & Smoke Test
+    needs: verify-backend
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      RENDER_WORKER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_WORKER_DEPLOY_HOOK_URL }}
+      RENDER_BACKEND_URL: ${{ vars.RENDER_BACKEND_URL || secrets.RENDER_BACKEND_URL }}
+    steps:
+      - name: Check Render Deploy Hook secret
+        id: check_hook
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "::notice::Bỏ qua bước kích hoạt Render Deploy Hook vì chưa cấu hình secret RENDER_DEPLOY_HOOK_URL (Render autoDeploy từ nhánh main vẫn hoạt động độc lập)."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Trigger Render Web Service Deploy Hook
+        if: steps.check_hook.outputs.configured == 'true'
+        run: |
+          curl -fsSL -X POST "$RENDER_DEPLOY_HOOK_URL"
+          echo "Triggered Render Web Service deploy hook."
+
+      - name: Trigger Render AI Worker Deploy Hook (optional)
+        if: steps.check_hook.outputs.configured == 'true' && env.RENDER_WORKER_DEPLOY_HOOK_URL != ''
+        run: |
+          curl -fsSL -X POST "$RENDER_WORKER_DEPLOY_HOOK_URL"
+          echo "Triggered Render AI Worker deploy hook."
+
+      - name: Post-deploy /api/healthz smoke test
+        if: env.RENDER_BACKEND_URL != ''
+        run: |
+          TARGET="${RENDER_BACKEND_URL%/}/api/healthz"
+          STATUS=$(curl -sS --retry 3 --retry-delay 5 --max-time 15 -o /tmp/healthz.json -w "%{http_code}" "$TARGET")
+          echo "Healthz HTTP status: $STATUS"
+          cat /tmp/healthz.json
+          test "$STATUS" -eq 200
+
+  keep-alive-ping:
+    name: Keep-Alive Anti-Sleep Ping (/api/healthz)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      RENDER_BACKEND_URL: ${{ vars.RENDER_BACKEND_URL || secrets.RENDER_BACKEND_URL }}
+    steps:
+      - name: Ping Render Gateway /api/healthz
+        run: |
+          if [ -z "$RENDER_BACKEND_URL" ]; then
+            echo "::notice::Chưa cấu hình biến RENDER_BACKEND_URL (VD: https://tripmate-gateway.onrender.com). Bỏ qua Keep-Alive ping."
+            exit 0
+          fi
+          TARGET="${RENDER_BACKEND_URL%/}/api/healthz"
+          STATUS=$(curl -sS --retry 2 --retry-delay 5 --max-time 20 -o /tmp/healthz.json -w "%{http_code}" "$TARGET")
+          TTFB=$(curl -sS --max-time 20 -o /dev/null -w "%{time_starttransfer}" "$TARGET")
+          echo "Keep-Alive $TARGET => HTTP $STATUS | TTFB: ${TTFB}s"
+          cat /tmp/healthz.json
+          test "$STATUS" -eq 200
