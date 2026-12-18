@@ -175,7 +175,7 @@
   - **Feature**: #6
   - **Target Files**: `backend/app/main.py`, `docs/05-security/security-guidelines.md`
   - **Acceptance Criteria**: Cấu hình CORS restricted origins, TrustedHost, security headers, audit chính sách RLS.
-- [ ] **TASK-117** `[SEC/DEVOPS]` **Auth Security Audit**
+- [x] **TASK-117** `[SEC/DEVOPS]` **Auth Security Audit**
   - **Feature**: Security
   - **Target Files**: `backend/app/api/v1/auth.py`
   - **Acceptance Criteria**: Kiểm tra bcrypt cost $\ge 10$, JWT secret length $\ge 32$ chars, rate limit 10 req/min.

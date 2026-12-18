@@ -178,3 +178,20 @@ Người dùng có thể cố tình gửi các tin nhắn độc hại vào room
    - **Headers**: Giới hạn rõ ràng `Authorization`, `Content-Type`, `Accept`, `X-Request-ID` (không dùng `["*"]`).
 
 - **Kiểm thử tự động**: Toàn bộ 3 lớp middleware và logic parse `Settings` được bao phủ bởi bộ unit test tại `backend/tests/test_security_middlewares.py`.
+
+---
+
+## 🔐 7. Auth Security Audit (TASK-117)
+
+Kết quả kiểm toán và gia cố toàn bộ luồng xác thực tại `backend/app/api/v1/auth.py`, `backend/app/core/security.py`, `backend/app/core/config.py`, `backend/app/core/rate_limit.py` và `backend/app/services/auth_service.py`:
+
+| Hạng mục kiểm toán | Tiêu chuẩn yêu cầu | Trạng thái & Triển khai thực tế |
+|---|:---:|---|
+| **Password Hashing (`bcrypt`)** | Cost factor $\ge 10$ | ✅ Đạt — `BCRYPT_ROUNDS = 12` (`MIN_BCRYPT_ROUNDS = 10`, có guard runtime trong `security.py` và helper `get_bcrypt_cost()` kiểm tra định dạng `$2b$12$...`) |
+| **JWT Secret Strength** | Độ dài $\ge 32$ ký tự | ✅ Đạt — `MIN_JWT_SECRET_LENGTH = 32` được kiểm tra tại `Settings.validate_jwt_secret_strength` (chặn ngay khi khởi động `production`/`staging` hoặc khi cấu hình khóa yếu) và tại runtime trong `create_access_token` / `create_refresh_token` / `decode_token` |
+| **JWT Algorithm Allowlist** | Chặn `alg: none` | ✅ Đạt — Chỉ cho phép `HS256`, `HS384`, `HS512` qua `ALLOWED_JWT_ALGORITHMS` |
+| **Token Lifecycle & Cookie** | Access ngắn hạn, Refresh `httpOnly` | ✅ Đạt — Access Token 15 phút, Refresh Token 7 ngày lưu trong cookie `httponly=True`, `samesite="lax"`, `secure=True` khi `ENVIRONMENT != "development"` |
+| **Auth Rate Limiting** | $\le 10$ req/phút | ✅ Đạt — Gắn router-level dependency `auth_rate_limit` (`RATE_LIMIT_AUTH_PER_MINUTE = 10`) bảo vệ toàn bộ `/api/v1/auth/*` theo khóa `(client_ip, path)`. Dùng Redis counter phân tán khi Redis sẵn sàng và tự động fallback sang in-memory sliding window nếu Redis gián đoạn (không fail-open). Vượt ngưỡng trả `429 Too Many Requests` kèm `Retry-After` & `X-RateLimit-*` |
+| **Password Reset & Anti-Enumeration** | Token ngẫu nhiên, 1 lần, không lộ email | ✅ Đạt — Token `secrets.token_urlsafe(32)`, lưu hash SHA-256 trong Redis (TTL 15 phút), xóa ngay khi dùng; `/login` và `/forgot-password` trả thông báo chung chống dò tài khoản |
+
+- **Kiểm thử tự động**: Toàn bộ tiêu chí audit (`bcrypt` cost $\ge 10$, JWT secret $\ge 32$ ký tự, chặn `alg: none`, rate limit 10 req/phút trên cả in-memory fallback và Redis path) được xác minh bởi `backend/tests/test_auth_security_audit.py`.
