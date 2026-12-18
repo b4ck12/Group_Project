@@ -566,6 +566,17 @@ flowchart LR
    - Nếu người dùng nhắn: *"Lên giúp mình lịch trình đi chơi với"* (thiếu địa điểm và ngày), Gateway sẽ không gọi LLM sinh bừa bãi mà phản hồi lại ngay: *"Bạn muốn đi du lịch ở đâu và trong khoảng thời gian nào (mấy ngày) để TripMate AI lên lịch giúp bạn nhé?"*.
    - Cách làm đơn giản này ngăn ngừa hoàn toàn tình trạng AI bị ảo giác hoặc sinh lịch trình chung chung không thể lưu vào cơ sở dữ liệu quan hệ SQL.
 
+### Triển Khai Thực Tế Tại Gateway (`TASK-404` — `InputFilterService` & `GatewayInputFilter`)
+- **`backend/app/services/filter_service.py` (`InputFilterService`)**: Thực thi bộ lọc 2 bước thuần logic trả về `InputFilterResult` với 4 trạng thái `FilterDecision`:
+  - `PASS_CHAT_ONLY`: Tin nhắn rác, emoji/ký tự lặp, lời chào/tán gẫu thường (`"hello"`, `"oke"`, `"Đi mấy giờ thế"`, `"Mọi người ăn gì chưa"`) không mention `@TripMate`/`@agent` và không chứa cụm kích hoạt lập lịch $\rightarrow$ lưu `chat_messages`, **tuyệt đối không đẩy `ai:tasks`**.
+  - `NEEDS_CLARIFICATION`: Yêu cầu lập lịch trình (`AGENT_TRIGGER`, `PREP_FORM`, hoặc `@TripMate`/cụm *"lên lịch / lập kế hoạch"*) thiếu `Location` hoặc `Date` (hoặc `end_date < start_date`) $\rightarrow$ chặn đẩy AI Worker, trả `missing_fields` + `guidance_message` bằng tiếng Việt để hướng dẫn bổ sung.
+  - `ALLOW_AGENT_QA`: Câu hỏi tư vấn / gợi ý món ăn (`AGENT_QA` hoặc `@TripMate` hỏi đáp đặc sản/món chay/quán trong nhà) $\rightarrow$ đẩy `task_type = "AGENT_QA"` vào `ai:tasks`.
+  - `ALLOW_PLAN_TRIGGER`: Đầy đủ cả `Location` (từ `metadata` $\rightarrow$ văn bản $\rightarrow$ fallback `Event`) và `Date` (`start_date`/`end_date` hoặc `duration_days` như `3N2Đ`, `15/10 - 17/10`) $\rightarrow$ đẩy `task_type = "GENERATE_PLAN"` vào `ai:tasks`.
+- **`backend/app/middleware/input_filter.py` (`GatewayInputFilter`, `filter_chat_input`)**: FastAPI Dependency cho `POST /api/v1/events/{event_id}/chat` và helper `validate_plan_generate_request` cho `/plans/generate`.
+- **Hợp đồng Redis Stream `ai:tasks` (khớp cho `backend/app/worker.py` — `TASK-401`)**:
+  - `task_type`: `"GENERATE_PLAN"` hoặc `"AGENT_QA"`.
+  - `payload` (JSON): `event_id`, `message_id`, `user_id`, `content`, `message_type`, `destination`, `start_date`, `end_date`, `duration_days`, `date_expression`, `budget_tier`, `dietary_preferences`, `metadata`.
+
 ---
 
 ## 💬 8. Cơ Chế Chủ Động Hỏi Lại Khi Cần & Đảm Bảo Ràng Buộc Cốt Lõi (Proactive Clarification & Strict Constraint Invariance)

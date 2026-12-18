@@ -372,7 +372,7 @@
 
 ### 4.2 Gateway Input Filter & Multi-Stage Plan History (Backend Services)
 
-- [ ] **TASK-404** `[BE-Services]` **Bộ Lọc Đầu Vào Cốt Lõi (Gateway Input Filter & Core Parameter Validation)**
+- [x] **TASK-404** `[BE-Services]` **Bộ Lọc Đầu Vào Cốt Lõi (Gateway Input Filter & Core Parameter Validation)**
   - **Feature**: #38
   - **Target Files**: `backend/app/middleware/input_filter.py`, `backend/app/services/filter_service.py`
   - **Acceptance Criteria**: Lọc bỏ tin nhắn rác/chém gió không kích hoạt AI; kiểm tra bắt buộc phải có Location (Điểm đến) và Date (Thời gian/Ngày đi) trước khi đẩy task vào Redis Streams; phản hồi hướng dẫn người dùng nếu thiếu tham số cốt lõi.

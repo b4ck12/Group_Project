@@ -16,8 +16,8 @@
 | **Sprint 1** | 7 Tasks | Hà Đăng Huy (2) + Phạm Đình Ánh Dương (5) | 7/7 | ✅ Done |
 | **Sprint 2** | 5 Tasks | Hà Đăng Huy (4) + Phạm Đình Ánh Dương (1) | 5/5 | ✅ Done |
 | **Sprint 3** | 3 Tasks | Phạm Đình Ánh Dương | 3/3 | ✅ Done |
-| **Sprint 4** | 2 Tasks | Phạm Đình Ánh Dương | 1/2 | 🟡 Đang thực hiện |
-| **Tổng cộng** | **18 Tasks** | 2 Thành viên | 17/18 | 🟡 Đang thực hiện |
+| **Sprint 4** | 2 Tasks | Phạm Đình Ánh Dương | 2/2 | ✅ Done |
+| **Tổng cộng** | **18 Tasks** | 2 Thành viên | 18/18 | ✅ Done |
 
 ---
 
@@ -111,11 +111,11 @@
   - **Docs & Tracking**: Cập nhật `api-design-guide.md` + tick `[x]`.
 
 ### Sprint 4 — Input Filter & Multi-Stage Plan History (Phụ trách: Phạm Đình Ánh Dương)
-- [ ] **`TASK-404`** `[BE-Services - Phạm Đình Ánh Dương]` **Bộ Lọc Đầu Vào Cốt Lõi (Gateway Input Filter & Core Parameter Validation)**
+- [x] **`TASK-404`** `[BE-Services - Phạm Đình Ánh Dương]` **Bộ Lọc Đầu Vào Cốt Lõi (Gateway Input Filter & Core Parameter Validation)** *(Branch: `feature/TASK-404-gateway-input-filter`)*
   - **Feature**: #38
-  - **Target Files**: `backend/app/middleware/input_filter.py`, `backend/app/services/filter_service.py`
-  - **Acceptance Criteria**: Lọc bỏ tin nhắn rác/chém gió không kích hoạt AI; kiểm tra bắt buộc phải có Location (Điểm đến) và Date (Thời gian/Ngày đi) trước khi đẩy task vào Redis Streams; phản hồi hướng dẫn người dùng nếu thiếu tham số cốt lõi.
-  - **Docs & Tracking**: Cập nhật `docs/03-architecture/ai-agent-architecture.md` + tick `[x]`.
+  - **Target Files**: `backend/app/middleware/input_filter.py`, `backend/app/services/filter_service.py`, `backend/app/api/v1/chat.py`
+  - **Acceptance Criteria**: Lọc bỏ tin nhắn rác/chém gió không kích hoạt AI (`PASS_CHAT_ONLY`); kiểm tra bắt buộc phải có Location (Điểm đến) và Date (Thời gian/Ngày đi) trước khi đẩy task vào Redis Streams (`ai:tasks`); phản hồi hướng dẫn người dùng nếu thiếu tham số cốt lõi (`NEEDS_CLARIFICATION`).
+  - **Docs & Tracking**: Cập nhật `docs/03-architecture/ai-agent-architecture.md`, `docs/02-standards/api-design-guide.md` + tick `[x]`.
 - [x] **`TASK-415`** `[BE-Services - Phạm Đình Ánh Dương]` **Dịch Vụ Lịch Sử Phiên Bản Plan 4 Giai Đoạn (Multi-Stage Plan History Service)** *(Branch: `feature/TASK-415-plan-history-service`)*
   - **Feature**: #39
   - **Target Files**: `backend/app/services/plan_history_service.py`, `backend/app/api/v1/plans.py`

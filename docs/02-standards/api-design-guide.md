@@ -308,8 +308,13 @@
   ```
 - **Response `200 OK`**: Trả về `PlanResponse` của phiên bản mới (`version_number`, `parent_plan_id`, `is_active: true`, `stops`).
 
-#### 3.5.2. `GET` & `POST /api/v1/events/{id}/chat` (Kênh Chat Chung Của Phòng - Group Channel)
-- **Mô tả**: Đọc phân trang lịch sử tin nhắn chung (`limit`, `before`) và gửi tin nhắn mới phân loại theo `message_type` (`CHAT` không gọi AI, `AGENT_QA` hỏi đáp & gợi ý món ăn, `AGENT_TRIGGER` kích hoạt lập lịch qua Input Filter).
+#### 3.5.2. `GET` & `POST /api/v1/events/{id}/chat` (Kênh Chat Chung Của Phòng & Gateway Input Filter - TASK-404)
+- **Mô tả**:
+  - `GET /api/v1/events/{id}/chat?limit=50&before=ISO8601`: Đọc phân trang lịch sử tin nhắn phòng chat (trả về thứ tự thời gian tăng dần kèm `total` và `has_more`). Cho phép mọi thành viên thuộc phòng (`get_event_membership`: `HOST`/`MEMBER`/`VIEWER`; chặn người ngoài `403`).
+  - `POST /api/v1/events/{id}/chat`: Cho phép `HOST`/`MEMBER` (`require_member`; chặn `VIEWER` và người ngoài `403`) gửi tin nhắn đi qua **Gateway Input Filter** (`backend/app/middleware/input_filter.py` + `filter_service.py`):
+    - Tin nhắn tán gẫu/rác (`PASS_CHAT_ONLY`): Lưu `chat_messages` (`CHAT`), **không** gọi `enqueue_ai_task`.
+    - Tin nhắn lập lịch thiếu `Location` hoặc `Date` (`NEEDS_CLARIFICATION`): **Chặn** đẩy `ai:tasks`, lưu kèm phản hồi hướng dẫn từ `@TripMate` (`role=AI, message_type=SYSTEM`) và phát sóng `publish_room_event` (`chat:message`).
+    - Tin nhắn lập lịch đủ tham số (`ALLOW_PLAN_TRIGGER`) hoặc hỏi đáp (`ALLOW_AGENT_QA`): Đẩy tác vụ vào Redis Stream `ai:tasks` (`task_type`: `"GENERATE_PLAN"` / `"AGENT_QA"`), gắn kết quả vào `metadata.input_filter`.
 - **Request Body `POST` (JSON)**:
   ```json
   {

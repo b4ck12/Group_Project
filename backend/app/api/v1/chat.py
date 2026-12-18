@@ -1,14 +1,39 @@
-from datetime import datetime
-from typing import Optional
-from fastapi import APIRouter, HTTPException, Query
+from datetime import datetime, timezone
+from typing import Optional, Tuple
+import uuid
 
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.v1.dependencies import get_event_membership, require_member
+from app.core.database import get_db
+from app.core.redis_events import publish_room_event
+from app.middleware.input_filter import GatewayInputFilter, filter_chat_input
+from app.models.chat_message import ChatMessage
+from app.models.enums import ChatMessageType, ChatRole
+from app.models.event import Event, EventMember
 from app.schemas.chat import (
     ChatMessageCreate,
     ChatMessageListResponse,
     ChatMessageResponse,
 )
+from app.services.filter_service import FilterDecision, InputFilterResult
 
 router = APIRouter(tags=["chat"])
+
+def _to_chat_response(msg: ChatMessage) -> ChatMessageResponse:
+    return ChatMessageResponse(
+        id=msg.id,
+        event_id=msg.event_id,
+        user_id=msg.user_id,
+        role=msg.role,
+        message_type=msg.message_type or ChatMessageType.CHAT,
+        content=msg.content,
+        metadata=msg.metadata_,
+        created_at=msg.created_at or datetime.now(timezone.utc),
+    )
+
 
 
 @router.get("/events/{event_id}/chat", response_model=ChatMessageListResponse)
@@ -16,12 +41,117 @@ async def list_event_chat_messages(
     event_id: str,
     limit: int = Query(50, ge=1, le=200),
     before: Optional[datetime] = None,
+    _member: EventMember = Depends(get_event_membership),
+    db: AsyncSession = Depends(get_db),
 ):
-    """Retrieve paginated group room chat messages (501 skeleton — Owner: BE-Services)."""
-    raise HTTPException(status_code=501, detail="Not Implemented")
+    event_res = await db.execute(select(Event.id).where(Event.id == event_id))
+    if event_res.scalar_one_or_none() is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Event room not found",
+        )
 
+    total_res = await db.execute(
+        select(func.count(ChatMessage.id)).where(ChatMessage.event_id == event_id)
+    )
+    total = int(total_res.scalar_one() or 0)
+
+    stmt = select(ChatMessage).where(ChatMessage.event_id == event_id)
+    if before is not None:
+        stmt = stmt.where(ChatMessage.created_at < before)
+    stmt = stmt.order_by(ChatMessage.created_at.desc()).limit(limit + 1)
+
+    rows_res = await db.execute(stmt)
+    rows = list(rows_res.scalars().all())
+
+    has_more = len(rows) > limit
+    page_rows = rows[:limit]
+    page_rows.reverse()
+
+    return ChatMessageListResponse(
+        messages=[_to_chat_response(msg) for msg in page_rows],
+        total=total,
+        has_more=has_more,
+    )
 
 @router.post("/events/{event_id}/chat", response_model=ChatMessageResponse)
-async def create_event_chat_message(event_id: str, message: ChatMessageCreate):
-    """Send a group chat message routed through Gateway Input Filter (501 skeleton — Owner: BE-Services)."""
-    raise HTTPException(status_code=501, detail="Not Implemented")
+async def create_event_chat_message(
+    event_id: str,
+    message: ChatMessageCreate,
+    member: EventMember = Depends(require_member),
+    filtered: Tuple[Event, InputFilterResult] = Depends(filter_chat_input),
+    db: AsyncSession = Depends(get_db),
+):
+    """Send a group chat message routed through Gateway Input Filter (TASK-404 — Owner: BE-Services)."""
+    _event, filter_result = filtered
+    msg_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc)
+
+    stream_entry_id = await GatewayInputFilter.dispatch_if_allowed(
+        event_id=event_id,
+        message_id=msg_id,
+        user_id=member.user_id,
+        content=message.content,
+        filter_result=filter_result,
+        raw_metadata=message.metadata_,
+    )
+
+    guidance_msg: Optional[ChatMessage] = None
+    if (
+        filter_result.decision == FilterDecision.NEEDS_CLARIFICATION
+        and filter_result.guidance_message
+    ):
+        guidance_msg = ChatMessage(
+            id=str(uuid.uuid4()),
+            event_id=event_id,
+            user_id=None,
+            role=ChatRole.AI,
+            message_type=ChatMessageType.SYSTEM,
+            content=filter_result.guidance_message,
+            metadata_={
+                "input_filter": {
+                    "decision": filter_result.decision.value,
+                    "missing_fields": list(filter_result.missing_fields),
+                    "in_reply_to": msg_id,
+                }
+            },
+            created_at=now,
+        )
+
+    merged_metadata = dict(message.metadata_ or {})
+    merged_metadata["input_filter"] = filter_result.to_metadata_dict(
+        stream_entry_id=stream_entry_id,
+        guidance_message_id=guidance_msg.id if guidance_msg else None,
+    )
+
+    user_msg = ChatMessage(
+        id=msg_id,
+        event_id=event_id,
+        user_id=member.user_id,
+        role=ChatRole.USER,
+        message_type=filter_result.effective_message_type,
+        content=message.content,
+        metadata_=merged_metadata,
+        created_at=now,
+    )
+
+    db.add(user_msg)
+    if guidance_msg is not None:
+        db.add(guidance_msg)
+    await db.commit()
+
+    if guidance_msg is not None:
+        await publish_room_event(
+            room_id=event_id,
+            event_type="chat:message",
+            payload={
+                "id": guidance_msg.id,
+                "sender": "concierge",
+                "name": "@TripMate",
+                "text": guidance_msg.content,
+                "message_type": guidance_msg.message_type.value,
+                "missing_fields": list(filter_result.missing_fields),
+            },
+        )
+
+    return _to_chat_response(user_msg)
