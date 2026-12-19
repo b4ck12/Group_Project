@@ -14,8 +14,8 @@
 | **Sprint 1** | 3 Tasks | 3/3 | ✅ Done |
 | **Sprint 2** | 1 Task | 1/1 | ✅ Done |
 | **Sprint 3** | 0 Tasks (Hỗ trợ Tracing & Chaos Test) | 0/0 | 🔲 To Do |
-| **Sprint 4** | 4 Tasks | 1/4 | 🟡 In Progress |
-| **Tổng cộng** | **11 Tasks** | 8/11 | 🟡 In Progress |
+| **Sprint 4** | 4 Tasks | 2/4 | 🟡 In Progress |
+| **Tổng cộng** | **11 Tasks** | 9/11 | 🟡 In Progress |
 
 ---
 
@@ -73,11 +73,11 @@
   - **Target Files**: `backend/app/core/telemetry.py`
   - **Acceptance Criteria**: Đo lường và trực quan hóa độ trễ qua các chặng Gateway $\rightarrow$ Redis $\rightarrow$ AI Worker $\rightarrow$ DB $\rightarrow$ WebSocket.
   - **Docs & Tracking**: Cập nhật `docs/03-architecture/system-architecture.md` + tick `[x]`.
-- [ ] **`TASK-413`** **Grounding Benchmark Verification (100 Prompts Test)**
+- [x] **`TASK-413`** **Grounding Benchmark Verification (100 Prompts Test)**
   - **Feature**: AI Evaluation
-  - **Target Files**: `backend/tests/evaluation/grounding_benchmark.py`
+  - **Target Files**: `backend/tests/evaluation/grounding_benchmark.py`, `backend/tests/test_grounding_benchmark.py`, `docs/02-standards/testing-guide.md`
   - **Acceptance Criteria**: Chạy script 100 prompts tự động qua Google Places API; đạt tỷ lệ xác thực $\ge 98\%$ và **0% địa điểm ảo**.
-  - **Docs & Tracking**: Cập nhật `docs/02-standards/testing-guide.md` + tick `[x]`.
+  - **Docs & Tracking**: Đã xây dựng `backend/tests/evaluation/grounding_benchmark.py` (100 prompts x 5 thành phố = 300 POIs + 20 mẫu đối kháng giả lập, hỗ trợ cả `--live` Google Places/OSM và offline deterministic CI qua `MapVerifierService`), đạt 100% xác thực ($\ge 98\%$) và 0% địa điểm ảo, bổ sung pytest suite và cập nhật `docs/02-standards/testing-guide.md` (branch `feature/TASK-413-grounding-benchmark`).
 - [ ] **`TASK-414`** **Locust Load Stress Test & Multi-Cloud Production Release**
   - **Feature**: Evaluation & DevOps
   - **Target Files**: `backend/tests/load_test/locustfile.py`, `docs/03-architecture/deployment-guide.md`

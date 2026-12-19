@@ -414,7 +414,7 @@
   - **Feature**: #42
   - **Target Files**: `backend/app/core/telemetry.py`
   - **Acceptance Criteria**: Đo lường và trực quan hóa độ trễ qua các chặng Gateway $\rightarrow$ Redis $\rightarrow$ AI Worker $\rightarrow$ DB $\rightarrow$ WebSocket.
-- [ ] **TASK-413** `[SEC/DEVOPS]` **Grounding Benchmark Verification (100 Prompts Test)**
+- [x] **TASK-413** `[SEC/DEVOPS]` **Grounding Benchmark Verification (100 Prompts Test)**
   - **Feature**: AI Evaluation
   - **Target Files**: `backend/tests/evaluation/grounding_benchmark.py`
   - **Acceptance Criteria**: Chạy script 100 prompts tự động qua Google Places API; đạt tỷ lệ xác thực $\ge 98\%$ và **0% địa điểm ảo**.
