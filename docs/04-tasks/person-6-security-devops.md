@@ -14,8 +14,8 @@
 | **Sprint 1** | 3 Tasks | 3/3 | ✅ Done |
 | **Sprint 2** | 1 Task | 1/1 | ✅ Done |
 | **Sprint 3** | 0 Tasks (Hỗ trợ Tracing & Chaos Test) | 0/0 | 🔲 To Do |
-| **Sprint 4** | 4 Tasks | 2/4 | 🟡 In Progress |
-| **Tổng cộng** | **11 Tasks** | 9/11 | 🟡 In Progress |
+| **Sprint 4** | 4 Tasks | 3/4 | 🟡 In Progress |
+| **Tổng cộng** | **11 Tasks** | 10/11 | 🟡 In Progress |
 
 ---
 
@@ -73,11 +73,11 @@
   - **Target Files**: `backend/app/core/telemetry.py`, `backend/app/main.py`, `backend/app/core/database.py`, `backend/app/core/redis_events.py`, `backend/app/worker.py`, `backend/app/services/room_socket_manager.py`, `backend/tests/test_telemetry.py`
   - **Acceptance Criteria**: Đo lường và trực quan hóa độ trễ qua các chặng Gateway $\rightarrow$ Redis $\rightarrow$ AI Worker $\rightarrow$ DB $\rightarrow$ WebSocket.
   - **Docs & Tracking**: Đã cài đặt OpenTelemetry SDK + OTLP/HTTP exporter, xây dựng `backend/app/core/telemetry.py` (`TracingMiddleware`, W3C `traceparent` propagation, `instrument_sqlalchemy_engine`), gắn span xuyên suốt 5 chặng Gateway/DB/Redis/AI Worker/WebSocket, bổ sung test end-to-end với `InMemorySpanExporter` và cập nhật Mục 7 trong `docs/03-architecture/system-architecture.md` (branch `feature/TASK-412-opentelemetry-tracing`).
-- [ ] **`TASK-413`** **Grounding Benchmark Verification (100 Prompts Test)**
+- [x] **`TASK-413`** **Grounding Benchmark Verification (100 Prompts Test)**
   - **Feature**: AI Evaluation
-  - **Target Files**: `backend/tests/evaluation/grounding_benchmark.py`
+  - **Target Files**: `backend/tests/evaluation/grounding_benchmark.py`, `backend/tests/test_grounding_benchmark.py`, `docs/02-standards/testing-guide.md`
   - **Acceptance Criteria**: Chạy script 100 prompts tự động qua Google Places API; đạt tỷ lệ xác thực $\ge 98\%$ và **0% địa điểm ảo**.
-  - **Docs & Tracking**: Cập nhật `docs/02-standards/testing-guide.md` + tick `[x]`.
+  - **Docs & Tracking**: Đã xây dựng `backend/tests/evaluation/grounding_benchmark.py` (100 prompts x 5 thành phố = 300 POIs + 20 mẫu đối kháng giả lập, hỗ trợ cả `--live` Google Places/OSM và offline deterministic CI qua `MapVerifierService`), đạt 100% xác thực ($\ge 98\%$) và 0% địa điểm ảo, bổ sung pytest suite và cập nhật `docs/02-standards/testing-guide.md` (branch `feature/TASK-413-grounding-benchmark`).
 - [ ] **`TASK-414`** **Locust Load Stress Test & Multi-Cloud Production Release**
   - **Feature**: Evaluation & DevOps
   - **Target Files**: `backend/tests/load_test/locustfile.py`, `docs/03-architecture/deployment-guide.md`

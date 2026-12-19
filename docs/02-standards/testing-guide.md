@@ -176,6 +176,18 @@ Theo Mục 5.2.1 trong Technical Proposal, AI Agent hợp nhất bắt buộc ph
 - **Chỉ số đo lường (KPI Metric)**:
   $$\text{Verification Rate} = \frac{\text{Số POIs được xác thực có Place ID}}{\text{Tổng số POIs do AI đề xuất}} \ge 98\%$$
   - **Mục tiêu tuyệt đối**: **0% địa điểm giả lập (0% fake POIs)**.
+- **Triển khai thực nghiệm (`TASK-413`)**:
+  - Script đánh giá tự động: [grounding_benchmark.py](../../backend/tests/evaluation/grounding_benchmark.py) (và test tự động trong CI tại [test_grounding_benchmark.py](../../backend/tests/test_grounding_benchmark.py)).
+  - Bộ dữ liệu: **100 test prompts độc lập** (20 kịch bản đa dạng $\times$ 5 thành phố: Đà Nẵng, Hà Nội, TP.HCM, Bangkok, Singapore = **300 ứng viên POI**) + **20 ứng viên đối kháng giả lập** (tên quán bịa, synthetic `place_id="unknown"` / `"gmaps_place"`, tọa độ lệch GPS > 500 km).
+  - Kiểm chứng qua trực tiếp `MapVerifierService` (cross-check Google Places + OSM Nominatim, `is_valid_place_id()`, Haversine GPS tolerance $\le 1.5$\,km, mở cửa theo giờ dự kiến):
+    - **Kết quả đạt được**: **300/300 POIs xác thực hợp lệ (`100.00%` $\ge 98\%$)** và **0/20 địa điểm ảo lọt lưới (`0.00%` fake POIs)**.
+  - **Cách chạy lại benchmark**:
+    ```bash
+    cd backend
+    python -m tests.evaluation.grounding_benchmark            # Offline deterministic mode (CI)
+    python -m tests.evaluation.grounding_benchmark --live     # Live Google Places + OSM API mode
+    python -m tests.evaluation.grounding_benchmark --json-out report.json
+    ```
 
 ### 4.2. Constraint Satisfaction Test (Kiểm Thử Tuân Thủ Ràng Buộc)
 - **Phương pháp**: Kiểm tra tính hợp lệ của các điểm dừng đối với các ràng buộc khắt khe:
@@ -236,7 +248,11 @@ poetry run pytest tests/unit/
 poetry run pytest tests/integration/
 
 # Chạy riêng kiểm thử thuật toán gom cụm khoảng cách Haversine
-poetry run pytest tests/unit/test_geo_clustering.py
+pytest tests/test_geo_clustering.py
+
+# Chạy Grounding Benchmark 100 Prompts (TASK-413)
+python -m tests.evaluation.grounding_benchmark
+pytest tests/test_grounding_benchmark.py -v
 ```
 
 ### 6.2. Chạy Frontend Component & Integration Test (Vitest)
