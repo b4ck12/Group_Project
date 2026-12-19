@@ -4,3 +4,4 @@ pytest-asyncio
 ruff==0.17.3
 black==26.10.1
 pre-commit
+locust>=2.31.0
