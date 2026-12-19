@@ -1,8 +1,9 @@
 from __future__ import annotations
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from typing import Optional, Any, Dict, List
 from datetime import datetime, date
 from decimal import Decimal
+from app.core.sanitization import MAX_CHAT_MESSAGE_LENGTH, sanitize_ai_prompt, sanitize_text
 from app.models.enums import (
     BudgetTier,
     PlanStatus,
@@ -70,6 +71,7 @@ class PlanStopBase(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)
 
+
 class PlanStopCreate(PlanStopBase):
     pass
 
@@ -99,6 +101,7 @@ class PlanStopResponse(PlanStopBase):
 
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)
 
+
 # --- Plan ---
 class PlanBase(BaseModel):
     title: str
@@ -110,8 +113,10 @@ class PlanBase(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)
 
+
 class PlanCreate(PlanBase):
     is_ai_generated: bool = False
+
 
 class PlanResponse(PlanBase):
     id: str
@@ -127,6 +132,7 @@ class PlanResponse(PlanBase):
     stops: List[PlanStopResponse] = []
 
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)
+
 
 class StopDishesResponse(BaseModel):
     stop_id: str
@@ -147,9 +153,21 @@ class PlanGenerateRequest(BaseModel):
     destination: str = Field(..., min_length=1, max_length=255)
     start_date: date
     end_date: date
-    prompt: Optional[str] = None
+    prompt: Optional[str] = Field(default=None, max_length=MAX_CHAT_MESSAGE_LENGTH)
     budget_tier: Optional[BudgetTier] = None
     dietary_preferences: Optional[Dict[str, Any]] = None
+
+    @field_validator("destination")
+    @classmethod
+    def sanitize_destination(cls, value: str) -> str:
+        return sanitize_text(value, max_length=255)
+
+    @field_validator("prompt")
+    @classmethod
+    def sanitize_prompt(cls, value: Optional[str]) -> Optional[str]:
+        if value is None or not value.strip():
+            return None
+        return sanitize_ai_prompt(value, max_length=MAX_CHAT_MESSAGE_LENGTH)
 
     @model_validator(mode="after")
     def validate_date_range(self) -> "PlanGenerateRequest":
@@ -192,5 +210,5 @@ class PlanStageHistoryResponse(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)
 
-PlanResponse.model_rebuild()
 
+PlanResponse.model_rebuild()

@@ -16,3 +16,4 @@ redis>=5.0.0
 pybreaker>=1.2.0
 openai>=1.50.0
 curl_cffi>=0.7.0
+bleach>=6.1.0

@@ -21,6 +21,7 @@ from app.ai_agents.model_abstraction import (
 from app.ai_agents.state import AgentMessageDTO, AgentPhase, AgentState
 from app.ai_agents.tools import BaseTool, FunctionTool, format_tool_definition
 from app.core.config import settings
+from app.core.sanitization import MAX_CHAT_MESSAGE_LENGTH, sanitize_ai_prompt
 
 PhaseHandler = Callable[[AgentState, str, List[BaseTool]], Awaitable[AgentState]]
 
@@ -106,12 +107,9 @@ class TwoPhaseStateMachine:
     ):
         self.model = model
         self.tools: List[BaseTool] = [
-            t if isinstance(t, BaseTool) else FunctionTool(t)
-            for t in (tools or [])
+            t if isinstance(t, BaseTool) else FunctionTool(t) for t in (tools or [])
         ]
-        self.max_steps = (
-            max_steps if max_steps is not None else settings.AI_MAX_STEPS_PER_SESSION
-        )
+        self.max_steps = max_steps if max_steps is not None else settings.AI_MAX_STEPS_PER_SESSION
         self.macro_instructions = macro_instructions
         self.micro_instructions = micro_instructions
         self.macro_handler = macro_handler
@@ -142,6 +140,18 @@ class TwoPhaseStateMachine:
         state.phase = self.resolve_phase(state)
 
         if user_input:
+            try:
+                user_input = sanitize_ai_prompt(user_input, max_length=MAX_CHAT_MESSAGE_LENGTH)
+            except ValueError as exc:
+                self._enforce_lock_invariants(state, initial_macro_locked, initial_final_locked)
+                return AgentExecutionResult(
+                    state=state,
+                    output=None,
+                    status="error",
+                    error_message=str(exc),
+                    events=events,
+                    usage_records=usage_records,
+                )
             state.messages.append(AgentMessageDTO(role="user", content=user_input))
             events.append(
                 AgentEvent(
@@ -270,9 +280,7 @@ class TwoPhaseStateMachine:
             if not should_continue:
                 if output is not None:
                     return output, "completed", None
-                finish_reason = (
-                    usage_records[-1].get("finish_reason") if usage_records else None
-                )
+                finish_reason = usage_records[-1].get("finish_reason") if usage_records else None
                 if finish_reason == "length":
                     return (
                         None,
@@ -410,9 +418,7 @@ class TwoPhaseStateMachine:
                 if msg.role in ("system", "user", "assistant"):
                     contents.append(Message(role=msg.role, content=msg.content))
 
-        tool_defs = [
-            t.tool_definition for t in active_tools if t.tool_definition is not None
-        ]
+        tool_defs = [t.tool_definition for t in active_tools if t.tool_definition is not None]
 
         return LlmRequest(
             instructions=[

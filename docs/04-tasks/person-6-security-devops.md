@@ -14,8 +14,8 @@
 | **Sprint 1** | 3 Tasks | 3/3 | ✅ Done |
 | **Sprint 2** | 1 Task | 1/1 | ✅ Done |
 | **Sprint 3** | 0 Tasks (Hỗ trợ Tracing & Chaos Test) | 0/0 | 🔲 To Do |
-| **Sprint 4** | 4 Tasks | 0/4 | 🔲 To Do |
-| **Tổng cộng** | **11 Tasks** | 7/11 | 🟡 In Progress |
+| **Sprint 4** | 4 Tasks | 1/4 | 🟡 In Progress |
+| **Tổng cộng** | **11 Tasks** | 8/11 | 🟡 In Progress |
 
 ---
 
@@ -63,11 +63,11 @@
   - **Docs & Tracking**: Đã tách module `backend/app/api/healthz.py`, xây dựng `backend/app/worker.py`, hoàn thiện multi-stage `Dockerfile.prod` & `Dockerfile.worker`, `render.yaml`, `.github/workflows/cd-backend.yml` (kèm cron `*/10 * * * *` Keep-Alive ping), bổ sung unit tests và cập nhật `docs/03-architecture/deployment-guide.md` (branch `feature/TASK-216-render-deploy-keepalive`).
 
 ### Sprint 4 — Pentest, Grounding Benchmark & Locust Load Testing
-- [ ] **`TASK-411`** **Input Sanitization & Prompt Injection Defense Audit**
+- [x] **`TASK-411`** **Input Sanitization & Prompt Injection Defense Audit**
   - **Feature**: Security
-  - **Target Files**: `backend/app/ai_agents/`, `backend/app/schemas/`
+  - **Target Files**: `backend/app/core/sanitization.py`, `backend/app/schemas/chat.py`, `backend/app/schemas/plan.py`, `backend/app/schemas/event.py`, `backend/app/ai_agents/state_machine.py`, `backend/tests/test_input_sanitization_and_prompt_defense.py`
   - **Acceptance Criteria**: Kiểm tra làm sạch dữ liệu đầu vào qua Pydantic v2 và bleach; kiểm thử các câu lệnh jailbreak prompt.
-  - **Docs & Tracking**: Cập nhật `docs/05-security/security-guidelines.md` + tick `[x]`.
+  - **Docs & Tracking**: Đã thêm `bleach>=6.1.0`, xây dựng `backend/app/core/sanitization.py` (làm sạch HTML/XSS + phát hiện 5 nhóm Prompt Injection/Jailbreak Việt-Anh), tích hợp vào Pydantic v2 schemas & `TwoPhaseStateMachine.run()`, bổ sung 21 test cases và cập nhật Mục 3 trong `docs/05-security/security-guidelines.md` (branch `feature/TASK-411-input-sanitization-prompt-defense`).
 - [ ] **`TASK-412`** **OpenTelemetry Distributed Tracing Setup**
   - **Feature**: #42
   - **Target Files**: `backend/app/core/telemetry.py`

@@ -1,14 +1,20 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from typing import Any, Dict, List, Optional
 from datetime import datetime
+from app.core.sanitization import MAX_CHAT_MESSAGE_LENGTH, sanitize_ai_prompt
 from app.models.enums import ChatRole, ChatMessageType
 
 
 class ChatMessageCreate(BaseModel):
-    content: str
+    content: str = Field(..., min_length=1, max_length=MAX_CHAT_MESSAGE_LENGTH)
     role: ChatRole = ChatRole.USER
     message_type: ChatMessageType = ChatMessageType.CHAT
     metadata_: Optional[Dict[str, Any]] = Field(None, alias="metadata")
+
+    @field_validator("content")
+    @classmethod
+    def sanitize_and_guard_content(cls, value: str) -> str:
+        return sanitize_ai_prompt(value, max_length=MAX_CHAT_MESSAGE_LENGTH)
 
     model_config = ConfigDict(populate_by_name=True)
 

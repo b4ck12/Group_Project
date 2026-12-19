@@ -131,6 +131,17 @@ Người dùng có thể cố tình gửi các tin nhắn độc hại vào room
 3. **Pydantic Output Validation Defense**:
    - Mọi kết quả do AI sinh ra bắt buộc phải đi qua parser Pydantic. Nếu phát hiện cấu trúc lạ hoặc có dấu hiệu bị jailbreak, hệ thống sẽ hủy bỏ kết quả và trả về fallback an toàn.
 
+### Kết Quả Kiểm Toán Phòng Thủ Đầu Vào & Prompt Injection (TASK-411)
+
+| Lớp bảo vệ | Module áp dụng | Cơ chế thực thi & kiểm chứng |
+|---|---|---|
+| **Core Sanitizer (`bleach` + Regex)** | `backend/app/core/sanitization.py` | Xóa ký tự điều khiển, xóa nguyên khối `<script>`/`<style>`/`<iframe>`, strip toàn bộ thẻ HTML bằng `bleach.clean(..., tags=[], attributes={}, strip=True)`, giữ nguyên dấu `&` an toàn |
+| **Prompt Injection Detector** | `backend/app/core/sanitization.py` | Quét cả trước và sau `bleach` trên văn bản chuẩn hóa tiếng Việt (bỏ dấu) & tiếng Anh cho 5 nhóm tấn công: `instruction_override`, `secret_exfiltration`, `jailbreak_persona` (DAN/developer mode), `role_delimiter_injection` (`<\|im_start\|>`, `### System:`), và `destructive_command` (`DROP TABLE`, xóa toàn bộ lịch trình) |
+| **Pydantic v2 Schema Guard** | `backend/app/schemas/chat.py`, `plan.py`, `event.py` | Ép giới hạn độ dài `<= 500` ký tự cho tin nhắn chat & AI prompt; chặn XSS lưu trữ trên tên/mô tả phòng; từ chối ngay ở biên API bằng HTTP `422` |
+| **AI Agent State Machine Guard** | `backend/app/ai_agents/state_machine.py` | Chạy `sanitize_ai_prompt()` ngay đầu `TwoPhaseStateMachine.run()`, từ chối với `status="error"` trước khi ghi vào `AgentState` hoặc gọi LLM; giữ nguyên tách biệt `instructions` (system) với `contents` (user) |
+
+- **Kiểm thử tự động**: 21 test case bao phủ XSS, giới hạn 500 ký tự, 10 mẫu jailbreak tiếng Việt/Anh, 5 mẫu du lịch hợp lệ (0 false positive), kiểm chứng `TwoPhaseStateMachine` không gọi LLM khi bị injection và API `/api/v1/events/{id}/chat` trả `422` tại `backend/tests/test_input_sanitization_and_prompt_defense.py`.
+
 ---
 
 ## 💾 4. Khôi Phục Phiên Bền Bỉ (Session Checkpoint Recovery)

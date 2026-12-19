@@ -406,7 +406,7 @@
 
 ### 4.4 Security Pentest, Load Benchmarks & Production Validation
 
-- [ ] **TASK-411** `[SEC/DEVOPS]` **Input Sanitization & Prompt Injection Defense Audit**
+- [x] **TASK-411** `[SEC/DEVOPS]` **Input Sanitization & Prompt Injection Defense Audit**
   - **Feature**: Security
   - **Target Files**: `backend/app/ai_agents/`, `backend/app/schemas/`
   - **Acceptance Criteria**: Kiểm tra làm sạch dữ liệu đầu vào qua Pydantic v2 và bleach; kiểm thử các câu lệnh jailbreak prompt.
