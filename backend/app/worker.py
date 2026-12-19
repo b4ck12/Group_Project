@@ -12,12 +12,19 @@ import signal
 import socket
 from typing import Any
 
+from opentelemetry.trace import SpanKind
 from redis.asyncio import Redis
 from redis.exceptions import ResponseError
 
 from app.core.http_client import close_http_client, init_http_client
 from app.core.redis import close_redis_pool, get_redis_client, init_redis_pool
 from app.core.redis_events import AI_TASKS_STREAM, publish_room_event
+from app.core.telemetry import (
+    extract_trace_context,
+    get_tracer,
+    setup_telemetry,
+    shutdown_telemetry,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -68,28 +75,41 @@ async def process_stream_entry(
     except json.JSONDecodeError:
         payload = {"raw": str(raw_payload)}
 
-    logger.info("Worker nhận task=%s event_id=%s entry_id=%s", task_type, event_id, entry_id)
+    parent_ctx = extract_trace_context(fields)
+    with get_tracer("tripmate.ai_worker").start_as_current_span(
+        f"ai_worker.process {task_type}",
+        context=parent_ctx,
+        kind=SpanKind.CONSUMER,
+        attributes={
+            "tripmate.stage": "ai_worker",
+            "tripmate.event_id": event_id,
+            "tripmate.task_type": task_type,
+            "tripmate.stream_entry_id": entry_id,
+        },
+    ):
+        logger.info("Worker nhận task=%s event_id=%s entry_id=%s", task_type, event_id, entry_id)
 
-    result_envelope = {
-        "entry_id": entry_id,
-        "task_type": task_type,
-        "status": "processed",
-        "payload": payload,
-    }
-    if event_id:
-        await publish_room_event(
-            room_id=event_id,
-            event_type=f"ai:{task_type}:ack",
-            payload=result_envelope,
-            redis_client=redis_client,
-        )
+        result_envelope = {
+            "entry_id": entry_id,
+            "task_type": task_type,
+            "status": "processed",
+            "payload": payload,
+        }
+        if event_id:
+            await publish_room_event(
+                room_id=event_id,
+                event_type=f"ai:{task_type}:ack",
+                payload=result_envelope,
+                redis_client=redis_client,
+            )
 
-    await redis_client.xack(stream_name, group_name, entry_id)
-    return result_envelope
+        await redis_client.xack(stream_name, group_name, entry_id)
+        return result_envelope
 
 
 async def run_worker_loop(stop_event: asyncio.Event) -> None:
     """Vòng lặp đọc và xử lý Redis Streams cho đến khi nhận tín hiệu dừng."""
+    setup_telemetry(service_name="tripmate-ai-worker")
     await init_redis_pool()
     await init_http_client()
     client = get_redis_client()
@@ -126,6 +146,7 @@ async def run_worker_loop(stop_event: asyncio.Event) -> None:
     finally:
         await close_http_client()
         await close_redis_pool()
+        shutdown_telemetry()
         logger.info("AI Worker đã dừng sạch sẽ.")
 
 

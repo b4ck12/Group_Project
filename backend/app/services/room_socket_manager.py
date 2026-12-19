@@ -8,6 +8,9 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import WebSocket
+from opentelemetry.trace import SpanKind
+
+from app.core.telemetry import get_tracer
 
 
 class RoomSocketManager:
@@ -85,26 +88,37 @@ class RoomSocketManager:
         Phát sóng gói JSON tới toàn bộ thành viên đang mở kết nối trong room_id.
         Tự động phát hiện và dọn dẹp các socket bị rớt mạng.
         """
-        room = self._rooms.get(room_id)
-        if not room:
-            return 0
+        with get_tracer("tripmate.websocket").start_as_current_span(
+            "websocket.broadcast",
+            kind=SpanKind.PRODUCER,
+            attributes={
+                "tripmate.stage": "websocket",
+                "tripmate.room_id": room_id,
+                "tripmate.event_type": str(payload.get("type", "unknown")),
+            },
+        ) as span:
+            room = self._rooms.get(room_id)
+            if not room:
+                span.set_attribute("tripmate.delivered_count", 0)
+                return 0
 
-        dead_sockets: List[WebSocket] = []
-        sent_count = 0
+            dead_sockets: List[WebSocket] = []
+            sent_count = 0
 
-        for ws in list(room.keys()):
-            if exclude is not None and ws is exclude:
-                continue
-            try:
-                await ws.send_json(payload)
-                sent_count += 1
-            except Exception:
-                dead_sockets.append(ws)
+            for ws in list(room.keys()):
+                if exclude is not None and ws is exclude:
+                    continue
+                try:
+                    await ws.send_json(payload)
+                    sent_count += 1
+                except Exception:
+                    dead_sockets.append(ws)
 
-        for dead_ws in dead_sockets:
-            self.disconnect(room_id, dead_ws)
+            for dead_ws in dead_sockets:
+                self.disconnect(room_id, dead_ws)
 
-        return sent_count
+            span.set_attribute("tripmate.delivered_count", sent_count)
+            return sent_count
 
 
 # Singleton dùng chung giữa WebSocket Router (TASK-401) và Redis Pub/Sub Listener (TASK-402)

@@ -14,8 +14,8 @@
 | **Sprint 1** | 3 Tasks | 3/3 | ✅ Done |
 | **Sprint 2** | 1 Task | 1/1 | ✅ Done |
 | **Sprint 3** | 0 Tasks (Hỗ trợ Tracing & Chaos Test) | 0/0 | 🔲 To Do |
-| **Sprint 4** | 4 Tasks | 2/4 | 🟡 In Progress |
-| **Tổng cộng** | **11 Tasks** | 9/11 | 🟡 In Progress |
+| **Sprint 4** | 4 Tasks | 3/4 | 🟡 In Progress |
+| **Tổng cộng** | **11 Tasks** | 10/11 | 🟡 In Progress |
 
 ---
 
@@ -68,11 +68,11 @@
   - **Target Files**: `backend/app/core/sanitization.py`, `backend/app/schemas/chat.py`, `backend/app/schemas/plan.py`, `backend/app/schemas/event.py`, `backend/app/ai_agents/state_machine.py`, `backend/tests/test_input_sanitization_and_prompt_defense.py`
   - **Acceptance Criteria**: Kiểm tra làm sạch dữ liệu đầu vào qua Pydantic v2 và bleach; kiểm thử các câu lệnh jailbreak prompt.
   - **Docs & Tracking**: Đã thêm `bleach>=6.1.0`, xây dựng `backend/app/core/sanitization.py` (làm sạch HTML/XSS + phát hiện 5 nhóm Prompt Injection/Jailbreak Việt-Anh), tích hợp vào Pydantic v2 schemas & `TwoPhaseStateMachine.run()`, bổ sung 21 test cases và cập nhật Mục 3 trong `docs/05-security/security-guidelines.md` (branch `feature/TASK-411-input-sanitization-prompt-defense`).
-- [ ] **`TASK-412`** **OpenTelemetry Distributed Tracing Setup**
+- [x] **`TASK-412`** **OpenTelemetry Distributed Tracing Setup**
   - **Feature**: #42
-  - **Target Files**: `backend/app/core/telemetry.py`
+  - **Target Files**: `backend/app/core/telemetry.py`, `backend/app/main.py`, `backend/app/core/database.py`, `backend/app/core/redis_events.py`, `backend/app/worker.py`, `backend/app/services/room_socket_manager.py`, `backend/tests/test_telemetry.py`
   - **Acceptance Criteria**: Đo lường và trực quan hóa độ trễ qua các chặng Gateway $\rightarrow$ Redis $\rightarrow$ AI Worker $\rightarrow$ DB $\rightarrow$ WebSocket.
-  - **Docs & Tracking**: Cập nhật `docs/03-architecture/system-architecture.md` + tick `[x]`.
+  - **Docs & Tracking**: Đã cài đặt OpenTelemetry SDK + OTLP/HTTP exporter, xây dựng `backend/app/core/telemetry.py` (`TracingMiddleware`, W3C `traceparent` propagation, `instrument_sqlalchemy_engine`), gắn span xuyên suốt 5 chặng Gateway/DB/Redis/AI Worker/WebSocket, bổ sung test end-to-end với `InMemorySpanExporter` và cập nhật Mục 7 trong `docs/03-architecture/system-architecture.md` (branch `feature/TASK-412-opentelemetry-tracing`).
 - [x] **`TASK-413`** **Grounding Benchmark Verification (100 Prompts Test)**
   - **Feature**: AI Evaluation
   - **Target Files**: `backend/tests/evaluation/grounding_benchmark.py`, `backend/tests/test_grounding_benchmark.py`, `docs/02-standards/testing-guide.md`

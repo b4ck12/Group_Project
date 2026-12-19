@@ -1,4 +1,3 @@
-
 """
 Nền tảng SQLAlchemy async cho toàn bộ project:
 - Base: mọi model (User, Event, Plan...) đều kế thừa từ đây, để Alembic quét được hết bảng.
@@ -12,6 +11,7 @@ from collections.abc import AsyncGenerator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import settings
+from app.core.telemetry import instrument_sqlalchemy_engine
 
 from app.models.base import Base
 
@@ -26,6 +26,7 @@ engine = create_async_engine(
     pool_recycle=300,
     pool_pre_ping=True,
 )
+instrument_sqlalchemy_engine(engine)
 
 AsyncSessionLocal = async_sessionmaker(
     bind=engine,

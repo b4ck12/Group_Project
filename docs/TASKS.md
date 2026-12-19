@@ -410,7 +410,7 @@
   - **Feature**: Security
   - **Target Files**: `backend/app/ai_agents/`, `backend/app/schemas/`
   - **Acceptance Criteria**: Kiểm tra làm sạch dữ liệu đầu vào qua Pydantic v2 và bleach; kiểm thử các câu lệnh jailbreak prompt.
-- [ ] **TASK-412** `[SEC/DEVOPS]` **OpenTelemetry Distributed Tracing Setup**
+- [x] **TASK-412** `[SEC/DEVOPS]` **OpenTelemetry Distributed Tracing Setup**
   - **Feature**: #42
   - **Target Files**: `backend/app/core/telemetry.py`
   - **Acceptance Criteria**: Đo lường và trực quan hóa độ trễ qua các chặng Gateway $\rightarrow$ Redis $\rightarrow$ AI Worker $\rightarrow$ DB $\rightarrow$ WebSocket.

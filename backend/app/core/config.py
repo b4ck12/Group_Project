@@ -99,6 +99,13 @@ class Settings(BaseSettings):
     RATE_LIMIT_AI_PER_MINUTE: int = 20
     RATE_LIMIT_AUTH_PER_MINUTE: int = 10
 
+    # --- OpenTelemetry Distributed Tracing (TASK-412) ---
+    OTEL_ENABLED: bool = True
+    OTEL_SERVICE_NAME: str = "tripmate-gateway"
+    OTEL_EXPORTER_OTLP_ENDPOINT: str = ""
+    OTEL_EXPORTER_TIMEOUT_SECONDS: float = 2.0
+    OTEL_CONSOLE_EXPORT: bool = False
+
     @property
     def cors_origins_list(self) -> list[str]:
         """Gộp FRONTEND_URL và CORS_ORIGINS thành danh sách origin sạch, chặn wildcard '*'."""
