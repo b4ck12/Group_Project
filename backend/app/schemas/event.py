@@ -1,8 +1,10 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from typing import Optional, List
 from datetime import datetime
 from decimal import Decimal
+from app.core.sanitization import MAX_EVENT_DESCRIPTION_LENGTH, sanitize_text
 from app.models.enums import EventType, EventRole, EventScope, BudgetTier
+
 
 class EventBase(BaseModel):
     name: str
@@ -16,8 +18,29 @@ class EventBase(BaseModel):
     start_date: datetime
     end_date: datetime
 
+    @field_validator("name")
+    @classmethod
+    def sanitize_name(cls, value: str) -> str:
+        return sanitize_text(value, max_length=255)
+
+    @field_validator("description")
+    @classmethod
+    def sanitize_description(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return sanitize_text(value, max_length=MAX_EVENT_DESCRIPTION_LENGTH, allow_empty=True)
+
+    @field_validator("destination", "location")
+    @classmethod
+    def sanitize_location_fields(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return sanitize_text(value, max_length=255, allow_empty=True)
+
+
 class EventCreate(EventBase):
     pass
+
 
 class EventUpdate(BaseModel):
     name: Optional[str] = None
@@ -33,7 +56,29 @@ class EventUpdate(BaseModel):
     macro_locked: Optional[bool] = None
     final_locked: Optional[bool] = None
 
+    @field_validator("name")
+    @classmethod
+    def sanitize_optional_name(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return sanitize_text(value, max_length=255)
+
+    @field_validator("description")
+    @classmethod
+    def sanitize_optional_description(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return sanitize_text(value, max_length=MAX_EVENT_DESCRIPTION_LENGTH, allow_empty=True)
+
+    @field_validator("destination", "location")
+    @classmethod
+    def sanitize_optional_location_fields(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return sanitize_text(value, max_length=255, allow_empty=True)
+
     model_config = ConfigDict(from_attributes=True)
+
 
 class EventResponse(EventBase):
     id: str
@@ -45,6 +90,7 @@ class EventResponse(EventBase):
 
     model_config = ConfigDict(from_attributes=True)
 
+
 class EventMemberResponse(BaseModel):
     id: str
     event_id: str
@@ -53,6 +99,7 @@ class EventMemberResponse(BaseModel):
     dietary_notes: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
+
 
 class EventDetailResponse(EventResponse):
     members: List[EventMemberResponse] = []
