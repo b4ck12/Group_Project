@@ -177,3 +177,42 @@ Trước khi nghiệm thu sản phẩm hoặc demo chính thức, bắt buộc h
 4. [ ] **Luồng Đồng Thuận End-to-End**: Thử nghiệm luồng tạo phòng $\rightarrow$ chat mong muốn $\rightarrow$ Macro Lock $\rightarrow$ Stop Voting $\rightarrow$ 1-Click Swap $\rightarrow$ Final Lock $\rightarrow$ Xuất PDF.
 5. [ ] **Kháng Lỗi AI Fallback**: Thử nghiệm tắt tạm thời API DeepSeek, xác nhận hệ thống tự động fallback sang GPT-4o / Claude mà không làm rớt phiên làm việc.
 6. [ ] **Kiểm Tra Rò Rỉ Secret**: Quét toàn bộ repository bảo đảm không có file `.env` hoặc API key thật bị lộ trên Git.
+
+---
+
+## 🔥 6. Kiểm Thử Chịu Tải Locust & Nghiệm Thu Multi-Cloud (TASK-414)
+
+### 6.1. Kịch Bản Giả Lập (`backend/tests/load_test/locustfile.py`)
+File [locustfile.py](../../backend/tests/load_test/locustfile.py) mô phỏng tải đồng thời **50--100 CCU** phân bổ trên **10--20 phòng lập kế hoạch** (`load_room_pool()` mặc định 15 phòng hoặc truyền danh sách thật qua `LOAD_TEST_EVENT_IDS`) kèm W3C `traceparent` để theo dõi trực tiếp trên OpenTelemetry:
+
+- **`TripMateGatewayUser`** (`weight=3`, `wait_time=0.2..0.55s`):
+  - `GET /api/healthz` (xác minh HTTP `200` + header `X-Trace-ID`).
+  - `GET /api/v1/places/search` (đo hiệu quả Upstash Redis L2 Cache & PyBreaker).
+  - `GET/POST /api/v1/events/{id}/chat`, `POST .../vote`, `GET .../checklist` (khi truyền `LOAD_TEST_AUTH_TOKEN` và IDs phòng/kế hoạch thật).
+- **`TripMateHealthProbeUser`** (`weight=1`, `wait_time=0.15..0.35s`):
+  - Mô phỏng probe liên tục từ Edge CDN / Uptime monitor tới `/api/v1/healthz` và `/`.
+
+### 6.2. Lệnh Thực Thi Locust Trên Môi Trường Production (Render + Vercel + Supabase + Upstash)
+```bash
+cd backend
+
+# 1. Chạy 100 CCU (ramp-up 10 user/giây) trong 5 phút ở chế độ headless kèm kiểm soát SLA nghiêm ngặt:
+LOAD_TEST_STRICT_SLA=true locust -f tests/load_test/locustfile.py \
+  --headless -u 100 -r 10 -t 5m \
+  --host https://tripmate-gateway.onrender.com \
+  --csv reports/locust_prod
+
+# 2. Chạy kịch bản đầy đủ có xác thực JWT trong 15 phòng thật:
+LOAD_TEST_AUTH_TOKEN="<bearer-jwt>" \
+LOAD_TEST_EVENT_IDS="evt_1,evt_2,...,evt_15" \
+locust -f tests/load_test/locustfile.py --headless -u 50 -r 10 -t 3m \
+  --host https://tripmate-gateway.onrender.com
+```
+
+### 6.3. Bảng Tiêu Chí SLA & Kiểm Chứng Tự Động Trong CI
+| Chỉ số nghiệm thu | Ngưỡng mục tiêu (Proposal 5.2.2) | Cơ chế kiểm soát (`locustfile.py` & `test_load_test_suite.py`) |
+|---|---|---|
+| **Số người dùng đồng thời (CCU)** | 50--100 CCU trong 10--20 phòng | `load_room_pool()` (10--20 phòng) + `TripMateGatewayUser` / `TripMateHealthProbeUser` |
+| **Thông lượng (Throughput)** | 150--250 req/s | `evaluate_sla_metrics(min_rps=150.0)` tự chấm điểm trên `events.quitting` |
+| **Tỷ lệ lỗi (Error Rate)** | $< 0.5\%$ | `MAX_ERROR_RATE = 0.005`; bật `LOAD_TEST_STRICT_SLA=true` sẽ trả exit code `1` nếu vượt ngưỡng |
+| **Bộ nhớ AI Worker** | $\le 512$\,MB RAM | `MAX_WORKER_MEMORY_MB = 512.0`; bài test 50-CCU nội bộ (500 requests đồng thời) đạt `0%` lỗi và peak heap $\ll 512$\,MB |

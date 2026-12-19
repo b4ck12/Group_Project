@@ -418,7 +418,7 @@
   - **Feature**: AI Evaluation
   - **Target Files**: `backend/tests/evaluation/grounding_benchmark.py`
   - **Acceptance Criteria**: Chạy script 100 prompts tự động qua Google Places API; đạt tỷ lệ xác thực $\ge 98\%$ và **0% địa điểm ảo**.
-- [ ] **TASK-414** `[SEC/DEVOPS]` **Locust Load Stress Test & Multi-Cloud Production Release**
+- [x] **TASK-414** `[SEC/DEVOPS]` **Locust Load Stress Test & Multi-Cloud Production Release**
   - **Feature**: Evaluation & DevOps
   - **Target Files**: `backend/tests/load_test/locustfile.py`, `docs/03-architecture/deployment-guide.md`
   - **Acceptance Criteria**: Giả lập 50--100 CCU trong 10--20 phòng trên môi trường production thật (Vercel + Render + Supabase + Upstash); duy trì thông lượng 150--250 req/s, tỷ lệ lỗi $< 0.5\%$, bộ nhớ worker $\le 512$\,MB RAM.

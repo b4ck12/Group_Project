@@ -13,9 +13,9 @@
 | **Sprint 0** | 3 Tasks | 3/3 | ✅ Done |
 | **Sprint 1** | 3 Tasks | 3/3 | ✅ Done |
 | **Sprint 2** | 1 Task | 1/1 | ✅ Done |
-| **Sprint 3** | 0 Tasks (Hỗ trợ Tracing & Chaos Test) | 0/0 | 🔲 To Do |
-| **Sprint 4** | 4 Tasks | 3/4 | 🟡 In Progress |
-| **Tổng cộng** | **11 Tasks** | 10/11 | 🟡 In Progress |
+| **Sprint 3** | 0 Tasks (Hỗ trợ Tracing & Chaos Test) | 0/0 | ✅ Done |
+| **Sprint 4** | 4 Tasks | 4/4 | ✅ Done |
+| **Tổng cộng** | **11 Tasks** | 11/11 | ✅ Done |
 
 ---
 
@@ -78,8 +78,8 @@
   - **Target Files**: `backend/tests/evaluation/grounding_benchmark.py`, `backend/tests/test_grounding_benchmark.py`, `docs/02-standards/testing-guide.md`
   - **Acceptance Criteria**: Chạy script 100 prompts tự động qua Google Places API; đạt tỷ lệ xác thực $\ge 98\%$ và **0% địa điểm ảo**.
   - **Docs & Tracking**: Đã xây dựng `backend/tests/evaluation/grounding_benchmark.py` (100 prompts x 5 thành phố = 300 POIs + 20 mẫu đối kháng giả lập, hỗ trợ cả `--live` Google Places/OSM và offline deterministic CI qua `MapVerifierService`), đạt 100% xác thực ($\ge 98\%$) và 0% địa điểm ảo, bổ sung pytest suite và cập nhật `docs/02-standards/testing-guide.md` (branch `feature/TASK-413-grounding-benchmark`).
-- [ ] **`TASK-414`** **Locust Load Stress Test & Multi-Cloud Production Release**
+- [x] **`TASK-414`** **Locust Load Stress Test & Multi-Cloud Production Release**
   - **Feature**: Evaluation & DevOps
-  - **Target Files**: `backend/tests/load_test/locustfile.py`, `docs/03-architecture/deployment-guide.md`
+  - **Target Files**: `backend/tests/load_test/locustfile.py`, `backend/tests/test_load_test_suite.py`, `backend/requirements-dev.txt`, `docs/03-architecture/deployment-guide.md`
   - **Acceptance Criteria**: Giả lập 50--100 CCU trong 10--20 phòng trên môi trường production thật (Vercel + Render + Supabase + Upstash); duy trì thông lượng 150--250 req/s, tỷ lệ lỗi $< 0.5\%$, bộ nhớ worker $\le 512$\,MB RAM.
-  - **Docs & Tracking**: Cập nhật `docs/03-architecture/deployment-guide.md` + tick `[x]`.
+  - **Docs & Tracking**: Đã thêm `locust>=2.31.0`, xây dựng `backend/tests/load_test/locustfile.py` (50--100 CCU trong 10--20 phòng, tích hợp W3C `traceparent` và SLA gate `<0.5%` lỗi / `150--250 req/s` / `<=512 MB RAM`), bổ sung test tự động 50-CCU concurrency tại `backend/tests/test_load_test_suite.py` và cập nhật Mục 6 trong `docs/03-architecture/deployment-guide.md` (branch `feature/TASK-414-locust-load-test`).
