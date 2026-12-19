@@ -23,12 +23,16 @@ from app.api.v1 import (
 )
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from app.core.middleware import SecurityHeadersMiddleware
+from app.core.telemetry import TracingMiddleware, setup_telemetry, shutdown_telemetry
+
+setup_telemetry()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Quản lý vòng đời khởi tạo và dọn dẹp tài nguyên (Redis, Pub/Sub Listener, HTTPX Client)."""
+    """Quản lý vòng đời khởi tạo và dọn dẹp tài nguyên (OTel, Redis, Pub/Sub Listener, HTTPX Client)."""
     # Startup
+    setup_telemetry()
     await init_redis_pool()
     await redis_pubsub_listener.start()
     await init_http_client()
@@ -37,6 +41,7 @@ async def lifespan(app: FastAPI):
     await redis_pubsub_listener.stop()
     await close_redis_pool()
     await close_http_client()
+    shutdown_telemetry()
 
 
 app = FastAPI(
@@ -57,6 +62,8 @@ app.add_middleware(
     SecurityHeadersMiddleware,
     enable_hsts=settings.ENVIRONMENT.lower() == "production",
 )
+
+app.add_middleware(TracingMiddleware)
 
 app.add_middleware(
     TrustedHostMiddleware,
