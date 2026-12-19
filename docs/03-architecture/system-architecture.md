@@ -204,3 +204,31 @@ Hệ thống tuân thủ chặt chẽ nguyên lý phân tầng và đảo ngư�
 - 🛠️ **Dễ Maintain (Maintainability)**: Tuân thủ SOLID, hàm ngắn gọn ($\le 30$ dòng), xử lý ngoại lệ tập trung, ngắt mạch tự phục hồi qua PyBreaker.
 - 💻 **Dễ Dev (Developer Experience - DX)**: Hợp đồng Contract-First OpenAPI, giả lập Mock Service Worker (MSW) cho phép FE và BE dev độc lập từ Day 1, Hot Reloading cực nhanh qua Vite, Type Safety 100%.
 - 📖 **Dễ Hiểu (Readability & Comprehensibility)**: Tên hàm/biến rõ nghĩa (Clean Naming), code tự tài liệu hóa, hệ thống tài liệu Docs-as-Code bám sát thiết kế hệ thống.
+
+---
+
+## 📡 7. Truy Vết Phân Tán OpenTelemetry (Distributed Tracing — TASK-412)
+
+Hệ thống tích hợp **OpenTelemetry SDK (`opentelemetry-api`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp-proto-http`)** tại [telemetry.py](../../backend/app/core/telemetry.py) nhằm đo lường độ trễ xuyên suốt cả 5 chặng trong cùng một `trace_id` duy nhất theo chuẩn **W3C Trace Context (`traceparent`)**:
+
+```
+Client (traceparent)
+  └─► [1. Gateway]   TracingMiddleware (SERVER span + trả header X-Trace-ID)
+        ├─► [2. DB]  SQLAlchemy event hooks (db.select / db.insert / db.update)
+        └─► [3. Redis Streams] enqueue_ai_task (PRODUCER span, nhúng traceparent)
+              └─► [4. AI Worker] process_stream_entry (CONSUMER span, khôi phục traceparent)
+                    └─► [3b. Redis Pub/Sub] publish_room_event (nhúng trace_context)
+                          └─► [3c. Gateway Listener] handle_pubsub_message (CONSUMER span)
+                                └─► [5. WebSocket] RoomSocketManager.broadcast (PRODUCER span)
+```
+
+| Chặng (`tripmate.stage`) | Vị trí triển khai | Thuộc tính chính (`Span Attributes`) |
+|---|---|---|
+| `gateway` | `backend/app/core/telemetry.py` (`TracingMiddleware`) & `main.py` | `http.request.method`, `url.path`, `http.response.status_code`, header `X-Trace-ID` |
+| `database` | `backend/app/core/database.py` (`instrument_sqlalchemy_engine`) | `db.system=postgresql`, `db.operation`, `db.statement` |
+| `redis` | `backend/app/core/redis_events.py` (`enqueue_ai_task`, `publish_room_event`, `handle_pubsub_message`) | `messaging.system`, `messaging.destination.name`, `tripmate.event_id`, W3C `traceparent` |
+| `ai_worker` | `backend/app/worker.py` (`process_stream_entry`, `run_worker_loop`) | `tripmate.task_type`, `tripmate.event_id`, `tripmate.stream_entry_id` |
+| `websocket` | `backend/app/services/room_socket_manager.py` (`broadcast`) | `tripmate.room_id`, `tripmate.event_type`, `tripmate.delivered_count` |
+
+- **Xuất dữ liệu trực quan hóa (Jaeger / Grafana Tempo / SigNoz)**: Cấu hình biến `OTEL_EXPORTER_OTLP_ENDPOINT` (VD: `http://localhost:4318/v1/traces` hoặc endpoint cloud OTLP/HTTP); khi chạy dev cục bộ có thể bật `OTEL_CONSOLE_EXPORT=true` để xem trực tiếp độ trễ từng span trên terminal.
+- **Kiểm thử tự động**: Xác minh liên kết 1 `trace_id` duy nhất qua toàn bộ các chặng bằng `InMemorySpanExporter` tại `backend/tests/test_telemetry.py`.
