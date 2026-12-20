@@ -49,8 +49,8 @@ if database_url:
 
 def include_object(object, name, type_, reflected, compare_to):
     if type_ == "table":
-        # Only diff tables belonging to the 'core' schema
-        return getattr(object, "schema", None) == "core"
+        # Only diff tables belonging to the 'core' or 'checkpoints' schema
+        return getattr(object, "schema", None) in ("core", "checkpoints")
     return True
 
 # other values from the config, defined by the needs of env.py,
@@ -73,6 +73,7 @@ def run_migrations_offline() -> None:
 
     with context.begin_transaction():
         context.execute("CREATE SCHEMA IF NOT EXISTS core;")
+        context.execute("CREATE SCHEMA IF NOT EXISTS checkpoints;")
         context.run_migrations()
 
 def do_run_migrations(connection) -> None:
@@ -85,6 +86,7 @@ def do_run_migrations(connection) -> None:
     )
     with context.begin_transaction():
         context.execute("CREATE SCHEMA IF NOT EXISTS core;")
+        context.execute("CREATE SCHEMA IF NOT EXISTS checkpoints;")
         context.run_migrations()
 
 

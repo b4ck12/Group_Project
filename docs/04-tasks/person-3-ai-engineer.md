@@ -66,7 +66,7 @@
   - **Target Files**: `backend/app/ai_agents/nodes/micro_curator.py`
   - **Acceptance Criteria**: Sau khi có Macro Lock, AI truy vấn Google Places/12Go Asia/Travel APIs qua PyBreaker, tự động tính cước đưa đón sân bay và cước Grab/xe máy theo Haversine, lọc quán theo phân khúc giá (`price_level`), áp dụng gom cụm 2--3 km, cơ chế cân đối bù trừ chi phí động (`running_cost <= total_budget`) và chuẩn bị sẵn 2 backup options cùng mức giá cho mỗi điểm dừng chính phục vụ 1-Click Swap.
   - **Docs & Tracking**: Cập nhật `ai-agent-architecture.md` + tick `[x]`.
-- [ ] **`TASK-309`** `[AI - Tạ Quang Huy]` **Typed State Persistence via SQLAlchemy Async DAL (JSONB Checkpoints)**
+- [x] **`TASK-309`** `[AI - Tạ Quang Huy]` **Typed State Persistence via SQLAlchemy Async DAL (JSONB Checkpoints)** *(Branch: `feature/TASK-309-typed-checkpoints-dal` - 20/12/2026)*
   - **Feature**: #23
   - **Target Files**: `backend/app/ai_agents/dal.py`
   - **Acceptance Criteria**: Lưu vết snapshot JSONB của `AgentState` vào bảng `checkpoints.agent_checkpoints` trên Supabase qua SQLAlchemy 2.0 Async DAL (tương thích Supavisor port 6543), hỗ trợ khôi phục phiên tự động khi container restart.

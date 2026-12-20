@@ -15,6 +15,22 @@ from app.core.telemetry import instrument_sqlalchemy_engine
 
 from app.models.base import Base
 
+def is_supavisor_transaction_pooler(database_url: str) -> bool:
+    """Detect Supabase Supavisor Transaction Mode pooler (port 6543)."""
+    lowered = (database_url or "").lower()
+    return ":6543" in lowered or "pooler.supabase.com" in lowered
+
+
+def build_async_engine_connect_args(database_url: str) -> dict[str, int]:
+    """Disable asyncpg prepared-statement caches under Supavisor Transaction Mode."""
+    if is_supavisor_transaction_pooler(database_url):
+        return {
+            "statement_cache_size": 0,
+            "prepared_statement_cache_size": 0,
+        }
+    return {}
+
+
 # echo=True: in ra toàn bộ câu SQL thật khi chạy — hữu ích lúc dev để debug,
 # nên tắt (echo=False) khi deploy production vì log sẽ rất nhiều.
 engine = create_async_engine(
@@ -25,6 +41,7 @@ engine = create_async_engine(
     max_overflow=5,
     pool_recycle=300,
     pool_pre_ping=True,
+    connect_args=build_async_engine_connect_args(settings.DATABASE_URL),
 )
 instrument_sqlalchemy_engine(engine)
 

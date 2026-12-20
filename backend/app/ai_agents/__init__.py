@@ -1,3 +1,9 @@
+from app.ai_agents.dal import (
+    AgentCheckpointDAL,
+    CheckpointNotFoundError,
+    CheckpointPersistenceError,
+    CheckpointRecord,
+)
 from app.ai_agents.grounding import (
     DEFAULT_BACKUP_MAX_RADIUS_KM,
     DEFAULT_MAX_RADIUS_KM,
@@ -65,6 +71,7 @@ from app.ai_agents.state_machine import AgentExecutionResult, TwoPhaseStateMachi
 from app.ai_agents.tools import BaseTool, FunctionTool, tool
 
 __all__ = [
+    "AgentCheckpointDAL",
     "AgentEvent",
     "AgentExecutionResult",
     "AgentMessageDTO",
@@ -73,6 +80,9 @@ __all__ = [
     "AllProvidersFailedError",
     "BaseTool",
     "BudgetBreakdownDTO",
+    "CheckpointNotFoundError",
+    "CheckpointPersistenceError",
+    "CheckpointRecord",
     "DEFAULT_BACKUP_MAX_RADIUS_KM",
     "DEFAULT_MAX_RADIUS_KM",
     "DEFAULT_MAX_TRANSIT_MINUTES",
