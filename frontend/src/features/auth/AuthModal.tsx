@@ -3,11 +3,18 @@ import { ArrowRight, X } from 'lucide-react';
 import { TripMateLogo } from '../../components/TripMateLogo';
 import { useTranslation } from '../../i18n/context.ts';
 import { ApiError, setAuthToken, tripApi } from '../../lib/apiClient';
+import type { UserResponse } from '../../types/index';
+
+export interface AuthSuccessPayload {
+  name: string;
+  email: string;
+  user?: UserResponse;
+}
 
 interface AuthModalProps {
   initialMode?: 'login' | 'signup';
   onClose: () => void;
-  onSuccess: (account: { name: string; email: string }) => void;
+  onSuccess: (account: AuthSuccessPayload) => void;
 }
 
 declare global {
@@ -22,6 +29,13 @@ declare global {
           prompt: () => void;
         };
       };
+    };
+    FB?: {
+      init: (cfg: { appId: string; cookie: boolean; xfbml: boolean; version: string }) => void;
+      login: (
+        cb: (resp: { authResponse?: { accessToken?: string } }) => void,
+        opts?: { scope?: string }
+      ) => void;
     };
   }
 }
@@ -46,50 +60,86 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     ? Boolean(fullName.trim() && email.trim() && password.trim() && confirmPassword.trim())
     : Boolean(email.trim() && password.trim());
 
+  const finalizeWithToken = async (
+    accessToken: string | undefined,
+    fallbackName: string,
+    fallbackEmail: string
+  ) => {
+    if (accessToken) {
+      setAuthToken(accessToken, staySignedIn);
+    }
+    let me: UserResponse | undefined;
+    try {
+      me = await tripApi.getMe();
+    } catch {
+      // Fallback gracefully if /users/me is unavailable
+    }
+    onSuccess({
+      name: me?.full_name || fallbackName,
+      email: me?.email || fallbackEmail,
+      user: me,
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     setInfoMsg('');
     if (!email.trim() || !password.trim()) return;
+
     if (isSignUp) {
       if (!fullName.trim()) {
-        setErrorMsg(locale === 'en' ? 'Please enter your display name.' : 'Vui lòng nhập tên hiển thị.');
+        setErrorMsg(
+          locale === 'en' ? 'Please enter your display name.' : 'Vui lòng nhập tên hiển thị.'
+        );
         return;
       }
-      if (password.length < 6) {
-        setErrorMsg(locale === 'en' ? 'Password must be at least 6 characters.' : 'Mật khẩu cần ít nhất 6 ký tự.');
+      if (password.length < 8) {
+        setErrorMsg(
+          locale === 'en'
+            ? 'Password must be at least 8 characters.'
+            : 'Mật khẩu cần tối thiểu 8 ký tự.'
+        );
         return;
       }
       if (password !== confirmPassword) {
-        setErrorMsg(locale === 'en' ? 'Passwords do not match.' : 'Mật khẩu xác nhận chưa khớp.');
+        setErrorMsg(
+          locale === 'en' ? 'Passwords do not match.' : 'Mật khẩu xác nhận chưa khớp.'
+        );
         return;
       }
     }
 
     setIsSubmitting(true);
     try {
-      const data = isSignUp
-        ? await tripApi.register({
-            email: email.trim(),
-            full_name: fullName.trim(),
-            password,
-          })
-        : await tripApi.login({
+      let accessToken: string | undefined;
+      if (isSignUp) {
+        const regData = await tripApi.register({
+          email: email.trim(),
+          full_name: fullName.trim(),
+          password,
+        });
+        accessToken = regData?.access_token;
+        if (!accessToken) {
+          // Real backend POST /auth/register returns 201 UserResponse; immediately sign in to obtain JWT + refresh cookie
+          const loginData = await tripApi.login({
             email: email.trim(),
             password,
           });
-
-      if (data?.access_token && staySignedIn) {
-        setAuthToken(data.access_token);
+          accessToken = loginData?.access_token;
+        }
+      } else {
+        const loginData = await tripApi.login({
+          email: email.trim(),
+          password,
+        });
+        accessToken = loginData?.access_token;
       }
 
-      const resolvedName =
-        data?.user?.full_name ||
-        (isSignUp ? fullName.trim() : email.split('@')[0].split('.')[0] || 'Member');
-      onSuccess({
-        name: resolvedName,
-        email: data?.user?.email || email.trim(),
-      });
+      const fallbackName = isSignUp
+        ? fullName.trim()
+        : email.split('@')[0].split('.')[0] || 'Member';
+      await finalizeWithToken(accessToken, fallbackName, email.trim());
     } catch (err) {
       if (err instanceof ApiError) {
         setErrorMsg(err.message);
@@ -117,13 +167,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           setIsSubmitting(true);
           try {
             const data = await tripApi.loginWithGoogle({ id_token: credential });
-            if (data?.access_token && staySignedIn) {
-              setAuthToken(data.access_token);
-            }
-            onSuccess({
-              name: data?.user?.full_name || 'Google User',
-              email: data?.user?.email || '',
-            });
+            await finalizeWithToken(
+              data?.access_token,
+              data?.user?.full_name || 'Google User',
+              data?.user?.email || ''
+            );
           } catch (err) {
             setErrorMsg(err instanceof ApiError ? err.message : 'Google Sign-In failed.');
           } finally {
@@ -139,6 +187,55 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       locale === 'en'
         ? 'Google OAuth requires VITE_GOOGLE_CLIENT_ID configured in frontend/.env.'
         : 'Đăng nhập Google OAuth cần cấu hình VITE_GOOGLE_CLIENT_ID trong frontend/.env.'
+    );
+  };
+
+  const handleFacebookLogin = () => {
+    setErrorMsg('');
+    setInfoMsg('');
+    const fbAppId = import.meta.env.VITE_FACEBOOK_APP_ID;
+    if (fbAppId && window.FB) {
+      window.FB.init({
+        appId: fbAppId,
+        cookie: true,
+        xfbml: false,
+        version: 'v21.0',
+      });
+      window.FB.login(
+        (response) => {
+          const fbAccessToken = response?.authResponse?.accessToken;
+          if (!fbAccessToken) {
+            setErrorMsg(
+              locale === 'en'
+                ? 'Facebook Sign-In was cancelled.'
+                : 'Đăng nhập Facebook đã bị hủy.'
+            );
+            return;
+          }
+          setIsSubmitting(true);
+          tripApi
+            .loginWithFacebook({ access_token: fbAccessToken })
+            .then((data) =>
+              finalizeWithToken(
+                data?.access_token,
+                data?.user?.full_name || 'Facebook User',
+                data?.user?.email || ''
+              )
+            )
+            .catch((err) => {
+              setErrorMsg(err instanceof ApiError ? err.message : 'Facebook Sign-In failed.');
+            })
+            .finally(() => setIsSubmitting(false));
+        },
+        { scope: 'public_profile,email' }
+      );
+      return;
+    }
+
+    setInfoMsg(
+      locale === 'en'
+        ? 'Facebook OAuth requires VITE_FACEBOOK_APP_ID configured in frontend/.env.'
+        : 'Đăng nhập Facebook OAuth cần cấu hình VITE_FACEBOOK_APP_ID trong frontend/.env.'
     );
   };
 
@@ -160,9 +257,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           ? `Recovery instructions sent to ${email.trim()} if registered.`
           : `Nếu ${email.trim()} đã đăng ký, hướng dẫn đặt lại mật khẩu đã được gửi.`
       );
-    } catch {
-      setInfoMsg(
-        locale === 'en'
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiError
+          ? err.message
+          : locale === 'en'
           ? `Cannot reach backend right now to send recovery link to ${email.trim()}.`
           : `Chưa kết nối được backend để gửi email khôi phục tới ${email.trim()}.`
       );
@@ -212,6 +311,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <input
             type="password"
             required
+            minLength={isSignUp ? 8 : undefined}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder={t('auth.password').toUpperCase()}
@@ -222,6 +322,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <input
               type="password"
               required
+              minLength={8}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder={t('auth.confirmPassword').toUpperCase()}
@@ -229,11 +330,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             />
           )}
 
-          <div className="pt-1">
+          <div className="pt-1 grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={handleGoogleLogin}
-              className="w-full h-10 rounded-[8px] border border-[#dfd7c9] bg-[#ffffff] hover:bg-[#f4efe6] hover:border-[#12305c]/30 text-[13px] font-medium text-[#182230] flex items-center justify-center gap-2 transition-colors"
+              disabled={isSubmitting}
+              className="h-10 rounded-[8px] border border-[#dfd7c9] bg-[#ffffff] hover:bg-[#f4efe6] hover:border-[#12305c]/30 text-[13px] font-medium text-[#182230] flex items-center justify-center gap-2 transition-colors"
             >
               <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                 <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
@@ -242,6 +344,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
               </svg>
               <span>{t('auth.googleBtn')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleFacebookLogin}
+              disabled={isSubmitting}
+              className="h-10 rounded-[8px] border border-[#dfd7c9] bg-[#ffffff] hover:bg-[#f4efe6] hover:border-[#12305c]/30 text-[13px] font-medium text-[#182230] flex items-center justify-center gap-2 transition-colors"
+            >
+              <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="#1877F2"
+                  d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"
+                />
+              </svg>
+              <span>{t('auth.facebookBtn')}</span>
             </button>
           </div>
 

@@ -21,7 +21,8 @@ export interface RegisterRequest {
 }
 
 export interface GoogleLoginRequest {
-  id_token: string;
+  id_token?: string;
+  code?: string;
 }
 
 export interface FacebookLoginRequest {
@@ -41,6 +42,7 @@ export interface UserUpdateRequest {
   full_name?: string | null;
   avatar_url?: string | null;
   dietary_preferences?: Record<string, unknown> | null;
+  app_settings?: Record<string, unknown> | null;
 }
 
 export type UserProfileUpdateRequest = UserUpdateRequest;
@@ -58,6 +60,7 @@ export interface UserResponse {
   full_name: string;
   avatar_url: string | null;
   dietary_preferences?: Record<string, unknown> | null;
+  app_settings?: Record<string, unknown> | null;
   provider: AuthProvider;
   role: SystemRole;
   created_at: string; // ISO 8601
