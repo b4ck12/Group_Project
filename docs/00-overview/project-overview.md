@@ -121,7 +121,7 @@ flowchart LR
       - *Nếu đã tự mua trước*: Agent loại khoản này khỏi trần chi tiêu cần tối ưu, dồn $100\%$ ngân sách người dùng nhập vào dịch vụ tại điểm đến.
   - **Tầng 2: Di chuyển nội thành & Đưa đón sân bay (Local Transit & Airport Transfers)**:
     - Chi phí xe đưa đón sân bay 2 chiều và thuê xe máy ($120.000$--$180.000$\,đ/xe/ngày) hoặc taxi/Grabcar theo đoàn.
-    - AI tự động tính cước di chuyển dự kiến dựa trên khoảng cách km giữa các cụm điểm dừng bằng công thức Haversine + Mapbox Matrix API (chiếm $\approx 8$--$12\%$ ngân sách trên bộ).
+    - AI tự động tính cước di chuyển dự kiến dựa trên khoảng cách km giữa các cụm điểm dừng bằng công thức Haversine + OSRM Routing Matrix API (chiếm $\approx 8$--$12\%$ ngân sách trên bộ).
 - **Kế Hoạch Phân Bổ Chi Tiêu Khoa Học (Spending Plan Allocation Matrix)**:
   - *Chuyến đi nhiều ngày (Vacations - tính trên Land Budget)*: Lưu trú ($30$--$35\%$), Ẩm thực & Cafe ($30$--$35\%$), Vé tham quan & Hoạt động ($15$--$20\%$), Di chuyển nội thành ($8$--$12\%$), Quỹ dự phòng phát sinh trượt giá ($5$--$10\%$).
   - *Đi chơi trong ngày (Day Hangouts)*: Ăn uống bữa chính ($45$--$50\%$), Cafe & Giải trí ($35$--$40\%$), Di chuyển & Dự phòng ($10$--$15\%$).
@@ -143,7 +143,7 @@ flowchart LR
 
 Hệ thống được thiết kế theo kiến trúc phi tập trung, phân bổ tải tối ưu trên các nền tảng đám mây hiện đại:
 
-- **Frontend (Vercel Edge CDN)**: React 18 SPA + TypeScript được phân phối trên mạng lưới Global Edge CDN của Vercel, thời gian nạp trang dưới 100ms trên toàn cầu, không có độ trễ khởi động lạnh (zero cold-start), hỗ trợ Preview Deployments cho từng PR.
+- **Frontend (Vercel Edge CDN)**: React 19 SPA + TypeScript 6 + Vite 8 được phân phối trên mạng lưới Global Edge CDN của Vercel, thời gian nạp trang dưới 100ms trên toàn cầu, không có độ trễ khởi động lạnh (zero cold-start), hỗ trợ Preview Deployments cho từng PR.
 - **Backend Gateway (Render.com Web Service)**: FastAPI ASGI application (Python 3.11+) xử lý RESTful endpoints và WebSocket room server. Được cấu hình cron ping tự động tới `/api/healthz` để ngăn service rơi vào trạng thái ngủ khi đang trong phiên lập kế hoạch.
 - **AI Agent Worker (Render.com Background Worker)**: Tiến trình Python AsyncIO + OpenAI SDK chạy độc lập, giới hạn bộ nhớ $\le 512$\,MB RAM, tiêu thụ tác vụ bất đồng bộ từ hàng đợi Redis Streams (`XREADGROUP`).
 - **Database & BaaS (Supabase)**: Managed PostgreSQL 16 tích hợp extension `pgvector`, chia tách 3 schema độc lập:

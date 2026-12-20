@@ -46,6 +46,7 @@
   POST   /auth/login/google                          # Đăng nhập Google OAuth2
   POST    /auth/login/facebook                       # Đăng nhập qua Facebook OAuth2
   POST   /auth/refresh-token                         # Xoay vòng JWT token qua httpOnly cookie
+  POST   /auth/logout                                # Đăng xuất và xóa httpOnly refresh_token cookie
   POST   /auth/forgot-password                       # Gửi email reset password token (15 phút)
   POST   /auth/reset-password                        # Đặt lại mật khẩu mới
 
@@ -145,12 +146,17 @@
 # việc lưu trữ các bảng/endpoint chia tiền (expenses, settlements) là không cần thiết và làm rối CSDL.
 # Quản lý ngân sách hiện được tích hợp gọn gàng trong thuộc tính total_budget, estimated_cost và transit_cost.
 
-/api/v1/admin
-  GET    /admin/dashboard/stats                      # Thống kê CCU, số phòng hoạt động, uptime
-  GET    /admin/usage/tokens                         # Thống kê lượng token DeepSeek tiêu thụ & chi phí
+/api/v1/admin (Platform / System Admin — bắt buộc SystemRole.ADMIN, tách biệt với Room Admin/Host)
+  GET    /admin/dashboard/stats                      # Thống kê tổng users, admins, rooms, WS online, AI tokens & độ trễ
+  GET    /admin/users                                # Danh sách toàn bộ người dùng trên hệ thống
+  PATCH  /admin/users/{userId}/role                  # Phân quyền hệ thống USER <-> ADMIN
+  DELETE /admin/users/{userId}                       # Xóa tài khoản người dùng
+  GET    /admin/events                               # Danh sách tất cả phòng chuyến đi trên toàn web
+  DELETE /admin/events/{eventId}                     # Xóa phòng chuyến đi bất kỳ (System Admin)
+  GET    /admin/usage/tokens                         # Thống kê lượng AI token tiêu thụ theo từng Agent & log gần đây
 
-/ws/rooms/{roomId}
-  WSS    /ws/rooms/{roomId}                          # Kênh WebSocket thời gian thực đồng bộ toàn phòng
+/api/v1/ws/rooms/{roomId}
+  WSS    /api/v1/ws/rooms/{roomId}?token=<jwt>       # Kênh WebSocket thời gian thực xác thực JWT đồng bộ toàn phòng
 ```
 
 ---
