@@ -85,7 +85,7 @@ export const tripApi = {
   },
 
   async loginWithGoogle(payload: GoogleLoginRequest): Promise<TokenResponse & { user?: UserResponse }> {
-    return apiRequest<TokenResponse & { user?: UserResponse }>('/auth/google', {
+    return apiRequest<TokenResponse & { user?: UserResponse }>('/auth/login/google', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
