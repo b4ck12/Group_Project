@@ -271,6 +271,19 @@ async def macro_lock_plan(
     await db.refresh(event)
     await db.refresh(plan)
 
+    await enqueue_ai_task(
+        event_id=event.id,
+        task_type="MICRO_CURATION",
+        payload={
+            "event_id": event.id,
+            "plan_id": plan.id,
+            "user_id": _host.user_id,
+            "destination": event.destination or event.name,
+            "macro_locked": True,
+            "final_locked": False,
+        },
+    )
+
     # 5. Extract roadmap themes
     roadmap_themes = []
     if plan.macro_roadmap:
@@ -309,6 +322,17 @@ async def final_lock_plan(
         event_id=event_id,
         plan_id=plan_id,
         host_user_id=host.user_id,
+    )
+    await enqueue_ai_task(
+        event_id=event_id,
+        task_type="SYNC_LOCKS",
+        payload={
+            "event_id": event_id,
+            "plan_id": finalized_plan.id,
+            "user_id": host.user_id,
+            "macro_locked": True,
+            "final_locked": True,
+        },
     )
     background_tasks.add_task(
         NotificationService.dispatch_plan_finalized_in_background,
@@ -670,6 +694,18 @@ async def suggest_macro_option(
     plan = await _get_plan_in_event(db, event_id, plan_id)
     plan.change_summary = payload.feedback[:500]
     await db.commit()
+    await enqueue_ai_task(
+        event_id=event_id,
+        task_type="MACRO_PLAN",
+        payload={
+            "event_id": event_id,
+            "plan_id": plan.id,
+            "user_id": _member.user_id,
+            "content": payload.feedback,
+            "preferred_theme": payload.preferred_theme,
+            "feedback_type": "MACRO_OPTION",
+        },
+    )
     return FeedbackSuggestResponse(
         event_id=event_id,
         plan_id=plan.id,
@@ -705,6 +741,20 @@ async def suggest_day_theme(
     if payload.note:
         plan.change_summary = payload.note[:500]
     await db.commit()
+    await enqueue_ai_task(
+        event_id=event_id,
+        task_type="MACRO_PLAN",
+        payload={
+            "event_id": event_id,
+            "plan_id": plan.id,
+            "user_id": _member.user_id,
+            "content": payload.note
+            or f"Day {payload.day_number}: {payload.suggested_theme}",
+            "day_number": payload.day_number,
+            "suggested_theme": payload.suggested_theme,
+            "feedback_type": "DAY_THEME",
+        },
+    )
     return FeedbackSuggestResponse(
         event_id=event_id,
         plan_id=plan.id,

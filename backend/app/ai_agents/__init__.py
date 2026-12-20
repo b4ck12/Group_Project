@@ -4,6 +4,7 @@ from app.ai_agents.dal import (
     CheckpointPersistenceError,
     CheckpointRecord,
 )
+from app.ai_agents.persistence import AgentPlanPersistenceService
 from app.ai_agents.grounding import (
     DEFAULT_BACKUP_MAX_RADIUS_KM,
     DEFAULT_MAX_RADIUS_KM,
@@ -87,6 +88,7 @@ __all__ = [
     "AgentExecutionResult",
     "AgentMessageDTO",
     "AgentPhase",
+    "AgentPlanPersistenceService",
     "AgentState",
     "AllProvidersFailedError",
     "BaseTool",

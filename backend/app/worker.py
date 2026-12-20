@@ -20,7 +20,7 @@ from opentelemetry.trace import SpanKind
 from redis.asyncio import Redis
 from redis.exceptions import ResponseError
 
-from app.ai_agents.dal import AgentCheckpointDAL
+from app.ai_agents.dal import AgentCheckpointDAL, CheckpointNotFoundError
 from app.ai_agents.model_abstraction import LLMModelAbstraction, LlmRequest, Message
 from app.ai_agents.nodes.adaptive_replanner import (
     AdaptationTrigger,
@@ -28,7 +28,8 @@ from app.ai_agents.nodes.adaptive_replanner import (
 )
 from app.ai_agents.nodes.macro_planner import MacroPlannerNode
 from app.ai_agents.nodes.micro_curator import MicroCuratorNode
-from app.ai_agents.state import AgentState
+from app.ai_agents.persistence import AgentPlanPersistenceService
+from app.ai_agents.state import AgentPhase, AgentState
 from app.ai_agents.state_machine import TwoPhaseStateMachine
 from app.core.database import AsyncSessionLocal
 from app.core.http_client import close_http_client, init_http_client
@@ -151,6 +152,7 @@ class AgentWorkerRuntime:
         micro_node: Optional[MicroCuratorNode] = None,
         adaptive_node: Optional[AdaptiveReplannerNode] = None,
         state_machine: Optional[TwoPhaseStateMachine] = None,
+        plan_persistence: Optional[AgentPlanPersistenceService] = None,
         session_factory: Optional[Callable[[], Any]] = None,
     ) -> None:
         self.model = model
@@ -165,6 +167,9 @@ class AgentWorkerRuntime:
             finalized_handler=self.adaptive_node,
         )
         self.session_factory = session_factory
+        self.plan_persistence = plan_persistence or (
+            AgentPlanPersistenceService() if session_factory is not None else None
+        )
 
     @classmethod
     def from_default_settings(cls) -> AgentWorkerRuntime:
@@ -207,6 +212,21 @@ class AgentWorkerRuntime:
         except Exception as exc:
             logger.warning("Skipping worker metrics persistence for %s: %s", event_id, exc)
 
+    async def _persist_with_session(
+        self,
+        event_id: str,
+        fn: Callable[[Any], Any],
+    ) -> Any:
+        """Run best-effort SQLAlchemy persistence without failing Redis Pub/Sub delivery."""
+        if self.session_factory is None or self.plan_persistence is None:
+            return None
+        try:
+            async with self.session_factory() as db_session:
+                return await fn(db_session)
+        except Exception as exc:
+            logger.warning("Skipping worker DB persistence for %s: %s", event_id, exc)
+            return None
+
     async def execute_task(
         self,
         *,
@@ -217,8 +237,59 @@ class AgentWorkerRuntime:
         """Dispatch a Redis Streams task through the appropriate AI agent workflow."""
         kind = (task_type or "").strip().upper()
         user_id = str(payload["user_id"]) if payload.get("user_id") else None
+        plan_id = str(payload["plan_id"]) if payload.get("plan_id") else None
         raw_content = str(payload.get("content") or payload.get("prompt") or "")
         tracker = LatencyTracker()
+
+        if kind == "SYNC_LOCKS":
+            macro_flag = (
+                payload["macro_locked"]
+                if isinstance(payload.get("macro_locked"), bool)
+                else None
+            )
+            final_flag = (
+                payload["final_locked"]
+                if isinstance(payload.get("final_locked"), bool)
+                else None
+            )
+            try:
+                record = await self.checkpoint_dal.sync_consensus_locks(
+                    event_id,
+                    macro_locked=macro_flag,
+                    final_locked=final_flag,
+                    metadata={"task_type": task_type},
+                )
+            except CheckpointNotFoundError:
+                init_state = build_initial_agent_state(event_id, payload)
+                next_macro = bool(macro_flag) if macro_flag is not None else False
+                next_final = bool(final_flag) if final_flag is not None else False
+                if next_final and not next_macro:
+                    next_macro = True
+                next_phase = (
+                    AgentPhase.FINALIZED
+                    if next_final
+                    else AgentPhase.MICRO_CURATION
+                    if next_macro
+                    else AgentPhase.MACRO_PLANNING
+                )
+                record = await self.checkpoint_dal.save_checkpoint(
+                    init_state.model_copy(
+                        update={
+                            "macro_locked": next_macro,
+                            "final_locked": next_final,
+                            "phase": next_phase,
+                        }
+                    ),
+                    metadata={"task_type": task_type},
+                )
+            return {
+                "event_type": "ai:sync_locks:ack",
+                "status": "completed",
+                "phase": record.phase.value,
+                "checkpoint_version": record.version,
+                "macro_locked": record.macro_locked,
+                "final_locked": record.final_locked,
+            }
 
         if kind == "AGENT_QA":
             clean_content = sanitize_ai_prompt(raw_content)
@@ -229,6 +300,18 @@ class AgentWorkerRuntime:
                 )
             )
             answer_text = _extract_assistant_text(llm_response.content)
+            saved_msg = await self._persist_with_session(
+                event_id,
+                lambda db: self.plan_persistence.persist_agent_chat_reply(  # type: ignore[union-attr]
+                    db,
+                    event_id,
+                    answer_text,
+                    metadata={
+                        "provider": llm_response.provider,
+                        "model": llm_response.model,
+                    },
+                ),
+            )
             usage = [llm_response.usage_metadata] if llm_response.usage_metadata else []
             await self._record_metrics(
                 agent_name="tripmate_qa",
@@ -238,13 +321,16 @@ class AgentWorkerRuntime:
                 event_id=event_id,
                 user_id=user_id,
             )
-            return {
+            qa_result: Dict[str, Any] = {
                 "event_type": "chat:message",
                 "status": "completed",
                 "answer": answer_text,
                 "provider": llm_response.provider,
                 "model": llm_response.model,
             }
+            if saved_msg is not None and getattr(saved_msg, "id", None):
+                qa_result["chat_message_id"] = saved_msg.id
+            return qa_result
 
         if kind == "ADAPT_STOP":
             state, _recovered = await self.checkpoint_dal.recover_or_initialize_state(
@@ -272,6 +358,16 @@ class AgentWorkerRuntime:
                     "adapted_stop": adaptation.target_place_ref_id,
                 },
             )
+            db_adapt = await self._persist_with_session(
+                event_id,
+                lambda db: self.plan_persistence.sync_single_stop_adaptation_to_plan(  # type: ignore[union-attr]
+                    db,
+                    event_id,
+                    adaptation,
+                    plan_id=plan_id,
+                    actor_user_id=user_id,
+                ),
+            )
             await self._record_metrics(
                 agent_name="tripmate_adaptive_replanner",
                 usage_records=self.adaptive_node.last_usage_records,
@@ -280,7 +376,7 @@ class AgentWorkerRuntime:
                 event_id=event_id,
                 user_id=user_id,
             )
-            return {
+            adapt_result: Dict[str, Any] = {
                 "event_type": "plan:updated",
                 "status": "completed",
                 "phase": updated_state.phase.value,
@@ -290,6 +386,10 @@ class AgentWorkerRuntime:
                 "stops_count": len(updated_state.plan_stops),
                 "running_cost": str(updated_state.running_cost),
             }
+            if db_adapt is not None:
+                adapt_result["cloned_plan_id"] = db_adapt.cloned_plan_id
+                adapt_result["new_stop_id"] = db_adapt.new_stop_id
+            return adapt_result
 
         # Default: Two-Phase State Machine (GENERATE_PLAN, MACRO_PLAN, MICRO_CURATION)
         state, _recovered = await self.checkpoint_dal.recover_or_initialize_state(
@@ -324,6 +424,35 @@ class AgentWorkerRuntime:
                 "execution_status": exec_result.status,
             },
         )
+        persisted_plan_id: Optional[str] = plan_id
+        persisted_stops_count: Optional[int] = None
+        if (
+            exec_result.state.phase == AgentPhase.MACRO_PLANNING
+            and exec_result.state.daily_themes
+        ):
+            saved_plan = await self._persist_with_session(
+                event_id,
+                lambda db: self.plan_persistence.sync_macro_draft_to_plan(  # type: ignore[union-attr]
+                    db, event_id, exec_result.state, plan_id=plan_id
+                ),
+            )
+            if saved_plan is not None and getattr(saved_plan, "id", None):
+                persisted_plan_id = saved_plan.id
+        elif (
+            exec_result.state.phase == AgentPhase.MICRO_CURATION
+            and exec_result.state.plan_stops
+        ):
+            saved_micro = await self._persist_with_session(
+                event_id,
+                lambda db: self.plan_persistence.sync_micro_stops_to_plan(  # type: ignore[union-attr]
+                    db, event_id, exec_result.state, plan_id=plan_id
+                ),
+            )
+            if saved_micro is not None:
+                saved_plan, persisted_stops_count = saved_micro
+                if getattr(saved_plan, "id", None):
+                    persisted_plan_id = saved_plan.id
+
         usage_records: List[Dict[str, Any]] = list(exec_result.usage_records)
         if exec_result.status == "awaiting_macro_lock":
             usage_records.extend(self.macro_node.last_usage_records)
@@ -340,7 +469,7 @@ class AgentWorkerRuntime:
             event_id=event_id,
             user_id=user_id,
         )
-        return {
+        phase_result: Dict[str, Any] = {
             "event_type": "plan:updated",
             "status": "completed",
             "execution_status": exec_result.status,
@@ -351,6 +480,11 @@ class AgentWorkerRuntime:
             "stops_count": len(exec_result.state.plan_stops),
             "running_cost": str(exec_result.state.running_cost),
         }
+        if persisted_plan_id is not None:
+            phase_result["plan_id"] = persisted_plan_id
+        if persisted_stops_count is not None:
+            phase_result["persisted_stops_count"] = persisted_stops_count
+        return phase_result
 
     async def aclose(self) -> None:
         """Close underlying async LLM clients cleanly."""
