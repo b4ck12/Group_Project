@@ -232,3 +232,10 @@ Client (traceparent)
 
 - **Xuất dữ liệu trực quan hóa (Jaeger / Grafana Tempo / SigNoz)**: Cấu hình biến `OTEL_EXPORTER_OTLP_ENDPOINT` (VD: `http://localhost:4318/v1/traces` hoặc endpoint cloud OTLP/HTTP); khi chạy dev cục bộ có thể bật `OTEL_CONSOLE_EXPORT=true` để xem trực tiếp độ trễ từng span trên terminal.
 - **Kiểm thử tự động**: Xác minh liên kết 1 `trace_id` duy nhất qua toàn bộ các chặng bằng `InMemorySpanExporter` tại `backend/tests/test_telemetry.py`.
+
+---
+
+## 8. Triển Khai AI Agent Worker Runtime (`TASK-401`)
+
+- **`backend/app/worker.py` (`AgentWorkerRuntime`)**: Tiêu thụ tác vụ từ Redis Streams (`ai:tasks` qua `XREADGROUP`), khôi phục/lưu snapshot JSONB qua `AgentCheckpointDAL`, điều phối `TwoPhaseStateMachine` (`MacroPlannerNode`, `MicroCuratorNode`, `AdaptiveReplannerNode`) cùng luồng `AGENT_QA` nhẹ (không sửa đổi checkpoint), ghi telemetry token/latency vào `core.agent_logs` qua `MetricsLogger`, và phát sóng `plan:updated` / `chat:message` qua Redis Pub/Sub.
+- **`backend/app/api/v1/ai.py` (`GET /api/v1/ai/chat/stream`)**: Streaming token thời gian thực qua Server-Sent Events (`text/event-stream`) sử dụng `LLMModelAbstraction.stream_text()` (fallback tự động trước token đầu tiên, chặn prompt injection qua `sanitize_ai_prompt`).

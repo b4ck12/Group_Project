@@ -1,48 +1,85 @@
-"""Contract tests verifying PR #28-PR #35 API router skeletons return 501 Not Implemented."""
+"""Contract tests verifying PR #28-PR #35 API routes are registered and no longer return 501."""
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.api.v1.dependencies import require_member
+from app.core.database import get_db
 from app.main import app
+from app.models.enums import EventRole
+from app.models.event import EventMember
 
 
 @pytest.mark.asyncio
 async def test_new_chat_plan_and_vote_501_skeletons():
-    """All remaining delegated plan versioning, dish, and fetch-more endpoints must return 501."""
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        # GET/POST /events/{event_id}/chat implemented in TASK-404; tested in test_input_filter_and_chat_api.py
+    """All previously delegated plan endpoints are implemented and enforce validation/auth."""
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = None
+    mock_db = MagicMock()
+    mock_db.execute = AsyncMock(return_value=mock_result)
 
-        # Plan generate & Input Filter validation
-        r_gen_bad = await client.post(
-            "/api/v1/events/ev-1/plans/generate",
-            json={"destination": "Da Nang", "start_date": "2026-12-22", "end_date": "2026-12-20"},
-        )
-        assert r_gen_bad.status_code == 422
+    app.dependency_overrides[get_db] = lambda: mock_db
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            headers = {"X-User-Id": "non-member-user"}
 
-        r_gen = await client.post(
-            "/api/v1/events/ev-1/plans/generate",
-            json={"destination": "Da Nang", "start_date": "2026-12-20", "end_date": "2026-12-22"},
-        )
-        assert r_gen.status_code == 501
+            # All previously 501 endpoints now enforce membership (403) instead of returning 501
+            r_gen = await client.post(
+                "/api/v1/events/ev-1/plans/generate",
+                headers=headers,
+                json={"destination": "Da Nang", "start_date": "2026-12-20", "end_date": "2026-12-22"},
+            )
+            assert r_gen.status_code == 403
 
-        # Clone version (macro-lock implemented in TASK-302; final-lock implemented in TASK-306)
-        r_clone = await client.post(
-            "/api/v1/events/ev-1/plans/p-1/clone-version",
-            json={"target_status": "FINALIZED", "change_summary": "Lock v2"},
-        )
-        assert r_clone.status_code == 501
+            # Authorized member still gets 422 on invalid date range
+            app.dependency_overrides[require_member] = lambda: EventMember(
+                id="m-1", event_id="ev-1", user_id="u-1", role=EventRole.MEMBER
+            )
+            r_gen_bad = await client.post(
+                "/api/v1/events/ev-1/plans/generate",
+                headers=headers,
+                json={"destination": "Da Nang", "start_date": "2026-12-22", "end_date": "2026-12-20"},
+            )
+            assert r_gen_bad.status_code == 422
+            app.dependency_overrides.pop(require_member, None)
 
-        # Fetch-more backups & Dish recommendations
-        r_more = await client.post(
-            "/api/v1/events/ev-1/plans/p-1/stops/s-1/backup-options/fetch-more",
-            json={"clarification_notes": "Prefer quiet BBQ"},
-        )
-        assert r_more.status_code == 501
+            r_create = await client.post(
+                "/api/v1/events/ev-1/plans",
+                headers=headers,
+                json={"title": "Draft v1"},
+            )
+            assert r_create.status_code == 403
 
-        r_dishes = await client.get("/api/v1/events/ev-1/plans/p-1/stops/s-1/dishes")
-        assert r_dishes.status_code == 501
+            r_clone = await client.post(
+                "/api/v1/events/ev-1/plans/p-1/clone-version",
+                headers=headers,
+                json={"target_status": "FINALIZED", "change_summary": "Lock v2"},
+            )
+            assert r_clone.status_code == 403
 
-        # PR #35 Candidate Voting & Plan Votes list implemented in TASK-304; tested in test_vote_api.py
+            r_status = await client.patch(
+                "/api/v1/events/ev-1/plans/p-1/status",
+                headers=headers,
+                json={"status": "VOTING"},
+            )
+            assert r_status.status_code == 403
+
+            r_more = await client.post(
+                "/api/v1/events/ev-1/plans/p-1/stops/s-1/backup-options/fetch-more",
+                headers=headers,
+                json={"clarification_notes": "Prefer quiet BBQ"},
+            )
+            assert r_more.status_code == 403
+
+            r_dishes = await client.get(
+                "/api/v1/events/ev-1/plans/p-1/stops/s-1/dishes",
+                headers=headers,
+            )
+            assert r_dishes.status_code == 403
+    finally:
+        app.dependency_overrides.pop(get_db, None)
 
 
 @pytest.mark.asyncio

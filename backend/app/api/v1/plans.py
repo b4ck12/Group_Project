@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
@@ -5,8 +6,12 @@ from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai_agents.grounding.geo_clustering import DEFAULT_MAX_RADIUS_KM
+from app.ai_agents.grounding.map_verifier import haversine_km
 from app.core.database import get_db
+from app.core.redis_events import enqueue_ai_task
 from app.api.v1.dependencies import require_host, require_member, get_event_membership
+from app.middleware.input_filter import GatewayInputFilter
 from app.models.event import Event, EventMember
 from app.models.plan import Plan
 from app.models.stop import PlanStop
@@ -23,6 +28,7 @@ from app.schemas.plan import (
     StopDishesResponse,
 )
 from app.schemas.consensus import (
+    BackupOption,
     DayThemeSuggestRequest,
     FeedbackSuggestResponse,
     FetchMoreBackupsRequest,
@@ -38,11 +44,18 @@ from app.schemas.consensus import (
     StopAdaptationRequest,
     StopAdaptationResponse,
 )
+from app.services.external_travel_service import estimate_lodging_nightly_vnd, estimate_tour_ticket_vnd
+from app.services.places_service import GooglePlacesService
 from app.services.plan_history_service import PlanHistoryService
 from app.services.plan_service import PlanService
 from app.services.notification_service import NotificationService
 
 router = APIRouter(tags=["plans"])
+
+
+def get_places_service() -> GooglePlacesService:
+    """Injectable GooglePlacesService dependency for backup POI fetching."""
+    return GooglePlacesService()
 
 
 @router.get("/events/{event_id}/plans", response_model=List[PlanResponse])
@@ -55,21 +68,75 @@ async def list_plans(
     return await PlanHistoryService.list_event_plans(db=db, event_id=event_id)
 
 @router.post("/events/{event_id}/plans", response_model=PlanResponse)
-async def create_plan(event_id: str, plan: PlanCreate):
-    """Create a new plan version for an event room (501 skeleton)."""
-    raise HTTPException(status_code=501, detail="Not Implemented")
+async def create_plan(
+    event_id: str,
+    plan: PlanCreate,
+    member: EventMember = Depends(require_member),
+    db: AsyncSession = Depends(get_db),
+):
+    """Create a new plan version for an event room."""
+    return await PlanService.create_plan_version(
+        db=db,
+        event_id=event_id,
+        plan_in=plan,
+        created_by_id=member.user_id,
+    )
 
 
 @router.post("/events/{event_id}/plans/generate", response_model=PlanResponse)
-async def generate_plan(event_id: str, request: PlanGenerateRequest):
-    """Trigger AI itinerary generation after Gateway Input Filter validation (501 skeleton)."""
-    raise HTTPException(status_code=501, detail="Not Implemented")
+async def generate_plan(
+    event_id: str,
+    request: PlanGenerateRequest,
+    member: EventMember = Depends(require_member),
+    db: AsyncSession = Depends(get_db),
+):
+    """Validate core params via Gateway Input Filter, create AI plan version, and enqueue worker."""
+    GatewayInputFilter.validate_plan_generate_request(request)
+    created_plan = await PlanService.create_plan_version(
+        db=db,
+        event_id=event_id,
+        plan_in=PlanCreate(
+            title=f"{request.destination} ({request.start_date.isoformat()} - {request.end_date.isoformat()})",
+            is_ai_generated=True,
+            is_active=True,
+            change_summary=request.prompt[:500] if request.prompt else None,
+        ),
+        created_by_id=member.user_id,
+    )
+    await enqueue_ai_task(
+        event_id=event_id,
+        task_type="GENERATE_PLAN",
+        payload={
+            "event_id": event_id,
+            "plan_id": created_plan.id,
+            "user_id": member.user_id,
+            "destination": request.destination,
+            "start_date": request.start_date.isoformat(),
+            "end_date": request.end_date.isoformat(),
+            "content": request.prompt or f"Lên lịch trình {request.destination}",
+            "budget_tier": request.budget_tier.value if request.budget_tier else None,
+            "dietary_preferences": request.dietary_preferences or {},
+        },
+    )
+    return created_plan
 
 
 @router.post("/events/{event_id}/plans/{plan_id}/clone-version", response_model=PlanResponse)
-async def clone_plan_version(event_id: str, plan_id: str, request: PlanCloneRequest):
-    """Non-destructively clone an existing plan version into a new snapshot (501 skeleton)."""
-    raise HTTPException(status_code=501, detail="Not Implemented")
+async def clone_plan_version(
+    event_id: str,
+    plan_id: str,
+    request: PlanCloneRequest,
+    member: EventMember = Depends(require_member),
+    db: AsyncSession = Depends(get_db),
+):
+    """Non-destructively clone an existing plan version into a new snapshot."""
+    return await PlanService.clone_plan_version(
+        db=db,
+        event_id=event_id,
+        plan_id=plan_id,
+        request=request,
+        actor_user_id=member.user_id,
+    )
 
 
 @router.get("/events/{event_id}/plans/{plan_id}", response_model=PlanResponse)
@@ -147,9 +214,20 @@ async def update_plan_stops(
 
 
 @router.patch("/events/{event_id}/plans/{plan_id}/status", response_model=PlanResponse)
-async def update_plan_status(event_id: str, plan_id: str, transition: PlanStatusTransitionRequest):
-    """Transition plan stage (INITIAL -> VOTING -> FINALIZED -> ONGOING) (501 skeleton)."""
-    raise HTTPException(status_code=501, detail="Not Implemented")
+async def update_plan_status(
+    event_id: str,
+    plan_id: str,
+    transition: PlanStatusTransitionRequest,
+    _host: EventMember = Depends(require_host),
+    db: AsyncSession = Depends(get_db),
+):
+    """Transition plan stage (INITIAL -> VOTING -> FINALIZED -> ONGOING -> COMPLETED) (Host only)."""
+    return await PlanService.transition_plan_status(
+        db=db,
+        event_id=event_id,
+        plan_id=plan_id,
+        transition=transition,
+    )
 
 
 @router.post("/events/{event_id}/plans/{plan_id}/macro-lock", response_model=MacroLockResponse)
@@ -193,6 +271,19 @@ async def macro_lock_plan(
     await db.refresh(event)
     await db.refresh(plan)
 
+    await enqueue_ai_task(
+        event_id=event.id,
+        task_type="MICRO_CURATION",
+        payload={
+            "event_id": event.id,
+            "plan_id": plan.id,
+            "user_id": _host.user_id,
+            "destination": event.destination or event.name,
+            "macro_locked": True,
+            "final_locked": False,
+        },
+    )
+
     # 5. Extract roadmap themes
     roadmap_themes = []
     if plan.macro_roadmap:
@@ -231,6 +322,17 @@ async def final_lock_plan(
         event_id=event_id,
         plan_id=plan_id,
         host_user_id=host.user_id,
+    )
+    await enqueue_ai_task(
+        event_id=event_id,
+        task_type="SYNC_LOCKS",
+        payload={
+            "event_id": event_id,
+            "plan_id": finalized_plan.id,
+            "user_id": host.user_id,
+            "macro_locked": True,
+            "final_locked": True,
+        },
     )
     background_tasks.add_task(
         NotificationService.dispatch_plan_finalized_in_background,
@@ -350,10 +452,142 @@ async def swap_plan_stop(
     response_model=FetchMoreBackupsResponse,
 )
 async def fetch_more_backup_options(
-    event_id: str, plan_id: str, stop_id: str, request: FetchMoreBackupsRequest
+    event_id: str,
+    plan_id: str,
+    stop_id: str,
+    request: FetchMoreBackupsRequest,
+    _member: EventMember = Depends(require_member),
+    db: AsyncSession = Depends(get_db),
+    places_svc: GooglePlacesService = Depends(get_places_service),
 ):
-    """Fetch additional backup POI options or request clarification in chat (501 skeleton)."""
-    raise HTTPException(status_code=501, detail="Not Implemented")
+    """Fetch additional backup POI options within <=2.5 km or ask for clarification."""
+    event_res = await db.execute(select(Event).where(Event.id == event_id))
+    event = event_res.scalar_one_or_none()
+    if not event:
+        raise HTTPException(status_code=404, detail="Event room not found")
+
+    plan_res = await db.execute(
+        select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
+    )
+    if not plan_res.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Plan not found for this event")
+
+    stop_res = await db.execute(
+        select(PlanStop).where(PlanStop.id == stop_id, PlanStop.plan_id == plan_id)
+    )
+    stop = stop_res.scalar_one_or_none()
+    if not stop:
+        raise HTTPException(status_code=404, detail="PlanStop not found in this plan")
+
+    if (
+        not (request.clarification_notes and request.clarification_notes.strip())
+        and not (request.dietary_filter and request.dietary_filter.strip())
+        and len(request.exclude_place_ref_ids) >= 3
+    ):
+        return FetchMoreBackupsResponse(
+            stop_id=stop_id,
+            backup_options=[],
+            needs_clarification=True,
+            clarification_question=(
+                "Mình thấy nhóm chưa ưng ý các phương án trước đó. "
+                "Các bạn muốn ưu tiên phong cách, khẩu vị hay tầm giá nào hơn "
+                "để @TripMate tìm chính xác nhất nhé?"
+            ),
+        )
+
+    existing_backups = list(stop.backup_options or [])
+    excluded_ids = set(request.exclude_place_ref_ids)
+    if stop.place_ref_id:
+        excluded_ids.add(stop.place_ref_id)
+    max_existing_index = 1
+    for item in existing_backups:
+        if isinstance(item, dict):
+            if item.get("place_ref_id"):
+                excluded_ids.add(str(item["place_ref_id"]))
+            idx_val = item.get("option_index")
+            if isinstance(idx_val, int):
+                max_existing_index = max(max_existing_index, idx_val)
+
+    keyword_parts = [event.destination or stop.address or stop.place_name]
+    if request.clarification_notes:
+        keyword_parts.append(request.clarification_notes.strip())
+    if request.dietary_filter:
+        keyword_parts.append(request.dietary_filter.strip())
+    keyword = " ".join(p for p in keyword_parts if p).strip()
+    category_str = (
+        stop.category.value.lower()
+        if isinstance(stop.category, StopCategory)
+        else None
+    )
+
+    try:
+        search_res = await places_svc.search_places(
+            keyword=keyword,
+            category=category_str,
+            lat=float(stop.lat) if stop.lat is not None else None,
+            lng=float(stop.lng) if stop.lng is not None else None,
+            radius=int(DEFAULT_MAX_RADIUS_KM * 1000),
+            open_now=True,
+        )
+        raw_pois = list(search_res.results)
+    except Exception:
+        raw_pois = []
+
+    ranked: list[tuple[float, BackupOption]] = []
+    next_index = max_existing_index + 1
+    base_lat = float(stop.lat) if stop.lat is not None else None
+    base_lng = float(stop.lng) if stop.lng is not None else None
+    fallback_cost = float(stop.estimated_cost or 0)
+
+    for poi in raw_pois:
+        if poi.place_id in excluded_ids:
+            continue
+        if base_lat is not None and base_lng is not None:
+            if poi.lat is None or poi.lng is None:
+                continue
+            dist_km = haversine_km(base_lat, base_lng, poi.lat, poi.lng)
+            if dist_km > DEFAULT_MAX_RADIUS_KM:
+                continue
+        else:
+            dist_km = 0.0
+
+        est_cost = fallback_cost
+        if stop.category == StopCategory.HOTEL:
+            est_cost = float(estimate_lodging_nightly_vnd(poi.price_level))
+        elif stop.category == StopCategory.ATTRACTION:
+            est_cost = float(estimate_tour_ticket_vnd(poi.price_level))
+        elif poi.price_level is not None and est_cost == 0.0:
+            est_cost = float({0: 0, 1: 55000, 2: 170000, 3: 430000, 4: 800000}.get(poi.price_level, 170000))
+
+        ranked.append(
+            (
+                round(dist_km, 2),
+                BackupOption(
+                    option_index=next_index,
+                    place_name=poi.name,
+                    place_ref_id=poi.place_id,
+                    category=stop.category or StopCategory.OTHER,
+                    estimated_cost=est_cost,
+                    distance_km=round(dist_km, 2),
+                ),
+            )
+        )
+        excluded_ids.add(poi.place_id)
+
+    ranked.sort(key=lambda item: item[0])
+    new_backups: List[BackupOption] = []
+    for idx, (_dist, opt) in enumerate(ranked[:3], start=next_index):
+        new_backups.append(opt.model_copy(update={"option_index": idx}))
+
+    if new_backups:
+        stop.backup_options = existing_backups + [b.model_dump(mode="json") for b in new_backups]
+        await db.commit()
+
+    return FetchMoreBackupsResponse(
+        stop_id=stop_id,
+        backup_options=new_backups,
+        needs_clarification=False,
+    )
 
 
 @router.post(
@@ -383,9 +617,40 @@ async def adapt_plan_stop(
     "/events/{event_id}/plans/{plan_id}/stops/{stop_id}/dishes",
     response_model=StopDishesResponse,
 )
-async def get_stop_dish_recommendations(event_id: str, plan_id: str, stop_id: str):
-    """Get in-venue dish recommendations tailored to group dietary preferences (501 skeleton)."""
-    raise HTTPException(status_code=501, detail="Not Implemented")
+async def get_stop_dish_recommendations(
+    event_id: str,
+    plan_id: str,
+    stop_id: str,
+    _member: EventMember = Depends(get_event_membership),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get in-venue dish recommendations tailored to room member dietary_notes."""
+    await _get_plan_in_event(db, event_id, plan_id)
+    stop_res = await db.execute(
+        select(PlanStop).where(PlanStop.id == stop_id, PlanStop.plan_id == plan_id)
+    )
+    stop = stop_res.scalar_one_or_none()
+    if not stop:
+        raise HTTPException(status_code=404, detail="PlanStop not found in this plan")
+
+    notes_res = await db.execute(
+        select(EventMember.dietary_notes).where(
+            EventMember.event_id == event_id,
+            EventMember.dietary_notes.is_not(None),
+        )
+    )
+    dietary_notes: List[str] = []
+    seen_notes: set[str] = set()
+    for raw_note in notes_res.scalars().all():
+        if not raw_note:
+            continue
+        for part in re.split(r"[,;]+", str(raw_note)):
+            cleaned = part.strip()
+            if cleaned and cleaned.lower() not in seen_notes:
+                seen_notes.add(cleaned.lower())
+                dietary_notes.append(cleaned)
+
+    return PlanService.evaluate_stop_dishes(stop=stop, dietary_notes=dietary_notes)
 
 
 @router.get("/events/{event_id}/plans/{plan_id}/history", response_model=PlanStageHistoryResponse)
@@ -429,6 +694,18 @@ async def suggest_macro_option(
     plan = await _get_plan_in_event(db, event_id, plan_id)
     plan.change_summary = payload.feedback[:500]
     await db.commit()
+    await enqueue_ai_task(
+        event_id=event_id,
+        task_type="MACRO_PLAN",
+        payload={
+            "event_id": event_id,
+            "plan_id": plan.id,
+            "user_id": _member.user_id,
+            "content": payload.feedback,
+            "preferred_theme": payload.preferred_theme,
+            "feedback_type": "MACRO_OPTION",
+        },
+    )
     return FeedbackSuggestResponse(
         event_id=event_id,
         plan_id=plan.id,
@@ -464,6 +741,20 @@ async def suggest_day_theme(
     if payload.note:
         plan.change_summary = payload.note[:500]
     await db.commit()
+    await enqueue_ai_task(
+        event_id=event_id,
+        task_type="MACRO_PLAN",
+        payload={
+            "event_id": event_id,
+            "plan_id": plan.id,
+            "user_id": _member.user_id,
+            "content": payload.note
+            or f"Day {payload.day_number}: {payload.suggested_theme}",
+            "day_number": payload.day_number,
+            "suggested_theme": payload.suggested_theme,
+            "feedback_type": "DAY_THEME",
+        },
+    )
     return FeedbackSuggestResponse(
         event_id=event_id,
         plan_id=plan.id,

@@ -294,6 +294,7 @@
 ### 3.5. `POST /api/v1/events/{id}/plans/{planId}/clone-version` & `GET/POST /api/v1/events/{id}/chat` (Plan Versioning & Group Chat Channel)
 
 #### 3.5.1. `POST /api/v1/events/{id}/plans/{planId}/clone-version` (Nhân bản Phiên bản Plan Không Ghi Đè)
+- **Trạng thái**: Đã triển khai đầy đủ cùng toàn bộ 6 endpoint còn lại của `backend/app/api/v1/plans.py` (`POST /plans`, `POST /plans/generate`, `POST /plans/{planId}/clone-version`, `PATCH /plans/{planId}/status`, `POST .../backup-options/fetch-more`, `GET .../dishes`) — không còn stub `501 Not Implemented` nào trong `backend/app/api/v1/`.
 - **Mô tả**: Tạo phiên bản `Plan` mới (`version_number + 1`, `parent_plan_id = planId`, đóng băng bản cũ `is_active = false`), đồng thời **deep-copy (`INSERT` mới)** các `PlanStop` hợp lệ (bỏ qua các stop `REJECTED_IN_VOTE`).
 - **Quy tắc Auto-Clone tích hợp**:
   - `POST .../plans/{planId}/final-lock` tự động đóng băng `v1` và clone sang **`Plan v2 (FINALIZED)`**.
