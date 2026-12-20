@@ -7,6 +7,7 @@ from app.core.redis_events import redis_pubsub_listener
 from app.core.http_client import init_http_client, close_http_client
 from app.api import healthz
 from app.api.v1 import (
+    admin,
     auth,
     chat,
     checklist,
@@ -14,6 +15,7 @@ from app.api.v1 import (
     invitations,
     places,
     plans,
+    social,
     votes,
     ai,
     users,
@@ -33,6 +35,12 @@ async def lifespan(app: FastAPI):
     """Quản lý vòng đời khởi tạo và dọn dẹp tài nguyên (OTel, Redis, Pub/Sub Listener, HTTPX Client)."""
     # Startup
     setup_telemetry()
+    if (settings.DATABASE_URL or "").startswith("sqlite") or not settings.DATABASE_URL:
+        from app.core.database import engine
+        from app.models.base import Base
+        import app.models  # noqa: F401
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
     await init_redis_pool()
     await redis_pubsub_listener.start()
     await init_http_client()
@@ -82,6 +90,8 @@ app.include_router(votes.router, prefix="/api/v1")
 app.include_router(ai.router, prefix="/api/v1")
 app.include_router(utils.router, prefix="/api/v1")
 app.include_router(export.router, prefix="/api/v1")
+app.include_router(social.router, prefix="/api/v1")
+app.include_router(admin.router, prefix="/api/v1")
 app.include_router(ws.router, prefix="/api/v1")
 app.include_router(healthz.router)
 
