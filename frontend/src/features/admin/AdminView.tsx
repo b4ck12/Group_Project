@@ -66,7 +66,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
     ...activeTrip.day3Stops,
   ].filter((s) => s.isSlotConfirmed).length;
 
-  const inviteUrl = `https://tripmate.app/join/${activeTrip.id}?mode=${
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://tripmate.app';
+  const inviteUrl = `${origin}/join/${activeTrip.id}?mode=${
     activeTrip.invitePolicy === 'OPEN_FRIENDS' ? 'open' : 'approval'
   }`;
 
@@ -81,7 +82,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-[28px] lg:text-[34px] font-semibold text-ink tracking-[-0.025em] leading-tight">
-            {t('modals.inviteTitle')}
+            {t('admin.roomAdminTitle')}
           </h2>
         </div>
 

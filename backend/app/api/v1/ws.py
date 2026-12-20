@@ -7,8 +7,9 @@ import time
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 
+from app.core.security import decode_token
 from app.services.room_socket_manager import room_socket_manager
 
 router = APIRouter(tags=["websocket"])
@@ -19,14 +20,33 @@ async def room_websocket_endpoint(
     websocket: WebSocket,
     room_id: str,
     user_id: Optional[str] = Query(default=None),
+    token: Optional[str] = Query(default=None),
 ):
     """
     Kênh WebSocket theo phòng (/api/v1/ws/rooms/{room_id}):
+    - Xác thực JWT qua ?token= hoặc Authorization: Bearer (ưu tiên), fallback ?user_id= cho test/dev.
     - Chấp nhận kết nối và thông báo danh sách user đang online trong phòng.
     - Phản hồi gói ACK tức thì (< 80ms) khi nhận thao tác từ client.
     - Phát sóng sự kiện tới các thành viên khác cùng phòng.
     """
-    effective_user_id = user_id or websocket.headers.get("x-user-id") or "anonymous"
+    effective_user_id: Optional[str] = None
+    raw_token = token
+    if not raw_token:
+        auth_header = websocket.headers.get("authorization") or ""
+        if auth_header.lower().startswith("bearer "):
+            raw_token = auth_header[7:].strip()
+
+    if raw_token:
+        try:
+            payload = decode_token(raw_token)
+            if payload.get("type") == "access" and payload.get("sub"):
+                effective_user_id = str(payload["sub"])
+        except HTTPException:
+            await websocket.close(code=4401, reason="Invalid or expired token")
+            return
+
+    if not effective_user_id:
+        effective_user_id = user_id or websocket.headers.get("x-user-id") or "anonymous"
     await room_socket_manager.connect(room_id, websocket, effective_user_id)
 
     # Thông báo cho cả phòng biết thành viên vừa tham gia

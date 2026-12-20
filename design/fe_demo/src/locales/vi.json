@@ -121,7 +121,8 @@
   "auth": {
     "loginTitle": "Đăng nhập",
     "signupTitle": "Tạo tài khoản",
-    "googleBtn": "Tiếp tục với Google",
+    "googleBtn": "Google",
+    "facebookBtn": "Facebook",
     "orEmail": "hoặc email",
     "displayName": "Tên hiển thị",
     "email": "Email",

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Plus } from 'lucide-react';
+import { Check, Plus, Trash2 } from 'lucide-react';
 import { ChecklistItem } from '../../types';
 import { INITIAL_CHECKLIST } from '../../data/mockData';
 import { useTranslation } from '../../i18n/context.ts';
@@ -17,7 +17,8 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
   items: externalItems,
   onChangeItems,
 }) => {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
+  const isEn = locale === 'en';
   const [localItems, setLocalItems] = useState<ChecklistItem[]>(INITIAL_CHECKLIST);
   const items = externalItems ?? localItems;
   const setItems = (updater: ChecklistItem[] | ((prev: ChecklistItem[]) => ChecklistItem[])) => {
@@ -31,6 +32,10 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
     setItems((prev) => prev.map((item) => (item.id === id ? { ...item, done: !item.done } : item)));
   };
 
+  const deleteItem = (id: number) => {
+    setItems((prev) => prev.filter((item) => item.id !== id));
+  };
+
   const handleAddItem = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTask.trim()) return;
@@ -39,8 +44,8 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
       {
         id: Date.now(),
         text: newTask.trim(),
-        category: 'Mới',
-        assignedTo: 'Cả nhóm',
+        category: isEn ? 'General' : 'Chung',
+        assignedTo: isEn ? 'Group' : 'Cả nhóm',
         done: false,
       },
     ]);
@@ -58,7 +63,8 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
             {t('checklist.title')} · {tripTitle}
           </h2>
           <p className="text-[15px] text-muted mt-1">
-            Tiến Độ Chuẩn Bị: <strong className="text-moss font-medium">{completedCount}/{items.length} ({pct}%)</strong>
+            {isEn ? 'Preparation Progress:' : 'Tiến Độ Chuẩn Bị:'}{' '}
+            <strong className="text-moss font-medium">{completedCount}/{items.length} ({pct}%)</strong>
           </p>
         </div>
         <button
@@ -116,6 +122,17 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
             <div className="flex items-center gap-3 text-[13px] text-muted shrink-0">
               <span>{item.category}</span>
               <span className="font-medium text-navy">{item.assignedTo}</span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  deleteItem(item.id);
+                }}
+                aria-label={isEn ? 'Delete item' : 'Xóa mục'}
+                className="p-1 rounded hover:bg-terracotta/10 text-muted hover:text-terracotta transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
         ))}
