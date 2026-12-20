@@ -79,6 +79,7 @@ class UserProfileUpdate(BaseModel):
     full_name: Optional[str] = None
     avatar_url: Optional[str] = None
     dietary_preferences: Optional[Dict[str, Any]] = None
+    app_settings: Optional[Dict[str, Any]] = None
 
     model_config = ConfigDict(extra="forbid")
 
@@ -88,6 +89,7 @@ class UserResponse(BaseModel):
     full_name: str
     avatar_url: Optional[str] = None
     dietary_preferences: Optional[Dict[str, Any]] = None
+    app_settings: Optional[Dict[str, Any]] = None
     role: SystemRole
     provider: AuthProvider = AuthProvider.LOCAL
     created_at: datetime
