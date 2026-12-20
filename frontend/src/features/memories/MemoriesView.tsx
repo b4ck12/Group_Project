@@ -36,15 +36,16 @@ interface MemoriesViewProps {
 }
 
 const SAMPLE_PHOTOS = [
-  { label: 'Phố cổ bên sông', src: 'assets/img/photo-f196906146.webp' },
-  { label: 'Đèn lồng buổi tối', src: 'assets/img-stops/photo-f67525416.webp' },
-  { label: 'Đồi chè sáng sớm', src: 'assets/img/photo-f105606766-960.webp' },
-  { label: 'Hoàng hôn biển', src: 'assets/img/photo-f108162444.webp' },
+  { label: 'Phố cổ bên sông', src: '/assets/img/photo-f196906146.webp' },
+  { label: 'Đèn lồng buổi tối', src: '/assets/img-stops/photo-f67525416.webp' },
+  { label: 'Đồi chè sáng sớm', src: '/assets/img/photo-f105606766-960.webp' },
+  { label: 'Hoàng hôn biển', src: '/assets/img/photo-f108162444.webp' },
 ];
 
 export const MemoriesView: React.FC<MemoriesViewProps> = ({
   trips,
   activeTripId,
+  initialFilterTripId,
   currentUser,
   activeRole,
   onAddMemory,
@@ -57,7 +58,7 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
   const [searchOpen, setSearchOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [tripFilter, setTripFilter] = useState<string>('ALL');
+  const [tripFilter, setTripFilter] = useState<string>(initialFilterTripId || 'ALL');
   const [locationFilter, setLocationFilter] = useState<string>('ALL');
   const [composerOpen, setComposerOpen] = useState(false);
 
@@ -134,6 +135,8 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) return;
+    if (file.size > 4 * 1024 * 1024) return;
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') setSelectedImage(reader.result);
