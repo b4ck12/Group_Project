@@ -16,9 +16,9 @@
 | **Sprint 0** | 1 Task | Nguyễn Tùng Dương & Tạ Quang Huy | 1/1 | ✅ Done |
 | **Sprint 1** | 2 Tasks | Nguyễn Tùng Dương | 2/2 | ✅ Done |
 | **Sprint 2** | 3 Tasks | Nguyễn Tùng Dương | 3/3 | ✅ Done |
-| **Sprint 3** | 3 Tasks | Nguyễn Tùng Dương & Tạ Quang Huy | 0/3 | 🔲 To Do |
+| **Sprint 3** | 3 Tasks | Nguyễn Tùng Dương & Tạ Quang Huy | 1/3 | 🟡 In Progress |
 | **Sprint 4** | 2 Tasks | Nguyễn Tùng Dương & Tạ Quang Huy | 0/2 | 🔲 To Do |
-| **Tổng cộng** | **11 Tasks** | 2 Thành viên | 6/11 | 🟡 In Progress |
+| **Tổng cộng** | **11 Tasks** | 2 Thành viên | 7/11 | 🟡 In Progress |
 
 ---
 
@@ -71,7 +71,7 @@
   - **Target Files**: `backend/app/ai_agents/dal.py`
   - **Acceptance Criteria**: Lưu vết snapshot JSONB của `AgentState` vào bảng `checkpoints.agent_checkpoints` trên Supabase qua SQLAlchemy 2.0 Async DAL (tương thích Supavisor port 6543), hỗ trợ khôi phục phiên tự động khi container restart.
   - **Docs & Tracking**: Cập nhật `database-schema.md` + tick `[x]`.
-- [ ] **`TASK-310`** `[AI - Nguyễn Tùng Dương]` **Dynamic On-The-Go Adaptation Agent Node**
+- [x] **`TASK-310`** `[AI - Nguyễn Tùng Dương]` **Dynamic On-The-Go Adaptation Agent Node** *(Branch: `feature/TASK-310-adaptive-replanner` - 20/12/2026)*
   - **Feature**: #16
   - **Target Files**: `backend/app/ai_agents/nodes/adaptive_replanner.py`
   - **Acceptance Criteria**: Xử lý yêu cầu khẩn cấp trong chuyến đi (tìm quán cafe trong nhà gần vị trí hiện tại khi trời mưa), sinh thay đổi cho 1 stop duy nhất.

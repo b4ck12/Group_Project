@@ -86,6 +86,7 @@ flowchart TD
   - `schemas.py` & `nodes/macro_planner.py`: `MacroDraftOutput`, `classify_budget_tier()`, `build_budget_breakdown()` và `MacroPlannerNode` thực thi Phase 1 Macro Drafting với Tier-1 strict Pydantic schema và ma trận phân bổ ngân sách (không gọi API du lịch ngoài).
   - `grounding/map_verifier.py`: `MapVerifierService` và `OSMNominatimClient` thực thi Tier-2 Live Map Check, xác thực `place_id` thật (Google Places API v1 / keyless `GGMapsWebAdapter` + OpenStreetMap Nominatim), kiểm tra sai số tọa độ GPS (Haversine) và đối chiếu giờ mở cửa thực tế (`weekday_hours`, OSM `opening_hours`, `open_now`) qua `PyBreaker`.
   - `grounding/geo_clustering.py`: `GeoClusteringService`, `optimize_route_order()`, `filter_candidates_within_radius()` và `filter_backup_options_within_radius()` thực thi Tier-3 Distance Guard, gom cụm điểm dừng trong cùng nửa ngày vào bán kính $\le 2.5$\,km ($\le 20$\,phút di chuyển) bằng công thức Haversine (kèm OSRM fallback), khử lộ trình ziczac bằng Nearest-Neighbor + 2-opt.
+  - `schemas.py` (`SingleStopAdaptationOutput`) & `nodes/adaptive_replanner.py` (`AdaptiveReplannerNode`): Xử lý thích ứng động trong chuyến đi (`finalized_handler` của `TwoPhaseStateMachine`) — tích hợp `WeatherService` (phát hiện cảnh báo mưa qua `PyBreaker`), tìm địa điểm trong nhà gần vị trí hiện tại (`<= 2.5 km`), xác thực Tier-2 (`MapVerifierService.verify_stop`), thay thế đúng **1 điểm dừng duy nhất** không ghi đè (`SKIPPED_ON_TRIP` + `ADAPTED_ON_TRIP`, giữ nguyên khung giờ/ngày/thứ tự) và xuất `StopAdaptationRequest` khớp API `TASK-307`.
 
 ---
 

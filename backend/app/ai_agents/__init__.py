@@ -34,9 +34,20 @@ from app.ai_agents.model_abstraction import (
     ToolCall,
     ToolResult,
 )
-from app.ai_agents.nodes import MacroDraftValidationError, MacroPlannerNode
+from app.ai_agents.nodes import (
+    AdaptationTrigger,
+    AdaptiveReplanError,
+    AdaptiveReplannerNode,
+    MacroDraftValidationError,
+    MacroPlannerNode,
+    detect_indoor_requirement,
+    filter_adaptation_candidates,
+    is_indoor_poi,
+    select_target_stop,
+)
 from app.ai_agents.schemas import (
     MacroDraftOutput,
+    SingleStopAdaptationOutput,
     build_budget_breakdown,
     classify_budget_tier,
 )
@@ -53,6 +64,9 @@ from app.ai_agents.state_machine import AgentExecutionResult, TwoPhaseStateMachi
 from app.ai_agents.tools import BaseTool, FunctionTool, tool
 
 __all__ = [
+    "AdaptationTrigger",
+    "AdaptiveReplanError",
+    "AdaptiveReplannerNode",
     "AgentEvent",
     "AgentExecutionResult",
     "AgentMessageDTO",
@@ -83,6 +97,7 @@ __all__ = [
     "PlaceCandidateInput",
     "PlaceStopDTO",
     "PlaceVerificationResult",
+    "SingleStopAdaptationOutput",
     "ToolCall",
     "ToolResult",
     "TransitHopMetrics",
@@ -93,13 +108,17 @@ __all__ = [
     "build_geo_cluster_tool",
     "build_verify_place_tool",
     "classify_budget_tier",
+    "detect_indoor_requirement",
     "estimate_hop_metrics",
     "evaluate_opening_hours",
+    "filter_adaptation_candidates",
     "filter_backup_options_within_radius",
     "filter_candidates_within_radius",
     "get_half_day_bucket",
     "haversine_km",
+    "is_indoor_poi",
     "is_valid_place_id",
     "optimize_route_order",
+    "select_target_stop",
     "tool",
 ]
