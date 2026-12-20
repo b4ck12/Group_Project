@@ -16,8 +16,14 @@ import { PlanHistoryModal } from './features/plan/PlanHistoryModal';
 import { AlternativeOptionsModal } from './features/plan/AlternativeOptionsModal';
 import { InviteModal } from './features/friends/InviteModal';
 import { useAppStore } from './store/useAppStore';
-import { tripApi } from './lib/apiClient';
-import { roomWsClient } from './lib/wsClient';
+import { ApiError, getAuthToken, tripApi } from './lib/apiClient';
+import {
+  mapChatDtoToMessage,
+  mapEventRoleToMemberRole,
+  mapStopDtoToStop,
+  mapUserDtoToProfile,
+} from './lib/mappers';
+import { roomWsClient, type WsConnectionStatus } from './lib/wsClient';
 import { useTranslation } from './i18n/context.ts';
 import { exportItineraryIcs, exportItineraryPdf } from './features/plan/exportHelpers';
 
@@ -38,6 +44,12 @@ const FriendsView = lazy(() =>
 );
 const AdminView = lazy(() =>
   import('./features/admin/AdminView').then((m) => ({ default: m.AdminView }))
+);
+const SystemAdminView = lazy(() =>
+  import('./features/admin/SystemAdminView').then((m) => ({ default: m.SystemAdminView }))
+);
+const ResetPasswordView = lazy(() =>
+  import('./features/auth/ResetPasswordView').then((m) => ({ default: m.ResetPasswordView }))
 );
 const TripsView = lazy(() =>
   import('./features/event/TripsView').then((m) => ({ default: m.TripsView }))
@@ -97,19 +109,31 @@ export function App() {
     setCurrentTab,
     activeTripId,
     setActiveTripId,
+    pendingJoinCode,
+    pendingInviteToken,
+    resetPasswordToken,
+    clearPendingJoin,
     mobileRoomPane,
     setMobileRoomPane,
     workspaceLayout,
     setWorkspaceLayout,
     isLoggedIn,
+    userId,
     userEmail,
+    systemRole,
     setAuthSession,
     logoutSession,
     syncFromLocation,
   } = useAppStore();
 
-  const setIsLoggedIn = (loggedIn: boolean) => setAuthSession(loggedIn);
   const setUserEmail = (email: string) => setAuthSession(useAppStore.getState().isLoggedIn, email);
+  const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('disconnected');
+  const [activePlanId, setActivePlanId] = useState<string>('');
+  const [apiNotice, setApiNotice] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
+  const showNotice = (text: string, type: 'error' | 'info' = 'info') => {
+    setApiNotice({ type, text });
+    window.setTimeout(() => setApiNotice((cur) => (cur?.text === text ? null : cur)), 4000);
+  };
 
   const [activeScope, setActiveScope] = useState<TripScope>('VACATION');
   const [trips, setTrips] = useState<TripEvent[]>(INITIAL_TRIP_EVENTS);
@@ -178,30 +202,27 @@ export function App() {
     budget: '',
     theme: '',
   });
-  const [readyMembers, setReadyMembers] = useState<Record<string, boolean>>({
-    An: false,
-    Minh: true,
-    'Huyền': true,
-  });
+  const [readyMembers, setReadyMembers] = useState<Record<string, boolean>>({});
 
   const handleToggleReadyMember = (memberName: string) => {
     if (activeRole === 'guest') return;
     setReadyMembers((prev) => {
       const next = { ...prev, [memberName]: !prev[memberName] };
       const readyCount = Object.values(next).filter(Boolean).length;
+      const total = Math.max(1, Object.keys(next).length);
       if (memberName === currentUser && next[memberName]) {
         setMessages((msgs) => [
           ...msgs,
           {
-            id: Date.now(),
+            id: Date.now() + Math.floor(Math.random() * 1000),
             sender: 'concierge',
             name: '@TripMate',
             time: 'Vừa xong',
             isSystemEvent: true,
             text:
-              readyCount === Object.keys(next).length
-                ? `${memberName} đã xác nhận sẵn sàng (${readyCount}/${Object.keys(next).length}). Bấm nút tìm trên bảng hoặc nhắn "@TripMate bắt đầu tìm lịch" để mình khởi chạy!`
-                : `${memberName} đã xác nhận sẵn sàng (${readyCount}/${Object.keys(next).length}).`,
+              readyCount === total
+                ? `${memberName} đã xác nhận sẵn sàng (${readyCount}/${total}). Bấm nút tìm trên bảng hoặc nhắn "@TripMate bắt đầu tìm lịch" để mình khởi chạy!`
+                : `${memberName} đã xác nhận sẵn sàng (${readyCount}/${total}).`,
           },
         ]);
       }
@@ -209,7 +230,7 @@ export function App() {
     });
   };
 
-  const currentUser = userProfile.shortName || 'Thành viên';
+  const currentUser = userProfile.shortName || userProfile.fullName || 'Thành viên';
 
   const EMPTY_TRIP_FALLBACK: TripEvent = {
     id: 'empty-room',
@@ -219,12 +240,12 @@ export function App() {
     endDate: '',
     duration: '',
     scope: activeScope,
-    coverImage: 'assets/img/photo-f196906146.webp',
+    coverImage: '/assets/img/photo-f196906146.webp',
     status: 'PLANNING',
     invitePolicy: 'APPROVAL_REQUIRED',
     allowGuestPreview: true,
     members: isLoggedIn
-      ? [{ id: 'm-self', name: currentUser, role: 'host', note: 'Trưởng nhóm', joinedAt: 'Vừa xong' }]
+      ? [{ id: userId || 'm-self', name: currentUser, role: 'host', note: 'Trưởng nhóm', joinedAt: 'Vừa xong' }]
       : [],
     joinRequests: [],
     planStage: 'empty',
@@ -247,60 +268,377 @@ export function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, [syncFromLocation]);
 
+  // Hydrate authenticated user profile, systemRole & persisted app_settings on boot (F5 reload)
+  useEffect(() => {
+    if (!isLoggedIn || !getAuthToken()) return;
+    let cancelled = false;
+    tripApi
+      .getMe()
+      .then((me) => {
+        if (cancelled) return;
+        setAuthSession(true, me.email, me.role, me.id);
+        setUserProfile((prev) => mapUserDtoToProfile(me, prev));
+        if (me.app_settings && typeof me.app_settings === 'object') {
+          setAppSettings((prev) => ({ ...prev, ...(me.app_settings as Partial<AppSettings>) }));
+        }
+      })
+      .catch((err) => {
+        if (!cancelled && err instanceof ApiError && err.status === 401) {
+          logoutSession();
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoggedIn, setAuthSession, logoutSession]);
+
+  // Auth route guard: protect private routes when unauthenticated
+  useEffect(() => {
+    const publicTabs = new Set(['landing', 'reset-password']);
+    if (!isLoggedIn && !publicTabs.has(currentTab)) {
+      setAuthModalMode('login');
+      setIsAuthModalOpen(true);
+    }
+  }, [isLoggedIn, currentTab]);
+
   // Hydrate trips from real backend API via TanStack Query
-  const { data: remoteEvents } = useQuery({
-    queryKey: ['events', isLoggedIn],
+  const { data: remoteEvents, refetch: refetchEvents } = useQuery({
+    queryKey: ['events', isLoggedIn, userId],
     queryFn: () => tripApi.listEvents(),
     enabled: isLoggedIn,
   });
 
   useEffect(() => {
-    if (remoteEvents && remoteEvents.length > 0) {
-      setTrips(remoteEvents);
+    if (!isLoggedIn || !remoteEvents) return;
+    setTrips((prev) => {
+      if (remoteEvents.length === 0) return prev.filter((t) => t.id.startsWith('trip-'));
+      const byId = new Map(prev.map((t) => [t.id, t]));
+      return remoteEvents.map((ev) => {
+        const existing = byId.get(ev.id);
+        const fallbackMembers =
+          ev.members.length > 0
+            ? ev.members
+            : [
+                {
+                  id: userId || 'm-self',
+                  name: currentUser,
+                  role: 'host' as const,
+                  note: userEmail || 'Trưởng nhóm',
+                  joinedAt: 'Thành viên phòng',
+                },
+              ];
+        if (!existing) return { ...ev, members: fallbackMembers };
+        return {
+          ...ev,
+          members: existing.members.length > 0 ? existing.members : fallbackMembers,
+          joinRequests: existing.joinRequests.length > 0 ? existing.joinRequests : ev.joinRequests,
+          day1Stops: existing.day1Stops.length > 0 ? existing.day1Stops : ev.day1Stops,
+          day2Stops: existing.day2Stops.length > 0 ? existing.day2Stops : ev.day2Stops,
+          day3Stops: existing.day3Stops.length > 0 ? existing.day3Stops : ev.day3Stops,
+          messages: existing.messages.length > 0 ? existing.messages : ev.messages,
+          checklist: existing.checklist.length > 0 ? existing.checklist : ev.checklist,
+          memories: existing.memories.length > 0 ? existing.memories : ev.memories,
+        };
+      });
+    });
+    if (!activeTripId && remoteEvents.length > 0) {
+      setActiveTripId(remoteEvents[0].id);
     }
-  }, [remoteEvents]);
+  }, [isLoggedIn, remoteEvents, userId, currentUser, userEmail, activeTripId, setActiveTripId]);
+
+  // Hydrate friends & memories from backend when signed in
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    let cancelled = false;
+    tripApi
+      .listFriends()
+      .then((list) => {
+        if (cancelled) return;
+        setFriends(
+          list.map((f) => ({
+            id: f.id,
+            name: f.name,
+            note: f.email || 'Bạn bè trên TripMate',
+            mutualCount: 1,
+            status:
+              f.status === 'accepted'
+                ? 'accepted'
+                : f.status === 'pending_in'
+                ? 'pending_incoming'
+                : 'pending_outgoing',
+            online: f.status === 'accepted',
+          }))
+        );
+      })
+      .catch(() => {});
+
+    tripApi
+      .listMemories()
+      .then((mems) => {
+        if (cancelled || !mems.length) return;
+        setTrips((prev) =>
+          prev.map((tr) => {
+            const matched = mems.filter((m) => m.event_id === tr.id);
+            if (!matched.length) return tr;
+            return {
+              ...tr,
+              memories: matched.map((m) => ({
+                id: m.id,
+                title: m.title,
+                locationArea: m.location_tag || tr.destination,
+                rating: m.rating || 5,
+                author: m.author_name,
+                stopName: m.location_tag || tr.destination,
+                dayLabel: 'Trong chuyến đi',
+                caption: m.content,
+                image: m.image_url || '/assets/img/photo-f196906146.webp',
+                createdAt: new Date(m.created_at).toLocaleDateString(),
+                likes: m.likes || [],
+                comments: (m.comments || []).map((c) => ({
+                  id: c.id,
+                  author: c.author_name,
+                  text: c.content,
+                  time: new Date(c.created_at).toLocaleTimeString().slice(0, 5),
+                })),
+              })),
+            };
+          })
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoggedIn, remoteEvents]);
+
+  // Auto-process /join/:code or /invite/:token URL after login
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    if (pendingInviteToken) {
+      const tok = pendingInviteToken;
+      clearPendingJoin();
+      tripApi
+        .acceptInvitation(tok)
+        .then(async (res) => {
+          await refetchEvents();
+          setActiveTripId(res.event_id);
+          setCurrentTab('room');
+          showNotice('Đã tham gia phòng chuyến đi qua lời mời.', 'info');
+        })
+        .catch((err) => {
+          showNotice(err instanceof ApiError ? err.message : 'Không thể chấp nhận lời mời.', 'error');
+        });
+    } else if (pendingJoinCode) {
+      const code = pendingJoinCode;
+      clearPendingJoin();
+      const params = new URLSearchParams(window.location.search);
+      const mode = params.get('mode') === 'approval' ? 'approval' : 'instant';
+      tripApi
+        .joinByCode(code, mode)
+        .then(async (res) => {
+          if (res.status === 'pending_approval') {
+            showNotice(`Đã gửi yêu cầu tham gia "${res.event_name}". Chờ Trưởng nhóm duyệt.`, 'info');
+          } else {
+            await refetchEvents();
+            setActiveTripId(res.event_id);
+            setCurrentTab('room');
+            showNotice(`Đã tham gia phòng "${res.event_name}".`, 'info');
+          }
+        })
+        .catch((err) => {
+          showNotice(err instanceof ApiError ? err.message : 'Mã phòng không hợp lệ.', 'error');
+        });
+    }
+  }, [isLoggedIn, pendingInviteToken, pendingJoinCode, clearPendingJoin, refetchEvents, setActiveTripId, setCurrentTab]);
+
+  // Hydrate active room details (members, chat, checklist, plans, join requests) on room switch or F5 reload
+  useEffect(() => {
+    if (!isLoggedIn || !activeTripId || activeTripId === 'empty-room' || activeTripId.startsWith('trip-')) {
+      return;
+    }
+    let cancelled = false;
+
+    const hydrateRoom = async () => {
+      try {
+        const [membersDto, chatDtos, checklistDtos, planDtos] = await Promise.all([
+          tripApi.listMembers(activeTripId).catch(() => []),
+          tripApi.getChatMessages(activeTripId).catch(() => []),
+          tripApi.listChecklist(activeTripId).catch(() => []),
+          tripApi.listPlans(activeTripId).catch(() => []),
+        ]);
+        if (cancelled) return;
+
+        const mappedMembers = membersDto.map((m) => ({
+          id: m.id,
+          userId: m.user_id,
+          name: m.full_name || m.email || 'Thành viên',
+          role: mapEventRoleToMemberRole(m.role),
+          note: m.email || '',
+          joinedAt: 'Thành viên phòng',
+        }));
+
+        const mappedMessages = chatDtos.map(mapChatDtoToMessage);
+        const mappedChecklist: ChecklistItem[] = checklistDtos.map((item, idx) => ({
+          id: idx + 1,
+          remoteId: item.id,
+          text: item.title,
+          category: item.category || 'Chung',
+          assignedTo: 'Cả nhóm',
+          done: Boolean(item.is_checked),
+        }));
+
+        const latestPlan = planDtos[0];
+        const stops = (latestPlan?.stops || []).map(mapStopDtoToStop);
+        if (latestPlan?.id) setActivePlanId(latestPlan.id);
+
+        const isHostUser = mappedMembers.some(
+          (m) => (userId && m.userId === userId && m.role === 'host') || (m.name.startsWith(currentUser) && m.role === 'host')
+        );
+        const joinReqDtos = isHostUser
+          ? await tripApi.listJoinRequests(activeTripId).catch(() => [])
+          : [];
+        if (cancelled) return;
+
+        const mappedRequests = joinReqDtos.map((r) => ({
+          id: r.id,
+          name: r.user_name,
+          note: r.message || r.user_email || '',
+          requestedAt: new Date(r.created_at).toLocaleTimeString().slice(0, 5),
+          status: r.status,
+        }));
+
+        setTrips((prev) =>
+          prev.map((tr) => {
+            if (tr.id !== activeTripId) return tr;
+            setTripTitle(tr.title);
+            return {
+              ...tr,
+              members: mappedMembers.length > 0 ? mappedMembers : tr.members,
+              joinRequests: mappedRequests,
+              messages: mappedMessages.length > 0 ? mappedMessages : tr.messages,
+              checklist: mappedChecklist,
+              day1Stops: stops.length > 0 ? stops : tr.day1Stops,
+            };
+          })
+        );
+
+        if (mappedMessages.length > 0) setMessages(mappedMessages);
+        setChecklistItems(mappedChecklist);
+        if (stops.length > 0) setDay1Stops(stops);
+        if (mappedMembers.length > 0) {
+          setReadyMembers((prev) => {
+            const next: Record<string, boolean> = {};
+            mappedMembers.forEach((m) => {
+              next[m.name] = prev[m.name] ?? false;
+            });
+            return next;
+          });
+        }
+      } catch {
+        // Keep current room state if offline
+      }
+    };
+
+    void hydrateRoom();
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoggedIn, activeTripId, userId, currentUser]);
 
   // Live WebSocket subscription when inside an active room
   useEffect(() => {
+    const unsubStatus = roomWsClient.subscribeStatus(setWsStatus);
     if (currentTab !== 'room' || !activeTripId || activeTripId === 'empty-room') {
       roomWsClient.disconnect();
-      return;
+      return () => unsubStatus();
     }
     roomWsClient.connect(activeTripId);
     const unsub = roomWsClient.subscribe((evt) => {
-      if (evt.type === 'chat:message' && evt.payload?.text) {
+      if (evt.type === 'chat:message') {
+        const payload = evt.payload || {};
+        const agentResult =
+          payload.agent_result && typeof payload.agent_result === 'object'
+            ? (payload.agent_result as Record<string, unknown>)
+            : null;
+        const resolvedText =
+          typeof payload.text === 'string' && payload.text.trim()
+            ? payload.text
+            : typeof agentResult?.answer === 'string' && agentResult.answer.trim()
+            ? agentResult.answer
+            : '';
+        if (!resolvedText) return;
         setMessages((prev) => [
           ...prev,
           {
-            id: Date.now(),
-            sender: evt.payload?.sender === 'concierge' ? 'concierge' : 'user',
-            name: String(evt.payload?.name || '@TripMate'),
-            time: String(evt.payload?.time || 'Vừa xong'),
-            text: String(evt.payload?.text || ''),
-            isSystemEvent: Boolean(evt.payload?.isSystemEvent),
+            id: Date.now() + Math.floor(Math.random() * 10000),
+            sender:
+              payload.sender === 'concierge' || Boolean(agentResult) ? 'concierge' : 'user',
+            name: String(payload.name || (agentResult ? '@TripMate' : 'Thành viên')),
+            time: String(payload.time || 'Vừa xong'),
+            text: resolvedText,
+            isSystemEvent: Boolean(payload.isSystemEvent),
           },
         ]);
+      } else if (evt.type === 'plan:updated' && activeTripId) {
+        tripApi
+          .listPlans(activeTripId)
+          .then((plans) => {
+            const latest = plans[0];
+            if (latest?.id) setActivePlanId(latest.id);
+            if (latest?.stops?.length) {
+              setDay1Stops(latest.stops.map(mapStopDtoToStop));
+            }
+          })
+          .catch(() => {});
       }
     });
     return () => {
       unsub();
+      unsubStatus();
       roomWsClient.disconnect();
     };
   }, [currentTab, activeTripId]);
+
   const activeTrip = trips.find((t) => t.id === activeTripId) || trips[0] || EMPTY_TRIP_FALLBACK;
   const activeRole: MemberRole =
-    activeTrip.members.find((m) => m.name.startsWith(currentUser))?.role || 'guest';
+    activeTrip.members.find(
+      (m) =>
+        (userId && (m as { userId?: string }).userId === userId) ||
+        m.name.startsWith(currentUser) ||
+        (userEmail && m.note === userEmail)
+    )?.role || (isLoggedIn && activeTrip.members.length === 0 ? 'host' : 'guest');
   const pendingRequestCount = activeTrip.joinRequests.filter((r) => r.status === 'pending').length;
 
   const handleJoinByCode = (code: string) => {
-    const normalized = code.toLowerCase();
+    const cleanCode = code.trim();
+    if (!cleanCode) return;
+    if (isLoggedIn) {
+      tripApi
+        .joinByCode(cleanCode, 'instant')
+        .then(async (res) => {
+          if (res.status === 'pending_approval') {
+            showNotice(`Đã gửi yêu cầu tham gia "${res.event_name}". Chờ Trưởng nhóm duyệt.`, 'info');
+            return;
+          }
+          await refetchEvents();
+          setActiveTripId(res.event_id);
+          setHasSelectedRoom(true);
+          setCurrentTab('room');
+          showNotice(`Đã tham gia phòng "${res.event_name}".`, 'info');
+        })
+        .catch((err) => {
+          showNotice(
+            err instanceof ApiError ? err.message : 'Không tìm thấy phòng với mã mời này.',
+            'error'
+          );
+        });
+      return;
+    }
+    const normalized = cleanCode.toLowerCase();
     const matched = trips.find(
       (t) =>
         normalized.includes(t.id.replace('trip-', '')) ||
-        normalized.includes(t.destination.toLowerCase()) ||
-        (normalized.includes('dalat') && t.id === 'trip-dalat') ||
-        (normalized.includes('phuquoc') && t.id === 'trip-phuquoc') ||
-        (normalized.includes('hoian') && t.id === 'trip-hoian')
+        normalized.includes(t.destination.toLowerCase())
     );
 
     if (matched) {
@@ -384,7 +722,7 @@ export function App() {
       endDate: '2027-02-22',
       duration: '3 ngày 2 đêm',
       scope: 'VACATION',
-      coverImage: 'assets/img/photo-f67525414.webp',
+      coverImage: '/assets/img/photo-f67525414.webp',
       status: 'PLANNING',
       invitePolicy: 'APPROVAL_REQUIRED',
       allowGuestPreview: true,
@@ -427,7 +765,7 @@ export function App() {
 
   const handleSelectTrip = (
     targetTripId: string,
-    targetTab: 'room' | 'memories' | 'checklist' | 'admin' = 'room'
+    targetTab: 'room' | 'memories' | 'checklist' | 'admin' | 'room-admin' = 'room'
   ) => {
     if (targetTripId !== activeTripId) {
       // Snapshot current active trip state before switching so histories never leak across trips
@@ -483,26 +821,41 @@ export function App() {
     window.scrollTo(0, 0);
   };
 
-  const handleCreateTrip = (input: {
+  const handleCreateTrip = async (input: {
     title: string;
     destination: string;
     startDate: string;
     endDate: string;
     duration: string;
   }) => {
-    const newId = `trip-${Date.now()}`;
+    let newId = `trip-${Date.now()}`;
+    const startIso = input.startDate
+      ? `${input.startDate.slice(0, 10)}T09:00:00Z`
+      : new Date().toISOString();
+    const endIso = input.endDate
+      ? `${input.endDate.slice(0, 10)}T18:00:00Z`
+      : new Date(Date.now() + 2 * 86400_000).toISOString();
+
     if (isLoggedIn) {
-      tripApi
-        .createEvent({
+      try {
+        const created = await tripApi.createEvent({
           name: input.title,
           destination: input.destination,
-          start_date: input.startDate || new Date().toISOString().slice(0, 10),
-          end_date: input.endDate || new Date().toISOString().slice(0, 10),
+          start_date: startIso,
+          end_date: endIso,
           scope: 'VACATION',
-        })
-        .catch(() => {
-          // Offline or backend not running; local optimistic room stays active
         });
+        if (created?.id) {
+          newId = created.id;
+        }
+      } catch (err) {
+        showNotice(
+          err instanceof ApiError
+            ? `Không thể lưu phòng lên máy chủ: ${err.message}`
+            : 'Backend chưa phản hồi, tạm mở phòng cục bộ.',
+          'error'
+        );
+      }
     }
     const newTrip: TripEvent = {
       id: newId,
@@ -512,21 +865,21 @@ export function App() {
       endDate: input.endDate,
       duration: input.duration,
       scope: 'VACATION',
-      coverImage: 'assets/img/photo-f137548489.webp',
+      coverImage: '/assets/img/photo-f137548489.webp',
       status: 'PLANNING',
       invitePolicy: appSettings.defaultInvitePolicy,
       allowGuestPreview: appSettings.defaultAllowGuestPreview,
       members: [
         {
-          id: `host-${Date.now()}`,
-          name: currentUser === 'An' ? 'An (Bạn)' : currentUser,
+          id: userId || `host-${Date.now()}`,
+          name: currentUser,
           role: 'host',
-          note: 'Trưởng nhóm tạo phòng',
+          note: userEmail || 'Trưởng nhóm tạo phòng',
           joinedAt: 'Vừa xong',
         },
       ],
       joinRequests: [],
-      planStage: 'proposals',
+      planStage: 'empty',
       selectedProposalKey: 'A',
       planVersionLabel: 'Đang chuẩn bị',
       isFinalLocked: false,
@@ -539,15 +892,16 @@ export function App() {
           sender: 'concierge',
           name: '@TripMate',
           time: 'Vừa xong',
-          text: `Đã tạo phòng "${input.title}" tách biệt hoàn toàn. Mọi người điền mong muốn ở bảng giữa hoặc gọi @TripMate để bắt đầu nhé!`,
+          text: `Đã tạo phòng "${input.title}" thành công. Mọi người điền mong muốn ở bảng giữa hoặc gọi @TripMate để bắt đầu nhé!`,
         },
       ],
       checklist: [],
       memories: [],
       ratings: [],
     };
-    setTrips((prev) => [newTrip, ...prev]);
+    setTrips((prev) => [newTrip, ...prev.filter((t) => t.id !== newId)]);
     setActiveTripId(newId);
+    setActivePlanId('');
     setTripTitle(newTrip.title);
     setPlanStage('empty');
     setPlanVersionLabel(newTrip.planVersionLabel);
@@ -557,6 +911,7 @@ export function App() {
     setDay3Stops([]);
     setMessages(newTrip.messages);
     setChecklistItems([]);
+    setReadyMembers({ [currentUser]: false });
     setPrepState({
       dest: input.destination === 'Chưa chốt điểm đến' ? '' : input.destination,
       days: input.duration,
@@ -595,10 +950,12 @@ export function App() {
   };
 
   const handleApproveRequest = (reqId: string) => {
-    if (isLoggedIn && activeTripId) {
-      tripApi.approveJoinRequest(activeTripId, reqId).catch(() => {});
-    }
     if (activeRole !== 'host') return;
+    if (isLoggedIn && activeTripId && !activeTripId.startsWith('trip-')) {
+      tripApi.approveJoinRequest(activeTripId, reqId).catch((err) => {
+        showNotice(err instanceof ApiError ? err.message : 'Lỗi duyệt yêu cầu.', 'error');
+      });
+    }
     const req = activeTrip.joinRequests.find((r) => r.id === reqId);
     if (!req) return;
     updateActiveTrip((t) => {
@@ -635,6 +992,11 @@ export function App() {
 
   const handleRejectRequest = (reqId: string) => {
     if (activeRole !== 'host') return;
+    if (isLoggedIn && activeTripId && !activeTripId.startsWith('trip-')) {
+      tripApi.rejectJoinRequest(activeTripId, reqId).catch((err) => {
+        showNotice(err instanceof ApiError ? err.message : 'Lỗi từ chối yêu cầu.', 'error');
+      });
+    }
     const req = activeTrip.joinRequests.find((r) => r.id === reqId);
     updateActiveTrip((t) => ({
       ...t,
@@ -645,7 +1007,9 @@ export function App() {
 
   const handleAcceptFriend = (friendId: string) => {
     if (isLoggedIn) {
-      tripApi.acceptFriend(friendId).catch(() => {});
+      tripApi.acceptFriend(friendId).catch((err) => {
+        showNotice(err instanceof ApiError ? err.message : 'Lỗi xác nhận kết bạn.', 'error');
+      });
     }
     setFriends((prev) =>
       prev.map((f) => (f.id === friendId ? { ...f, status: 'accepted', online: true } : f))
@@ -653,17 +1017,41 @@ export function App() {
   };
 
   const handleRemoveFriend = (friendId: string) => {
+    if (isLoggedIn && !friendId.startsWith('fr-')) {
+      tripApi.removeFriend(friendId).catch((err) => {
+        showNotice(err instanceof ApiError ? err.message : 'Lỗi hủy kết bạn.', 'error');
+      });
+    }
     setFriends((prev) => prev.filter((f) => f.id !== friendId));
   };
 
-  const handleAddFriend = (name: string, note?: string) => {
-    if (isLoggedIn) {
-      tripApi.addFriend(name).catch(() => {});
-    }
+  const handleAddFriend = async (name: string, note?: string) => {
     const clean = name.trim();
     if (!clean) return;
     const exists = friends.some((f) => f.name.toLowerCase() === clean.toLowerCase());
     if (exists) return;
+
+    if (isLoggedIn) {
+      try {
+        const created = await tripApi.addFriend(clean);
+        setFriends((prev) => [
+          {
+            id: created.id,
+            name: created.name,
+            note: note?.trim() || created.email || 'Bạn mới kết nối trên TripMate',
+            mutualCount: 1,
+            status: created.status === 'accepted' ? 'accepted' : 'pending_outgoing',
+            online: created.status === 'accepted',
+          },
+          ...prev,
+        ]);
+        showNotice(`Đã gửi kết bạn tới ${created.name}.`, 'info');
+        return;
+      } catch (err) {
+        showNotice(err instanceof ApiError ? err.message : 'Không thể gửi lời mời kết bạn.', 'error');
+        return;
+      }
+    }
     setFriends((prev) => [
       {
         id: `fr-${Date.now()}`,
@@ -715,6 +1103,12 @@ export function App() {
 
   const handleChangeMemberRole = (memberId: string, role: MemberRole) => {
     if (activeRole !== 'host') return;
+    if (isLoggedIn && activeTripId && !activeTripId.startsWith('trip-')) {
+      const apiRole = role === 'host' ? 'HOST' : role === 'member' ? 'MEMBER' : 'VIEWER';
+      tripApi.updateMemberRole(activeTripId, memberId, apiRole).catch((err) => {
+        showNotice(err instanceof ApiError ? err.message : 'Lỗi cập nhật quyền thành viên.', 'error');
+      });
+    }
     updateActiveTrip((t) => ({
       ...t,
       members: t.members.map((m) => (m.id === memberId ? { ...m, role } : m)),
@@ -723,6 +1117,11 @@ export function App() {
 
   const handleKickMember = (memberId: string) => {
     if (activeRole !== 'host') return;
+    if (isLoggedIn && activeTripId && !activeTripId.startsWith('trip-')) {
+      tripApi.removeMember(activeTripId, memberId).catch((err) => {
+        showNotice(err instanceof ApiError ? err.message : 'Lỗi gỡ thành viên.', 'error');
+      });
+    }
     const target = activeTrip.members.find((m) => m.id === memberId);
     updateActiveTrip((t) => ({
       ...t,
@@ -744,13 +1143,28 @@ export function App() {
   };
 
   // Post-Trip Memories & Ratings handlers (scoped explicitly per tripId)
-  const handleAddMemory = (
+  const handleAddMemory = async (
     tripId: string,
     post: Omit<TripMemoryPost, 'id' | 'createdAt' | 'likes' | 'comments'>
   ) => {
+    let memId = `mem-${Date.now()}`;
+    if (isLoggedIn && tripId && !tripId.startsWith('trip-') && tripId !== 'empty-room') {
+      try {
+        const saved = await tripApi.createMemoryPost(tripId, {
+          title: post.title || `Nhật ký ${post.locationArea || 'chuyến đi'}`,
+          content: post.caption,
+          image_url: post.image,
+          location_tag: post.locationArea || post.stopName,
+          rating: post.rating,
+        });
+        if (saved?.id) memId = saved.id;
+      } catch (err) {
+        showNotice(err instanceof ApiError ? err.message : 'Không thể lưu nhật ký lên máy chủ.', 'error');
+      }
+    }
     const newPost: TripMemoryPost = {
       ...post,
-      id: `mem-${Date.now()}`,
+      id: memId,
       createdAt: 'Vừa xong',
       likes: [],
       comments: [],
@@ -759,6 +1173,9 @@ export function App() {
   };
 
   const handleToggleLikeMemory = (tripId: string, postId: string) => {
+    if (isLoggedIn && !postId.startsWith('mem-')) {
+      tripApi.toggleMemoryLike(postId).catch(() => {});
+    }
     updateTripById(tripId, (t) => ({
       ...t,
       memories: t.memories.map((m) => {
@@ -773,6 +1190,9 @@ export function App() {
   };
 
   const handleAddMemoryComment = (tripId: string, postId: string, text: string) => {
+    if (isLoggedIn && !postId.startsWith('mem-')) {
+      tripApi.addMemoryComment(postId, text).catch(() => {});
+    }
     updateTripById(tripId, (t) => ({
       ...t,
       memories: t.memories.map((m) =>
@@ -971,42 +1391,103 @@ export function App() {
     theme: string;
     note?: string;
   }) => {
-    const destName = input.destination?.trim() || 'Phố Cổ Hội An';
-    const durName = input.duration?.trim() || '3 ngày 2 đêm';
+    const destName = input.destination?.trim() || activeTrip.destination || 'Điểm đến mới';
+    const durName = input.duration?.trim() || activeTrip.duration || '3 ngày 2 đêm';
     const budgetName = input.budget?.trim() || '~4.5 triệu / người';
     const themeName = input.theme?.trim() || 'Linh hoạt';
     const scheduleCalc = computeSuggestedSchedule(durName, input.availableWindow);
 
+    const existingProps = Object.values(PROPOSALS);
+    const dynamicProposals: ProposalOption[] =
+      existingProps.length > 0
+        ? existingProps.map((p, idx) =>
+            idx === 0 && input.theme ? { ...p, tag: `${p.tag} · ${themeName}` } : p
+          )
+        : [
+            {
+              key: 'A',
+              title: `${destName} · Cân bằng di sản & ẩm thực`,
+              tag: `Đề xuất · ${themeName}`,
+              estCost: budgetName,
+              vibe: 'Nhịp vừa · Dễ đi cả nhóm',
+              stopsCount: 6,
+              highlights: [
+                `Ngày 1: Trung tâm & đặc sản ${destName}`,
+                `Ngày 2: Trải nghiệm văn hóa & không gian mở`,
+                `Ngày 3: Quán cà phê đẹp & mua quà địa phương`,
+              ],
+              votes: [currentUser],
+              dislikes: [],
+            },
+            {
+              key: 'B',
+              title: `${destName} · Nghỉ dưỡng chậm & cà phê`,
+              tag: 'Thư giãn',
+              estCost: budgetName,
+              vibe: 'Chậm rãi · Ít di chuyển',
+              stopsCount: 5,
+              highlights: [
+                `Ngày 1: Check-in thư thái & dạo chiều`,
+                `Ngày 2: Quán cà phê đặc sản & biển/thiên nhiên`,
+                `Ngày 3: Brunch muộn & tự do`,
+              ],
+              votes: [],
+              dislikes: [],
+            },
+            {
+              key: 'C',
+              title: `${destName} · Khám phá trọn vẹn & ẩm thực đêm`,
+              tag: 'Trải nghiệm sâu',
+              estCost: budgetName,
+              vibe: 'Năng động · Đầy đủ điểm chính',
+              stopsCount: 7,
+              highlights: [
+                `Ngày 1: City tour & chợ đêm ${destName}`,
+                `Ngày 2: Điểm thiên nhiên & đặc sản địa phương`,
+                `Ngày 3: Làng nghề & tổng kết chuyến đi`,
+              ],
+              votes: [],
+              dislikes: [],
+            },
+          ];
+
+    if (isLoggedIn && activeTripId && !activeTripId.startsWith('trip-') && activeTripId !== 'empty-room') {
+      tripApi
+        .generatePlan(activeTripId, {
+          prompt: `Lập lịch ${destName} (${durName}, ngân sách ${budgetName}, phong cách ${themeName})`,
+        })
+        .then((plan) => {
+          if (plan?.id) setActivePlanId(plan.id);
+        })
+        .catch(() => {});
+    }
+
     const cleanTitle = `${destName} · ${durName}`;
     setTripTitle(cleanTitle);
     setPlanStage('proposals');
-    setProposals(
-      Object.values(PROPOSALS).map((p, idx) =>
-        idx === 0 && input.theme ? { ...p, tag: `${p.tag} · ${themeName}` } : p
-      )
-    );
+    setProposals(dynamicProposals);
     setMessages((prev) => [
       ...prev,
       {
         id: Date.now(),
         sender: 'user',
-        name: 'An (Trưởng nhóm)',
-        time: '09:02',
+        name: currentUser,
+        time: 'Vừa xong',
         text: `@TripMate Cả nhóm đã chốt ý kiến ban đầu: đi ${destName} (${durName}${input.availableWindow ? `, rảnh ${input.availableWindow}` : ''}, ngân sách ${budgetName}, phong cách ${themeName}). Nhờ @TripMate tính ngày giờ phù hợp và gợi ý 3 hướng đi nhé!`,
       },
       {
         id: Date.now() + 1,
         sender: 'concierge',
         name: '@TripMate',
-        time: '09:02',
-        text: `${scheduleCalc} Mình đã tổng hợp 3 hướng đi phù hợp cho nhóm ở ${destName}. Mọi người xem bên phải rồi chọn hướng ưng ý nhé (nếu cần tra vé máy bay hoặc lưu ý ăn uống cứ nhắn trực tiếp tại đây):`,
+        time: 'Vừa xong',
+        text: `${scheduleCalc} Mình đã tổng hợp 3 hướng đi phù hợp cho nhóm ở ${destName}. Mọi người xem bên phải rồi chọn hướng ưng ý nhé:`,
         filterValidation: {
           location: destName,
           duration: durName,
           budget: budgetName,
           constraints: [input.availableWindow || 'Linh hoạt giờ đi', themeName],
         },
-        options: Object.values(PROPOSALS),
+        options: dynamicProposals,
       },
     ]);
   };
@@ -1278,15 +1759,26 @@ export function App() {
   };
 
   const handleConfirmProposal = (opt: ProposalOption) => {
-    if (isLoggedIn && activeTripId) {
-      tripApi.lockMacroPlan(activeTripId, opt.key).catch(() => {});
-    }
     if (activeRole !== 'host') return;
+    if (isLoggedIn && activeTripId && activePlanId && !activeTripId.startsWith('trip-')) {
+      tripApi.lockMacroPlan(activeTripId, activePlanId, { macro_locked: true }).catch((err) => {
+        showNotice(err instanceof ApiError ? err.message : 'Không thể khóa hướng đi trên máy chủ.', 'error');
+      });
+    }
     setSelectedProposalKey(opt.key);
     setPlanStage('detailed');
     setActiveDayTab('overview');
-    setDay1Stops(INITIAL_REVEALED_STOPS);
-    setActiveStopId('stop-1');
+    if (day1Stops.length === 0) {
+      const preset = getDestinationSamplePreset(
+        activeTrip.destination || tripTitle.split('·')[0].trim()
+      );
+      const fallbackStops =
+        INITIAL_REVEALED_STOPS.length > 0
+          ? INITIAL_REVEALED_STOPS
+          : preset?.day1Stops || [];
+      setDay1Stops(fallbackStops);
+      if (fallbackStops[0]) setActiveStopId(fallbackStops[0].id);
+    }
     setPlanVersionLabel('v1 VOTING');
 
     setMessages((prev) => [
@@ -1295,9 +1787,9 @@ export function App() {
         id: Date.now(),
         sender: 'concierge',
         name: '@TripMate',
-        time: '09:05',
+        time: 'Vừa xong',
         isSystemEvent: true,
-        text: `Đã chốt hướng đi chính (${opt.title}) · Mở danh sách điểm dừng chi tiết 3 ngày để cả nhóm chọn quán.`,
+        text: `Đã chốt hướng đi chính (${opt.title}) · Mở danh sách điểm dừng chi tiết để cả nhóm chọn quán.`,
       },
     ]);
   };
@@ -1506,10 +1998,12 @@ export function App() {
   };
 
   const handleFinalLock = () => {
-    if (isLoggedIn && activeTripId) {
-      tripApi.finalLockPlan(activeTripId, 'current').catch(() => {});
-    }
     if (activeRole !== 'host' || isFinalLocked) return;
+    if (isLoggedIn && activeTripId && activePlanId && !activeTripId.startsWith('trip-')) {
+      tripApi.finalLockPlan(activeTripId, activePlanId, { final_locked: true }).catch((err) => {
+        showNotice(err instanceof ApiError ? err.message : 'Không thể khóa lịch cuối trên máy chủ.', 'error');
+      });
+    }
 
     const finalizeList = (list: Stop[]): Stop[] =>
       list.map((s) => ({
@@ -1518,9 +2012,9 @@ export function App() {
         status: s.status === 'SKIPPED_ON_TRIP' ? 'SKIPPED_ON_TRIP' : 'FINALIZED_LOCKED',
       }));
 
-    const fullD1 = day1Stops.length < ALL_DAY_1_STOPS.length ? finalizeList(ALL_DAY_1_STOPS) : finalizeList(day1Stops);
-    const fullD2 = finalizeList(ALL_DAY_2_STOPS);
-    const fullD3 = finalizeList(ALL_DAY_3_STOPS);
+    const fullD1 = finalizeList(day1Stops.length > 0 ? day1Stops : ALL_DAY_1_STOPS);
+    const fullD2 = finalizeList(day2Stops.length > 0 ? day2Stops : ALL_DAY_2_STOPS);
+    const fullD3 = finalizeList(day3Stops.length > 0 ? day3Stops : ALL_DAY_3_STOPS);
 
     setDay1Stops(fullD1);
     setDay2Stops(fullD2);
@@ -1606,7 +2100,7 @@ export function App() {
             categoryColor: 'bg-moss text-white',
             address: '101 Nguyễn Thái Học, Minh An, Hội An',
             cost: '95.000đ',
-            image: 'assets/img-stops/photo-f196906153.webp',
+            image: '/assets/img-stops/photo-f196906153.webp',
             desc: 'Không gian gỗ 200 năm kín gió, thưởng trà nóng trong nhà tránh trọn cơn mưa dông lúc 15:30 (cách cụm cũ 300m).',
             lat: 15.8768,
             lng: 108.3279,
@@ -1691,7 +2185,7 @@ export function App() {
       reason: `Gợi ý bổ sung theo yêu cầu mới: "${preferenceNote}", nằm cách trung tâm phố cổ 400m có điều hòa và mái che.`,
       lat: 15.8788,
       lng: 108.3320,
-      image: 'assets/img-stops/photo-f196847144.webp',
+      image: '/assets/img-stops/photo-f196847144.webp',
       cost: '85.000đ',
       isIndoorBackup: true,
     };
@@ -1713,11 +2207,16 @@ export function App() {
   };
 
   const handleExportIcs = () => {
-    exportItineraryIcs([...day1Stops, ...day2Stops, ...day3Stops], tripTitle);
+    void exportItineraryIcs(
+      [...day1Stops, ...day2Stops, ...day3Stops],
+      tripTitle,
+      activeTripId,
+      activeTrip.startDate
+    );
   };
 
   const handleExportPdf = () => {
-    exportItineraryPdf();
+    void exportItineraryPdf(activeTripId, tripTitle);
   };
 
   const handleSendChat = (e: React.FormEvent) => {
@@ -2171,6 +2670,7 @@ export function App() {
           activeRole={activeRole}
           currentUser={currentUser}
           userAvatar={userProfile.avatar}
+          members={activeTrip.members}
           onRequestJoin={() => {
             handleSimulateJoinRequest(currentUser, 'Xin tham gia thành viên để cùng bình chọn và thảo luận.');
             setIsInviteModalOpen(true);
@@ -2298,6 +2798,8 @@ export function App() {
         userEmail={userEmail}
         userName={userProfile.shortName}
         userAvatar={userProfile.avatar}
+        systemRole={systemRole}
+        wsStatus={wsStatus}
         activeTripTitle={tripTitle}
         trips={trips}
         activeTripId={activeTripId}
@@ -2312,7 +2814,19 @@ export function App() {
           setIsAuthModalOpen(true);
         }}
         onLogout={() => {
+          tripApi.logout().catch(() => {});
+          roomWsClient.disconnect();
           logoutSession();
+          setTrips([]);
+          setMessages([]);
+          setChecklistItems([]);
+          setFriends([]);
+          setDay1Stops([]);
+          setDay2Stops([]);
+          setDay3Stops([]);
+          setActivePlanId('');
+          setUserProfile(DEFAULT_USER_PROFILE);
+          setAppSettings(DEFAULT_APP_SETTINGS);
           setHasSelectedRoom(false);
         }}
         onEnterDemo={handleOpenRoomOrAuth}
@@ -2459,7 +2973,36 @@ export function App() {
           <ChecklistView
             tripTitle={tripTitle}
             items={checklistItems}
-            onChangeItems={setChecklistItems}
+            onChangeItems={(nextItems) => {
+              const prevMap = new Map(checklistItems.map((i) => [i.id, i]));
+              setChecklistItems(nextItems);
+              if (isLoggedIn && activeTripId && !activeTripId.startsWith('trip-') && activeTripId !== 'empty-room') {
+                nextItems.forEach((item) => {
+                  const prevItem = prevMap.get(item.id);
+                  if (!prevItem) {
+                    tripApi
+                      .addChecklistItem(activeTripId, item.text, item.category)
+                      .then((saved) => {
+                        setChecklistItems((cur) =>
+                          cur.map((c) => (c.id === item.id ? { ...c, remoteId: saved.id } : c))
+                        );
+                      })
+                      .catch(() => {});
+                  } else if (prevItem.done !== item.done && item.remoteId) {
+                    tripApi
+                      .updateChecklistItem(activeTripId, item.remoteId, { is_checked: item.done })
+                      .catch(() => {});
+                  }
+                });
+                // Persist deleted items
+                const nextIds = new Set(nextItems.map((i) => i.id));
+                checklistItems.forEach((old) => {
+                  if (!nextIds.has(old.id) && old.remoteId) {
+                    tripApi.deleteChecklistItem(activeTripId, old.remoteId).catch(() => {});
+                  }
+                });
+              }
+            }}
             onGoToRoom={() => setCurrentTab('room')}
           />
           <Footer variant="compact" onEnterDemo={() => setCurrentTab('room')} />
@@ -2484,14 +3027,14 @@ export function App() {
         </div>
       )}
 
-      {currentTab === 'admin' && (
+      {currentTab === 'room-admin' && (
         <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
           <AdminView
             trips={trips}
             activeTrip={activeTrip}
             activeRole={activeRole}
             friends={friends}
-            onSelectTrip={(id) => handleSelectTrip(id, 'admin')}
+            onSelectTrip={(id) => handleSelectTrip(id, 'room-admin')}
             onChangeInvitePolicy={(next: InvitePolicy) => updateActiveTrip((t) => ({ ...t, invitePolicy: next }))}
             onToggleGuestPreview={(next: boolean) => updateActiveTrip((t) => ({ ...t, allowGuestPreview: next }))}
             onApproveRequest={handleApproveRequest}
@@ -2502,6 +3045,31 @@ export function App() {
             onGoToRoom={() => handleSelectTrip(activeTrip.id, 'room')}
           />
           <Footer variant="compact" onEnterDemo={() => setCurrentTab('room')} />
+        </div>
+      )}
+
+      {currentTab === 'admin' && (
+        <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
+          <SystemAdminView
+            currentUserId={userId}
+            systemRole={systemRole}
+            onBackToTrips={() => setCurrentTab('trips')}
+          />
+          <Footer variant="compact" onEnterDemo={() => setCurrentTab('trips')} />
+        </div>
+      )}
+
+      {currentTab === 'reset-password' && (
+        <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
+          <ResetPasswordView
+            initialToken={resetPasswordToken}
+            onBackToLogin={() => {
+              setCurrentTab('landing');
+              setAuthModalMode('login');
+              setIsAuthModalOpen(true);
+            }}
+          />
+          <Footer variant="compact" onEnterDemo={() => setCurrentTab('landing')} />
         </div>
       )}
 
@@ -2523,12 +3091,29 @@ export function App() {
                     avatar_url: next.avatar,
                     dietary_preferences: { tags: next.dietaryTags },
                   })
-                  .catch(() => {
-                    // Backend offline; keep local profile
+                  .catch((err) => {
+                    showNotice(
+                      err instanceof ApiError ? err.message : 'Không thể lưu hồ sơ lên máy chủ.',
+                      'error'
+                    );
                   });
               }
             }}
-            onSaveSettings={setAppSettings}
+            onSaveSettings={(nextSettings) => {
+              setAppSettings(nextSettings);
+              if (isLoggedIn) {
+                tripApi
+                  .updateProfile({
+                    app_settings: nextSettings as unknown as Record<string, unknown>,
+                  })
+                  .catch((err) => {
+                    showNotice(
+                      err instanceof ApiError ? err.message : 'Không thể lưu cài đặt lên máy chủ.',
+                      'error'
+                    );
+                  });
+              }
+            }}
             onBackToRoom={() => setCurrentTab('room')}
           />
           <Footer variant="compact" onEnterDemo={() => setCurrentTab('room')} />
@@ -2544,14 +3129,24 @@ export function App() {
             setPendingRoomLaunch(null);
           }}
           onSuccess={(account) => {
-            setIsLoggedIn(true);
-            setUserEmail(account.email);
-            setUserProfile((prev) => ({
-              ...prev,
-              shortName: account.name,
-              email: account.email,
-              fullName: account.name,
-            }));
+            const me = account.user;
+            setAuthSession(true, me?.email || account.email, me?.role || 'USER', me?.id || '');
+            if (me) {
+              setUserProfile((prev) => mapUserDtoToProfile(me, prev));
+              if (me.app_settings && typeof me.app_settings === 'object') {
+                setAppSettings((prev) => ({
+                  ...prev,
+                  ...(me.app_settings as Partial<AppSettings>),
+                }));
+              }
+            } else {
+              setUserProfile((prev) => ({
+                ...prev,
+                shortName: account.name,
+                email: account.email,
+                fullName: account.name,
+              }));
+            }
             setIsAuthModalOpen(false);
             const queued = pendingRoomLaunch;
             setPendingRoomLaunch(null);
@@ -2618,6 +3213,18 @@ export function App() {
           onFetchMore={(note) => handleFetchMoreOptions(backupModalStop.id, note)}
           onClose={() => setBackupModalStop(null)}
         />
+      )}
+      {apiNotice && (
+        <div
+          role="status"
+          className={`fixed bottom-4 right-4 z-[60] max-w-sm px-4 py-2.5 rounded-lg border shadow-md text-[12.5px] font-medium ${
+            apiNotice.type === 'error'
+              ? 'bg-[#fff5f2] border-[#c45a3c]/40 text-[#9c3a21]'
+              : 'bg-[#ffffff] border-[#dfd7c9] text-[#182230]'
+          }`}
+        >
+          {apiNotice.text}
+        </div>
       )}
     </>
   );

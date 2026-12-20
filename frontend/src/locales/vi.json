@@ -65,7 +65,7 @@
     "f2Title": "Xác nhận sẵn sàng và chọn điểm trên bảng lịch trình",
     "f2Desc": "Xác nhận sẵn sàng trước khi tìm, sau đó góp ý trực tiếp ngay trên bảng lịch trình.",
     "f2Check1": "Chốt ý kiến ban đầu trước khi tìm",
-    "f2Check2": "Thích, không thích hoặc góp ý điểm mới",
+    "f2Check2": "Thích hoặc góp ý điểm mới",
     "f3Title": "Tính khoảng cách lịch trình và lưu bản cũ",
     "f3Desc": "Sắp xếp các điểm gần nhau để đỡ mất thời gian di chuyển và dễ đối chiếu khi đổi lịch.",
     "f3Check1": "Hiển thị cự ly và phút đi giữa các điểm",
@@ -85,7 +85,7 @@
     "step1Title": "Mở phòng nhóm và chốt ý kiến ban đầu",
     "step1Desc": "Nhập nơi muốn đi hoặc để trống, thêm ngày rảnh rồi cả nhóm cùng bấm Sẵn sàng.",
     "step2Title": "Chọn điểm dừng trên bảng lịch trình",
-    "step2Desc": "Thích, không thích hoặc góp ý để @TripMate cân đối quãng đường hợp lý.",
+    "step2Desc": "Thích hoặc góp ý để @TripMate cân đối quãng đường hợp lý.",
     "step3Title": "Khóa lịch cuối và tải về điện thoại",
     "step3Desc": "Đóng bản chính thức, tải tệp lịch cá nhân và giữ sẵn điểm dự phòng."
   },
@@ -121,7 +121,8 @@
   "auth": {
     "loginTitle": "Đăng nhập",
     "signupTitle": "Tạo tài khoản",
-    "googleBtn": "Tiếp tục với Google",
+    "googleBtn": "Google",
+    "facebookBtn": "Facebook",
     "orEmail": "hoặc email",
     "displayName": "Tên hiển thị",
     "email": "Email",
@@ -250,9 +251,10 @@
     "empty": "Không tìm thấy bài viết phù hợp"
   },
   "admin": {
-    "title": "Bảng giám sát hệ thống",
+    "title": "Quản trị hệ thống (Web Admin)",
+    "roomAdminTitle": "Quản lý phòng (Trưởng nhóm)",
     "activeRooms": "Phòng đang hoạt động",
-    "tokensUsed": "Token đã dùng",
+    "tokensUsed": "Token AI đã dùng",
     "cacheHitRate": "Tỉ lệ Cache Hit",
     "avgLatency": "Độ trễ trung bình"
   }
