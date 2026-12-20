@@ -16,9 +16,9 @@
 | **Sprint 0** | 1 Task | Nguyễn Tùng Dương & Tạ Quang Huy | 1/1 | ✅ Done |
 | **Sprint 1** | 2 Tasks | Nguyễn Tùng Dương | 2/2 | ✅ Done |
 | **Sprint 2** | 3 Tasks | Nguyễn Tùng Dương | 3/3 | ✅ Done |
-| **Sprint 3** | 3 Tasks | Nguyễn Tùng Dương & Tạ Quang Huy | 0/3 | 🔲 To Do |
+| **Sprint 3** | 3 Tasks | Nguyễn Tùng Dương & Tạ Quang Huy | 1/3 | 🟡 In Progress |
 | **Sprint 4** | 2 Tasks | Nguyễn Tùng Dương & Tạ Quang Huy | 0/2 | 🔲 To Do |
-| **Tổng cộng** | **11 Tasks** | 2 Thành viên | 6/11 | 🟡 In Progress |
+| **Tổng cộng** | **11 Tasks** | 2 Thành viên | 7/11 | 🟡 In Progress |
 
 ---
 
@@ -61,7 +61,7 @@
   - **Docs & Tracking**: Cập nhật `ai-agent-architecture.md` + tick `[x]`.
 
 ### Sprint 3 — Phase 2 Micro Curation State & Typed Checkpointing
-- [ ] **`TASK-308`** `[AI - Nguyễn Tùng Dương]` **Phase 2: Micro Curation State & Backup Stops Pre-fetching**
+- [x] **`TASK-308`** `[AI - Nguyễn Tùng Dương]` **Phase 2: Micro Curation State & Backup Stops Pre-fetching** *(Branch: `feature/TASK-308-micro-curator` - 20/12/2026)*
   - **Feature**: #22
   - **Target Files**: `backend/app/ai_agents/nodes/micro_curator.py`
   - **Acceptance Criteria**: Sau khi có Macro Lock, AI truy vấn Google Places/12Go Asia/Travel APIs qua PyBreaker, tự động tính cước đưa đón sân bay và cước Grab/xe máy theo Haversine, lọc quán theo phân khúc giá (`price_level`), áp dụng gom cụm 2--3 km, cơ chế cân đối bù trừ chi phí động (`running_cost <= total_budget`) và chuẩn bị sẵn 2 backup options cùng mức giá cho mỗi điểm dừng chính phục vụ 1-Click Swap.

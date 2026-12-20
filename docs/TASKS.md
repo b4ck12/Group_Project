@@ -304,7 +304,7 @@
 
 ### 3.2 Phase 2 Micro Curation State & Typed Checkpointing (AI Team)
 
-- [ ] **TASK-308** `[AI]` **Phase 2: Micro Curation State & Backup Stops Pre-fetching**
+- [x] **TASK-308** `[AI]` **Phase 2: Micro Curation State & Backup Stops Pre-fetching** *(Branch: `feature/TASK-308-micro-curator`)*
   - **Feature**: #22
   - **Target Files**: `backend/app/ai_agents/nodes/micro_curator.py`
   - **Acceptance Criteria**: Sau khi có Macro Lock, AI truy vấn Google Places/12Go Asia/Travel APIs qua PyBreaker, tự động tính cước đưa đón sân bay và Grab/xe máy theo Haversine, lọc quán theo phân khúc giá (`price_level`), áp dụng gom cụm 2--3 km, cơ chế cân đối bù trừ chi phí động (`running_cost <= total_budget`) và chuẩn bị sẵn 2 backup options cùng mức giá cho mỗi điểm dừng.
