@@ -16,9 +16,9 @@
 | **Sprint 0** | 1 Task | Nguyễn Tùng Dương & Tạ Quang Huy | 1/1 | ✅ Done |
 | **Sprint 1** | 2 Tasks | Nguyễn Tùng Dương | 2/2 | ✅ Done |
 | **Sprint 2** | 3 Tasks | Nguyễn Tùng Dương | 3/3 | ✅ Done |
-| **Sprint 3** | 3 Tasks | Nguyễn Tùng Dương & Tạ Quang Huy | 1/3 | 🟡 In Progress |
-| **Sprint 4** | 2 Tasks | Nguyễn Tùng Dương & Tạ Quang Huy | 0/2 | 🔲 To Do |
-| **Tổng cộng** | **11 Tasks** | 2 Thành viên | 7/11 | 🟡 In Progress |
+| **Sprint 3** | 3 Tasks | Nguyễn Tùng Dương & Tạ Quang Huy | 3/3 | ✅ Done |
+| **Sprint 4** | 2 Tasks | Nguyễn Tùng Dương & Tạ Quang Huy | 2/2 | ✅ Done |
+| **Tổng cộng** | **11 Tasks** | 2 Thành viên | 11/11 | ✅ Done |
 
 ---
 
@@ -78,12 +78,12 @@
   - **Docs & Tracking**: Cập nhật `ai-agent-architecture.md` + tick `[x]`.
 
 ### Sprint 4 — Dynamic Adaptation & Grounding Benchmark
-- [ ] **`TASK-401`** `[AI - Nguyễn Tùng Dương]` **AI Agent Worker Consumer via Redis Streams**
+- [x] **`TASK-401`** `[AI - Nguyễn Tùng Dương]` **AI Agent Worker Consumer via Redis Streams** *(Branch: `feature/TASK-401-ai-worker-runtime` - 20/12/2026)*
   - **Feature**: #17
-  - **Target Files**: `backend/app/worker.py`
+  - **Target Files**: `backend/app/worker.py`, `backend/app/api/v1/ai.py`
   - **Acceptance Criteria**: Background worker trên Render đọc task từ Redis Streams (`XREADGROUP`), chạy Two-Phase State Machine (OpenAI SDK) và bắn sự kiện qua Redis Pub/Sub. Bounded memory $\le 280$\,MB / $512$\,MB RAM.
   - **Docs & Tracking**: Cập nhật `system-architecture.md` + tick `[x]`.
-- [ ] **`TASK-413`** `[AI - Nguyễn Tùng Dương & Tạ Quang Huy]` **Grounding Benchmark Verification (100 Prompts Test)**
+- [x] **`TASK-413`** `[AI - Nguyễn Tùng Dương & Tạ Quang Huy]` **Grounding Benchmark Verification (100 Prompts Test)** *(Merged via PR #89)*
   - **Feature**: AI Evaluation
   - **Target Files**: `backend/tests/evaluation/grounding_benchmark.py`
   - **Acceptance Criteria**: Chạy script 100 prompts tự động qua Google Places API; đạt tỷ lệ xác thực $\ge 98\%$ và **0% địa điểm ảo**.

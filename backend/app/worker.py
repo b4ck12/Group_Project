@@ -1,30 +1,48 @@
 """
-AI Agent Background Worker cho Render.com (TASK-216).
+AI Agent Background Worker cho Render.com (TASK-216 & TASK-401).
 Chạy tiến trình Python AsyncIO tiêu thụ tác vụ từ Redis Streams (`ai:tasks`)
-qua Consumer Group để xử lý bất đồng bộ (tối ưu RAM <= 512MB).
+qua Consumer Group, điều phối TwoPhaseStateMachine + Macro/Micro/Adaptive nodes
++ AgentCheckpointDAL và phát sóng sự kiện qua Redis Pub/Sub (RAM <= 512MB).
 """
 
+from __future__ import annotations
+
 import asyncio
+from datetime import date
 import json
 import logging
 import os
 import signal
 import socket
-from typing import Any
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from opentelemetry.trace import SpanKind
 from redis.asyncio import Redis
 from redis.exceptions import ResponseError
 
+from app.ai_agents.dal import AgentCheckpointDAL
+from app.ai_agents.model_abstraction import LLMModelAbstraction, LlmRequest, Message
+from app.ai_agents.nodes.adaptive_replanner import (
+    AdaptationTrigger,
+    AdaptiveReplannerNode,
+)
+from app.ai_agents.nodes.macro_planner import MacroPlannerNode
+from app.ai_agents.nodes.micro_curator import MicroCuratorNode
+from app.ai_agents.state import AgentState
+from app.ai_agents.state_machine import TwoPhaseStateMachine
+from app.core.database import AsyncSessionLocal
 from app.core.http_client import close_http_client, init_http_client
 from app.core.redis import close_redis_pool, get_redis_client, init_redis_pool
 from app.core.redis_events import AI_TASKS_STREAM, publish_room_event
+from app.core.sanitization import sanitize_ai_prompt
 from app.core.telemetry import (
     extract_trace_context,
     get_tracer,
     setup_telemetry,
     shutdown_telemetry,
 )
+from app.models.enums import BudgetTier, EventScope
+from app.services.metrics_logger import LatencyTracker, MetricsLogger
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +53,308 @@ WORKER_CONSUMER_NAME = os.getenv(
 )
 READ_BLOCK_MS = 5000
 READ_BATCH_COUNT = 5
+
+DEFAULT_QA_INSTRUCTIONS = (
+    "You are TripMate AI, a concise Vietnam & ASEAN group travel assistant. "
+    "Answer travel questions, weather tips, local dishes, and dietary-friendly "
+    "recommendations directly without modifying the group's itinerary."
+)
+
+
+def _parse_iso_date(raw: Any) -> Optional[date]:
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, date):
+        return raw
+    try:
+        return date.fromisoformat(str(raw).strip()[:10])
+    except ValueError:
+        return None
+
+
+def _parse_budget_tier(raw: Any) -> BudgetTier:
+    if isinstance(raw, BudgetTier):
+        return raw
+    if isinstance(raw, str):
+        upper = raw.strip().upper()
+        if upper in BudgetTier._value2member_map_:
+            return BudgetTier(upper)
+    return BudgetTier.MODERATE
+
+
+def _parse_event_scope(raw: Any, start_date: Optional[date], end_date: Optional[date]) -> EventScope:
+    if isinstance(raw, EventScope):
+        return raw
+    if isinstance(raw, str):
+        upper = raw.strip().upper()
+        if upper in EventScope._value2member_map_:
+            return EventScope(upper)
+    if start_date and end_date and start_date == end_date:
+        return EventScope.DAY_HANGOUT
+    return EventScope.VACATION
+
+
+def build_initial_agent_state(event_id: str, payload: Dict[str, Any]) -> AgentState:
+    """Construct a validated initial `AgentState` from an `ai:tasks` stream payload."""
+    metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
+    destination = str(
+        payload.get("destination") or metadata.get("destination") or "Đà Nẵng"
+    ).strip() or "Đà Nẵng"
+    start_date = _parse_iso_date(payload.get("start_date") or metadata.get("start_date"))
+    end_date = _parse_iso_date(payload.get("end_date") or metadata.get("end_date"))
+    if start_date and end_date and end_date < start_date:
+        end_date = start_date
+
+    raw_group_size = payload.get("group_size") or metadata.get("group_size") or 2
+    try:
+        group_size = max(1, min(50, int(raw_group_size)))
+    except (TypeError, ValueError):
+        group_size = 2
+
+    user_desires: Dict[str, Any] = dict(metadata)
+    for key in ("max_budget_vnd", "total_budget", "budget", "duration_days", "date_expression"):
+        if payload.get(key) is not None and key not in user_desires:
+            user_desires[key] = payload[key]
+
+    dietary = payload.get("dietary_preferences")
+    dietary_preferences = dict(dietary) if isinstance(dietary, dict) else {}
+
+    return AgentState(
+        event_id=event_id,
+        destination=destination[:255],
+        scope=_parse_event_scope(payload.get("scope") or metadata.get("scope"), start_date, end_date),
+        start_date=start_date,
+        end_date=end_date,
+        group_size=group_size,
+        budget_tier=_parse_budget_tier(payload.get("budget_tier") or metadata.get("budget_tier")),
+        user_desires=user_desires,
+        dietary_preferences=dietary_preferences,
+    )
+
+
+def _extract_assistant_text(content: Sequence[Any]) -> str:
+    for item in content:
+        if isinstance(item, Message) and item.role == "assistant":
+            return item.content
+    return ""
+
+
+class AgentWorkerRuntime:
+    """Orchestrates TwoPhaseStateMachine, Phase 1/2/Adapt nodes, DAL checkpoints, and metrics."""
+
+    def __init__(
+        self,
+        *,
+        model: LLMModelAbstraction,
+        checkpoint_dal: AgentCheckpointDAL,
+        macro_node: Optional[MacroPlannerNode] = None,
+        micro_node: Optional[MicroCuratorNode] = None,
+        adaptive_node: Optional[AdaptiveReplannerNode] = None,
+        state_machine: Optional[TwoPhaseStateMachine] = None,
+        session_factory: Optional[Callable[[], Any]] = None,
+    ) -> None:
+        self.model = model
+        self.checkpoint_dal = checkpoint_dal
+        self.macro_node = macro_node or MacroPlannerNode(model=model)
+        self.micro_node = micro_node or MicroCuratorNode(model=model)
+        self.adaptive_node = adaptive_node or AdaptiveReplannerNode(model=model)
+        self.state_machine = state_machine or TwoPhaseStateMachine(
+            model=model,
+            macro_handler=self.macro_node,
+            micro_handler=self.micro_node,
+            finalized_handler=self.adaptive_node,
+        )
+        self.session_factory = session_factory
+
+    @classmethod
+    def from_default_settings(cls) -> AgentWorkerRuntime:
+        """Build runtime wired to configured OpenAI-compatible providers and Supabase DAL."""
+        model = LLMModelAbstraction.from_settings()
+        return cls(
+            model=model,
+            checkpoint_dal=AgentCheckpointDAL(),
+            session_factory=AsyncSessionLocal,
+        )
+
+    async def _record_metrics(
+        self,
+        *,
+        agent_name: str,
+        usage_records: Sequence[Dict[str, Any]],
+        tracker: LatencyTracker,
+        status: str,
+        event_id: str,
+        user_id: Optional[str],
+    ) -> None:
+        total_duration_ms = tracker.finish()
+        if self.session_factory is None:
+            return
+        input_tokens = sum(int(r.get("input_tokens") or 0) for r in usage_records)
+        output_tokens = sum(int(r.get("output_tokens") or 0) for r in usage_records)
+        try:
+            async with self.session_factory() as db_session:
+                await MetricsLogger.log_agent_metrics(
+                    db_session,
+                    agent_name=agent_name,
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                    ttft_ms=tracker.ttft_ms,
+                    total_duration_ms=total_duration_ms,
+                    status=status,
+                    user_id=user_id,
+                    event_id=event_id,
+                )
+        except Exception as exc:
+            logger.warning("Skipping worker metrics persistence for %s: %s", event_id, exc)
+
+    async def execute_task(
+        self,
+        *,
+        event_id: str,
+        task_type: str,
+        payload: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Dispatch a Redis Streams task through the appropriate AI agent workflow."""
+        kind = (task_type or "").strip().upper()
+        user_id = str(payload["user_id"]) if payload.get("user_id") else None
+        raw_content = str(payload.get("content") or payload.get("prompt") or "")
+        tracker = LatencyTracker()
+
+        if kind == "AGENT_QA":
+            clean_content = sanitize_ai_prompt(raw_content)
+            llm_response = await self.model.generate(
+                LlmRequest(
+                    instructions=[DEFAULT_QA_INSTRUCTIONS],
+                    contents=[Message(role="user", content=clean_content)],
+                )
+            )
+            answer_text = _extract_assistant_text(llm_response.content)
+            usage = [llm_response.usage_metadata] if llm_response.usage_metadata else []
+            await self._record_metrics(
+                agent_name="tripmate_qa",
+                usage_records=usage,
+                tracker=tracker,
+                status="SUCCESS",
+                event_id=event_id,
+                user_id=user_id,
+            )
+            return {
+                "event_type": "chat:message",
+                "status": "completed",
+                "answer": answer_text,
+                "provider": llm_response.provider,
+                "model": llm_response.model,
+            }
+
+        if kind == "ADAPT_STOP":
+            state, _recovered = await self.checkpoint_dal.recover_or_initialize_state(
+                event_id,
+                default_factory=lambda: build_initial_agent_state(event_id, payload),
+            )
+            trigger = AdaptationTrigger(
+                target_place_ref_id=payload.get("target_place_ref_id"),
+                target_day=payload.get("target_day"),
+                target_order_index=payload.get("target_order_index"),
+                current_lat=payload.get("current_lat"),
+                current_lng=payload.get("current_lng"),
+                reason=payload.get("reason"),
+                require_indoor=payload.get("require_indoor"),
+            )
+            updated_state, adaptation = await self.adaptive_node.adapt_single_stop(
+                state,
+                user_input=raw_content,
+                trigger=trigger,
+            )
+            record = await self.checkpoint_dal.save_checkpoint(
+                updated_state,
+                metadata={
+                    "task_type": task_type,
+                    "adapted_stop": adaptation.target_place_ref_id,
+                },
+            )
+            await self._record_metrics(
+                agent_name="tripmate_adaptive_replanner",
+                usage_records=self.adaptive_node.last_usage_records,
+                tracker=tracker,
+                status="SUCCESS",
+                event_id=event_id,
+                user_id=user_id,
+            )
+            return {
+                "event_type": "plan:updated",
+                "status": "completed",
+                "phase": updated_state.phase.value,
+                "checkpoint_version": record.version,
+                "summary": adaptation.summary,
+                "adaptation": adaptation.to_stop_adaptation_request().model_dump(mode="json"),
+                "stops_count": len(updated_state.plan_stops),
+                "running_cost": str(updated_state.running_cost),
+            }
+
+        # Default: Two-Phase State Machine (GENERATE_PLAN, MACRO_PLAN, MICRO_CURATION)
+        state, _recovered = await self.checkpoint_dal.recover_or_initialize_state(
+            event_id,
+            default_factory=lambda: build_initial_agent_state(event_id, payload),
+        )
+        updates: Dict[str, Any] = {}
+        if payload.get("destination"):
+            updates["destination"] = str(payload["destination"]).strip()[:255]
+        parsed_start = _parse_iso_date(payload.get("start_date"))
+        parsed_end = _parse_iso_date(payload.get("end_date"))
+        if parsed_start is not None:
+            updates["start_date"] = parsed_start
+        if parsed_end is not None:
+            updates["end_date"] = parsed_end
+        if isinstance(payload.get("dietary_preferences"), dict):
+            merged_dietary = dict(state.dietary_preferences)
+            merged_dietary.update(payload["dietary_preferences"])
+            updates["dietary_preferences"] = merged_dietary
+        if isinstance(payload.get("macro_locked"), bool):
+            updates["macro_locked"] = payload["macro_locked"]
+        if isinstance(payload.get("final_locked"), bool):
+            updates["final_locked"] = payload["final_locked"]
+        if updates:
+            state = state.model_copy(update=updates)
+
+        exec_result = await self.state_machine.run(state, user_input=raw_content)
+        record = await self.checkpoint_dal.save_checkpoint(
+            exec_result.state,
+            metadata={
+                "task_type": task_type,
+                "execution_status": exec_result.status,
+            },
+        )
+        usage_records: List[Dict[str, Any]] = list(exec_result.usage_records)
+        if exec_result.status == "awaiting_macro_lock":
+            usage_records.extend(self.macro_node.last_usage_records)
+        elif exec_result.status == "awaiting_final_lock":
+            usage_records.extend(self.micro_node.last_usage_records)
+        elif exec_result.status == "finalized":
+            usage_records.extend(self.adaptive_node.last_usage_records)
+
+        await self._record_metrics(
+            agent_name=f"tripmate_{exec_result.state.phase.value.lower()}",
+            usage_records=usage_records,
+            tracker=tracker,
+            status="SUCCESS" if exec_result.status != "error" else "ERROR",
+            event_id=event_id,
+            user_id=user_id,
+        )
+        return {
+            "event_type": "plan:updated",
+            "status": "completed",
+            "execution_status": exec_result.status,
+            "phase": exec_result.state.phase.value,
+            "checkpoint_version": record.version,
+            "summary": exec_result.output,
+            "daily_themes": [t.model_dump(mode="json") for t in exec_result.state.daily_themes],
+            "stops_count": len(exec_result.state.plan_stops),
+            "running_cost": str(exec_result.state.running_cost),
+        }
+
+    async def aclose(self) -> None:
+        """Close underlying async LLM clients cleanly."""
+        await self.model.aclose()
 
 
 async def ensure_consumer_group(
@@ -65,6 +385,7 @@ async def process_stream_entry(
     *,
     stream_name: str = AI_TASKS_STREAM,
     group_name: str = WORKER_GROUP_NAME,
+    runtime: Optional[AgentWorkerRuntime] = None,
 ) -> dict[str, Any]:
     """Xử lý 1 thông điệp từ Redis Streams, phát sự kiện kết quả và XACK."""
     event_id = str(fields.get("event_id", ""))
@@ -89,16 +410,27 @@ async def process_stream_entry(
     ):
         logger.info("Worker nhận task=%s event_id=%s entry_id=%s", task_type, event_id, entry_id)
 
-        result_envelope = {
+        result_envelope: dict[str, Any] = {
             "entry_id": entry_id,
             "task_type": task_type,
             "status": "processed",
             "payload": payload,
         }
+        publish_event_type = f"ai:{task_type}:ack"
+
+        if runtime is not None and event_id:
+            agent_result = await runtime.execute_task(
+                event_id=event_id,
+                task_type=task_type,
+                payload=payload,
+            )
+            result_envelope["agent_result"] = agent_result
+            publish_event_type = str(agent_result.get("event_type") or publish_event_type)
+
         if event_id:
             await publish_room_event(
                 room_id=event_id,
-                event_type=f"ai:{task_type}:ack",
+                event_type=publish_event_type,
                 payload=result_envelope,
                 redis_client=redis_client,
             )
@@ -107,7 +439,11 @@ async def process_stream_entry(
         return result_envelope
 
 
-async def run_worker_loop(stop_event: asyncio.Event) -> None:
+async def run_worker_loop(
+    stop_event: asyncio.Event,
+    *,
+    runtime: Optional[AgentWorkerRuntime] = None,
+) -> None:
     """Vòng lặp đọc và xử lý Redis Streams cho đến khi nhận tín hiệu dừng."""
     setup_telemetry(service_name="tripmate-ai-worker")
     await init_redis_pool()
@@ -115,6 +451,9 @@ async def run_worker_loop(stop_event: asyncio.Event) -> None:
     client = get_redis_client()
     if client is None:
         raise RuntimeError("Không thể khởi tạo Redis client cho AI Worker.")
+
+    active_runtime = runtime or AgentWorkerRuntime.from_default_settings()
+    owns_runtime = runtime is None
 
     try:
         await ensure_consumer_group(client)
@@ -137,13 +476,20 @@ async def run_worker_loop(stop_event: asyncio.Event) -> None:
                     continue
                 for _stream, messages in entries:
                     for entry_id, fields in messages:
-                        await process_stream_entry(client, str(entry_id), fields)
+                        await process_stream_entry(
+                            client,
+                            str(entry_id),
+                            fields,
+                            runtime=active_runtime,
+                        )
             except asyncio.CancelledError:
                 break
             except Exception as exc:
                 logger.warning("Lỗi trong vòng lặp AI Worker (tự thử lại sau 2s): %s", exc)
                 await asyncio.sleep(2.0)
     finally:
+        if owns_runtime:
+            await active_runtime.aclose()
         await close_http_client()
         await close_redis_pool()
         shutdown_telemetry()
