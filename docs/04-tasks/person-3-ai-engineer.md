@@ -71,7 +71,7 @@
   - **Target Files**: `backend/app/ai_agents/dal.py`
   - **Acceptance Criteria**: Lưu vết snapshot JSONB của `AgentState` vào bảng `checkpoints.agent_checkpoints` trên Supabase qua SQLAlchemy 2.0 Async DAL (tương thích Supavisor port 6543), hỗ trợ khôi phục phiên tự động khi container restart.
   - **Docs & Tracking**: Cập nhật `database-schema.md` + tick `[x]`.
-- [ ] **`TASK-310`** `[AI - Nguyễn Tùng Dương]` **Dynamic On-The-Go Adaptation Agent Node**
+- [x] **`TASK-310`** `[AI - Nguyễn Tùng Dương]` **Dynamic On-The-Go Adaptation Agent Node** *(Branch: `feature/TASK-310-adaptive-replanner` - 20/12/2026)*
   - **Feature**: #16
   - **Target Files**: `backend/app/ai_agents/nodes/adaptive_replanner.py`
   - **Acceptance Criteria**: Xử lý yêu cầu khẩn cấp trong chuyến đi (tìm quán cafe trong nhà gần vị trí hiện tại khi trời mưa), sinh thay đổi cho 1 stop duy nhất.
