@@ -16,6 +16,7 @@ GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_TOKENINFO_URL = "https://oauth2.googleapis.com/tokeninfo"
 GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
 GOOGLE_VALID_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
+FACEBOOK_TOKEN_URL = "https://graph.facebook.com/v21.0/oauth/access_token"
 FACEBOOK_DEBUG_TOKEN_URL = "https://graph.facebook.com/debug_token"
 FACEBOOK_ME_URL = "https://graph.facebook.com/me"
 OAUTH_TIMEOUT_SECONDS = 8.0
@@ -187,7 +188,49 @@ async def _verify_facebook_app_token(client: httpx.AsyncClient, access_token: st
             detail="Facebook access_token không hợp lệ hoặc không thuộc ứng dụng.",
         )
     
-async def verify_facebook_oauth(access_token: str) -> OAuthUserInfo:
+async def exchange_facebook_code(code: str, redirect_uri: str) -> str:
+    if not settings.FACEBOOK_APP_ID or not settings.FACEBOOK_APP_SECRET:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Facebook OAuth2 chưa được cấu hình trên hệ thống.",
+        )
+    client = get_http_client()
+    try:
+        resp = await client.get(
+            FACEBOOK_TOKEN_URL,
+            params={
+                "client_id": settings.FACEBOOK_APP_ID,
+                "client_secret": settings.FACEBOOK_APP_SECRET,
+                "redirect_uri": redirect_uri,
+                "code": code.strip(),
+            },
+            timeout=OAUTH_TIMEOUT_SECONDS,
+        )
+    except httpx.HTTPError as exc:
+        logger.warning("Facebook OAuth code exchange failed: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Không thể kết nối Facebook để đổi mã đăng nhập.",
+        ) from None
+
+    if resp.status_code != 200:
+        err_msg = ((resp.json().get("error") or {}).get("message")) if resp.content else None
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=err_msg or "Mã xác thực Facebook không hợp lệ hoặc đã hết hạn.",
+        )
+    access_token = resp.json().get("access_token")
+    if not access_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Không nhận được access_token từ Facebook.",
+        )
+    return str(access_token)
+
+
+async def verify_facebook_oauth(
+    access_token: str, *, allow_synthetic_email: bool = False
+) -> OAuthUserInfo:
     clean_token = access_token.strip()
     if not clean_token:
         raise HTTPException(
@@ -220,10 +263,14 @@ async def verify_facebook_oauth(access_token: str) -> OAuthUserInfo:
     data = resp.json()
     email = str(data.get("email") or "").strip()
     if not email:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Tài khoản Facebook không cấp quyền truy cập email.",
-        )
+        fb_id = str(data.get("id") or "").strip()
+        if allow_synthetic_email and fb_id:
+            email = f"fb_{fb_id}@facebook.tripmate.local"
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Tài khoản Facebook không cấp quyền truy cập email.",
+            )
 
     picture_url = ((data.get("picture") or {}).get("data") or {}).get("url")
     return OAuthUserInfo(

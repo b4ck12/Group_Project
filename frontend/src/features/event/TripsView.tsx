@@ -6,7 +6,7 @@ import {
   KeyRound,
   BookOpen,
 } from 'lucide-react';
-import { MemberRole, TripEvent } from '../../types';
+import { InvitePolicy, MemberRole, TripEvent } from '../../types';
 import { CustomSelect } from '../../components/CustomSelect';
 import { CustomDatePicker } from '../../components/CustomDatePicker';
 import { useTranslation } from '../../i18n/context.ts';
@@ -23,6 +23,8 @@ interface TripsViewProps {
     startDate: string;
     endDate: string;
     duration: string;
+    invitePolicy?: InvitePolicy;
+    allowGuestPreview?: boolean;
   }) => void;
   onJoinByCode: (code: string, asRoleIntent: 'member' | 'request') => void;
 }
@@ -55,9 +57,21 @@ export const TripsView: React.FC<TripsViewProps> = ({
 
   const [newTitle, setNewTitle] = useState('');
   const [newDest, setNewDest] = useState('');
-  const [newStart, setNewStart] = useState('2027-02-14');
-  const [newEnd, setNewEnd] = useState('2027-02-16');
-  const [newDuration, setNewDuration] = useState('3 ngày 2 đêm');
+  const [newStart, setNewStart] = useState('');
+  const [newEnd, setNewEnd] = useState('');
+  const [newDuration, setNewDuration] = useState('');
+  const [newInvitePolicy, setNewInvitePolicy] = useState<InvitePolicy>('APPROVAL_REQUIRED');
+  const [newAllowPreview, setNewAllowPreview] = useState(true);
+
+  const computeDuration = (start: string, end: string): string => {
+    if (!start || !end) return '';
+    const s = new Date(`${start}T00:00:00`);
+    const e = new Date(`${end}T00:00:00`);
+    if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime()) || e < s) return '';
+    const days = Math.round((e.getTime() - s.getTime()) / 86400000) + 1;
+    if (days <= 1) return isEn ? '1 day' : '1 ngày';
+    return isEn ? `${days} days ${days - 1} nights` : `${days} ngày ${days - 1} đêm`;
+  };
 
   const locations = useMemo(
     () => Array.from(new Set(trips.map((t) => t.destination).filter(Boolean))),
@@ -98,15 +112,21 @@ export const TripsView: React.FC<TripsViewProps> = ({
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim() && !newDest.trim()) return;
+    const resolvedDuration = newDuration.trim() || (isEn ? 'Flexible' : 'Linh hoạt');
     onCreateTrip({
-      title: newTitle.trim() || `${newDest.trim()} · ${newDuration}`,
-      destination: newDest.trim() || 'Chưa chốt điểm đến',
+      title: newTitle.trim() || `${newDest.trim()} · ${resolvedDuration}`,
+      destination: newDest.trim() || (isEn ? 'Undecided' : 'Chưa chốt điểm đến'),
       startDate: newStart,
       endDate: newEnd,
-      duration: newDuration.trim() || '3 ngày 2 đêm',
+      duration: resolvedDuration,
+      invitePolicy: newInvitePolicy,
+      allowGuestPreview: newAllowPreview,
     });
     setNewTitle('');
     setNewDest('');
+    setNewStart('');
+    setNewEnd('');
+    setNewDuration('');
     setShowCreateForm(false);
   };
 
@@ -199,15 +219,28 @@ export const TripsView: React.FC<TripsViewProps> = ({
         </form>
       )}
 
-      {/* Create New Trip Form — open inline band */}
+      {/* Create New Trip Form — clean structured flat card */}
       {showCreateForm && (
         <form
           onSubmit={handleCreateSubmit}
-          className="pb-6 border-b border-[#dfd7c9] space-y-4"
+          className="p-5 sm:p-6 rounded-[14px] bg-pureWhite border border-[#dfd7c9] space-y-4"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="flex items-start justify-between gap-3">
             <div>
-              <label className="text-[13px] font-medium text-ink block mb-1.5">
+              <h3 className="text-[16px] font-semibold text-ink">
+                {isEn ? 'Create a new Trip Room' : 'Tạo phòng chuyến đi mới'}
+              </h3>
+              <p className="text-[12.5px] text-muted mt-0.5">
+                {isEn
+                  ? 'Leave dates or duration blank if your group has not decided yet.'
+                  : 'Có thể bỏ trống ngày đi hoặc thời lượng nếu cả nhóm chưa chốt.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="text-[12.5px] font-medium text-ink block mb-1.5">
                 {isEn ? 'Trip Title' : 'Tên chuyến đi'}
               </label>
               <input
@@ -215,66 +248,132 @@ export const TripsView: React.FC<TripsViewProps> = ({
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 placeholder={isEn ? 'e.g., Kyoto Autumn Escape' : 'VD: Sa Pa Săn Mây'}
-                className="w-full h-11 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
+                className="w-full h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13.5px] text-ink focus:outline-none focus:border-navy"
               />
             </div>
+
             <div>
-              <label className="text-[13px] font-medium text-ink block mb-1.5">
-                {isEn ? 'Destination' : 'Điểm đến'}
+              <label className="text-[12.5px] font-medium text-ink block mb-1.5">
+                {isEn ? 'Destination (optional)' : 'Điểm đến (tuỳ chọn)'}
               </label>
               <input
                 type="text"
                 value={newDest}
                 onChange={(e) => setNewDest(e.target.value)}
-                placeholder={isEn ? 'e.g., Kyoto, Hoi An' : 'VD: Sa Pa, Nha Trang'}
-                className="w-full h-11 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
+                placeholder={isEn ? 'Flexible or e.g., Kyoto, Hoi An' : 'Chưa chốt hoặc VD: Sa Pa, Hội An'}
+                className="w-full h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13.5px] text-ink focus:outline-none focus:border-navy"
               />
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="text-[13px] font-medium text-ink block mb-1.5">
-                {isEn ? 'Start · End Date' : 'Ngày đi · Ngày về'}
+              <label className="text-[12.5px] font-medium text-ink block mb-1.5">
+                {isEn ? 'Start Date (optional)' : 'Ngày đi (tuỳ chọn)'}
               </label>
-              <div className="grid grid-cols-2 gap-1.5">
-                <CustomDatePicker
-                  mode="date"
-                  value={newStart}
-                  onChange={setNewStart}
-                  placeholder={isEn ? 'Start' : 'Ngày đi'}
-                  ariaLabel={isEn ? 'Start date' : 'Ngày đi'}
-                />
-                <CustomDatePicker
-                  mode="date"
-                  value={newEnd}
-                  onChange={setNewEnd}
-                  placeholder={isEn ? 'End' : 'Ngày về'}
-                  ariaLabel={isEn ? 'End date' : 'Ngày về'}
-                />
-              </div>
+              <CustomDatePicker
+                mode="date"
+                size="sm"
+                surface="canvas"
+                value={newStart}
+                onChange={(val) => {
+                  setNewStart(val);
+                  if (val && newEnd && newEnd < val) {
+                    setNewEnd('');
+                  } else if (val && newEnd) {
+                    const calc = computeDuration(val, newEnd);
+                    if (calc) setNewDuration(calc);
+                  }
+                }}
+                placeholder={isEn ? 'Flexible' : 'Chưa chốt ngày'}
+                ariaLabel={isEn ? 'Start date' : 'Ngày đi'}
+              />
             </div>
+
             <div>
-              <label className="text-[13px] font-medium text-ink block mb-1.5">
-                {isEn ? 'Duration' : 'Thời lượng'}
+              <label className="text-[12.5px] font-medium text-ink block mb-1.5">
+                {isEn ? 'End Date (optional)' : 'Ngày về (tuỳ chọn)'}
+              </label>
+              <CustomDatePicker
+                mode="date"
+                size="sm"
+                surface="canvas"
+                minDate={newStart || undefined}
+                value={newEnd}
+                onChange={(val) => {
+                  setNewEnd(val);
+                  if (newStart && val) {
+                    const calc = computeDuration(newStart, val);
+                    if (calc) setNewDuration(calc);
+                  }
+                }}
+                placeholder={isEn ? 'Flexible' : 'Chưa chốt ngày'}
+                ariaLabel={isEn ? 'End date' : 'Ngày về'}
+              />
+            </div>
+
+            <div>
+              <label className="text-[12.5px] font-medium text-ink block mb-1.5">
+                {isEn ? 'Duration (optional)' : 'Thời lượng (tuỳ chọn)'}
               </label>
               <input
                 type="text"
                 value={newDuration}
                 onChange={(e) => setNewDuration(e.target.value)}
-                placeholder={isEn ? 'e.g., 3 days 2 nights' : 'VD: 3 ngày 2 đêm'}
-                className="w-full h-11 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
+                placeholder={isEn ? 'Flexible · e.g., 3 days 2 nights' : 'Chưa chốt · VD: 3 ngày 2 đêm'}
+                className="w-full h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13.5px] text-ink focus:outline-none focus:border-navy"
               />
             </div>
           </div>
-          <div className="flex items-center justify-end gap-2">
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+            <div>
+              <label className="text-[12.5px] font-medium text-ink block mb-1.5">
+                {isEn ? 'Room Join Policy' : 'Chế độ vào phòng'}
+              </label>
+              <CustomSelect
+                value={newInvitePolicy}
+                onChange={(val) => setNewInvitePolicy(val as InvitePolicy)}
+                options={[
+                  {
+                    value: 'APPROVAL_REQUIRED',
+                    label: isEn ? 'Private · Host approval required' : 'Phòng kín · Cần Trưởng nhóm duyệt',
+                  },
+                  {
+                    value: 'OPEN_FRIENDS',
+                    label: isEn ? 'Open · Join directly with code/link' : 'Phòng mở · Vào ngay bằng mã / link mời',
+                  },
+                ]}
+                ariaLabel={isEn ? 'Room Join Policy' : 'Chế độ vào phòng'}
+              />
+            </div>
+
+            <label className="flex items-center gap-2.5 text-[13px] text-ink cursor-pointer h-10">
+              <input
+                type="checkbox"
+                checked={newAllowPreview}
+                onChange={(e) => setNewAllowPreview(e.target.checked)}
+                className="w-4 h-4 rounded-[4px] accent-[#12305c]"
+              />
+              <span>
+                {isEn
+                  ? 'Allow guests to preview itinerary while waiting'
+                  : 'Cho phép xem qua lịch trình khi chờ duyệt'}
+              </span>
+            </label>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-1">
             <button
               type="button"
               onClick={() => setShowCreateForm(false)}
-              className="h-9 px-3.5 rounded-[8px] border border-[#dfd7c9] text-[13px] font-medium text-muted hover:text-ink"
+              className="h-10 px-4 rounded-[8px] border border-[#dfd7c9] text-[13px] font-medium text-muted hover:text-ink hover:bg-canvas transition-colors"
             >
               {t('trips.cancel')}
             </button>
             <button
               type="submit"
-              className="h-9 px-4 rounded-[8px] bg-navy text-canvas text-[13px] font-medium"
+              className="h-10 px-5 rounded-[8px] bg-navy hover:bg-navy/90 text-canvas text-[13px] font-semibold transition-colors"
             >
               {t('trips.createSubmit')}
             </button>

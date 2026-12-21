@@ -61,6 +61,9 @@ export function mapChatDtoToMessage(dto: ChatMessageResponse): ChatMessage {
   const isAi = dto.role === 'AI' || dto.role === 'SYSTEM';
   return {
     id: stableHashId(dto.id),
+    remoteId: dto.id,
+    clientMsgId:
+      typeof dto.metadata?.client_msg_id === 'string' ? dto.metadata.client_msg_id : undefined,
     sender: isAi ? 'concierge' : 'user',
     name: isAi ? '@TripMate' : String(dto.metadata?.author_name || dto.user_id || 'Thành viên'),
     time: dto.created_at ? dto.created_at.slice(11, 16) : 'Vừa xong',
@@ -129,7 +132,7 @@ export function mapEventDtoToTripEvent(raw: EventResponse | TripEvent): TripEven
     endDate: end,
     duration: dto.scope === 'DAY_HANGOUT' ? '1 ngày' : '3 ngày 2 đêm',
     scope: dto.scope || 'VACATION',
-    coverImage: '/assets/img/photo-f196906146.webp',
+    coverImage: '/assets/img/trip-default-cover.jpg',
     status: dto.final_locked ? 'FINALIZED' : 'PLANNING',
     invitePolicy: 'APPROVAL_REQUIRED',
     allowGuestPreview: true,

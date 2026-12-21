@@ -83,6 +83,7 @@ class RoomSocketManager:
         payload: Dict[str, Any],
         *,
         exclude: Optional[WebSocket] = None,
+        exclude_user_id: Optional[str] = None,
     ) -> int:
         """
         Phát sóng gói JSON tới toàn bộ thành viên đang mở kết nối trong room_id.
@@ -105,8 +106,10 @@ class RoomSocketManager:
             dead_sockets: List[WebSocket] = []
             sent_count = 0
 
-            for ws in list(room.keys()):
+            for ws, uid in list(room.items()):
                 if exclude is not None and ws is exclude:
+                    continue
+                if exclude_user_id is not None and uid == exclude_user_id:
                     continue
                 try:
                     await ws.send_json(payload)
@@ -119,6 +122,28 @@ class RoomSocketManager:
 
             span.set_attribute("tripmate.delivered_count", sent_count)
             return sent_count
+
+    async def broadcast_event(
+        self,
+        room_id: str,
+        event_type: str,
+        payload: Dict[str, Any],
+        *,
+        user_id: Optional[str] = None,
+        exclude_user_id: Optional[str] = None,
+    ) -> int:
+        """Phát sóng trực tiếp sự kiện realtime qua WebSocket (hoạt động cả khi không bật Redis)."""
+        return await self.broadcast(
+            room_id,
+            {
+                "type": event_type,
+                "room_id": room_id,
+                "user_id": user_id,
+                "payload": payload,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            },
+            exclude_user_id=exclude_user_id,
+        )
 
 
 # Singleton dùng chung giữa WebSocket Router (TASK-401) và Redis Pub/Sub Listener (TASK-402)

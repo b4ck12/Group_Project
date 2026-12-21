@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { TripMateLogo } from '../../components/TripMateLogo';
 import { useTranslation } from '../../i18n/context.ts';
 import { ApiError, setAuthToken, tripApi } from '../../lib/apiClient';
@@ -194,49 +194,75 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setErrorMsg('');
     setInfoMsg('');
     const fbAppId = import.meta.env.VITE_FACEBOOK_APP_ID;
-    if (fbAppId && window.FB) {
-      window.FB.init({
-        appId: fbAppId,
-        cookie: true,
-        xfbml: false,
-        version: 'v21.0',
-      });
-      window.FB.login(
-        (response) => {
-          const fbAccessToken = response?.authResponse?.accessToken;
-          if (!fbAccessToken) {
-            setErrorMsg(
-              locale === 'en'
-                ? 'Facebook Sign-In was cancelled.'
-                : 'Đăng nhập Facebook đã bị hủy.'
-            );
-            return;
-          }
-          setIsSubmitting(true);
-          tripApi
-            .loginWithFacebook({ access_token: fbAccessToken })
-            .then((data) =>
-              finalizeWithToken(
-                data?.access_token,
-                data?.user?.full_name || 'Facebook User',
-                data?.user?.email || ''
-              )
-            )
-            .catch((err) => {
-              setErrorMsg(err instanceof ApiError ? err.message : 'Facebook Sign-In failed.');
-            })
-            .finally(() => setIsSubmitting(false));
-        },
-        { scope: 'public_profile,email' }
+    if (!fbAppId) {
+      setInfoMsg(
+        locale === 'en'
+          ? 'Facebook OAuth requires VITE_FACEBOOK_APP_ID configured in frontend/.env.'
+          : 'Đăng nhập Facebook OAuth cần cấu hình VITE_FACEBOOK_APP_ID trong frontend/.env.'
       );
       return;
     }
 
-    setInfoMsg(
-      locale === 'en'
-        ? 'Facebook OAuth requires VITE_FACEBOOK_APP_ID configured in frontend/.env.'
-        : 'Đăng nhập Facebook OAuth cần cấu hình VITE_FACEBOOK_APP_ID trong frontend/.env.'
+    // Use standard OAuth2 Authorization Code popup flow (works on both http://localhost and https://)
+    const width = 560;
+    const height = 660;
+    const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
+    const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
+    const popup = window.open(
+      '/api/v1/auth/facebook/start',
+      'tripmate_facebook_oauth',
+      `width=${width},height=${height},left=${left},top=${top},menubar=no,toolbar=no,status=no`
     );
+
+    if (!popup) {
+      window.location.href = '/api/v1/auth/facebook/start';
+      return;
+    }
+
+    setIsSubmitting(true);
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as
+        | {
+            type?: string;
+            access_token?: string;
+            error?: string;
+            user?: { full_name?: string; email?: string };
+          }
+        | undefined;
+      if (!data || data.type !== 'tripmate:facebook-oauth') return;
+
+      window.removeEventListener('message', onMessage);
+      window.clearInterval(pollClosed);
+
+      if (data.error || !data.access_token) {
+        setIsSubmitting(false);
+        setErrorMsg(
+          data.error ||
+            (locale === 'en' ? 'Facebook Sign-In failed.' : 'Đăng nhập Facebook thất bại.')
+        );
+        return;
+      }
+
+      finalizeWithToken(
+        data.access_token,
+        data.user?.full_name || 'Facebook User',
+        data.user?.email || ''
+      )
+        .catch((err) => {
+          setErrorMsg(err instanceof ApiError ? err.message : 'Facebook Sign-In failed.');
+        })
+        .finally(() => setIsSubmitting(false));
+    };
+
+    window.addEventListener('message', onMessage);
+    const pollClosed = window.setInterval(() => {
+      if (popup.closed) {
+        window.clearInterval(pollClosed);
+        window.removeEventListener('message', onMessage);
+        setIsSubmitting(false);
+      }
+    }, 400);
   };
 
   const handleForgotPassword = async () => {
@@ -379,18 +405,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <p className="text-[12px] text-navy font-medium text-center pt-1">{infoMsg}</p>
           )}
 
-          <div className="pt-4 pb-2 flex justify-center">
+          <div className="pt-3 pb-1">
             <button
               type="submit"
               disabled={isSubmitting}
-              aria-label={isSignUp ? t('auth.signupSubmit') : t('auth.loginSubmit')}
-              className={`w-14 h-14 rounded-[16px] flex items-center justify-center transition-all ${
-                canSubmit
-                  ? 'bg-navy text-canvas hover:bg-navy/90'
-                  : 'bg-pureWhite border-2 border-[#dfd7c9] text-[#9aa5b1]'
+              className={`w-full h-11 rounded-[8px] text-[13.5px] font-semibold flex items-center justify-center transition-colors ${
+                isSubmitting
+                  ? 'bg-navy/80 text-canvas cursor-wait'
+                  : canSubmit
+                    ? 'bg-navy text-canvas hover:bg-navy/90'
+                    : 'bg-[#ebe3d5] text-[#6b7a88] hover:bg-[#e3dac9]'
               }`}
             >
-              <ArrowRight className="w-5 h-5" />
+              {isSubmitting
+                ? t('auth.submitting')
+                : isSignUp
+                  ? t('auth.signupSubmit')
+                  : t('auth.loginSubmit')}
             </button>
           </div>
         </form>

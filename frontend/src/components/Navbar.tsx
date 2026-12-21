@@ -61,7 +61,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   currentTab,
   setCurrentTab,
   isLoggedIn,
-  userEmail,
+  userEmail: _userEmail,
   userName = 'Thành viên',
   userAvatar,
   systemRole = 'USER',
@@ -124,13 +124,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const renderAccountDropdown = () => (
     <div className="absolute right-0 mt-1.5 w-64 rounded-[12px] bg-pureWhite border border-[#dfd7c9] shadow-lg p-2 z-50 space-y-1 text-left">
       <div className="px-2.5 py-2 border-b border-ash">
-        <p className="text-[13px] font-medium text-ink">{userName}</p>
-        <p className="text-[11px] text-muted truncate">{userEmail}</p>
-        {activeTripTitle && (
-          <p className="text-[11px] text-navy font-medium mt-1">
-            {activeTripTitle.split('·')[0].trim()}: {roleLabel[activeRole]}
-          </p>
-        )}
+        <p className="text-[13px] font-semibold text-ink truncate">{userName}</p>
       </div>
 
       <button
@@ -357,11 +351,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() => setAccountMenuOpen((o) => !o)}
                     aria-label={`Tài khoản ${userName}`}
                     title={`${userName} · Mở menu tài khoản`}
-                    style={{ border: 0, boxShadow: 'none', background: '#12305c' }}
-                    className="relative w-9 h-9 rounded-full bg-navy text-canvas text-[12px] font-semibold flex items-center justify-center hover:bg-navy/90 transition-colors overflow-visible"
+                    className="tm-avatar-btn relative w-9 h-9 rounded-full bg-navy text-canvas text-[12px] font-semibold flex items-center justify-center cursor-pointer"
                   >
                     {userAvatar ? (
-                      userAvatar.startsWith('data:') || userAvatar.startsWith('http') || userAvatar.startsWith('assets/') ? (
+                      userAvatar.startsWith('data:') || userAvatar.startsWith('http') || userAvatar.startsWith('assets/') || userAvatar.startsWith('/') ? (
                         <img src={userAvatar} alt={userName} className="w-full h-full rounded-full object-cover" />
                       ) : (
                         <span className="text-[16px] leading-none">{userAvatar}</span>
@@ -547,7 +540,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Right Controls — synced cleanly to flat editorial header style */}
         <div className="flex items-center gap-4 shrink-0">
-          {currentTab === 'room' && workspaceLayout && onTogglePaneVisibility && (
+          {currentTab === 'room' && _hasSelectedRoom && workspaceLayout && onTogglePaneVisibility && (
             <div className="relative hidden lg:block" ref={layoutMenuRef}>
               <button
                 type="button"
@@ -658,7 +651,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <LanguageToggle compact className="hidden sm:inline-flex shrink-0" />
 
-          {currentTab === 'room' && onOpenHistory && (
+          {currentTab === 'room' && _hasSelectedRoom && onOpenHistory && (
             <button
               type="button"
               onClick={onOpenHistory}
@@ -670,7 +663,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           )}
 
-          {currentTab === 'room' && onOpenInvite && (
+          {currentTab === 'room' && _hasSelectedRoom && onOpenInvite && (
             <button
               type="button"
               onClick={onOpenInvite}
@@ -694,10 +687,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={() => setAccountMenuOpen((o) => !o)}
                 aria-label={`Tài khoản ${userName}`}
                 title={`${userName} · Mở menu tài khoản`}
-                className="relative w-9 h-9 rounded-full bg-navy text-canvas text-[12px] font-semibold flex items-center justify-center hover:bg-navy/90 transition-colors overflow-visible"
+                className="tm-avatar-btn relative w-9 h-9 rounded-full bg-navy text-canvas text-[12px] font-semibold flex items-center justify-center cursor-pointer"
               >
                 {userAvatar ? (
-                  userAvatar.startsWith('data:') || userAvatar.startsWith('http') || userAvatar.startsWith('assets/') ? (
+                  userAvatar.startsWith('data:') || userAvatar.startsWith('http') || userAvatar.startsWith('assets/') || userAvatar.startsWith('/') ? (
                     <img src={userAvatar} alt={userName} className="w-full h-full rounded-full object-cover" />
                   ) : (
                     <span className="text-[16px] leading-none">{userAvatar}</span>

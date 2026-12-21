@@ -14,6 +14,7 @@ import {
 import { TripEvent, TripMemoryPost, TripSatisfactionVote, MemberRole } from '../../types';
 import { CustomSelect } from '../../components/CustomSelect';
 import { useTranslation } from '../../i18n/context.ts';
+import { ApiError, tripApi } from '../../lib/apiClient';
 
 interface MemoriesViewProps {
   trips: TripEvent[];
@@ -69,6 +70,8 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
   const [stars, setStars] = useState(5);
   const [caption, setCaption] = useState('');
   const [selectedImage, setSelectedImage] = useState(SAMPLE_PHOTOS[0].src);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   // Facebook-style comment & like UI state
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
@@ -132,16 +135,41 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
 
   const isGuest = activeRole === 'guest';
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) return;
-    if (file.size > 4 * 1024 * 1024) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') setSelectedImage(reader.result);
-    };
-    reader.readAsDataURL(file);
+    setUploadError(null);
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
+      setUploadError('Chỉ hỗ trợ ảnh JPG, PNG, WebP hoặc GIF.');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setUploadError('Ảnh vượt quá giới hạn tối đa 10MB.');
+      return;
+    }
+
+    setIsUploadingImage(true);
+    try {
+      const uploaded = await tripApi.uploadImage(file);
+      if (uploaded?.url) {
+        setSelectedImage(uploaded.url);
+        return;
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+        setUploadError(err.message);
+        return;
+      }
+      // Fallback to local data URL only when backend is unreachable
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') setSelectedImage(reader.result);
+      };
+      reader.readAsDataURL(file);
+    } finally {
+      setIsUploadingImage(false);
+      e.target.value = '';
+    }
   };
 
   const handlePublishPost = (e: React.FormEvent) => {
@@ -367,8 +395,14 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
                   ))}
                   <label className="h-8 px-2.5 rounded-[6px] border border-[#dfd7c9] text-[12px] text-ink hover:bg-surface inline-flex items-center gap-1 cursor-pointer">
                     <Upload className="w-3.5 h-3.5" />
-                    <span>Tải ảnh</span>
-                    <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
+                    <span>{isUploadingImage ? 'Đang tải ảnh...' : 'Tải ảnh'}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      disabled={isUploadingImage}
+                      onChange={handleFileUpload}
+                      className="hidden"
+                    />
                   </label>
                 </div>
 
@@ -382,12 +416,31 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="h-9 px-4 rounded-[8px] bg-navy text-canvas text-[13px] font-medium"
+                    disabled={isUploadingImage}
+                    className="h-9 px-4 rounded-[8px] bg-navy text-canvas text-[13px] font-medium disabled:opacity-50"
                   >
                     Đăng bài
                   </button>
                 </div>
               </div>
+
+              {selectedImage && (
+                <div className="flex items-center gap-3 pt-1">
+                  <img
+                    src={selectedImage}
+                    alt="Xem trước ảnh bài viết"
+                    className="w-24 h-16 rounded-[8px] object-cover border border-[#dfd7c9]"
+                  />
+                  <span className="text-[12px] text-muted">
+                    {isUploadingImage
+                      ? 'Đang tải ảnh lên máy chủ...'
+                      : 'Ảnh đã sẵn sàng cho bài viết'}
+                  </span>
+                </div>
+              )}
+              {uploadError && (
+                <p className="text-[12px] text-terracotta font-medium">{uploadError}</p>
+              )}
             </form>
           )}
         </div>

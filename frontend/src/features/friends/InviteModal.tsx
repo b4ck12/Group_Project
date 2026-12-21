@@ -14,6 +14,7 @@ import { useTranslation } from '../../i18n/context.ts';
 interface InviteModalProps {
   roomTitle: string;
   activeTripId: string;
+  inviteCode?: string;
   initialTab?: 'room' | 'requests' | 'friends';
   trips: TripEvent[];
   members: RoomMember[];
@@ -45,6 +46,7 @@ const ROLE_LABEL: Record<MemberRole, string> = {
 export const InviteModal: React.FC<InviteModalProps> = ({
   roomTitle,
   activeTripId,
+  inviteCode,
   initialTab = 'room',
   trips,
   members,
@@ -62,13 +64,22 @@ export const InviteModal: React.FC<InviteModalProps> = ({
   onInviteFriendToRoom,
   onClose,
 }) => {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
+  const isEn = locale === 'en';
   const [modalTab, setModalTab] = useState<'room' | 'requests' | 'friends'>(initialTab);
   const [copied, setCopied] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
   const [openPickerFriendId, setOpenPickerFriendId] = useState<string | null>(null);
 
+  const roleLabels: Record<MemberRole, string> = {
+    host: isEn ? 'Host' : ROLE_LABEL.host,
+    member: isEn ? 'Member' : ROLE_LABEL.member,
+    guest: isEn ? 'Guest' : ROLE_LABEL.guest,
+  };
+
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://tripmate.app';
-  const inviteUrl = `${origin}/join/${activeTripId}?mode=${
+  const shortCode = inviteCode || `TM-${activeTripId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase()}`;
+  const inviteUrl = `${origin}/join/${shortCode}?mode=${
     invitePolicy === 'OPEN_FRIENDS' ? 'open' : 'approval'
   }`;
 
@@ -82,33 +93,41 @@ export const InviteModal: React.FC<InviteModalProps> = ({
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const handleCopyCode = () => {
+    navigator.clipboard?.writeText(shortCode).catch(() => {});
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 2000);
+  };
+
   return (
     <div className="tm-modal-scope fixed inset-0 z-50 bg-ink/35 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="bg-pureWhite border border-[#dfd7c9] rounded-2xl max-w-lg w-full max-h-[88vh] flex flex-col overflow-hidden">
-        <div className="px-6 pt-4 pb-0 border-b border-ash shrink-0 space-y-3">
+        <div className="px-6 pt-5 pb-0 shrink-0 space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h3 className="text-base font-semibold text-ink">Quản lý phòng</h3>
-              <p className="text-[12px] text-muted">{roomTitle}</p>
+              <h3 className="text-[16px] font-semibold text-ink">
+                {isEn ? 'Room Settings' : 'Quản lý phòng'}
+              </h3>
+              <p className="text-[12px] text-muted mt-0.5">{roomTitle}</p>
             </div>
             <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-surface">
               <X className="w-4 h-4 text-graphite" />
             </button>
           </div>
 
-          <div role="tablist" aria-label="Quản lý phòng" className="flex items-center gap-5">
+          <div role="tablist" aria-label={isEn ? 'Room Settings' : 'Quản lý phòng'} className="flex items-center gap-5">
             <button
               type="button"
               role="tab"
               aria-selected={modalTab === 'room'}
               onClick={() => setModalTab('room')}
-              className={`pb-2.5 text-[13px] border-b-2 transition-colors ${
+              className={`pb-2 text-[13px] border-b-2 transition-colors ${
                 modalTab === 'room'
                   ? 'border-navy text-ink font-semibold'
                   : 'border-transparent text-muted hover:text-ink font-medium'
               }`}
             >
-              Chế độ &amp; Thành viên ({members.length})
+              {isEn ? 'Access & Members' : 'Chế độ & Thành viên'} ({members.length})
             </button>
 
             <button
@@ -116,7 +135,7 @@ export const InviteModal: React.FC<InviteModalProps> = ({
               role="tab"
               aria-selected={modalTab === 'requests'}
               onClick={() => setModalTab('requests')}
-              className={`pb-2.5 text-[13px] border-b-2 transition-colors inline-flex items-center gap-1.5 ${
+              className={`pb-2 text-[13px] border-b-2 transition-colors inline-flex items-center gap-1.5 ${
                 modalTab === 'requests'
                   ? 'border-navy text-ink font-semibold'
                   : 'border-transparent text-muted hover:text-ink font-medium'
@@ -135,7 +154,7 @@ export const InviteModal: React.FC<InviteModalProps> = ({
               role="tab"
               aria-selected={modalTab === 'friends'}
               onClick={() => setModalTab('friends')}
-              className={`pb-2.5 text-[13px] border-b-2 transition-colors ${
+              className={`pb-2 text-[13px] border-b-2 transition-colors ${
                 modalTab === 'friends'
                   ? 'border-navy text-ink font-semibold'
                   : 'border-transparent text-muted hover:text-ink font-medium'
@@ -146,29 +165,32 @@ export const InviteModal: React.FC<InviteModalProps> = ({
           </div>
         </div>
 
-        {/* Outer Modal is the ONLY card frame */}
-        <div className="flex-1 overflow-y-auto tm-scroll p-6 space-y-6 bg-pureWhite">
+        <div className="flex-1 overflow-y-auto tm-scroll px-6 py-5 space-y-6 bg-pureWhite">
           {modalTab === 'room' && (
             <>
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[13px] font-semibold text-ink inline-flex items-center gap-1.5">
-                    <Shield className="w-4 h-4 text-navy" />
-                    <span>Chế độ vào phòng</span>
+                  <span className="text-[12.5px] font-semibold text-ink inline-flex items-center gap-1.5">
+                    <Shield className="w-3.5 h-3.5 text-navy" />
+                    <span>{isEn ? 'Room access' : 'Chế độ vào phòng'}</span>
                   </span>
-                  {!isHost && <span className="text-[12px] text-muted">Chỉ Trưởng nhóm chỉnh</span>}
+                  {!isHost && (
+                    <span className="text-[11.5px] text-muted">
+                      {isEn ? 'Host only' : 'Chỉ Trưởng nhóm chỉnh'}
+                    </span>
+                  )}
                 </div>
 
-                <div role="radiogroup" aria-label="Chế độ vào phòng" className="space-y-1">
+                <div role="radiogroup" aria-label={isEn ? 'Room access' : 'Chế độ vào phòng'} className="space-y-1">
                   <button
                     type="button"
                     role="radio"
                     aria-checked={invitePolicy === 'OPEN_FRIENDS'}
                     disabled={!isHost}
                     onClick={() => onChangeInvitePolicy('OPEN_FRIENDS')}
-                    className={`w-full text-left px-3 py-2 -mx-3 rounded-[8px] flex items-start gap-2.5 transition-colors ${
-                      invitePolicy === 'OPEN_FRIENDS' ? 'bg-navy/[0.06]' : 'hover:bg-canvas'
-                    } ${!isHost ? 'opacity-70 cursor-not-allowed' : ''}`}
+                    className={`w-full text-left px-2.5 py-2 -mx-2.5 rounded-[8px] flex items-start gap-2.5 transition-colors hover:bg-canvas/70 ${
+                      !isHost ? 'opacity-70 cursor-not-allowed' : ''
+                    }`}
                   >
                     <span
                       className={`mt-0.5 w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
@@ -180,11 +202,13 @@ export const InviteModal: React.FC<InviteModalProps> = ({
                       )}
                     </span>
                     <span className="min-w-0">
-                      <span className="block text-[13px] font-semibold text-ink">
-                        Phòng mở · Bạn bè tự vào
+                      <span className="block text-[13px] font-medium text-ink">
+                        {isEn ? 'Open · Friends join directly' : 'Phòng mở · Bạn bè tự vào'}
                       </span>
                       <span className="block text-[11.5px] text-muted">
-                        Bạn bè tự vào thẳng phòng không cần chờ duyệt.
+                        {isEn
+                          ? 'Anyone with the code or link joins immediately.'
+                          : 'Bạn bè tự vào thẳng phòng không cần chờ duyệt.'}
                       </span>
                     </span>
                   </button>
@@ -195,9 +219,9 @@ export const InviteModal: React.FC<InviteModalProps> = ({
                     aria-checked={invitePolicy === 'APPROVAL_REQUIRED'}
                     disabled={!isHost}
                     onClick={() => onChangeInvitePolicy('APPROVAL_REQUIRED')}
-                    className={`w-full text-left px-3 py-2 -mx-3 rounded-[8px] flex items-start gap-2.5 transition-colors ${
-                      invitePolicy === 'APPROVAL_REQUIRED' ? 'bg-navy/[0.06]' : 'hover:bg-canvas'
-                    } ${!isHost ? 'opacity-70 cursor-not-allowed' : ''}`}
+                    className={`w-full text-left px-2.5 py-2 -mx-2.5 rounded-[8px] flex items-start gap-2.5 transition-colors hover:bg-canvas/70 ${
+                      !isHost ? 'opacity-70 cursor-not-allowed' : ''
+                    }`}
                   >
                     <span
                       className={`mt-0.5 w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
@@ -209,25 +233,27 @@ export const InviteModal: React.FC<InviteModalProps> = ({
                       )}
                     </span>
                     <span className="min-w-0">
-                      <span className="block text-[13px] font-semibold text-ink">
-                        Phòng kín · Cần duyệt khi vào
+                      <span className="block text-[13px] font-medium text-ink">
+                        {isEn ? 'Private · Host approval required' : 'Phòng kín · Cần duyệt khi vào'}
                       </span>
                       <span className="block text-[11.5px] text-muted">
-                        Người xin vào cần Trưởng nhóm xác nhận.
+                        {isEn
+                          ? 'Requests must be approved by the host.'
+                          : 'Người xin vào cần Trưởng nhóm xác nhận.'}
                       </span>
                     </span>
                   </button>
                 </div>
 
                 <div className="pt-1 flex items-center justify-between gap-3">
-                  <span className="text-[13px] font-medium text-ink">
-                    Cho người xin vào xem qua lịch trình
+                  <span className="text-[13px] text-ink">
+                    {isEn ? 'Allow guests to preview itinerary' : 'Cho người xin vào xem qua lịch trình'}
                   </span>
                   <button
                     type="button"
                     role="switch"
                     aria-checked={allowGuestPreview}
-                    aria-label="Cho người xin vào xem qua lịch trình"
+                    aria-label={isEn ? 'Allow guests to preview itinerary' : 'Cho người xin vào xem qua lịch trình'}
                     disabled={!isHost}
                     onClick={() => onToggleGuestPreview(!allowGuestPreview)}
                     className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
@@ -241,42 +267,68 @@ export const InviteModal: React.FC<InviteModalProps> = ({
                     />
                   </button>
                 </div>
+              </div>
 
-                <div className="flex items-center gap-2 pt-1">
-                  <Link2 className="w-4 h-4 text-muted shrink-0" />
-                  <input
-                    type="text"
-                    readOnly
-                    value={inviteUrl}
-                    className="flex-1 bg-transparent text-[12px] font-mono text-ink outline-none min-w-0"
-                  />
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="block text-[11.5px] text-muted">
+                      {isEn ? 'Invite Code' : 'Mã mời'}
+                    </span>
+                    <span className="text-[14px] font-mono font-semibold text-navy tracking-wider">
+                      {shortCode}
+                    </span>
+                  </div>
                   <button
                     type="button"
-                    onClick={handleCopy}
-                    className="px-3 py-1.5 rounded-[7px] bg-navy text-pureWhite text-[12px] font-medium inline-flex items-center gap-1 shrink-0"
+                    onClick={handleCopyCode}
+                    className="h-8 px-3 rounded-[7px] hover:bg-canvas text-ink text-[12px] font-medium inline-flex items-center gap-1 shrink-0 transition-colors"
                   >
-                    {copied ? <Check className="w-3.5 h-3.5" /> : null}
-                    {copied ? 'Đã sao chép' : 'Sao chép'}
+                    {copiedCode ? <Check className="w-3.5 h-3.5 text-moss" /> : null}
+                    {copiedCode ? (isEn ? 'Copied' : 'Đã chép') : isEn ? 'Copy code' : 'Chép mã'}
                   </button>
+                </div>
+
+                <div className="space-y-1">
+                  <span className="block text-[11.5px] text-muted">
+                    {isEn ? 'Invite Link' : 'Link mời'}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Link2 className="w-3.5 h-3.5 text-muted shrink-0" />
+                    <input
+                      type="text"
+                      readOnly
+                      value={inviteUrl}
+                      className="flex-1 bg-transparent text-[12px] font-mono text-muted outline-none min-w-0 truncate"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCopy}
+                      className="h-8 px-3 rounded-[7px] bg-navy text-canvas hover:bg-navy/90 text-[12px] font-medium inline-flex items-center gap-1 shrink-0 transition-colors"
+                    >
+                      {copied ? <Check className="w-3.5 h-3.5" /> : null}
+                      {copied ? (isEn ? 'Copied' : 'Đã chép') : isEn ? 'Copy link' : 'Chép link'}
+                    </button>
+                  </div>
                 </div>
               </div>
 
               <div className="space-y-2">
-                <p className="text-[13px] font-semibold text-ink">
-                  Thành viên trong phòng ({members.length})
+                <p className="text-[12.5px] font-semibold text-ink">
+                  {isEn ? 'Members' : 'Thành viên trong phòng'} ({members.length})
                 </p>
                 <div className="space-y-1">
                   {members.map((m) => (
                     <div
                       key={m.id}
-                      className="px-2.5 py-2 -mx-2 rounded-[8px] hover:bg-canvas transition-colors flex flex-wrap items-center justify-between gap-2"
+                      className="px-2.5 py-2 -mx-2.5 rounded-[8px] hover:bg-canvas/70 transition-colors flex flex-wrap items-center justify-between gap-2"
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-[13.5px] font-medium text-ink">{m.name}</span>
-                          <span className="text-[12px] text-muted">· {ROLE_LABEL[m.role]}</span>
+                          <span className="text-[12px] text-muted">· {roleLabels[m.role]}</span>
                         </div>
-                        {m.note && <p className="text-[12px] text-muted mt-0.5 truncate">{m.note}</p>}
+                        {m.note && <p className="text-[11.5px] text-muted mt-0.5 truncate">{m.note}</p>}
                       </div>
 
                       {isHost && m.role !== 'host' && (
@@ -286,7 +338,7 @@ export const InviteModal: React.FC<InviteModalProps> = ({
                           className="h-8 px-2 rounded-[7px] text-terracotta hover:bg-terracotta/10 text-[12px] font-medium inline-flex items-center gap-1"
                         >
                           <UserMinus className="w-3.5 h-3.5" />
-                          <span>Mời rời</span>
+                          <span>{isEn ? 'Remove' : 'Mời rời'}</span>
                         </button>
                       )}
                     </div>

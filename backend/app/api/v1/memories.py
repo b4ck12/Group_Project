@@ -23,6 +23,7 @@ from app.schemas.memory import (
     MemoryResponse,
     MemoryUpdateRequest,
 )
+from app.services.room_socket_manager import room_socket_manager
 
 router = APIRouter(tags=["memories"])
 
@@ -249,6 +250,12 @@ async def create_event_memory(
     await db.commit()
 
     loaded = await _load_memory_with_comments(db, memory.id)
+    await room_socket_manager.broadcast_event(
+        room_id=event_id,
+        event_type="memories:updated",
+        user_id=user_id,
+        payload={"action": "created", "memory_id": memory.id},
+    )
     return _serialize_memory(loaded)
 
 
@@ -413,6 +420,12 @@ async def add_memory_comment(
     await db.commit()
 
     loaded = await _load_memory_with_comments(db, memory_id)
+    await room_socket_manager.broadcast_event(
+        room_id=memory.event_id,
+        event_type="memories:updated",
+        user_id=user_id,
+        payload={"action": "commented", "memory_id": memory_id},
+    )
     return _serialize_memory(loaded)
 
 

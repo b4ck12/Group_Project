@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { TripMateLogo } from './TripMateLogo';
 import { useTranslation } from '../i18n/context.ts';
 
@@ -152,17 +152,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <p className="text-[12px] text-terracotta font-medium text-center pt-1">{errorMsg}</p>
           )}
 
-          <div className="pt-4 pb-2 flex justify-center">
+          <div className="pt-3 pb-1">
             <button
               type="submit"
-              aria-label={isSignUp ? t('auth.signupSubmit') : t('auth.loginSubmit')}
-              className={`w-14 h-14 rounded-[16px] flex items-center justify-center transition-all ${
+              className={`w-full h-11 rounded-[8px] text-[13.5px] font-semibold flex items-center justify-center transition-colors ${
                 canSubmit
                   ? 'bg-navy text-canvas hover:bg-navy/90'
-                  : 'bg-pureWhite border-2 border-[#dfd7c9] text-[#9aa5b1]'
+                  : 'bg-[#ebe3d5] text-[#6b7a88] hover:bg-[#e3dac9]'
               }`}
             >
-              <ArrowRight className="w-5 h-5" />
+              {isSignUp ? t('auth.signupSubmit') : t('auth.loginSubmit')}
             </button>
           </div>
         </form>
