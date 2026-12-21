@@ -54,24 +54,26 @@
   GET    /users/me                                   # Thông tin profile, avatar & app settings của user hiện tại
   PATCH  /users/me                                   # Cập nhật họ tên, avatar URL/preset, dietary_tags, show_all_plan_details, show_agent_trace
 
-/api/v1/friends (Social & Friend Requests — đồng bộ fe_demo FriendsView)
-  GET    /friends                                    # Danh sách bạn bè & lời mời kết bạn đến/đi
-  POST   /friends/requests                           # Gửi lời mời kết bạn
-  POST   /friends/requests/{reqId}/accept            # Chấp nhận lời mời kết bạn
-  POST   /friends/requests/{reqId}/reject            # Từ chối lời mời kết bạn
-  DELETE /friends/{friendId}                         # Gỡ bạn bè
+/api/v1/friends (Social & Friend Requests — đồng bộ fe_demo FriendsView, TASK-216)
+  GET    /friends?q=&status=                         # Danh sách bạn bè & lời mời kết bạn đến/đi (lọc theo tên/email & trạng thái)
+  POST   /friends/requests                           # Gửi lời mời kết bạn (kiểm tra trùng 2 chiều, tự accept nếu đối phương đã mời)
+  POST   /friends/requests/{reqId}/accept            # Chấp nhận lời mời kết bạn (chỉ người nhận)
+  POST   /friends/requests/{reqId}/reject            # Từ chối lời mời kết bạn (chỉ người nhận)
+  DELETE /friends/{friendId}                         # Hủy lời mời hoặc gỡ bạn bè
 
-/api/v1/events (Room Management, Join Requests & Members)
+/api/v1/events (Room Management, Join Requests, Guest Preview & Members)
   GET    /events                                     # Danh sách phòng của user hiện tại
-  POST   /events                                     # Tạo phòng mới (name, scope: DAY_HANGOUT | VACATION, dates, invite_policy, allow_guest_preview)
-  POST   /events/join-by-code                        # Tham gia phòng qua mã mời (tạo join_request hoặc vào trực tiếp / guest preview)
-  GET    /events/{id}                                # Chi tiết phòng, danh sách thành viên, join_requests, trạng thái lock
-  PATCH  /events/{id}                                # Chỉnh sửa thông tin phòng & invite_policy (chỉ Host)
+  POST   /events                                     # Tạo phòng mới (name, scope: DAY_HANGOUT | VACATION, dates, invite_policy, allow_guest_preview; tự sinh invite_code)
+  POST   /events/join-by-code                        # Tham gia phòng qua mã mời/ID (mode: instant | approval | guest_preview; tuân thủ invite_policy)
+  GET    /events/{id}                                # Chi tiết phòng, danh sách thành viên, trạng thái lock
+  GET    /events/{id}/preview                        # Xem trước phòng ở chế độ Khách xem qua (chỉ khi allow_guest_preview=true hoặc là thành viên)
+  PATCH  /events/{id}                                # Chỉnh sửa thông tin phòng, invite_policy & allow_guest_preview (chỉ Host)
   DELETE /events/{id}                                # Xóa phòng (chỉ Host)
   POST   /events/{id}/invitations                    # Sinh link/mã mời thành viên vào phòng
   GET    /events/{id}/members                        # Danh sách thành viên và phân quyền (Host vs Member vs Guest)
   PATCH  /events/{id}/members/{memberId}/role        # Đổi quyền thành viên (chỉ Host)
   DELETE /events/{id}/members/{memberId}             # Gỡ thành viên khỏi phòng (chỉ Host)
+  GET    /events/{id}/join-requests?status=          # Danh sách yêu cầu xin tham gia phòng (chỉ Host)
   POST   /events/{id}/join-requests/{reqId}/approve  # Host duyệt yêu cầu tham gia phòng
   POST   /events/{id}/join-requests/{reqId}/reject   # Host từ chối yêu cầu tham gia phòng
 
@@ -110,11 +112,16 @@
   GET    /events/{id}/plans/{planId}/stops/{stopId}/dishes                    # Gợi ý món ăn trong quán theo sở thích/chế độ ăn của nhóm
   GET    /events/{id}/plans/{planId}/history                                  # Xem lịch sử 4 giai đoạn: version_chain (v1->v2->v3) & 4 nhóm stops
 
-/api/v1/memories (Nhật ký chuyến đi — đồng bộ fe_demo MemoriesView)
-  GET    /memories?q=&trip_id=&location=             # Danh sách bài viết nhật ký (hỗ trợ tìm kiếm từ khóa & bộ lọc ẩn)
-  POST   /events/{id}/memories                       # Đăng bài chia sẻ kỷ niệm + đánh giá sao chuyến đi
+/api/v1/memories (Nhật ký chuyến đi — đồng bộ fe_demo MemoriesView, TASK-416)
+  GET    /memories?q=&trip_id=&location=&min_rating=&limit=&offset= # Tìm kiếm & lọc bài viết nhật ký đa tiêu chí
+  GET    /events/{id}/memories?q=&location=          # Danh sách nhật ký của 1 phòng (thành viên hoặc allow_guest_preview)
+  POST   /events/{id}/memories                       # Đăng bài chia sẻ kỷ niệm + đánh giá sao (1..5)
+  GET    /memories/{postId}                          # Chi tiết bài viết kèm danh sách memory_comments
+  PATCH  /memories/{postId}                          # Chỉnh sửa bài viết (tác giả hoặc Host)
+  DELETE /memories/{postId}                          # Xóa bài viết (tác giả hoặc Host, cascade memory_comments)
   POST   /memories/{postId}/like                     # Thích / bỏ thích bài viết nhật ký
-  POST   /memories/{postId}/comments                 # Bình luận hoặc trả lời bình luận trên bài viết
+  POST   /memories/{postId}/comments                 # Bình luận hoặc trả lời bình luận (parent_comment_id)
+  DELETE /memories/{postId}/comments/{commentId}     # Xóa bình luận (tác giả bình luận hoặc Host)
 
 /api/v1/events/{id}/checklist (Checklist hành lý — đồng bộ fe_demo ChecklistView)
   GET    /events/{id}/checklist                      # Danh sách đồ dùng chuẩn bị của chuyến đi

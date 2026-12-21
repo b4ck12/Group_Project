@@ -19,7 +19,7 @@ from app.models.enums import SystemRole
 from app.models.event import Event, EventMember
 from app.models.log import AgentLog
 from app.models.plan import Plan
-from app.models.social import TripMemory
+from app.models.memory import TripMemory
 from app.models.user import User
 from app.services.room_socket_manager import room_socket_manager
 
