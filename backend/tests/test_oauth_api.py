@@ -514,3 +514,73 @@ async def test_oauth_network_error_returns_503_without_leaking_details():
         assert "internal-url" not in detail
     finally:
         app.dependency_overrides.pop(get_db, None)
+
+
+@pytest.mark.asyncio
+async def test_facebook_oauth_start_redirects_to_meta_dialog():
+    with (
+        patch.object(oauth_settings, "FACEBOOK_APP_ID", "fb-app-123"),
+        patch.object(oauth_settings, "FRONTEND_URL", "http://localhost:5173"),
+    ):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.get("/api/v1/auth/facebook/start", follow_redirects=False)
+
+    assert resp.status_code == 307
+    loc = resp.headers["location"]
+    assert loc.startswith("https://www.facebook.com/v21.0/dialog/oauth?")
+    assert "client_id=fb-app-123" in loc
+    assert "redirect_uri=http%3A%2F%2Flocalhost%3A5173%2Fapi%2Fv1%2Fauth%2Ffacebook%2Fcallback" in loc
+
+
+@pytest.mark.asyncio
+async def test_facebook_oauth_callback_exchanges_code_and_returns_postmessage():
+    created_user = User(
+        id="user-fb-cb",
+        email="fb_cb@example.com",
+        password_hash=None,
+        full_name="FB Callback User",
+        avatar_url="https://graph.facebook.com/pic.jpg",
+        provider=AuthProvider.FACEBOOK,
+    )
+    mock_repo = MagicMock()
+    mock_repo.get_by_email = AsyncMock(return_value=None)
+    mock_repo.create = AsyncMock(return_value=created_user)
+
+    mock_http = MagicMock()
+    mock_http.get = AsyncMock(
+        side_effect=[
+            _mock_response(200, {"access_token": "fb-exchanged-token"}),
+            _mock_response(200, {"data": {"is_valid": True, "app_id": "fb-app-123"}}),
+            _mock_response(
+                200,
+                {
+                    "id": "fb_999",
+                    "name": "FB Callback User",
+                    "email": "fb_cb@example.com",
+                    "picture": {"data": {"url": "https://graph.facebook.com/pic.jpg"}},
+                },
+            ),
+        ]
+    )
+
+    app.dependency_overrides[get_db] = lambda: MagicMock()
+    try:
+        with (
+            patch.object(oauth_settings, "FACEBOOK_APP_ID", "fb-app-123"),
+            patch.object(oauth_settings, "FACEBOOK_APP_SECRET", "fb-secret-xyz"),
+            patch.object(oauth_settings, "FRONTEND_URL", "http://localhost:5173"),
+            patch("app.core.oauth.get_http_client", return_value=mock_http),
+            patch("app.services.auth_service.UserRepository", return_value=mock_repo),
+        ):
+            transport = ASGITransport(app=app)
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                resp = await client.get("/api/v1/auth/facebook/callback?code=valid-fb-code")
+
+        assert resp.status_code == 200
+        assert "tripmate:facebook-oauth" in resp.text
+        assert "access_token" in resp.text
+        assert "fb_cb@example.com" in resp.text
+        assert "refresh_token=" in resp.headers.get("set-cookie", "")
+    finally:
+        app.dependency_overrides.pop(get_db, None)
