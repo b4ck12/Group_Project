@@ -24,6 +24,7 @@ from app.schemas.friendship import (
     JoinRequestResponse,
 )
 from app.services.event_service import EventService
+from app.services.room_socket_manager import room_socket_manager
 
 router = APIRouter(prefix="/events", tags=["events"])
 
@@ -152,6 +153,12 @@ async def join_event_by_code(
         db.add(req)
         await db.commit()
         await db.refresh(req)
+        await room_socket_manager.broadcast_event(
+            room_id=event.id,
+            event_type="room:members_updated",
+            user_id=user_id,
+            payload={"action": "join_requested", "request_id": req.id},
+        )
         return JoinByCodeResponse(
             status="pending_approval",
             event_id=event.id,
@@ -163,6 +170,12 @@ async def join_event_by_code(
     new_member = EventMember(event_id=event.id, user_id=user_id, role=EventRole.MEMBER)
     db.add(new_member)
     await db.commit()
+    await room_socket_manager.broadcast_event(
+        room_id=event.id,
+        event_type="room:members_updated",
+        user_id=user_id,
+        payload={"action": "joined"},
+    )
     return JoinByCodeResponse(
         status="joined",
         event_id=event.id,
@@ -340,6 +353,12 @@ async def approve_join_request(
 
     await db.commit()
     await db.refresh(req)
+    await room_socket_manager.broadcast_event(
+        room_id=event_id,
+        event_type="room:members_updated",
+        user_id=host_member.user_id,
+        payload={"action": "request_approved", "request_id": req.id},
+    )
     return JoinRequestResponse(
         id=req.id,
         event_id=req.event_id,
@@ -389,6 +408,12 @@ async def reject_join_request(
     req.updated_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(req)
+    await room_socket_manager.broadcast_event(
+        room_id=event_id,
+        event_type="room:members_updated",
+        user_id=host_member.user_id,
+        payload={"action": "request_approved", "request_id": req.id},
+    )
     return JoinRequestResponse(
         id=req.id,
         event_id=req.event_id,

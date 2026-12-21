@@ -18,6 +18,7 @@ from app.api.v1 import (
     memories,
     places,
     plans,
+    room_state,
     votes,
     ai,
     users,
@@ -93,6 +94,7 @@ app.include_router(utils.router, prefix="/api/v1")
 app.include_router(export.router, prefix="/api/v1")
 app.include_router(friends.router, prefix="/api/v1")
 app.include_router(memories.router, prefix="/api/v1")
+app.include_router(room_state.router, prefix="/api/v1")
 app.include_router(admin.router, prefix="/api/v1")
 app.include_router(ws.router, prefix="/api/v1")
 app.include_router(healthz.router)

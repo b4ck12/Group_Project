@@ -19,6 +19,7 @@ from app.schemas.checklist import (
     ChecklistItemResponse,
     ChecklistItemUpdate,
 )
+from app.services.room_socket_manager import room_socket_manager
 
 router = APIRouter(tags=["checklist"])
 
@@ -71,6 +72,9 @@ async def create_checklist_item(
     db.add(item)
     await db.commit()
     await db.refresh(item)
+    await room_socket_manager.broadcast_event(
+        event_id, "checklist:updated", {"action": "created", "item_id": item.id}, user_id=member.user_id
+    )
     return item
 
 
@@ -102,6 +106,9 @@ async def update_checklist_item(
     if update_data:
         await db.commit()
         await db.refresh(item)
+        await room_socket_manager.broadcast_event(
+            event_id, "checklist:updated", {"action": "updated", "item_id": item.id}
+        )
     return item
 
 
@@ -127,4 +134,7 @@ async def delete_checklist_item(
 
     await db.delete(item)
     await db.commit()
+    await room_socket_manager.broadcast_event(
+        event_id, "checklist:updated", {"action": "deleted", "item_id": item_id}
+    )
 
