@@ -9,4 +9,5 @@ from .log import AgentLog
 from .chat_message import ChatMessage
 from .checklist import ChecklistItem
 from .checkpoint import AgentCheckpoint
-from .social import Friendship, TripMemory, EventJoinRequest
+from .friendship import Friendship, EventJoinRequest
+from .memory import TripMemory, MemoryComment

@@ -3,7 +3,7 @@ from typing import Optional, List
 from datetime import datetime
 from decimal import Decimal
 from app.core.sanitization import MAX_EVENT_DESCRIPTION_LENGTH, sanitize_text
-from app.models.enums import EventType, EventRole, EventScope, BudgetTier
+from app.models.enums import EventType, EventRole, EventScope, BudgetTier, InvitePolicy
 
 
 class EventBase(BaseModel):
@@ -17,6 +17,8 @@ class EventBase(BaseModel):
     total_budget: Optional[Decimal] = Field(None, ge=0)
     start_date: datetime
     end_date: datetime
+    invite_policy: InvitePolicy = InvitePolicy.INSTANT
+    allow_guest_preview: bool = False
 
     @field_validator("name")
     @classmethod
@@ -55,6 +57,8 @@ class EventUpdate(BaseModel):
     end_date: Optional[datetime] = None
     macro_locked: Optional[bool] = None
     final_locked: Optional[bool] = None
+    invite_policy: Optional[InvitePolicy] = None
+    allow_guest_preview: Optional[bool] = None
 
     @field_validator("name")
     @classmethod
@@ -82,11 +86,24 @@ class EventUpdate(BaseModel):
 
 class EventResponse(EventBase):
     id: str
+    invite_code: Optional[str] = None
+    invite_policy: InvitePolicy = InvitePolicy.INSTANT
+    allow_guest_preview: bool = False
     macro_locked: bool = False
     final_locked: bool = False
     created_by: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
+
+    @field_validator("invite_policy", mode="before")
+    @classmethod
+    def default_invite_policy_if_none(cls, value):
+        return InvitePolicy.INSTANT if value is None else value
+
+    @field_validator("allow_guest_preview", mode="before")
+    @classmethod
+    def default_allow_guest_preview_if_none(cls, value):
+        return False if value is None else value
 
     model_config = ConfigDict(from_attributes=True)
 

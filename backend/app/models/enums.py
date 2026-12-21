@@ -95,6 +95,10 @@ class InvitationStatus(str, enum.Enum):
     DECLINED = "DECLINED"
     EXPIRED = "EXPIRED"
 
+class InvitePolicy(str, enum.Enum):
+    INSTANT = "INSTANT"
+    APPROVAL_REQUIRED = "APPROVAL_REQUIRED"
+
 class ChatRole(str, enum.Enum):
     USER = "USER"
     AI = "AI"
