@@ -28,6 +28,9 @@ interface ChatPanelProps {
   currentUser?: string;
   userAvatar?: string;
   members?: RoomMember[];
+  onlineUserIds?: string[];
+  typingUsers?: string[];
+  onTyping?: () => void;
   onRequestJoin?: () => void;
   onTriggerRainAdaptation?: () => void;
   prepState?: {
@@ -83,6 +86,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   currentUser = 'Thành viên',
   userAvatar,
   members = [],
+  onlineUserIds = [],
+  typingUsers = [],
+  onTyping,
   onRequestJoin,
   onTriggerRainAdaptation,
   prepState,
@@ -164,6 +170,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   {mem.role === 'host' && (
                     <Crown className="w-3 h-3 text-ochre fill-ochre absolute -top-2 left-1/2 -translate-x-1/2 drop-shadow-xs" />
                   )}
+                  {mem.userId && onlineUserIds.includes(mem.userId) && (
+                    <span className="w-2 h-2 rounded-full bg-olive border border-pureWhite absolute -bottom-0.5 -right-0.5" />
+                  )}
                   {ini.code}
                 </span>
               );
@@ -189,11 +198,23 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           }
 
           const isAgent = m.sender === 'concierge';
-          const isUser = m.sender === 'user';
-          const isHostMsg = m.name.includes('Trưởng nhóm') || m.name.includes('Trưởng phòng') || (!isAgent && (m.name === 'An' || (isUser && activeRole === 'host')));
           const displayName = isAgent
             ? '@TripMate'
             : m.name.replace(/\s*\((?:Trưởng nhóm|Trưởng phòng)\)\s*/gi, '').trim();
+          const isUser =
+            m.sender === 'user' &&
+            Boolean(currentUser && displayName.toLowerCase().includes(currentUser.toLowerCase()));
+          const senderMember = members.find(
+            (mem) =>
+              mem.name.toLowerCase() === displayName.toLowerCase() ||
+              displayName.toLowerCase().includes(mem.name.toLowerCase())
+          );
+          const isHostMsg =
+            !isAgent &&
+            (senderMember?.role === 'host' ||
+              m.name.includes('Trưởng nhóm') ||
+              m.name.includes('Trưởng phòng') ||
+              (isUser && activeRole === 'host'));
           const badge = getInitials(displayName);
           const isTraceOpen = Boolean(expandedTraces[m.id]);
           const isSticker = m.text.startsWith('[STICKER]');
@@ -211,7 +232,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 )}
                 <span className={`w-5 h-5 rounded-full text-[10px] font-semibold flex items-center justify-center overflow-hidden ${badge.cls}`}>
                   {useCustomAvatar ? (
-                    userAvatar.startsWith('data:') || userAvatar.startsWith('http') || userAvatar.startsWith('assets/') ? (
+                    userAvatar.startsWith('data:') ||
+                    userAvatar.startsWith('http') ||
+                    userAvatar.startsWith('/') ||
+                    userAvatar.startsWith('assets/') ? (
                       <img src={userAvatar} alt={displayName} className="w-full h-full object-cover" />
                     ) : (
                       <span className="text-[12px] leading-none">{userAvatar}</span>
@@ -449,6 +473,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               </div>
             )}
 
+            {typingUsers.length > 0 && (
+              <div className="px-3.5 pt-2 text-[11.5px] text-muted italic flex items-center gap-1.5">
+                <span className="inline-block w-1.5 h-1.5 rounded-full bg-navy animate-pulse" />
+                <span>{typingUsers.join(', ')} đang nhập...</span>
+              </div>
+            )}
+
             <form onSubmit={onSendChat} className="p-3">
               <div className="flex items-center gap-1.5">
                 {onSubmitTripPrep && (
@@ -490,7 +521,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   <input
                     type="text"
                     value={inputMsg}
-                    onChange={(e) => setInputMsg(e.target.value)}
+                    onChange={(e) => {
+                      setInputMsg(e.target.value);
+                      if (e.target.value.trim()) onTyping?.();
+                    }}
                     placeholder={t('chat.placeholder')}
                     className="w-full h-10 pl-3.5 pr-11 rounded-xl bg-canvas border border-[#dfd7c9] text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-navy"
                   />

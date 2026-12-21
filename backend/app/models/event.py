@@ -24,6 +24,9 @@ class Event(Base):
     end_date: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     macro_locked: Mapped[bool] = mapped_column(Boolean, default=False)
     final_locked: Mapped[bool] = mapped_column(Boolean, default=False)
+    invite_policy: Mapped[str] = mapped_column(String(32), default="INSTANT", nullable=False)
+    allow_guest_preview: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    invite_code: Mapped[Optional[str]] = mapped_column(String(32), unique=True, index=True, nullable=True)
     created_by: Mapped[Optional[str]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

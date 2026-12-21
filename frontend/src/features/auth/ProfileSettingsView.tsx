@@ -5,6 +5,7 @@ import { DEFAULT_APP_SETTINGS, DEFAULT_USER_PROFILE } from '../../data/mockData'
 import { CustomSelect } from '../../components/CustomSelect';
 import { LanguageToggle } from '../../i18n/index.tsx';
 import { useTranslation } from '../../i18n/context.ts';
+import { ApiError, tripApi } from '../../lib/apiClient';
 
 const AVATAR_PRESETS = ['🧭', '🎒', '🏖️', '🍜', '📸', '🌿', '✈️', '🦊'];
 
@@ -44,7 +45,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
@@ -56,14 +57,31 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
       setTimeout(() => setSavedNotice(null), 3000);
       return;
     }
-    if (file.size > 2 * 1024 * 1024) {
+    if (file.size > 10 * 1024 * 1024) {
       setSavedNotice(
         locale === 'en'
-          ? 'Avatar image must be smaller than 2MB.'
-          : 'Ảnh đại diện cần nhỏ hơn 2MB.'
+          ? 'Avatar image must be smaller than 10MB.'
+          : 'Ảnh đại diện cần nhỏ hơn 10MB.'
       );
       setTimeout(() => setSavedNotice(null), 3000);
       return;
+    }
+    try {
+      const uploaded = await tripApi.uploadImage(file);
+      if (uploaded?.url) {
+        const next = { ...draftProfile, avatar: uploaded.url };
+        setDraftProfile(next);
+        onSaveProfile(next);
+        setSavedNotice(locale === 'en' ? 'Avatar uploaded & saved.' : 'Đã tải lên và lưu ảnh đại diện.');
+        setTimeout(() => setSavedNotice(null), 2400);
+        return;
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+        setSavedNotice(err.message);
+        setTimeout(() => setSavedNotice(null), 3000);
+        return;
+      }
     }
     const reader = new FileReader();
     reader.onload = () => {

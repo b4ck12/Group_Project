@@ -108,3 +108,37 @@ button.tm-menu-item.is-active {
 .nav__menu .menu-col a:hover {
   background-color: #f4efe6;
 }
+
+/* Allow #workspace section on Landing Page to grow naturally so PlanningBar never clips or overlaps #destinations */
+main > section#workspace.section {
+  height: auto !important;
+  min-height: 100svh;
+  scroll-margin-top: 68px;
+  padding-top: calc(var(--bar, 64px) + 40px);
+  padding-bottom: 72px;
+}
+
+/* Crisp circular avatar button without system.css button padding + tactile hover ring */
+button.tm-avatar-btn {
+  padding: 0 !important;
+  border: 0 !important;
+  background: #12305c !important;
+  overflow: hidden !important;
+  border-radius: 9999px !important;
+  box-shadow: none !important;
+  transition: transform 150ms ease, box-shadow 150ms ease !important;
+}
+
+button.tm-avatar-btn:hover {
+  transform: scale(1.06);
+  box-shadow: 0 0 0 3px rgba(18, 48, 92, 0.22) !important;
+}
+
+button.tm-avatar-btn > img {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  object-fit: cover !important;
+  display: block !important;
+  border-radius: 9999px !important;
+}

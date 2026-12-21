@@ -66,8 +66,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
     ...activeTrip.day3Stops,
   ].filter((s) => s.isSlotConfirmed).length;
 
+  const [copiedCode, setCopiedCode] = useState(false);
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://tripmate.app';
-  const inviteUrl = `${origin}/join/${activeTrip.id}?mode=${
+  const shortCode =
+    activeTrip.inviteCode ||
+    `TM-${activeTrip.id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase()}`;
+  const inviteUrl = `${origin}/join/${shortCode}?mode=${
     activeTrip.invitePolicy === 'OPEN_FRIENDS' ? 'open' : 'approval'
   }`;
 
@@ -75,6 +79,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
     navigator.clipboard?.writeText(inviteUrl).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
+  };
+
+  const handleCopyCode = () => {
+    navigator.clipboard?.writeText(shortCode).catch(() => {});
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 1800);
   };
 
   return (
@@ -242,22 +252,43 @@ export const AdminView: React.FC<AdminViewProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center gap-2 pt-2">
-              <Link2 className="w-4 h-4 text-muted shrink-0" />
-              <input
-                type="text"
-                readOnly
-                value={inviteUrl}
-                className="flex-1 bg-transparent text-[12.5px] text-ink outline-none min-w-0 font-mono"
-              />
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="h-8 px-3 rounded-[7px] bg-surface hover:bg-ash/60 text-ink text-[12px] font-medium inline-flex items-center gap-1 shrink-0 transition-colors"
-              >
-                {copied && <Check className="w-3.5 h-3.5 text-moss" />}
-                <span>{copied ? 'Đã chép' : 'Sao chép'}</span>
-              </button>
+            <div className="space-y-2 pt-2 border-t border-ash">
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[8px] bg-canvas border border-[#dfd7c9]">
+                <div>
+                  <span className="block text-[10.5px] uppercase tracking-wider text-muted font-semibold">
+                    Mã mời ngắn
+                  </span>
+                  <span className="text-[14px] font-mono font-semibold text-navy tracking-wider">
+                    {shortCode}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCopyCode}
+                  className="h-8 px-3 rounded-[7px] bg-pureWhite border border-[#dfd7c9] hover:bg-surface text-ink text-[12px] font-medium inline-flex items-center gap-1 shrink-0 transition-colors"
+                >
+                  {copiedCode && <Check className="w-3.5 h-3.5 text-moss" />}
+                  <span>{copiedCode ? 'Đã chép mã' : 'Chép mã'}</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2 px-3 py-2 rounded-[8px] bg-canvas border border-[#dfd7c9]">
+                <Link2 className="w-4 h-4 text-muted shrink-0" />
+                <input
+                  type="text"
+                  readOnly
+                  value={inviteUrl}
+                  className="flex-1 bg-transparent text-[12.5px] text-ink outline-none min-w-0 font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="h-8 px-3 rounded-[7px] bg-navy hover:bg-navy/90 text-pureWhite text-[12px] font-medium inline-flex items-center gap-1 shrink-0 transition-colors"
+                >
+                  {copied && <Check className="w-3.5 h-3.5" />}
+                  <span>{copied ? 'Đã chép' : 'Chép link'}</span>
+                </button>
+              </div>
             </div>
           </div>
 

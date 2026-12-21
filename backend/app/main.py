@@ -12,15 +12,17 @@ from app.api.v1 import (
     chat,
     checklist,
     events,
+    export,
+    friends,
     invitations,
+    memories,
     places,
     plans,
-    social,
+    room_state,
     votes,
     ai,
     users,
     utils,
-    export,
     ws,
 )
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -90,7 +92,9 @@ app.include_router(votes.router, prefix="/api/v1")
 app.include_router(ai.router, prefix="/api/v1")
 app.include_router(utils.router, prefix="/api/v1")
 app.include_router(export.router, prefix="/api/v1")
-app.include_router(social.router, prefix="/api/v1")
+app.include_router(friends.router, prefix="/api/v1")
+app.include_router(memories.router, prefix="/api/v1")
+app.include_router(room_state.router, prefix="/api/v1")
 app.include_router(admin.router, prefix="/api/v1")
 app.include_router(ws.router, prefix="/api/v1")
 app.include_router(healthz.router)

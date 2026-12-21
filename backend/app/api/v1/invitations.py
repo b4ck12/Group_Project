@@ -17,6 +17,7 @@ from app.schemas.invitation import (
 )
 from app.services.invitation_service import InvitationService
 from app.services.notification_service import NotificationService
+from app.services.room_socket_manager import room_socket_manager
 
 router = APIRouter(tags=["invitations"])
 
@@ -66,9 +67,20 @@ async def accept_invitation_by_token(
     user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ):
-    return await InvitationService.accept_by_token(
+    result = await InvitationService.accept_by_token(
         db=db, token=payload.token, user_id=user_id
     )
+    target_event_id = getattr(result, "event_id", None) or getattr(
+        getattr(result, "invitation", None), "event_id", None
+    )
+    if target_event_id:
+        await room_socket_manager.broadcast_event(
+            target_event_id,
+            "room:members_updated",
+            {"action": "joined", "user_id": user_id},
+            user_id=user_id,
+        )
+    return result
 
 
 @router.patch(
@@ -109,9 +121,13 @@ async def update_member_role(
     _: EventMember = Depends(require_host),
     db: AsyncSession = Depends(get_db),
 ):
-    return await InvitationService.update_member_role(
+    updated = await InvitationService.update_member_role(
         db=db, event_id=event_id, member_id=member_id, new_role=payload.role
     )
+    await room_socket_manager.broadcast_event(
+        event_id, "room:members_updated", {"action": "role_updated", "member_id": member_id}
+    )
+    return updated
 
 
 @router.delete(
@@ -126,4 +142,7 @@ async def remove_event_member(
 ):
     """Remove a member from an event (Host only; guards creator and sole Host)."""
     await InvitationService.remove_member(db=db, event_id=event_id, member_id=member_id)
+    await room_socket_manager.broadcast_event(
+        event_id, "room:members_updated", {"action": "removed", "member_id": member_id}
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

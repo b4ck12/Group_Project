@@ -23,7 +23,7 @@ import {
   Eye,
   EyeOff
 } from 'lucide-react';
-import { Stop, ProposalOption, TripScope, FlightSelection, HotelSelection, Destination, MemberRole } from '../../types';
+import { Stop, ProposalOption, TripScope, FlightSelection, HotelSelection, Destination, MemberRole, RoomMember } from '../../types';
 import { PaneHeaderControls, PaneHeaderTitleGroup } from '../../components/WorkspaceDock';
 import type { PaneHeaderContext } from '../../components/workspaceDockUtils';
 import { useTranslation } from '../../i18n/context.ts';
@@ -117,6 +117,8 @@ interface TimelinePanelProps {
   activeRole?: MemberRole;
   onRequestJoin?: () => void;
   currentUser?: string;
+  currentUserId?: string;
+  roomMembers?: RoomMember[];
   activeScope?: TripScope;
   planVersionLabel?: string;
   isFinalLocked?: boolean;
@@ -174,7 +176,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   totalDay3: _totalDay3 = 3,
   activeRole = 'host',
   onRequestJoin,
-  currentUser = 'An',
+  currentUser = 'Thành viên',
+  currentUserId = '',
+  roomMembers = [],
   activeScope = 'VACATION',
   planVersionLabel = 'Đang bàn',
   isFinalLocked = false,
@@ -224,19 +228,44 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   const [flightDetailsOpen, setFlightDetailsOpen] = useState(false);
   const [hotelDetailsOpen, setHotelDetailsOpen] = useState(false);
 
-  const readyCount = Object.values(readyMembers).filter(Boolean).length;
-  const totalReadyMembers = Object.keys(readyMembers).length;
-  const allMembersReady = readyCount === totalReadyMembers;
-  const isCurrentUserReady = Boolean(readyMembers[currentUser]);
+  const selfKey = currentUserId || currentUser;
+  const readyMemberChips =
+    roomMembers.length > 0
+      ? roomMembers.map((m) => {
+          const key = m.userId || m.id;
+          const isSelf = Boolean(
+            (currentUserId && m.userId === currentUserId) ||
+              (!currentUserId && m.name.includes(currentUser))
+          );
+          return {
+            key,
+            name: m.name,
+            isReady: Boolean(readyMembers[key]),
+            isSelf,
+          };
+        })
+      : Object.entries(readyMembers).map(([key, isReady]) => ({
+          key,
+          name: key === currentUserId ? currentUser : key,
+          isReady,
+          isSelf: key === selfKey || key === currentUser,
+        }));
 
-  const handleToggleReady = (memberName: string) => {
+  const readyCount = readyMemberChips.filter((c) => c.isReady).length;
+  const totalReadyMembers = Math.max(1, readyMemberChips.length);
+  const allMembersReady = readyMemberChips.length > 0 && readyCount === readyMemberChips.length;
+  const isCurrentUserReady = Boolean(
+    readyMemberChips.find((c) => c.isSelf)?.isReady ?? readyMembers[selfKey]
+  );
+
+  const handleToggleReady = () => {
     if (onToggleReadyMember) {
-      onToggleReadyMember(memberName);
+      onToggleReadyMember(selfKey);
       return;
     }
     setLocalReadyMembers((prev) => ({
       ...prev,
-      [memberName]: !prev[memberName],
+      [selfKey]: !prev[selfKey],
     }));
   };
 
@@ -283,6 +312,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         prepTheme={prepTheme}
         setPrepTheme={setPrepTheme}
         readyMembers={readyMembers}
+        readyMemberChips={readyMemberChips}
         readyCount={readyCount}
         totalReadyMembers={totalReadyMembers}
         allMembersReady={allMembersReady}

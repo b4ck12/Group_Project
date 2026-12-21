@@ -1,7 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Response, Cookie
+import json
+from typing import Optional
+from urllib.parse import urlencode
+from fastapi import APIRouter, Depends, HTTPException, Query, status, Response, Cookie
+from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.oauth import verify_facebook_oauth, verify_google_oauth
+from app.core.oauth import exchange_facebook_code, verify_facebook_oauth, verify_google_oauth
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.rate_limit import auth_rate_limit
@@ -147,6 +151,104 @@ async def login_facebook(
     oauth_info = await verify_facebook_oauth(payload.access_token)
     user = await AuthService(db).authenticate_oauth(oauth_info)
     return _issue_token_response(user, response)
+
+
+def _facebook_redirect_uri() -> str:
+    frontend_origin = (settings.FRONTEND_URL or "http://localhost:5173").rstrip("/")
+    return f"{frontend_origin}{settings.API_V1_STR}/auth/facebook/callback"
+
+
+def _oauth_popup_html(payload: dict) -> str:
+    frontend_origin = (settings.FRONTEND_URL or "http://localhost:5173").rstrip("/")
+    safe_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
+    return f"""<!doctype html>
+<html><head><meta charset="utf-8"><title>TripMate Facebook Sign-In</title></head>
+<body style="font-family:system-ui,sans-serif;padding:24px;color:#182230;background:#faf7f2;">
+<p>Đang hoàn tất đăng nhập Facebook...</p>
+<script>
+(function() {{
+  var data = {safe_json};
+  if (window.opener && !window.opener.closed) {{
+    window.opener.postMessage(Object.assign({{ type: 'tripmate:facebook-oauth' }}, data), {json.dumps(frontend_origin)});
+    window.close();
+  }} else if (data.access_token) {{
+    localStorage.setItem('tripmate_access_token', data.access_token);
+    window.location.replace({json.dumps(frontend_origin + "/")});
+  }} else {{
+    document.body.innerHTML = '<p style="color:#b94a2c;">' + (data.error || 'Đăng nhập Facebook thất bại.') + '</p>';
+  }}
+}})();
+</script>
+</body></html>"""
+
+
+@router.get("/facebook/start", summary="Bắt đầu luồng OAuth2 Facebook (hỗ trợ cả localhost HTTP)")
+async def facebook_oauth_start():
+    if not settings.FACEBOOK_APP_ID:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Facebook OAuth2 chưa được cấu hình trên hệ thống.",
+        )
+    params = urlencode(
+        {
+            "client_id": settings.FACEBOOK_APP_ID,
+            "redirect_uri": _facebook_redirect_uri(),
+            "scope": "public_profile,email",
+            "response_type": "code",
+        }
+    )
+    return RedirectResponse(url=f"https://www.facebook.com/v21.0/dialog/oauth?{params}")
+
+
+@router.get("/facebook/callback", response_class=HTMLResponse, summary="Callback OAuth2 Facebook")
+async def facebook_oauth_callback(
+    code: Optional[str] = Query(None),
+    error: Optional[str] = Query(None),
+    error_description: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db),
+):
+    if error or not code:
+        return HTMLResponse(
+            content=_oauth_popup_html(
+                {"error": error_description or error or "Đăng nhập Facebook đã bị hủy."}
+            )
+        )
+
+    try:
+        fb_token = await exchange_facebook_code(code, _facebook_redirect_uri())
+        oauth_info = await verify_facebook_oauth(fb_token, allow_synthetic_email=True)
+        user = await AuthService(db).authenticate_oauth(oauth_info)
+        access_token = create_access_token(user.id)
+        refresh_token = create_refresh_token(user.id)
+        html_resp = HTMLResponse(
+            content=_oauth_popup_html(
+                {
+                    "access_token": access_token,
+                    "user": {
+                        "id": user.id,
+                        "email": user.email,
+                        "full_name": user.full_name,
+                        "avatar_url": user.avatar_url,
+                        "role": user.role.value if hasattr(user.role, "value") else str(user.role),
+                    },
+                }
+            )
+        )
+        html_resp.set_cookie(
+            key="refresh_token",
+            value=refresh_token,
+            httponly=True,
+            secure=settings.ENVIRONMENT != "development",
+            samesite="lax",
+            max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
+        )
+        return html_resp
+    except HTTPException as exc:
+        return HTMLResponse(content=_oauth_popup_html({"error": str(exc.detail)}))
+    except Exception:
+        return HTMLResponse(
+            content=_oauth_popup_html({"error": "Không thể hoàn tất đăng nhập Facebook."})
+        )
 
 
 @router.post("/logout", summary="Đăng xuất và xóa Refresh Token cookie")

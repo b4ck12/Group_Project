@@ -255,14 +255,21 @@ export interface PlanVersionSnapshot {
 }
 
 export interface PlanningLaunchPayload {
+  title?: string;
   destination: string;
+  startDate?: string;
+  endDate?: string;
   duration: string;
   scope: TripScope;
   vibe: string;
+  invitePolicy?: InvitePolicy;
+  allowGuestPreview?: boolean;
 }
 
 export interface ChatMessage {
   id: number;
+  remoteId?: string;
+  clientMsgId?: string;
   sender: 'user' | 'concierge' | 'friend';
   name: string;
   time: string;
@@ -301,6 +308,7 @@ export interface FriendContact {
 
 export interface RoomMember {
   id: string;
+  userId?: string;
   name: string;
   role: MemberRole;
   note?: string;
@@ -348,6 +356,7 @@ export interface TripSatisfactionVote {
 
 export interface TripEvent {
   id: string;
+  inviteCode?: string;
   title: string;
   destination: string;
   startDate: string;

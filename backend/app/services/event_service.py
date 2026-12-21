@@ -1,3 +1,4 @@
+import secrets
 from typing import List
 from datetime import datetime, timezone
 from sqlalchemy import select
@@ -6,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException, status
 
 from app.models.event import Event, EventMember
-from app.models.enums import EventRole
+from app.models.enums import EventRole, InvitePolicy
 from app.schemas.event import EventCreate, EventUpdate
 
 
@@ -44,6 +45,13 @@ class EventService:
             total_budget=event_in.total_budget,
             start_date=event_in.start_date,
             end_date=event_in.end_date,
+            invite_policy=(
+                event_in.invite_policy.value
+                if isinstance(event_in.invite_policy, InvitePolicy)
+                else str(event_in.invite_policy or InvitePolicy.INSTANT.value)
+            ),
+            allow_guest_preview=bool(event_in.allow_guest_preview),
+            invite_code=secrets.token_hex(4).upper(),
             created_by=creator_id,
         )
         db.add(new_event)
@@ -145,6 +153,8 @@ class EventService:
 
         update_data = event_update.model_dump(exclude_unset=True)
         for field, value in update_data.items():
+            if field == "invite_policy" and isinstance(value, InvitePolicy):
+                value = value.value
             setattr(event, field, value)
 
         event.updated_at = datetime.now(timezone.utc)

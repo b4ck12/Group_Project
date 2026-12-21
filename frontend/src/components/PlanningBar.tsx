@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { PlanningLaunchPayload, TripScope } from '../types';
+import { InvitePolicy, PlanningLaunchPayload, TripScope } from '../types';
+import { CustomDatePicker } from './CustomDatePicker';
+import { CustomSelect } from './CustomSelect';
 import { useTranslation } from '../i18n/context.ts';
 
 interface PlanningBarProps {
@@ -10,22 +12,38 @@ interface PlanningBarProps {
   onRunFilterGuardDemo?: () => void;
 }
 
-const DURATIONS_VACATION = ['2 ngày 1 đêm', '3 ngày 2 đêm', '4 ngày 3 đêm', '5 ngày 4 đêm'];
-const DURATIONS_HANGOUT = ['Buổi chiều & tối (4 giờ)', '1 ngày (Dã ngoại)'];
-const VIBES = ['Di sản & Ẩm thực', 'Thiên nhiên & Nghỉ dưỡng', 'Biển đảo năng động', 'Khám phá địa phương'];
+const VIBES_VI = ['Linh hoạt · Chưa chốt', 'Di sản & Ẩm thực', 'Thiên nhiên & Nghỉ dưỡng', 'Biển đảo năng động', 'Khám phá địa phương'];
+const VIBES_EN = ['Flexible · Undecided', 'Heritage & Food', 'Nature & Wellness', 'Beach & Island', 'Local Exploration'];
+
+function computeDurationLabel(start: string, end: string, isEn: boolean): string {
+  if (!start || !end) return '';
+  const s = new Date(`${start}T00:00:00`);
+  const e = new Date(`${end}T00:00:00`);
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime()) || e < s) return '';
+  const days = Math.round((e.getTime() - s.getTime()) / 86400000) + 1;
+  if (days <= 1) return isEn ? '1 day' : '1 ngày';
+  return isEn ? `${days} days ${days - 1} nights` : `${days} ngày ${days - 1} đêm`;
+}
 
 export const PlanningBar: React.FC<PlanningBarProps> = ({
   selectedDestination = 'Phố Cổ Hội An',
-  selectedDuration = '3 ngày 2 đêm',
+  selectedDuration = '',
   selectedScope = 'VACATION',
   onStartPlanning,
   onRunFilterGuardDemo,
 }) => {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
+  const isEn = locale === 'en';
+
+  const [tripName, setTripName] = useState('');
   const [dest, setDest] = useState(selectedDestination);
   const [scope, setScope] = useState<TripScope>(selectedScope);
   const [duration, setDuration] = useState(selectedDuration);
-  const [vibe, setVibe] = useState('Di sản & Ẩm thực');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [vibe, setVibe] = useState('');
+  const [invitePolicy, setInvitePolicy] = useState<InvitePolicy>('APPROVAL_REQUIRED');
+  const [allowGuestPreview, setAllowGuestPreview] = useState(true);
   const [filterAlert, setFilterAlert] = useState<string | null>(null);
 
   useEffect(() => {
@@ -34,36 +52,46 @@ export const PlanningBar: React.FC<PlanningBarProps> = ({
 
   useEffect(() => {
     setScope(selectedScope);
-    if (selectedScope === 'DAY_HANGOUT' && !DURATIONS_HANGOUT.includes(selectedDuration)) {
-      setDuration('1 ngày (Dã ngoại)');
-    } else if (selectedScope === 'VACATION' && DURATIONS_VACATION.includes(selectedDuration)) {
-      setDuration(selectedDuration);
-    }
+    if (selectedDuration) setDuration(selectedDuration);
   }, [selectedScope, selectedDuration]);
 
   const handleScopeChange = (nextScope: TripScope) => {
     setScope(nextScope);
-    setDuration(nextScope === 'DAY_HANGOUT' ? '1 ngày (Dã ngoại)' : '3 ngày 2 đêm');
     setFilterAlert(null);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!dest.trim()) {
+    if (!dest.trim() && !tripName.trim()) {
       setFilterAlert(t('planningBar.missingDestAlert'));
       return;
     }
     setFilterAlert(null);
+    const resolvedDuration = duration.trim() || (isEn ? 'Flexible' : 'Linh hoạt');
+    const resolvedDest = dest.trim() || (isEn ? 'Undecided' : 'Chưa chốt điểm đến');
+    const resolvedTitle = tripName.trim() || `${resolvedDest} · ${resolvedDuration}`;
     onStartPlanning({
-      destination: dest.trim(),
-      duration,
+      title: resolvedTitle,
+      destination: resolvedDest,
+      startDate,
+      endDate,
+      duration: resolvedDuration,
       scope,
-      vibe,
+      vibe: vibe || (isEn ? 'Flexible' : 'Linh hoạt'),
+      invitePolicy,
+      allowGuestPreview,
     });
   };
 
+  const vibeList = isEn ? VIBES_EN : VIBES_VI;
+
   return (
-    <form className="form stack-4" onSubmit={handleSubmit} noValidate>
+    <form
+      className="form stack-4"
+      onSubmit={handleSubmit}
+      noValidate
+      style={{ display: 'flex', flexDirection: 'column', gap: '12px', width: '100%' }}
+    >
       <div className="tabs" role="tablist" aria-label="Phạm vi lập kế hoạch">
         <button
           type="button"
@@ -86,6 +114,19 @@ export const PlanningBar: React.FC<PlanningBarProps> = ({
       </div>
 
       <div className="field">
+        <label htmlFor="tm-trip-name-input">
+          {isEn ? 'Trip Room Name' : 'Tên phòng chuyến đi'}
+        </label>
+        <input
+          id="tm-trip-name-input"
+          type="text"
+          value={tripName}
+          onChange={(e) => setTripName(e.target.value)}
+          placeholder={isEn ? 'e.g., Hoi An Year-End Squad' : 'VD: Hội An Cuối Năm · Nhóm 6 Người'}
+        />
+      </div>
+
+      <div className="field">
         <label htmlFor="tm-dest-input">{t('planningBar.destination')}</label>
         <input
           id="tm-dest-input"
@@ -99,49 +140,112 @@ export const PlanningBar: React.FC<PlanningBarProps> = ({
         />
       </div>
 
-      <div className="field">
-        <label htmlFor="tm-duration-select">{t('planningBar.duration')}</label>
-        <select
-          id="tm-duration-select"
-          value={duration}
-          onChange={(e) => setDuration(e.target.value)}
-          style={{
-            height: '44px',
-            padding: '0 12px',
-            borderRadius: 'var(--r-sm)',
-            border: '1px solid var(--line-strong)',
-            background: 'var(--bg)',
-            color: 'var(--ink)',
-            font: 'inherit',
-          }}
-        >
-          {(scope === 'DAY_HANGOUT' ? DURATIONS_HANGOUT : DURATIONS_VACATION).map((d) => (
-            <option key={d} value={d}>{d}</option>
-          ))}
-        </select>
+      <div className="tm-modal-scope" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+        <div className="field">
+          <label>{isEn ? 'Start date (optional)' : 'Ngày đi (tuỳ chọn)'}</label>
+          <CustomDatePicker
+            mode="date"
+            size="sm"
+            value={startDate}
+            onChange={(val) => {
+              setStartDate(val);
+              if (val && endDate && endDate < val) {
+                setEndDate('');
+              } else if (val && endDate) {
+                const calc = computeDurationLabel(val, endDate, isEn);
+                if (calc) setDuration(calc);
+              }
+            }}
+            placeholder={isEn ? 'Flexible' : 'Chưa chốt'}
+            ariaLabel={isEn ? 'Start date' : 'Ngày đi'}
+          />
+        </div>
+        <div className="field">
+          <label>{isEn ? 'End date (optional)' : 'Ngày về (tuỳ chọn)'}</label>
+          <CustomDatePicker
+            mode="date"
+            size="sm"
+            align="right"
+            minDate={startDate || undefined}
+            value={endDate}
+            onChange={(val) => {
+              setEndDate(val);
+              if (startDate && val) {
+                const calc = computeDurationLabel(startDate, val, isEn);
+                if (calc) setDuration(calc);
+              }
+            }}
+            placeholder={isEn ? 'Flexible' : 'Chưa chốt'}
+            ariaLabel={isEn ? 'End date' : 'Ngày về'}
+          />
+        </div>
       </div>
 
-      <div className="field">
-        <label htmlFor="tm-vibe-select">{t('planningBar.vibe')}</label>
-        <select
-          id="tm-vibe-select"
-          value={vibe}
-          onChange={(e) => setVibe(e.target.value)}
-          style={{
-            height: '44px',
-            padding: '0 12px',
-            borderRadius: 'var(--r-sm)',
-            border: '1px solid var(--line-strong)',
-            background: 'var(--bg)',
-            color: 'var(--ink)',
-            font: 'inherit',
-          }}
-        >
-          {VIBES.map((v) => (
-            <option key={v} value={v}>{v}</option>
-          ))}
-        </select>
+      <div className="tm-modal-scope" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+        <div className="field">
+          <label htmlFor="tm-duration-input">{t('planningBar.duration')}</label>
+          <input
+            id="tm-duration-input"
+            type="text"
+            value={duration}
+            onChange={(e) => setDuration(e.target.value)}
+            placeholder={isEn ? 'Flexible · e.g., 3 days 2 nights' : 'Chưa chốt · VD: 3 ngày 2 đêm'}
+            style={{ height: '40px' }}
+          />
+        </div>
+
+        <div className="field">
+          <label>{t('planningBar.vibe')}</label>
+          <CustomSelect
+            value={vibe || vibeList[0]}
+            onChange={(val) => setVibe(val === vibeList[0] ? '' : val)}
+            options={vibeList.map((v) => ({ value: v, label: v }))}
+            ariaLabel={t('planningBar.vibe')}
+          />
+        </div>
       </div>
+
+      <div className="field tm-modal-scope">
+        <label>{isEn ? 'Room Join Policy' : 'Cài đặt tham gia phòng'}</label>
+        <CustomSelect
+          value={invitePolicy}
+          onChange={(val) => setInvitePolicy(val as InvitePolicy)}
+          options={[
+            {
+              value: 'APPROVAL_REQUIRED',
+              label: isEn ? 'Private · Host approval required' : 'Phòng kín · Cần Trưởng nhóm duyệt',
+            },
+            {
+              value: 'OPEN_FRIENDS',
+              label: isEn ? 'Open · Join directly with code/link' : 'Phòng mở · Vào ngay bằng mã / link mời',
+            },
+          ]}
+          ariaLabel={isEn ? 'Room Join Policy' : 'Cài đặt tham gia phòng'}
+        />
+      </div>
+
+      <label
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          fontSize: '13px',
+          color: 'var(--muted)',
+          cursor: 'pointer',
+        }}
+      >
+        <input
+          type="checkbox"
+          checked={allowGuestPreview}
+          onChange={(e) => setAllowGuestPreview(e.target.checked)}
+          style={{ width: '16px', height: '16px', accentColor: '#12305c' }}
+        />
+        <span>
+          {isEn
+            ? 'Allow invited guests to preview itinerary before approval'
+            : 'Cho phép người xin vào xem qua lịch trình khi chờ duyệt'}
+        </span>
+      </label>
 
       {filterAlert && (
         <div

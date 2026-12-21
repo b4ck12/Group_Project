@@ -17,7 +17,7 @@
 | **Sprint 2** | 5 Tasks | Hà Đăng Huy (4) + Phạm Đình Ánh Dương (1) | 5/5 | ✅ Done |
 | **Sprint 3** | 3 Tasks | Phạm Đình Ánh Dương | 3/3 | ✅ Done |
 | **Sprint 4** | 2 Tasks | Phạm Đình Ánh Dương | 2/2 | ✅ Done |
-| **Tổng cộng** | **18 Tasks** | 2 Thành viên | 18/18 | ✅ Done |
+| **Tổng cộng** | **20 Tasks** | 2 Thành viên | 20/20 | ✅ Done |
 
 ---
 
@@ -123,11 +123,13 @@
   - **Docs & Tracking**: Cập nhật `docs/03-architecture/database-schema.md`, `docs/02-standards/api-design-guide.md` + tick `[x]`.
 
 ### Đồng Bộ Tính Năng Từ `fe_demo`
-- [ ] **`TASK-216`** **Friends Network & Join Requests API (`friendships`, `event_join_requests`)**
+- [x] **`TASK-216`** **Friends Network & Join Requests API (`friendships`, `event_join_requests`)** *(Branch: `feature/TASK-216-416-friends-join-memories` - 21/12/2026)*
   - **Feature**: #43
   - **Target Files**: `backend/app/models/friendship.py`, `backend/app/api/v1/friends.py`, `backend/app/api/v1/events.py`
   - **Acceptance Criteria**: CRUD bạn bè (`/friends`), lời mời kết bạn, tham gia phòng qua mã mời (`/events/join-by-code`), duyệt/từ chối `event_join_requests`, và chế độ Khách xem qua (`allow_guest_preview`).
-- [ ] **`TASK-416`** **Trip Memories & Search API (`trip_memories`, `memory_comments`)**
+  - **Docs & Tracking**: Đã tách model/router chuẩn, thêm Alembic migration `d4e5f6a7b8c9`, kiểm tra trùng lời mời 2 chiều & phân quyền `addressee_id`, hỗ trợ `invite_policy` & `GET /events/{id}/preview`, cập nhật `api-design-guide.md`.
+- [x] **`TASK-416`** **Trip Memories & Search API (`trip_memories`, `memory_comments`)** *(Branch: `feature/TASK-216-416-friends-join-memories` - 21/12/2026)*
   - **Feature**: #46
   - **Target Files**: `backend/app/models/memory.py`, `backend/app/api/v1/memories.py`
   - **Acceptance Criteria**: Đăng bài kỷ niệm, đánh giá sao, thích/bình luận và tìm kiếm theo từ khóa/chuyến đi/địa điểm (`/memories?q=&trip_id=&location=`).
+  - **Docs & Tracking**: Đã chuẩn hóa bảng `memory_comments` (hỗ trợ `parent_comment_id`), validate `rating` 1..5, CRUD sửa/xóa bài & bình luận, kiểm tra quyền thành viên/`allow_guest_preview`, cập nhật `api-design-guide.md`.

@@ -13,12 +13,14 @@ from app.middleware.input_filter import GatewayInputFilter, filter_chat_input
 from app.models.chat_message import ChatMessage
 from app.models.enums import ChatMessageType, ChatRole
 from app.models.event import Event, EventMember
+from app.models.user import User
 from app.schemas.chat import (
     ChatMessageCreate,
     ChatMessageListResponse,
     ChatMessageResponse,
 )
 from app.services.filter_service import FilterDecision, InputFilterResult
+from app.services.room_socket_manager import room_socket_manager
 
 router = APIRouter(tags=["chat"])
 
@@ -118,7 +120,19 @@ async def create_event_chat_message(
             created_at=now,
         )
 
+    author_name = (message.metadata_ or {}).get("author_name")
+    if not author_name:
+        try:
+            author_row = (
+                await db.execute(select(User).where(User.id == member.user_id))
+            ).scalar_one_or_none()
+            author_name = author_row.full_name if author_row else None
+        except Exception:
+            author_name = None
+    author_name = author_name or "Thành viên"
+
     merged_metadata = dict(message.metadata_ or {})
+    merged_metadata["author_name"] = author_name
     merged_metadata["input_filter"] = filter_result.to_metadata_dict(
         stream_entry_id=stream_entry_id,
         guidance_message_id=guidance_msg.id if guidance_msg else None,
@@ -140,18 +154,42 @@ async def create_event_chat_message(
         db.add(guidance_msg)
     await db.commit()
 
+    await room_socket_manager.broadcast_event(
+        room_id=event_id,
+        event_type="chat:message",
+        user_id=member.user_id,
+        exclude_user_id=member.user_id,
+        payload={
+            "id": user_msg.id,
+            "client_msg_id": merged_metadata.get("client_msg_id") or user_msg.id,
+            "sender": "user",
+            "user_id": member.user_id,
+            "name": author_name,
+            "text": user_msg.content,
+            "time": now.strftime("%H:%M"),
+            "message_type": user_msg.message_type.value,
+        },
+    )
+
     if guidance_msg is not None:
+        guidance_payload = {
+            "id": guidance_msg.id,
+            "sender": "concierge",
+            "name": "@TripMate",
+            "text": guidance_msg.content,
+            "time": now.strftime("%H:%M"),
+            "message_type": guidance_msg.message_type.value,
+            "missing_fields": list(filter_result.missing_fields),
+        }
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="chat:message",
+            payload=guidance_payload,
+        )
         await publish_room_event(
             room_id=event_id,
             event_type="chat:message",
-            payload={
-                "id": guidance_msg.id,
-                "sender": "concierge",
-                "name": "@TripMate",
-                "text": guidance_msg.content,
-                "message_type": guidance_msg.message_type.value,
-                "missing_fields": list(filter_result.missing_fields),
-            },
+            payload=guidance_payload,
         )
 
     return _to_chat_response(user_msg)

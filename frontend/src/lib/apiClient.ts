@@ -304,6 +304,19 @@ export interface BackendEventMemberDetailDto {
   avatar_url?: string | null;
 }
 
+export interface RoomLiveStateDto {
+  event_id: string;
+  invite_code: string;
+  invite_link: string;
+  invite_policy: 'OPEN_FRIENDS' | 'APPROVAL_REQUIRED';
+  allow_guest_preview: boolean;
+  ready_members: Record<string, boolean>;
+  prep_state: Record<string, string>;
+  proposals: Record<string, unknown>[];
+  plan_stage: string;
+  online_users: string[];
+}
+
 export const tripApi = {
   // --- Auth & Profile ---
   async login(payload: LoginRequest): Promise<TokenResponse & { user?: UserResponse }> {
@@ -432,14 +445,50 @@ export const tripApi = {
     });
   },
 
-  async joinByCode(code: string, mode: 'instant' | 'approval' = 'instant', message?: string) {
+  async joinByCode(code: string, mode?: 'instant' | 'approval', message?: string) {
     return apiRequest<{ status: string; event_id: string; event_name: string; role?: string; request_id?: string }>(
       '/events/join-by-code',
       {
         method: 'POST',
-        body: JSON.stringify({ code, mode, message }),
+        body: JSON.stringify({ code, ...(mode ? { mode } : {}), ...(message ? { message } : {}) }),
       }
     );
+  },
+
+  async getRoomState(eventId: string): Promise<RoomLiveStateDto> {
+    return apiRequest<RoomLiveStateDto>(`/events/${eventId}/room-state`);
+  },
+
+  async updateRoomState(
+    eventId: string,
+    payload: {
+      invite_policy?: 'OPEN_FRIENDS' | 'APPROVAL_REQUIRED';
+      allow_guest_preview?: boolean;
+      prep_state?: Record<string, string>;
+      proposals?: Record<string, unknown>[];
+      plan_stage?: string;
+    }
+  ): Promise<RoomLiveStateDto> {
+    return apiRequest<RoomLiveStateDto>(`/events/${eventId}/room-state`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async toggleMyReady(eventId: string, ready?: boolean): Promise<RoomLiveStateDto> {
+    return apiRequest<RoomLiveStateDto>(`/events/${eventId}/ready`, {
+      method: 'POST',
+      body: JSON.stringify(ready === undefined ? {} : { ready }),
+    });
+  },
+
+  async uploadImage(file: File): Promise<{ url: string; filename: string; size: number }> {
+    const form = new FormData();
+    form.append('file', file);
+    return apiRequest<{ url: string; filename: string; size: number }>('/uploads/image', {
+      method: 'POST',
+      body: form,
+    });
   },
 
   async listJoinRequests(eventId: string): Promise<BackendJoinRequestDto[]> {
