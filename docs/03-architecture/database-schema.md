@@ -54,6 +54,43 @@ TripMate AI hiện thực hóa nguyên tắc này triệt để:
     # Kết nối trực tiếp Direct Connection (Chỉ dùng cho Alembic migration DDL)
     DIRECT_URL=postgresql+asyncpg://postgres:[PASSWORD]@db.project_ref.supabase.co:5432/postgres?sslmode=require
     ```
+  - **Tối ưu `asyncpg` trong `backend/app/core/database.py`**: Hàm `build_async_engine_connect_args()` tự động nhận diện Supavisor Transaction Mode (`:6543` hoặc `pooler.supabase.com`) và tắt cache prepared statements (`statement_cache_size=0`, `prepared_statement_cache_size=0`).
+
+### 2.1. Bảng `checkpoints.agent_checkpoints` & `AgentCheckpointDAL` (`TASK-309`)
+Trạng thái `AgentState` được lưu trữ bền bỉ dưới dạng JSONB snapshot theo phiên phòng (`event_id`) để khôi phục tự động khi AI Worker restart mà không dùng LangGraph:
+
+```sql
+CREATE SCHEMA IF NOT EXISTS checkpoints;
+
+CREATE TABLE checkpoints.agent_checkpoints (
+    id                  VARCHAR PRIMARY KEY,
+    created_at          TIMESTAMPTZ NOT NULL,
+    updated_at          TIMESTAMPTZ NOT NULL,
+    event_id            VARCHAR(255) NOT NULL,
+    version             INTEGER NOT NULL,
+    phase               VARCHAR(50) NOT NULL,
+    step_count          INTEGER NOT NULL DEFAULT 0,
+    macro_locked        BOOLEAN NOT NULL DEFAULT FALSE,
+    final_locked        BOOLEAN NOT NULL DEFAULT FALSE,
+    is_latest           BOOLEAN NOT NULL DEFAULT TRUE,
+    state_payload       JSONB NOT NULL,
+    checkpoint_metadata JSONB,
+    CONSTRAINT uq_agent_checkpoints_event_version UNIQUE (event_id, version)
+);
+
+CREATE INDEX ix_checkpoints_agent_checkpoints_event_id
+    ON checkpoints.agent_checkpoints (event_id);
+CREATE INDEX ix_checkpoints_agent_checkpoints_event_latest
+    ON checkpoints.agent_checkpoints (event_id, is_latest);
+```
+
+- **SQLAlchemy Model**: `backend/app/models/checkpoint.py` (`AgentCheckpoint`, migration `c3d4e5f6a7b9_add_agent_checkpoints_table.py`).
+- **Async DAL**: `backend/app/ai_agents/dal.py` (`AgentCheckpointDAL`, `CheckpointRecord`, `CheckpointNotFoundError`, `CheckpointPersistenceError`) hỗ trợ:
+  - `save_checkpoint(state, metadata=None, session=None)`: tăng `version`, lật `is_latest=False` cho bản cũ, ghi snapshot JSONB mới trong transaction ngắn (tương thích Supavisor port 6543).
+  - `load_latest_checkpoint(event_id)` / `load_latest_state(event_id)` / `load_checkpoint_by_version(event_id, version)` / `list_checkpoints(event_id, limit=20)`.
+  - `recover_or_initialize_state(event_id, default_factory=...)`: khôi phục trạng thái sau khi container restart.
+  - `sync_consensus_locks(event_id, macro_locked=..., final_locked=...)`: đồng bộ khóa đồng thuận của Host (`MACRO_PLANNING` -> `MICRO_CURATION` -> `FINALIZED`) và kiểm tra ràng buộc bất biến.
+  - `delete_checkpoints(event_id)`: xóa toàn bộ checkpoint của phòng.
 
 ---
 

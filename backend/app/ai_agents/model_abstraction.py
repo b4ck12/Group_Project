@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from datetime import datetime
 import inspect
 import json
@@ -401,6 +402,61 @@ class LLMModelAbstraction:
         cleaned = _strip_markdown_fences(raw_text)
         parsed_model = response_model.model_validate_json(cleaned)
         return parsed_model, llm_response
+
+    async def stream_text(self, request: LlmRequest) -> AsyncIterator[str]:
+        """Stream assistant text tokens with transparent fallback before the first chunk."""
+        configured = [p for p in self.providers if p.api_key and p.api_key.strip()]
+        if not configured:
+            raise AllProvidersFailedError(
+                "No LLM provider API keys are configured.", errors=[]
+            )
+
+        messages = build_messages(request)
+        errors: List[str] = []
+
+        for provider in configured:
+            client = self._get_client(provider)
+            kwargs: Dict[str, Any] = {
+                "model": provider.model,
+                "messages": messages,
+                "max_tokens": request.max_tokens or self.default_max_tokens,
+                "stream": True,
+            }
+            if request.temperature is not None:
+                kwargs["temperature"] = request.temperature
+
+            yielded_any = False
+            try:
+                stream = await client.chat.completions.create(**kwargs)
+                async for chunk in stream:
+                    choices = getattr(chunk, "choices", None) or []
+                    if not choices:
+                        continue
+                    delta = getattr(choices[0], "delta", None)
+                    text = getattr(delta, "content", None) if delta is not None else None
+                    if text:
+                        yielded_any = True
+                        yield str(text)
+                return
+            except (
+                RateLimitError,
+                APITimeoutError,
+                APIConnectionError,
+                APIStatusError,
+            ) as exc:
+                if yielded_any:
+                    raise
+                err_msg = f"{provider.name} ({provider.model}): {exc}"
+                errors.append(err_msg)
+                logger.warning(
+                    "LLM streaming provider failed before first token (%s). Trying fallback...",
+                    err_msg,
+                )
+
+        raise AllProvidersFailedError(
+            f"All configured LLM providers failed during streaming: {'; '.join(errors)}",
+            errors=errors,
+        )
 
     async def aclose(self) -> None:
         """Close all cached AsyncOpenAI clients cleanly."""

@@ -1,18 +1,41 @@
 import { getAuthToken } from './apiClient';
 
+export type WsConnectionStatus = 'disconnected' | 'connecting' | 'connected';
+
 export interface RoomWsEvent {
-  type: 'chat:message' | 'plan:updated' | 'vote:updated' | 'member:joined' | 'agent:trace' | string;
+  type: 'chat:message' | 'plan:updated' | 'vote:updated' | 'presence' | 'ack' | 'agent:trace' | string;
+  room_id?: string;
+  user_id?: string;
+  action?: 'joined' | 'left';
+  online_users?: string[];
+  client_msg_id?: string;
   payload?: Record<string, unknown>;
 }
 
 type EventHandler = (event: RoomWsEvent) => void;
+type StatusHandler = (status: WsConnectionStatus) => void;
+
+const MAX_RETRIES = 6;
 
 export class RoomWebSocketClient {
   private ws: WebSocket | null = null;
   private roomId: string | null = null;
   private reconnectTimer: number | null = null;
   private manuallyClosed = false;
+  private retryCount = 0;
+  private status: WsConnectionStatus = 'disconnected';
   private listeners = new Set<EventHandler>();
+  private statusListeners = new Set<StatusHandler>();
+
+  private setStatus(next: WsConnectionStatus) {
+    if (this.status === next) return;
+    this.status = next;
+    this.statusListeners.forEach((cb) => cb(next));
+  }
+
+  getStatus(): WsConnectionStatus {
+    return this.status;
+  }
 
   connect(roomId: string) {
     if (!roomId || roomId === 'empty-room') return;
@@ -23,16 +46,27 @@ export class RoomWebSocketClient {
     this.disconnect();
     this.roomId = roomId;
     this.manuallyClosed = false;
+    this.retryCount = 0;
+    this.openSocket(roomId);
+  }
 
+  private openSocket(roomId: string) {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsBase = import.meta.env.VITE_WS_BASE_URL || `${protocol}//${window.location.host}/ws`;
+    const wsBase =
+      import.meta.env.VITE_WS_BASE_URL || `${protocol}//${window.location.host}/api/v1/ws`;
     const token = getAuthToken();
     const qs = token ? `?token=${encodeURIComponent(token)}` : '';
-    const url = `${wsBase}/rooms/${encodeURIComponent(roomId)}${qs}`;
+    const url = `${wsBase.replace(/\/+$/, '')}/rooms/${encodeURIComponent(roomId)}${qs}`;
 
+    this.setStatus('connecting');
     try {
       const socket = new WebSocket(url);
       this.ws = socket;
+
+      socket.onopen = () => {
+        this.retryCount = 0;
+        this.setStatus('connected');
+      };
 
       socket.onmessage = (evt) => {
         try {
@@ -43,13 +77,20 @@ export class RoomWebSocketClient {
         }
       };
 
-      socket.onclose = () => {
-        if (!this.manuallyClosed && this.roomId) {
+      socket.onclose = (evt) => {
+        this.setStatus('disconnected');
+        // Do not retry on auth rejection (4401) or manual close
+        if (this.manuallyClosed || !this.roomId || evt.code === 4401) {
+          return;
+        }
+        if (this.retryCount < MAX_RETRIES) {
+          const delayMs = Math.min(2000 * 2 ** this.retryCount, 30000);
+          this.retryCount += 1;
           this.reconnectTimer = window.setTimeout(() => {
             if (this.roomId && !this.manuallyClosed) {
-              this.connect(this.roomId);
+              this.openSocket(this.roomId);
             }
-          }, 5000);
+          }, delayMs);
         }
       };
 
@@ -57,20 +98,30 @@ export class RoomWebSocketClient {
         socket.close();
       };
     } catch {
-      // Backend WS server not running; stay silent
+      this.setStatus('disconnected');
     }
   }
 
-  send(event: RoomWsEvent) {
+  send(event: RoomWsEvent): boolean {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(event));
+      return true;
     }
+    return false;
   }
 
   subscribe(handler: EventHandler): () => void {
     this.listeners.add(handler);
     return () => {
       this.listeners.delete(handler);
+    };
+  }
+
+  subscribeStatus(handler: StatusHandler): () => void {
+    this.statusListeners.add(handler);
+    handler(this.status);
+    return () => {
+      this.statusListeners.delete(handler);
     };
   }
 
@@ -86,6 +137,7 @@ export class RoomWebSocketClient {
       this.ws = null;
     }
     this.roomId = null;
+    this.setStatus('disconnected');
   }
 }
 

@@ -1,12 +1,18 @@
 import type { TripEvent } from '../types';
 import type {
   ChatMessageCreateRequest,
+  ChatMessageResponse,
   EventCreateRequest,
   EventResponse,
+  EventUpdateRequest,
+  FacebookLoginRequest,
   ForgotPasswordRequest,
   GoogleLoginRequest,
   LoginRequest,
+  PlanResponse,
   RegisterRequest,
+  ResetPasswordRequest,
+  SystemRole,
   TokenResponse,
   UserResponse,
   UserUpdateRequest,
@@ -18,16 +24,26 @@ const TOKEN_KEY = 'tripmate_access_token';
 
 export function getAuthToken(): string | null {
   try {
-    return localStorage.getItem(TOKEN_KEY);
+    return localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY);
   } catch {
     return null;
   }
 }
 
-export function setAuthToken(token: string | null): void {
+export function setAuthToken(token: string | null, persist = true): void {
   try {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
+    if (!token) {
+      localStorage.removeItem(TOKEN_KEY);
+      sessionStorage.removeItem(TOKEN_KEY);
+      return;
+    }
+    if (persist) {
+      localStorage.setItem(TOKEN_KEY, token);
+      sessionStorage.removeItem(TOKEN_KEY);
+    } else {
+      sessionStorage.setItem(TOKEN_KEY, token);
+      localStorage.removeItem(TOKEN_KEY);
+    }
   } catch {
     // Ignore storage errors
   }
@@ -41,7 +57,79 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+function formatErrorMessage(body: unknown, status: number): string {
+  if (!body || typeof body !== 'object') return `HTTP ${status}`;
+  const rec = body as Record<string, unknown>;
+  if (typeof rec.detail === 'string') return rec.detail;
+  if (Array.isArray(rec.detail)) {
+    const msgs = rec.detail
+      .map((item) => {
+        if (typeof item === 'string') return item;
+        if (item && typeof item === 'object') {
+          const obj = item as Record<string, unknown>;
+          const loc = Array.isArray(obj.loc) ? obj.loc.slice(-1)[0] : '';
+          const msg = typeof obj.msg === 'string' ? obj.msg : JSON.stringify(obj);
+          return loc ? `${String(loc)}: ${msg}` : msg;
+        }
+        return '';
+      })
+      .filter(Boolean);
+    if (msgs.length > 0) return msgs.join('; ');
+  }
+  if (rec.error && typeof rec.error === 'object') {
+    const errObj = rec.error as Record<string, unknown>;
+    if (typeof errObj.message === 'string') return errObj.message;
+  }
+  if (typeof rec.message === 'string') return rec.message;
+  return `HTTP ${status}`;
+}
+
+function unwrapResponse<T>(json: unknown): T {
+  if (
+    json &&
+    typeof json === 'object' &&
+    !Array.isArray(json) &&
+    'success' in json &&
+    'data' in json &&
+    (json as Record<string, unknown>).success === true
+  ) {
+    return (json as { data: T }).data;
+  }
+  return json as T;
+}
+
+let refreshInFlight: Promise<string | null> | null = null;
+
+async function tryRefreshAccessToken(): Promise<string | null> {
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = (async () => {
+    try {
+      const res = await fetch(`${API_BASE}/auth/refresh-token`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      if (!res.ok) return null;
+      const parsed = unwrapResponse<TokenResponse>(await res.json());
+      if (parsed?.access_token) {
+        const persistedInLocal = Boolean(localStorage.getItem(TOKEN_KEY));
+        setAuthToken(parsed.access_token, persistedInLocal || !sessionStorage.getItem(TOKEN_KEY));
+        return parsed.access_token;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+  return refreshInFlight;
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: RequestInit = {},
+  allowRetry = true
+): Promise<T> {
   const token = getAuthToken();
   const headers = new Headers(options.headers);
   if (!headers.has('Content-Type') && options.body && !(options.body instanceof FormData)) {
@@ -54,18 +142,166 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   const url = path.startsWith('http')
     ? path
     : `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`;
-  const res = await fetch(url, { ...options, headers });
+
+  const res = await fetch(url, {
+    credentials: 'include',
+    ...options,
+    headers,
+  });
+
+  if (
+    res.status === 401 &&
+    allowRetry &&
+    !path.startsWith('/auth/login') &&
+    !path.startsWith('/auth/register') &&
+    !path.startsWith('/auth/refresh-token')
+  ) {
+    const newToken = await tryRefreshAccessToken();
+    if (newToken) {
+      const retryHeaders = new Headers(options.headers);
+      if (!retryHeaders.has('Content-Type') && options.body && !(options.body instanceof FormData)) {
+        retryHeaders.set('Content-Type', 'application/json');
+      }
+      retryHeaders.set('Authorization', `Bearer ${newToken}`);
+      return apiRequest<T>(path, { ...options, headers: retryHeaders }, false);
+    }
+  }
 
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new ApiError(res.status, body?.detail || body?.message || `HTTP ${res.status}`);
+    throw new ApiError(res.status, formatErrorMessage(body, res.status));
   }
 
   if (res.status === 204) {
     return undefined as T;
   }
 
-  return res.json() as Promise<T>;
+  const json = await res.json();
+  return unwrapResponse<T>(json);
+}
+
+// --- Admin & Social DTOs ---
+
+export interface AdminDashboardStatsDto {
+  total_users: number;
+  admin_users: number;
+  total_events: number;
+  active_ws_rooms: number;
+  online_users: number;
+  total_plans: number;
+  total_messages: number;
+  total_memories: number;
+  total_ai_calls: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  avg_latency_ms: number;
+  environment: string;
+}
+
+export interface AdminUserDto {
+  id: string;
+  email: string;
+  full_name: string;
+  role: SystemRole;
+  provider: string;
+  avatar_url?: string | null;
+  event_count: number;
+  created_at: string;
+}
+
+export interface AdminEventDto {
+  id: string;
+  name: string;
+  destination?: string | null;
+  scope: string;
+  member_count: number;
+  macro_locked: boolean;
+  final_locked: boolean;
+  creator_email?: string | null;
+  created_at: string;
+}
+
+export interface AdminTokenUsageDto {
+  total_calls: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  by_agent: {
+    agent_name: string;
+    call_count: number;
+    input_tokens: number;
+    output_tokens: number;
+    avg_duration_ms: number;
+  }[];
+  recent_logs: {
+    id: string;
+    agent_name: string;
+    event_id?: string | null;
+    input_tokens: number;
+    output_tokens: number;
+    duration_ms: number;
+    status: string;
+    created_at: string;
+  }[];
+}
+
+export interface BackendFriendDto {
+  id: string;
+  name: string;
+  email: string;
+  avatar?: string | null;
+  status: 'accepted' | 'pending_in' | 'pending_out';
+  created_at: string;
+}
+
+export interface BackendMemoryDto {
+  id: string;
+  event_id: string;
+  author_id?: string | null;
+  author_name: string;
+  title: string;
+  content: string;
+  image_url?: string | null;
+  location_tag?: string | null;
+  rating?: number | null;
+  likes: string[];
+  comments: {
+    id: string;
+    author_id?: string;
+    author_name: string;
+    content: string;
+    created_at: string;
+  }[];
+  created_at: string;
+}
+
+export interface BackendJoinRequestDto {
+  id: string;
+  event_id: string;
+  user_id?: string | null;
+  user_name: string;
+  user_email?: string | null;
+  message?: string | null;
+  status: 'pending' | 'approved' | 'rejected';
+  created_at: string;
+}
+
+export interface BackendChecklistItemDto {
+  id: string;
+  event_id: string;
+  title: string;
+  category?: string | null;
+  is_checked: boolean;
+  assigned_to_user_id?: string | null;
+}
+
+export interface BackendEventMemberDetailDto {
+  id: string;
+  event_id: string;
+  user_id: string;
+  role: 'HOST' | 'MEMBER' | 'VIEWER';
+  full_name?: string;
+  email?: string;
+  avatar_url?: string | null;
 }
 
 export const tripApi = {
@@ -77,22 +313,48 @@ export const tripApi = {
     });
   },
 
-  async register(payload: RegisterRequest): Promise<TokenResponse & { user?: UserResponse }> {
-    return apiRequest<TokenResponse & { user?: UserResponse }>('/auth/register', {
+  async register(payload: RegisterRequest): Promise<UserResponse & { access_token?: string; user?: UserResponse }> {
+    return apiRequest<UserResponse & { access_token?: string; user?: UserResponse }>('/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
   },
 
   async loginWithGoogle(payload: GoogleLoginRequest): Promise<TokenResponse & { user?: UserResponse }> {
-    return apiRequest<TokenResponse & { user?: UserResponse }>('/auth/google', {
+    return apiRequest<TokenResponse & { user?: UserResponse }>('/auth/login/google', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
   },
 
+  async loginWithFacebook(payload: FacebookLoginRequest): Promise<TokenResponse & { user?: UserResponse }> {
+    return apiRequest<TokenResponse & { user?: UserResponse }>('/auth/login/facebook', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async refreshToken(): Promise<TokenResponse> {
+    return apiRequest<TokenResponse>('/auth/refresh-token', {
+      method: 'POST',
+    }, false);
+  },
+
+  async logout(): Promise<{ message: string }> {
+    return apiRequest<{ message: string }>('/auth/logout', {
+      method: 'POST',
+    }, false);
+  },
+
   async forgotPassword(payload: ForgotPasswordRequest) {
     return apiRequest<{ message?: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async resetPassword(payload: ResetPasswordRequest) {
+    return apiRequest<{ message?: string }>('/auth/reset-password', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
@@ -118,6 +380,10 @@ export const tripApi = {
     return list.map(mapEventDtoToTripEvent);
   },
 
+  async getEvent(eventId: string): Promise<EventResponse & { members?: BackendEventMemberDetailDto[] }> {
+    return apiRequest<EventResponse & { members?: BackendEventMemberDetailDto[] }>(`/events/${eventId}`);
+  },
+
   async createEvent(payload: EventCreateRequest): Promise<EventResponse> {
     return apiRequest<EventResponse>('/events', {
       method: 'POST',
@@ -125,68 +391,267 @@ export const tripApi = {
     });
   },
 
+  async updateEvent(eventId: string, payload: EventUpdateRequest): Promise<EventResponse> {
+    return apiRequest<EventResponse>(`/events/${eventId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async deleteEvent(eventId: string): Promise<void> {
+    await apiRequest(`/events/${eventId}`, { method: 'DELETE' });
+  },
+
+  // --- Room Members, Invitations & Join Requests ---
+  async listMembers(eventId: string): Promise<BackendEventMemberDetailDto[]> {
+    return apiRequest<BackendEventMemberDetailDto[]>(`/events/${eventId}/members`);
+  },
+
+  async updateMemberRole(eventId: string, memberId: string, role: 'HOST' | 'MEMBER' | 'VIEWER') {
+    return apiRequest<BackendEventMemberDetailDto>(`/events/${eventId}/members/${memberId}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    });
+  },
+
+  async removeMember(eventId: string, memberId: string): Promise<void> {
+    await apiRequest(`/events/${eventId}/members/${memberId}`, { method: 'DELETE' });
+  },
+
+  async createInvitation(eventId: string, payload: { email?: string; role?: 'MEMBER' | 'VIEWER' } = {}) {
+    return apiRequest<{ id: string; token?: string; invite_link?: string }>(`/events/${eventId}/invitations`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async acceptInvitation(token: string) {
+    return apiRequest<{ event_id: string; role: string }>('/invitations/accept', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+  },
+
+  async joinByCode(code: string, mode: 'instant' | 'approval' = 'instant', message?: string) {
+    return apiRequest<{ status: string; event_id: string; event_name: string; role?: string; request_id?: string }>(
+      '/events/join-by-code',
+      {
+        method: 'POST',
+        body: JSON.stringify({ code, mode, message }),
+      }
+    );
+  },
+
+  async listJoinRequests(eventId: string): Promise<BackendJoinRequestDto[]> {
+    return apiRequest<BackendJoinRequestDto[]>(`/events/${eventId}/join-requests`);
+  },
+
+  async approveJoinRequest(eventId: string, reqId: string): Promise<BackendJoinRequestDto> {
+    return apiRequest<BackendJoinRequestDto>(`/events/${eventId}/join-requests/${reqId}/approve`, {
+      method: 'POST',
+    });
+  },
+
+  async rejectJoinRequest(eventId: string, reqId: string): Promise<BackendJoinRequestDto> {
+    return apiRequest<BackendJoinRequestDto>(`/events/${eventId}/join-requests/${reqId}/reject`, {
+      method: 'POST',
+    });
+  },
+
   // --- Chat ---
+  async getChatMessages(eventId: string): Promise<ChatMessageResponse[]> {
+    const res = await apiRequest<ChatMessageResponse[] | { items: ChatMessageResponse[] }>(
+      `/events/${eventId}/chat`
+    );
+    return Array.isArray(res) ? res : Array.isArray(res?.items) ? res.items : [];
+  },
+
   async sendChatMessage(eventId: string, payload: ChatMessageCreateRequest) {
-    return apiRequest<Record<string, unknown>>(`/events/${eventId}/chat`, {
+    return apiRequest<ChatMessageResponse>(`/events/${eventId}/chat`, {
       method: 'POST',
       body: JSON.stringify(payload),
     });
   },
 
   // --- Consensus & Plans ---
-  async voteStop(eventId: string, planId: string, stopId: string, voteType: 'UPVOTE' | 'VETO' = 'UPVOTE') {
-    return apiRequest<Record<string, unknown>>(
-      `/events/${eventId}/plans/${planId}/stops/${stopId}/vote`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ vote_type: voteType }),
-      }
-    );
+  async listPlans(eventId: string): Promise<PlanResponse[]> {
+    return apiRequest<PlanResponse[]>(`/events/${eventId}/plans`);
   },
 
-  async lockMacroPlan(eventId: string, planId: string) {
-    return apiRequest<Record<string, unknown>>(`/events/${eventId}/plans/${planId}/macro-lock`, {
-      method: 'POST',
-    });
-  },
-
-  async finalLockPlan(eventId: string, planId: string) {
-    return apiRequest<Record<string, unknown>>(`/events/${eventId}/plans/${planId}/final-lock`, {
-      method: 'POST',
-    });
-  },
-
-  // --- Checklist, Memories, Friends & Join Requests ---
-  async addChecklistItem(eventId: string, text: string, category = 'Chung') {
-    return apiRequest<Record<string, unknown>>(`/events/${eventId}/checklist`, {
-      method: 'POST',
-      body: JSON.stringify({ title: text, category }),
-    });
-  },
-
-  async createMemoryPost(eventId: string, payload: Record<string, unknown>) {
-    return apiRequest<Record<string, unknown>>(`/events/${eventId}/memories`, {
+  async generatePlan(eventId: string, payload: { prompt?: string; preferences?: Record<string, unknown> } = {}) {
+    return apiRequest<PlanResponse>(`/events/${eventId}/plans/generate`, {
       method: 'POST',
       body: JSON.stringify(payload),
     });
   },
 
-  async addFriend(nameOrEmail: string) {
-    return apiRequest<Record<string, unknown>>('/friends/requests', {
+  async voteStop(eventId: string, planId: string, stopId: string, candidateId: string, comment?: string) {
+    return apiRequest<Record<string, unknown>>(
+      `/events/${eventId}/plans/${planId}/stops/${stopId}/vote`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ candidate_id: candidateId, ...(comment ? { comment } : {}) }),
+      }
+    );
+  },
+
+  async lockMacroPlan(eventId: string, planId: string, payload: Record<string, unknown> = {}) {
+    return apiRequest<Record<string, unknown>>(`/events/${eventId}/plans/${planId}/macro-lock`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async finalLockPlan(eventId: string, planId: string, payload: Record<string, unknown> = {}) {
+    return apiRequest<PlanResponse>(`/events/${eventId}/plans/${planId}/final-lock`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async swapStop(eventId: string, planId: string, stopId: string, payload: Record<string, unknown>) {
+    return apiRequest<Record<string, unknown>>(`/events/${eventId}/plans/${planId}/stops/${stopId}/swap`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async adaptStop(eventId: string, planId: string, stopId: string, payload: Record<string, unknown>) {
+    return apiRequest<Record<string, unknown>>(`/events/${eventId}/plans/${planId}/stops/${stopId}/adapt`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // --- Checklist ---
+  async listChecklist(eventId: string): Promise<BackendChecklistItemDto[]> {
+    return apiRequest<BackendChecklistItemDto[]>(`/events/${eventId}/checklist`);
+  },
+
+  async addChecklistItem(eventId: string, text: string, category = 'Chung'): Promise<BackendChecklistItemDto> {
+    return apiRequest<BackendChecklistItemDto>(`/events/${eventId}/checklist`, {
+      method: 'POST',
+      body: JSON.stringify({ title: text, category }),
+    });
+  },
+
+  async updateChecklistItem(
+    eventId: string,
+    itemId: string,
+    payload: { title?: string; is_checked?: boolean; category?: string }
+  ): Promise<BackendChecklistItemDto> {
+    return apiRequest<BackendChecklistItemDto>(`/events/${eventId}/checklist/${itemId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async deleteChecklistItem(eventId: string, itemId: string): Promise<void> {
+    await apiRequest(`/events/${eventId}/checklist/${itemId}`, { method: 'DELETE' });
+  },
+
+  // --- Memories ---
+  async listMemories(): Promise<BackendMemoryDto[]> {
+    return apiRequest<BackendMemoryDto[]>('/memories');
+  },
+
+  async listEventMemories(eventId: string): Promise<BackendMemoryDto[]> {
+    return apiRequest<BackendMemoryDto[]>(`/events/${eventId}/memories`);
+  },
+
+  async createMemoryPost(
+    eventId: string,
+    payload: { title: string; content: string; image_url?: string; location_tag?: string; rating?: number }
+  ): Promise<BackendMemoryDto> {
+    return apiRequest<BackendMemoryDto>(`/events/${eventId}/memories`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async toggleMemoryLike(memoryId: string): Promise<BackendMemoryDto> {
+    return apiRequest<BackendMemoryDto>(`/memories/${memoryId}/like`, { method: 'POST' });
+  },
+
+  async addMemoryComment(memoryId: string, content: string): Promise<BackendMemoryDto> {
+    return apiRequest<BackendMemoryDto>(`/memories/${memoryId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    });
+  },
+
+  // --- Friends ---
+  async listFriends(): Promise<BackendFriendDto[]> {
+    return apiRequest<BackendFriendDto[]>('/friends');
+  },
+
+  async addFriend(nameOrEmail: string): Promise<BackendFriendDto> {
+    return apiRequest<BackendFriendDto>('/friends/requests', {
       method: 'POST',
       body: JSON.stringify({ target: nameOrEmail }),
     });
   },
 
-  async acceptFriend(friendId: string) {
-    return apiRequest<Record<string, unknown>>(`/friends/requests/${friendId}/accept`, {
+  async acceptFriend(friendId: string): Promise<BackendFriendDto> {
+    return apiRequest<BackendFriendDto>(`/friends/requests/${friendId}/accept`, {
       method: 'POST',
     });
   },
 
-  async approveJoinRequest(eventId: string, reqId: string) {
-    return apiRequest<Record<string, unknown>>(`/events/${eventId}/join-requests/${reqId}/approve`, {
-      method: 'POST',
+  async removeFriend(friendId: string): Promise<void> {
+    await apiRequest(`/friends/${friendId}`, { method: 'DELETE' });
+  },
+
+  // --- Export ---
+  async fetchExportCalendar(eventId: string): Promise<string> {
+    const token = getAuthToken();
+    const res = await fetch(`${API_BASE}/events/${eventId}/export/calendar`, {
+      credentials: 'include',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
+    if (!res.ok) throw new ApiError(res.status, `Export calendar failed (${res.status})`);
+    return res.text();
+  },
+
+  async fetchExportPdf(eventId: string): Promise<Blob> {
+    const token = getAuthToken();
+    const res = await fetch(`${API_BASE}/events/${eventId}/export/pdf`, {
+      credentials: 'include',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new ApiError(res.status, `Export PDF failed (${res.status})`);
+    return res.blob();
+  },
+
+  // --- System Admin (Platform / Web Admin — SystemRole.ADMIN) ---
+  async getAdminDashboardStats(): Promise<AdminDashboardStatsDto> {
+    return apiRequest<AdminDashboardStatsDto>('/admin/dashboard/stats');
+  },
+
+  async listAdminUsers(): Promise<AdminUserDto[]> {
+    return apiRequest<AdminUserDto[]>('/admin/users');
+  },
+
+  async updateAdminUserRole(userId: string, role: SystemRole): Promise<AdminUserDto> {
+    return apiRequest<AdminUserDto>(`/admin/users/${userId}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    });
+  },
+
+  async deleteAdminUser(userId: string): Promise<void> {
+    await apiRequest(`/admin/users/${userId}`, { method: 'DELETE' });
+  },
+
+  async listAdminEvents(): Promise<AdminEventDto[]> {
+    return apiRequest<AdminEventDto[]>('/admin/events');
+  },
+
+  async deleteAdminEvent(eventId: string): Promise<void> {
+    await apiRequest(`/admin/events/${eventId}`, { method: 'DELETE' });
+  },
+
+  async getAdminTokenUsage(): Promise<AdminTokenUsageDto> {
+    return apiRequest<AdminTokenUsageDto>('/admin/usage/tokens');
   },
 };

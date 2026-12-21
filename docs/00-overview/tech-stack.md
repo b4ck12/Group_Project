@@ -8,7 +8,7 @@
 
 | Tầng (Tier) | Công Nghệ Cốt Lõi | Nền Tảng Cloud | Vai Trò Kiến Trúc & Vận Hành |
 |---|---|---|---|
-| **Frontend** | **React 18 + Vite + TypeScript** | **Vercel** | Giao diện Single Page Application (SPA), Bố cục Flexbox & Responsive thích ứng đa màn hình, Component-Driven Modular Design, Dòng thời gian tương tác, Thẻ bình chọn điểm dừng, Canvas Mapbox GL trên Edge CDN (Zero cold-start). |
+| **Frontend** | **React 19 + Vite 8 + TypeScript 6** | **Vercel** | Giao diện Single Page Application (SPA), Bố cục Flexbox & Responsive thích ứng đa màn hình, Feature-Sliced Modular Design (`src/features/`), Dòng thời gian tương tác, Thẻ bình chọn điểm dừng, Bản đồ Leaflet (CartoDB Voyager + Esri Satellite) trên Edge CDN (Zero cold-start). |
 | **Backend Gateway** | **FastAPI (Python 3.11+)** | **Render.com** | ASGI Gateway (Clean Architecture), cung cấp RESTful endpoints, WebSocket Room Server cho cộng tác thời gian thực, cron ping tự động chống sleep (`/api/healthz`), JWT / Role Guards. |
 | **AI Agent Layer** | **Python AsyncIO + OpenAI SDK (`AsyncOpenAI`)** | **Render.com** | Worker AI chạy ngầm tiêu thụ hàng đợi, thực thi Agent hợp nhất DeepSeek-V4 qua 2 pha trạng thái (Macro & Micro curation), giới hạn bộ nhớ $\le 280$\,MB / $512$\,MB RAM. |
 | **Model Abstraction** | **OpenAI-Compatible SDK Abstraction** | **Cloud LLM APIs** | Mô hình suy luận chính: **DeepSeek-V4**; Cơ chế tự động Fallback trong suốt sang **OpenAI (GPT-4o)** hoặc **Google Gemini** qua hoán đổi `base_url` để chống vendor lock-in. |
@@ -21,23 +21,25 @@
 
 ## 💻 2. Chi Tiết Từng Tầng Kỹ Thuật
 
-### 2.1. Frontend (React 18 + Vite + TypeScript + Flexbox Responsive)
-- **Framework & Runtime**: React 18, Vite (tốc độ HMR cực nhanh), TypeScript 5.x nghiêm ngặt để kiểm soát type an toàn khi 6 người code song song.
+### 2.1. Frontend (React 19 + Vite 8 + TypeScript 6 + Flexbox Responsive)
+- **Framework & Runtime**: React 19, Vite 8 (tốc độ HMR cực nhanh), TypeScript 6 nghiêm ngặt và `oxlint` kiểm soát chất lượng code an toàn khi 6 người code song song.
 - **UI & Layout (Flexbox & CSS Grid)**: Áp dụng triệt để **Flexbox (`display: flex`)** và CSS Grid, thiết kế theo tiêu chuẩn Mobile-First, responsive hoàn hảo trên mọi breakpoint:
-  - Mobile (375px+): Giao diện 1 cột với bottom-sheet / drawer vuốt mượt mà cho Room Chat và Stop Voting.
+  - Mobile (375px+): Giao diện 1 cột với bottom-sheet / thanh chuyển 3 tab cố định cho Room Chat, Timeline và Map.
   - Tablet (768px+): Bố cục 2 cột linh hoạt tối ưu không gian hiển thị.
   - Desktop (1024px+ / 1440px+): Split-pane 3 cột đồng thời (Chat - Interactive Timeline - Leaflet Map) không gây giật lag và zero layout shift (CLS < 0.1).
-- **Component-Driven Modular Design**: Chia nhỏ giao diện theo atomic components (shadcn/ui + Tailwind CSS), độc lập trạng thái, đầy đủ 6 states: Default, Hover, Active, Disabled, Skeleton Loading, Empty, Error.
-- **State Management & URL Routing**: **Zustand** (`frontend/src/store/useAppStore.ts`) quản lý client state (Auth Session, Active Tab/URL Route `/`, `/trips`, `/rooms/:id`, `/memories`, `/checklist`, `/friends`, `/settings`, Workspace Dock Layout).
-- **Data Fetching, WebSocket & Caching**: **TanStack Query (React Query v5)** + `apiClient.ts` (tự đính kèm JWT Bearer token) + `wsClient.ts` (WebSocket `/ws/rooms/{room_id}` tự động reconnect) + `React.lazy` code-splitting cho từng màn hình.
+- **Component-Driven Modular Design**: Chia nhỏ giao diện theo `src/features/` + Tailwind CSS + custom design tokens (`styles/theme.ts`), độc lập trạng thái, kèm React `ErrorBoundary` và i18n Context (VI/EN).
+- **State Management & URL Routing**: **Zustand** (`frontend/src/store/useAppStore.ts`) quản lý client state & URL sync (`/`, `/trips`, `/rooms/:id`, `/join/:code`, `/invite/:token`, `/reset-password`, `/memories`, `/checklist`, `/friends`, `/room-admin`, `/admin`, `/profile`, `/settings`).
+- **Data Fetching, WebSocket & Caching**: **TanStack Query (React Query v5)** + `apiClient.ts` (JWT Bearer + `credentials: 'include'` + auto-refresh 401 + Google/Facebook OAuth2) + `wsClient.ts` (WebSocket `/api/v1/ws/rooms/{room_id}?token=...` tự động reconnect có giới hạn) + `React.lazy` code-splitting cho từng màn hình.
 - **Map Canvas**: **Leaflet** kết hợp tile **CartoDB Voyager** sắc nét (mặc định) và nút chuyển lớp **Vệ tinh (Esri World Imagery)** miễn phí 100%, đánh số trạm, vẽ tuyến đường nối các điểm dừng và liên kết mở **Google Maps** dẫn đường trực tiếp trong popup.
 - **Mocking Strategy**: **Mock Service Worker (MSW)** giả lập API response theo đúng hợp đồng OpenAPI từ Sprint 0.
 
 ### 2.2. Backend Gateway (FastAPI Python 3.11+)
 - **Framework & Architecture**: **FastAPI** (chạy trên Uvicorn ASGI Server), hỗ trợ `async/await` native cho thông lượng cao (150--250 req/s), áp dụng **Layered Clean Architecture** phân tách Router, Service, DAL và Adapters.
 - **Validation**: **Pydantic v2** đảm bảo dữ liệu đầu vào được validate và sanitize chặt chẽ trước khi xử lý.
-- **Authentication**: Supabase Auth + JWT Access/Refresh tokens, cơ chế phân quyền RBAC (Host/Owner vs Member).
-- **WebSocket Server**: WebSocket Router quản lý kết nối thời gian thực của từng phòng (`/ws/rooms/{room_id}`), nhận diện tin nhắn chat, vote điểm dừng, phản hồi tức thì dưới 80ms.
+- **Authentication**: Custom JWT Access/Refresh tokens (`pyjwt` + `passlib[bcrypt]` + `httpOnly` cookie) hỗ trợ Email/Password, **Google OAuth2** và **Facebook OAuth2**; phân quyền **2 cấp RBAC rõ ràng**:
+  1. **Web / System Admin (`SystemRole.ADMIN`)**: quản trị toàn hệ thống tại `/admin` (quản lý user, phân quyền, tất cả phòng chuyến đi, lưu lượng AI Token & WebSocket).
+  2. **Room Admin / Trưởng nhóm (`EventRole.HOST`)**: quản lý từng phòng chuyến đi tại `/room-admin` (duyệt yêu cầu vào phòng, tạo link mời, đổi quyền Member/Viewer, khóa lịch trình).
+- **WebSocket Server**: WebSocket Router quản lý kết nối thời gian thực của từng phòng (`/api/v1/ws/rooms/{room_id}?token=<jwt>`), nhận diện tin nhắn chat, vote điểm dừng, phản hồi tức thì dưới 80ms.
 - **Keep-Alive Cron Ping**: Tự động gửi request tới `/api/healthz` định kỳ mỗi 10 phút để đảm bảo instance trên Render Web Service luôn sẵn sàng phục vụ người dùng.
 
 ### 2.3. AI Agent Layer (Python AsyncIO + OpenAI SDK & DeepSeek-V4)
@@ -86,8 +88,8 @@
 | Thành viên | Vai trò | Công nghệ cốt lõi nắm giữ |
 |---|---|---|
 | **Tạ Quang Huy** | Backend Core & AI Integration | FastAPI, SQLAlchemy 2.0, Supabase Schemas, Supavisor Pooler, WebSockets, Redis Streams/PubSub. |
-| **Hà Đăng Huy** | Backend Platform & Frontend Core | HTTPX Async, Google Places API, PyBreaker, Upstash Redis Cache, React 18, Mapbox GL JS, Tailwind. |
-| **Phạm Đình Ánh Dương** | Backend Services & Platform | Supabase Auth, JWT, SMTP Email, WeasyPrint PDF, .ics Calendar, Input Filter & Core Parameter Validation. |
-| **Nguyễn Minh Đức** | Frontend Growth & AI Experience | React 18, Realtime WebSockets, AI Streaming UI, Design System, i18n (VI/EN), Recharts Admin UI. |
+| **Hà Đăng Huy** | Backend Platform & Frontend Core | HTTPX Async, Google Places API, PyBreaker, Upstash Redis Cache, React 19, Leaflet Map, Tailwind. |
+| **Phạm Đình Ánh Dương** | Backend Services & Platform | JWT Auth (Email + Google + Facebook OAuth2), SMTP Email, PDF & .ics Calendar Export, Input Filter & Parameter Validation. |
+| **Nguyễn Minh Đức** | Frontend Growth & AI Experience | React 19, Realtime WebSockets, AI Streaming UI, Design System, i18n (VI/EN), Room Admin & Platform System Admin UI. |
 | **Nguyễn Tùng Dương** | AI Agent Lead | Python AsyncIO + OpenAI SDK, DeepSeek-V4, Model Abstraction Layer, Four-Tier Grounding, Geo-Clustering. |
 | **Đinh Tiến Luân** | DevOps & Cyber Security | Multi-Cloud (Vercel, Render, Supabase), GitHub Actions CI/CD, OpenTelemetry, AgentLog, OWASP Pentest. |

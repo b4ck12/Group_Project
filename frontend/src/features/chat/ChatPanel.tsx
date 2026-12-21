@@ -11,7 +11,7 @@ import {
   ClipboardList,
   X
 } from 'lucide-react';
-import { ChatMessage, MemberRole } from '../../types';
+import { ChatMessage, MemberRole, RoomMember } from '../../types';
 import { PaneHeaderControls, PaneHeaderTitleGroup } from '../../components/WorkspaceDock';
 import type { PaneHeaderContext } from '../../components/workspaceDockUtils';
 import { useTranslation } from '../../i18n/context.ts';
@@ -27,6 +27,7 @@ interface ChatPanelProps {
   activeRole?: MemberRole;
   currentUser?: string;
   userAvatar?: string;
+  members?: RoomMember[];
   onRequestJoin?: () => void;
   onTriggerRainAdaptation?: () => void;
   prepState?: {
@@ -51,11 +52,23 @@ interface ChatPanelProps {
 
 const CHAT_EMOJIS = ['😄', '😍', '👍', '❤️', '🙏', '🔥', '🎉', '😋', '🍜', '☕', '🏖️', '🌧️', '📸', '🚗', '🧳', '✨'];
 
+const AVATAR_PALETTES = [
+  'bg-[#f1dcd5] text-[#7c341f]',
+  'bg-[#d8e8dc] text-[#1d4b37]',
+  'bg-[#d9e6f0] text-[#1b3f63]',
+  'bg-[#efe4cf] text-[#6d4c17]',
+];
+
 const getInitials = (name: string) => {
-  if (name.includes('Minh')) return { code: 'MN', cls: 'bg-[#d8e8dc] text-[#1d4b37]' };
-  if (name.includes('Huyền')) return { code: 'HY', cls: 'bg-[#d9e6f0] text-[#1b3f63]' };
-  if (name.includes('An')) return { code: 'AN', cls: 'bg-[#f1dcd5] text-[#7c341f]' };
-  return { code: 'TM', cls: 'bg-surface border border-[#dfd7c9] text-navy' };
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  const code =
+    parts.length >= 2
+      ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+      : (parts[0] || 'TM').slice(0, 2).toUpperCase();
+  let hash = 0;
+  for (let i = 0; i < name.length; i += 1) hash = (hash * 31 + name.charCodeAt(i)) | 0;
+  const cls = AVATAR_PALETTES[Math.abs(hash) % AVATAR_PALETTES.length];
+  return { code, cls };
 };
 
 export const ChatPanel: React.FC<ChatPanelProps> = ({
@@ -67,8 +80,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   showAgentTrace = true,
   onSendChat,
   activeRole = 'host',
-  currentUser = 'An',
+  currentUser = 'Thành viên',
   userAvatar,
+  members = [],
   onRequestJoin,
   onTriggerRainAdaptation,
   prepState,
@@ -81,11 +95,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const [expandedTraces, setExpandedTraces] = useState<Record<number, boolean>>({});
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showPrepForm, setShowPrepForm] = useState(false);
-  const [prepDest, setPrepDest] = useState(prepState?.dest || 'Phố Cổ Hội An');
+  const [prepDest, setPrepDest] = useState(prepState?.dest || '');
   const [prepDays, setPrepDays] = useState(prepState?.days || '3 ngày 2 đêm');
   const [prepWindow, setPrepWindow] = useState(prepState?.availableWindow || '');
-  const [prepBudget, setPrepBudget] = useState(prepState?.budget || '~4.5tr/ng');
-  const [prepTheme, setPrepTheme] = useState(prepState?.theme || 'Vừa sức · Ăn chay không cay');
+  const [prepBudget, setPrepBudget] = useState(prepState?.budget || '');
+  const [prepTheme, setPrepTheme] = useState(prepState?.theme || '');
 
   const toggleTrace = (id: number) =>
     setExpandedTraces((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -129,23 +143,31 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           title={<h3 className="text-[14px] font-semibold text-ink truncate">{t('chat.title')}</h3>}
           badge={
             <span className="text-[12px] text-muted shrink-0">
-              · 3 {t('chat.people')}
+              · {Math.max(1, members.length)} {t('chat.people')}
             </span>
           }
         />
 
         <div className="flex items-center gap-2 shrink-0">
           <div className="hidden sm:flex -space-x-1.5 shrink-0 pt-1">
-            <span className="relative w-6 h-6 rounded-full bg-[#f1dcd5] text-[#7c341f] border-2 border-pureWhite text-[10px] font-medium flex items-center justify-center" title="An">
-              <Crown className="w-3 h-3 text-ochre fill-ochre absolute -top-2 left-1/2 -translate-x-1/2 drop-shadow-xs" />
-              AN
-            </span>
-            <span className="w-6 h-6 rounded-full bg-[#d8e8dc] text-[#1d4b37] border-2 border-pureWhite text-[10px] font-medium flex items-center justify-center" title="Minh (Thành viên)">
-              MN
-            </span>
-            <span className="w-6 h-6 rounded-full bg-[#d9e6f0] text-[#1b3f63] border-2 border-pureWhite text-[10px] font-medium flex items-center justify-center" title="Huyền (Thành viên)">
-              HY
-            </span>
+            {(members.length > 0
+              ? members.slice(0, 4)
+              : [{ id: 'self', name: currentUser, role: activeRole, note: '', joinedAt: '' }]
+            ).map((mem) => {
+              const ini = getInitials(mem.name);
+              return (
+                <span
+                  key={mem.id}
+                  className={`relative w-6 h-6 rounded-full ${ini.cls} border-2 border-pureWhite text-[10px] font-medium flex items-center justify-center`}
+                  title={mem.name}
+                >
+                  {mem.role === 'host' && (
+                    <Crown className="w-3 h-3 text-ochre fill-ochre absolute -top-2 left-1/2 -translate-x-1/2 drop-shadow-xs" />
+                  )}
+                  {ini.code}
+                </span>
+              );
+            })}
           </div>
           <PaneHeaderControls ctx={dockHeader} />
         </div>

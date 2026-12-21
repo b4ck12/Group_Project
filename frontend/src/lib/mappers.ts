@@ -22,7 +22,9 @@ export function mapEventRoleToMemberRole(role?: EventRole | string): MemberRole 
 
 export function mapUserDtoToProfile(dto: UserResponse, fallback: UserProfile): UserProfile {
   const fullName = dto.full_name || fallback.fullName;
-  const shortName = fullName.split(' ').filter(Boolean).slice(-1)[0] || fallback.shortName;
+  const cleanedName = fullName.replace(/\([^)]*\)/g, '').trim();
+  const shortName =
+    cleanedName.split(/\s+/).filter(Boolean).slice(-1)[0] || fallback.shortName;
   const dietaryRaw = dto.dietary_preferences?.tags;
   const dietaryTags = Array.isArray(dietaryRaw)
     ? dietaryRaw.map(String)
@@ -38,10 +40,27 @@ export function mapUserDtoToProfile(dto: UserResponse, fallback: UserProfile): U
   };
 }
 
+function stableHashId(raw: string): number {
+  let hash = 0;
+  for (let i = 0; i < raw.length; i += 1) {
+    hash = (hash * 31 + raw.charCodeAt(i)) | 0;
+  }
+  return Math.abs(hash) || Date.now();
+}
+
+function formatTimeRange(start?: string | null, end?: string | null): string {
+  const fmt = (val?: string | null) => {
+    if (!val) return '';
+    if (val.includes('T')) return val.slice(11, 16);
+    return val.slice(0, 5);
+  };
+  return [fmt(start), fmt(end)].filter(Boolean).join(' - ') || '09:00';
+}
+
 export function mapChatDtoToMessage(dto: ChatMessageResponse): ChatMessage {
   const isAi = dto.role === 'AI' || dto.role === 'SYSTEM';
   return {
-    id: Number.parseInt(dto.id.replace(/\D/g, ''), 10) || Date.now(),
+    id: stableHashId(dto.id),
     sender: isAi ? 'concierge' : 'user',
     name: isAi ? '@TripMate' : String(dto.metadata?.author_name || dto.user_id || 'Thành viên'),
     time: dto.created_at ? dto.created_at.slice(11, 16) : 'Vừa xong',
@@ -58,7 +77,7 @@ export function mapStopDtoToStop(dto: PlanStopResponse): Stop {
 
   return {
     id: dto.id,
-    time: [dto.start_time, dto.end_time].filter(Boolean).join(' - ') || '09:00',
+    time: formatTimeRange(dto.start_time, dto.end_time),
     name: dto.place_name,
     category,
     categoryTag: category,
@@ -110,7 +129,7 @@ export function mapEventDtoToTripEvent(raw: EventResponse | TripEvent): TripEven
     endDate: end,
     duration: dto.scope === 'DAY_HANGOUT' ? '1 ngày' : '3 ngày 2 đêm',
     scope: dto.scope || 'VACATION',
-    coverImage: 'assets/img/photo-f196906146.webp',
+    coverImage: '/assets/img/photo-f196906146.webp',
     status: dto.final_locked ? 'FINALIZED' : 'PLANNING',
     invitePolicy: 'APPROVAL_REQUIRED',
     allowGuestPreview: true,

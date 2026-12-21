@@ -1,0 +1,248 @@
+"""Persistence bridge mapping validated AI agent outputs into core SQLAlchemy tables."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from decimal import Decimal
+from typing import Any, Dict, List, Optional, Tuple
+import uuid
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.ai_agents.schemas import SingleStopAdaptationOutput
+from app.ai_agents.state import AgentState
+from app.models.chat_message import ChatMessage
+from app.models.enums import ChatMessageType, ChatRole, PlanStatus, StopStatus
+from app.models.plan import Plan
+from app.models.stop import PlanStop
+from app.schemas.consensus import StopAdaptationResponse
+from app.services.plan_service import PlanService
+
+_INACTIVE_STOP_STATUSES = (StopStatus.SKIPPED_ON_TRIP, StopStatus.REJECTED_IN_VOTE)
+
+
+class AgentPlanPersistenceService:
+    """Writes validated AI Agent drafts, curated stops, adaptations, and replies to `core.*`."""
+
+    @staticmethod
+    async def _resolve_or_create_plan(
+        db: AsyncSession,
+        event_id: str,
+        state: AgentState,
+        *,
+        plan_id: Optional[str] = None,
+    ) -> Plan:
+        """Load `plan_id` or the latest active plan for `event_id`, creating v1 if missing."""
+        if plan_id:
+            res = await db.execute(
+                select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
+            )
+            plan = res.scalar_one_or_none()
+            if plan is not None:
+                return plan
+
+        active_res = await db.execute(
+            select(Plan)
+            .where(Plan.event_id == event_id, Plan.is_active.is_(True))
+            .order_by(Plan.version_number.desc())
+            .limit(1)
+        )
+        plan = active_res.scalar_one_or_none()
+        if plan is not None:
+            return plan
+
+        max_res = await db.execute(
+            select(func.max(Plan.version_number)).where(Plan.event_id == event_id)
+        )
+        next_version = int(max_res.scalar_one_or_none() or 0) + 1
+        now = datetime.now(timezone.utc)
+        new_plan = Plan(
+            id=str(uuid.uuid4()),
+            event_id=event_id,
+            version_number=next_version,
+            title=f"{state.destination} Itinerary",
+            status=PlanStatus.INITIAL,
+            is_ai_generated=True,
+            is_active=True,
+            total_budget=(
+                float(state.budget_breakdown.total_budget)
+                if state.budget_breakdown is not None
+                else float(state.running_cost) if state.running_cost > Decimal("0") else None
+            ),
+            created_at=now,
+        )
+        db.add(new_plan)
+        await db.flush()
+        return new_plan
+
+    @staticmethod
+    async def sync_macro_draft_to_plan(
+        db: AsyncSession,
+        event_id: str,
+        state: AgentState,
+        *,
+        plan_id: Optional[str] = None,
+    ) -> Plan:
+        """Persist Phase 1 `daily_themes` and budget ceiling onto `core.plans.macro_roadmap`."""
+        plan = await AgentPlanPersistenceService._resolve_or_create_plan(
+            db, event_id, state, plan_id=plan_id
+        )
+        plan.macro_roadmap = [t.model_dump(mode="json") for t in state.daily_themes]
+        plan.is_ai_generated = True
+        if state.budget_breakdown is not None:
+            plan.total_budget = float(state.budget_breakdown.total_budget)
+        elif state.running_cost > Decimal("0"):
+            plan.total_budget = float(state.running_cost)
+        await db.commit()
+        return plan
+
+    @staticmethod
+    async def sync_micro_stops_to_plan(
+        db: AsyncSession,
+        event_id: str,
+        state: AgentState,
+        *,
+        plan_id: Optional[str] = None,
+    ) -> Tuple[Plan, int]:
+        """Persist Phase 2 curated `PlaceStopDTO` entries onto `core.plan_stops` for a draft plan."""
+        plan = await AgentPlanPersistenceService._resolve_or_create_plan(
+            db, event_id, state, plan_id=plan_id
+        )
+        if plan.status in (PlanStatus.FINALIZED, PlanStatus.ONGOING):
+            raise ValueError("Cannot overwrite stops on a finalized or ongoing plan.")
+
+        # Clear unfinalized AI draft stops before inserting the freshly curated batch.
+        await db.execute(
+            delete(PlanStop).where(
+                PlanStop.plan_id == plan.id,
+                PlanStop.stop_status == StopStatus.INITIAL_PROPOSED,
+            )
+        )
+
+        target_status = (
+            StopStatus.VOTING_OPEN if state.macro_locked else StopStatus.INITIAL_PROPOSED
+        )
+        inserted_stops: List[PlanStop] = []
+        for stop_dto in state.plan_stops:
+            create_dto = stop_dto.to_plan_stop_create()
+            db_stop = PlanStop(
+                id=str(uuid.uuid4()),
+                plan_id=plan.id,
+                day_number=create_dto.day_number,
+                stop_date=create_dto.stop_date,
+                time_slot=create_dto.time_slot,
+                order_index=create_dto.order_index,
+                place_name=create_dto.place_name,
+                place_ref_id=create_dto.place_ref_id,
+                address=create_dto.address,
+                lat=create_dto.lat,
+                lng=create_dto.lng,
+                category=create_dto.category,
+                start_time=create_dto.start_time,
+                end_time=create_dto.end_time,
+                duration_minutes=create_dto.duration_minutes,
+                estimated_cost=create_dto.estimated_cost,
+                transport_mode=create_dto.transport_mode,
+                transit_duration_minutes=create_dto.transit_duration_minutes,
+                transit_distance_km=create_dto.transit_distance_km,
+                transit_cost=create_dto.transit_cost,
+                stop_status=target_status,
+                is_initial_stop=True,
+                is_finalized_stop=False,
+                recommended_dishes=[
+                    d.model_dump(mode="json") for d in stop_dto.recommended_dishes
+                ],
+                candidate_options=[
+                    c.model_dump(mode="json") for c in stop_dto.candidate_options
+                ],
+                selected_candidate_id=stop_dto.selected_candidate_id,
+                backup_options=[b.model_dump(mode="json") for b in stop_dto.backup_options],
+                note=create_dto.note,
+                metadata_=create_dto.metadata_,
+            )
+            db.add(db_stop)
+            inserted_stops.append(db_stop)
+
+        if state.daily_themes:
+            plan.macro_roadmap = [t.model_dump(mode="json") for t in state.daily_themes]
+        if state.running_cost > Decimal("0"):
+            plan.total_budget = float(state.running_cost)
+        plan.is_ai_generated = True
+        await db.commit()
+        return plan, len(inserted_stops)
+
+    @staticmethod
+    async def sync_single_stop_adaptation_to_plan(
+        db: AsyncSession,
+        event_id: str,
+        adaptation: SingleStopAdaptationOutput,
+        *,
+        plan_id: Optional[str] = None,
+        actor_user_id: Optional[str] = None,
+    ) -> Optional[StopAdaptationResponse]:
+        """Apply an AI single-stop adaptation via `PlanService.adapt_stop_on_trip` (v2 -> v3)."""
+        if plan_id:
+            plan_res = await db.execute(
+                select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
+            )
+        else:
+            plan_res = await db.execute(
+                select(Plan)
+                .where(
+                    Plan.event_id == event_id,
+                    Plan.is_active.is_(True),
+                    Plan.status.in_((PlanStatus.FINALIZED, PlanStatus.ONGOING)),
+                )
+                .order_by(Plan.version_number.desc())
+                .limit(1)
+            )
+        plan = plan_res.scalar_one_or_none()
+        if plan is None or plan.status not in (PlanStatus.FINALIZED, PlanStatus.ONGOING):
+            return None
+
+        stop_res = await db.execute(
+            select(PlanStop)
+            .where(
+                PlanStop.plan_id == plan.id,
+                PlanStop.place_ref_id == adaptation.target_place_ref_id,
+                PlanStop.stop_status.not_in(_INACTIVE_STOP_STATUSES),
+            )
+            .limit(1)
+        )
+        target_stop = stop_res.scalar_one_or_none()
+        if target_stop is None:
+            return None
+
+        return await PlanService.adapt_stop_on_trip(
+            db=db,
+            event_id=event_id,
+            plan_id=plan.id,
+            stop_id=target_stop.id,
+            request=adaptation.to_stop_adaptation_request(),
+            actor_user_id=actor_user_id,
+        )
+
+    @staticmethod
+    async def persist_agent_chat_reply(
+        db: AsyncSession,
+        event_id: str,
+        content: str,
+        *,
+        message_type: ChatMessageType = ChatMessageType.AGENT_QA,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> ChatMessage:
+        """Persist an AI assistant reply into `core.chat_messages`."""
+        msg = ChatMessage(
+            id=str(uuid.uuid4()),
+            event_id=event_id,
+            user_id=None,
+            role=ChatRole.AI,
+            message_type=message_type,
+            content=content,
+            metadata_=metadata,
+            created_at=datetime.now(timezone.utc),
+        )
+        db.add(msg)
+        await db.commit()
+        return msg

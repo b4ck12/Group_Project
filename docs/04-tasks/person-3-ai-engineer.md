@@ -16,9 +16,9 @@
 | **Sprint 0** | 1 Task | Nguyễn Tùng Dương & Tạ Quang Huy | 1/1 | ✅ Done |
 | **Sprint 1** | 2 Tasks | Nguyễn Tùng Dương | 2/2 | ✅ Done |
 | **Sprint 2** | 3 Tasks | Nguyễn Tùng Dương | 3/3 | ✅ Done |
-| **Sprint 3** | 3 Tasks | Nguyễn Tùng Dương & Tạ Quang Huy | 0/3 | 🔲 To Do |
-| **Sprint 4** | 2 Tasks | Nguyễn Tùng Dương & Tạ Quang Huy | 0/2 | 🔲 To Do |
-| **Tổng cộng** | **11 Tasks** | 2 Thành viên | 6/11 | 🟡 In Progress |
+| **Sprint 3** | 3 Tasks | Nguyễn Tùng Dương & Tạ Quang Huy | 3/3 | ✅ Done |
+| **Sprint 4** | 2 Tasks | Nguyễn Tùng Dương & Tạ Quang Huy | 2/2 | ✅ Done |
+| **Tổng cộng** | **11 Tasks** | 2 Thành viên | 11/11 | ✅ Done |
 
 ---
 
@@ -61,29 +61,29 @@
   - **Docs & Tracking**: Cập nhật `ai-agent-architecture.md` + tick `[x]`.
 
 ### Sprint 3 — Phase 2 Micro Curation State & Typed Checkpointing
-- [ ] **`TASK-308`** `[AI - Nguyễn Tùng Dương]` **Phase 2: Micro Curation State & Backup Stops Pre-fetching**
+- [x] **`TASK-308`** `[AI - Nguyễn Tùng Dương]` **Phase 2: Micro Curation State & Backup Stops Pre-fetching** *(Branch: `feature/TASK-308-micro-curator` - 20/12/2026)*
   - **Feature**: #22
   - **Target Files**: `backend/app/ai_agents/nodes/micro_curator.py`
   - **Acceptance Criteria**: Sau khi có Macro Lock, AI truy vấn Google Places/12Go Asia/Travel APIs qua PyBreaker, tự động tính cước đưa đón sân bay và cước Grab/xe máy theo Haversine, lọc quán theo phân khúc giá (`price_level`), áp dụng gom cụm 2--3 km, cơ chế cân đối bù trừ chi phí động (`running_cost <= total_budget`) và chuẩn bị sẵn 2 backup options cùng mức giá cho mỗi điểm dừng chính phục vụ 1-Click Swap.
   - **Docs & Tracking**: Cập nhật `ai-agent-architecture.md` + tick `[x]`.
-- [ ] **`TASK-309`** `[AI - Tạ Quang Huy]` **Typed State Persistence via SQLAlchemy Async DAL (JSONB Checkpoints)**
+- [x] **`TASK-309`** `[AI - Tạ Quang Huy]` **Typed State Persistence via SQLAlchemy Async DAL (JSONB Checkpoints)** *(Branch: `feature/TASK-309-typed-checkpoints-dal` - 20/12/2026)*
   - **Feature**: #23
   - **Target Files**: `backend/app/ai_agents/dal.py`
   - **Acceptance Criteria**: Lưu vết snapshot JSONB của `AgentState` vào bảng `checkpoints.agent_checkpoints` trên Supabase qua SQLAlchemy 2.0 Async DAL (tương thích Supavisor port 6543), hỗ trợ khôi phục phiên tự động khi container restart.
   - **Docs & Tracking**: Cập nhật `database-schema.md` + tick `[x]`.
-- [ ] **`TASK-310`** `[AI - Nguyễn Tùng Dương]` **Dynamic On-The-Go Adaptation Agent Node**
+- [x] **`TASK-310`** `[AI - Nguyễn Tùng Dương]` **Dynamic On-The-Go Adaptation Agent Node** *(Branch: `feature/TASK-310-adaptive-replanner` - 20/12/2026)*
   - **Feature**: #16
   - **Target Files**: `backend/app/ai_agents/nodes/adaptive_replanner.py`
   - **Acceptance Criteria**: Xử lý yêu cầu khẩn cấp trong chuyến đi (tìm quán cafe trong nhà gần vị trí hiện tại khi trời mưa), sinh thay đổi cho 1 stop duy nhất.
   - **Docs & Tracking**: Cập nhật `ai-agent-architecture.md` + tick `[x]`.
 
 ### Sprint 4 — Dynamic Adaptation & Grounding Benchmark
-- [ ] **`TASK-401`** `[AI - Nguyễn Tùng Dương]` **AI Agent Worker Consumer via Redis Streams**
+- [x] **`TASK-401`** `[AI - Nguyễn Tùng Dương]` **AI Agent Worker Consumer via Redis Streams** *(Branch: `feature/TASK-401-ai-worker-runtime` - 20/12/2026)*
   - **Feature**: #17
-  - **Target Files**: `backend/app/worker.py`
+  - **Target Files**: `backend/app/worker.py`, `backend/app/api/v1/ai.py`
   - **Acceptance Criteria**: Background worker trên Render đọc task từ Redis Streams (`XREADGROUP`), chạy Two-Phase State Machine (OpenAI SDK) và bắn sự kiện qua Redis Pub/Sub. Bounded memory $\le 280$\,MB / $512$\,MB RAM.
   - **Docs & Tracking**: Cập nhật `system-architecture.md` + tick `[x]`.
-- [ ] **`TASK-413`** `[AI - Nguyễn Tùng Dương & Tạ Quang Huy]` **Grounding Benchmark Verification (100 Prompts Test)**
+- [x] **`TASK-413`** `[AI - Nguyễn Tùng Dương & Tạ Quang Huy]` **Grounding Benchmark Verification (100 Prompts Test)** *(Merged via PR #89)*
   - **Feature**: AI Evaluation
   - **Target Files**: `backend/tests/evaluation/grounding_benchmark.py`
   - **Acceptance Criteria**: Chạy script 100 prompts tự động qua Google Places API; đạt tỷ lệ xác thực $\ge 98\%$ và **0% địa điểm ảo**.

@@ -15,9 +15,9 @@ export const Footer: React.FC<FooterProps> = ({ onEnterDemo, variant = 'landing'
         <div className="max-w-[1280px] mx-auto flex flex-wrap items-center justify-between gap-3">
           <span>&copy; 2026 TripMate · {t('footer.brandLede')}</span>
           <div className="flex flex-wrap items-center gap-5">
-            <a href="privacy.html" className="hover:text-[#182230] transition-colors">{t('footer.privacy')}</a>
-            <a href="terms.html" className="hover:text-[#182230] transition-colors">{t('footer.terms')}</a>
-            <a href="credits.html" className="hover:text-[#182230] transition-colors">{t('footer.credits')}</a>
+            <a href="/privacy.html" className="hover:text-[#182230] transition-colors">{t('footer.privacy')}</a>
+            <a href="/terms.html" className="hover:text-[#182230] transition-colors">{t('footer.terms')}</a>
+            <a href="/credits.html" className="hover:text-[#182230] transition-colors">{t('footer.credits')}</a>
           </div>
         </div>
       </footer>
@@ -65,9 +65,9 @@ export const Footer: React.FC<FooterProps> = ({ onEnterDemo, variant = 'landing'
             <div className="span-3 footer__col">
               <h3>{t('footer.colInfo')}</h3>
               <ul>
-                <li><a href="privacy.html">{t('footer.info1')}</a></li>
-                <li><a href="terms.html">{t('footer.info2')}</a></li>
-                <li><a href="credits.html">{t('footer.info3')}</a></li>
+                <li><a href="/privacy.html">{t('footer.info1')}</a></li>
+                <li><a href="/terms.html">{t('footer.info2')}</a></li>
+                <li><a href="/credits.html">{t('footer.info3')}</a></li>
               </ul>
             </div>
           </div>
@@ -75,10 +75,10 @@ export const Footer: React.FC<FooterProps> = ({ onEnterDemo, variant = 'landing'
           <div className="footer__legal">
             <span>&copy; 2026 TripMate</span>
             <span className="flex items-center gap-4">
-              <a href="privacy.html">{t('footer.privacy')}</a>
-              <a href="terms.html">{t('footer.terms')}</a>
+              <a href="/privacy.html">{t('footer.privacy')}</a>
+              <a href="/terms.html">{t('footer.terms')}</a>
             </span>
-            <a className="credits" href="credits.html">
+            <a className="credits" href="/credits.html">
               {t('footer.credits')}
             </a>
           </div>

@@ -378,26 +378,43 @@ def test_plan_stop_negative_transit_rejected():
 
 @pytest.mark.asyncio
 async def test_plan_endpoints_501_skeletons():
+    from unittest.mock import AsyncMock, MagicMock
     from httpx import ASGITransport, AsyncClient
+    from app.core.database import get_db
     from app.main import app
 
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        # GET /plans and GET /plans/{plan_id} implemented in TASK-415; tested in test_plan_history_api.py
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = None
+    mock_db = MagicMock()
+    mock_db.execute = AsyncMock(return_value=mock_result)
 
-        r2 = await client.post("/api/v1/events/ev-1/plans", json={"title": "Test Plan"})
-        assert r2.status_code == 501
+    app.dependency_overrides[get_db] = lambda: mock_db
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            headers = {"X-User-Id": "non-member-user"}
+            # GET /plans and GET /plans/{plan_id} implemented in TASK-415; tested in test_plan_history_api.py
 
-        # PATCH /stops implemented in TASK-303; tested in test_stop_management_api.py
+            r2 = await client.post(
+                "/api/v1/events/ev-1/plans",
+                headers=headers,
+                json={"title": "Test Plan"},
+            )
+            assert r2.status_code == 403
 
-        r5 = await client.patch(
-            "/api/v1/events/ev-1/plans/p-1/status",
-            json={"status": "VOTING"},
-        )
-        assert r5.status_code == 501
+            # PATCH /stops implemented in TASK-303; tested in test_stop_management_api.py
 
-        # POST /stops/{stop_id}/swap implemented in TASK-305; POST /adapt implemented in TASK-307
-        # GET /plans/{plan_id}/history implemented in TASK-415; tested in test_plan_history_api.py
+            r5 = await client.patch(
+                "/api/v1/events/ev-1/plans/p-1/status",
+                headers=headers,
+                json={"status": "VOTING"},
+            )
+            assert r5.status_code == 403
+
+            # POST /stops/{stop_id}/swap implemented in TASK-305; POST /adapt implemented in TASK-307
+            # GET /plans/{plan_id}/history implemented in TASK-415; tested in test_plan_history_api.py
+    finally:
+        app.dependency_overrides.pop(get_db, None)
 
 
 def test_pr28_pr30_extended_schemas():

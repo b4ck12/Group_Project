@@ -280,6 +280,7 @@ export interface ChatMessage {
 
 export interface ChecklistItem {
   id: number;
+  remoteId?: string;
   text: string;
   category: string;
   assignedTo: string;

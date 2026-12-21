@@ -65,7 +65,7 @@
     "f2Title": "Ready check-in and stop voting on the board",
     "f2Desc": "Confirm everyone is ready before generating, then vote and suggest edits directly on the timeline.",
     "f2Check1": "Align on overall direction before searching",
-    "f2Check2": "Like, pass, or suggest alternative stops",
+    "f2Check2": "Like or suggest alternative stops",
     "f3Title": "Route distance guard & version history",
     "f3Desc": "Clusters nearby stops to minimize travel time and keeps every previous snapshot for easy comparison.",
     "f3Check1": "Shows distance and walk/drive minutes between stops",
@@ -121,7 +121,8 @@
   "auth": {
     "loginTitle": "Log in",
     "signupTitle": "Create account",
-    "googleBtn": "Continue with Google",
+    "googleBtn": "Google",
+    "facebookBtn": "Facebook",
     "orEmail": "or email",
     "displayName": "Display name",
     "email": "Email",
@@ -250,9 +251,10 @@
     "empty": "No matching memory posts found"
   },
   "admin": {
-    "title": "System Monitoring Dashboard",
+    "title": "Platform System Admin",
+    "roomAdminTitle": "Room Management (Host)",
     "activeRooms": "Active Rooms",
-    "tokensUsed": "Tokens Used",
+    "tokensUsed": "AI Tokens Used",
     "cacheHitRate": "Cache Hit Rate",
     "avgLatency": "Avg Latency"
   }

@@ -37,6 +37,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
   onJoinByCode,
 }) => {
   const { t, locale } = useTranslation();
+  const isEn = locale === 'en';
   const roleBadge: Record<MemberRole, string> = {
     host: t('trips.badgeHost'),
     member: t('trips.badgeMember'),
@@ -65,7 +66,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
 
   const getUserRoleInTrip = useCallback(
     (trip: TripEvent): MemberRole | 'guest' => {
-      const found = trip.members.find((m) => m.name.startsWith(currentUser));
+      const found = trip.members.find((m) => m.name.includes(currentUser));
       return found ? found.role : 'guest';
     },
     [currentUser]
@@ -170,13 +171,13 @@ export const TripsView: React.FC<TripsViewProps> = ({
         >
           <div className="flex-1 w-full">
             <label className="text-[13px] font-medium text-ink block mb-1.5">
-              Mã phòng / Link mời (VD: PHUQUOC-2027, DALAT-4N3D hoặc tên địa điểm bất kỳ)
+              {isEn ? 'Room code or invite link' : 'Mã phòng / Link mời'}
             </label>
             <input
               type="text"
               value={joinCode}
               onChange={(e) => setJoinCode(e.target.value)}
-              placeholder="Nhập mã mời hoặc link tham gia..."
+              placeholder={isEn ? 'Enter room code or invite link...' : 'Nhập mã mời hoặc link tham gia...'}
               className="w-full h-11 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
             />
           </div>
@@ -206,51 +207,59 @@ export const TripsView: React.FC<TripsViewProps> = ({
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div>
-              <label className="text-[13px] font-medium text-ink block mb-1.5">Tên chuyến đi</label>
+              <label className="text-[13px] font-medium text-ink block mb-1.5">
+                {isEn ? 'Trip Title' : 'Tên chuyến đi'}
+              </label>
               <input
                 type="text"
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="VD: Sa Pa Săn Mây"
+                placeholder={isEn ? 'e.g., Kyoto Autumn Escape' : 'VD: Sa Pa Săn Mây'}
                 className="w-full h-11 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
               />
             </div>
             <div>
-              <label className="text-[13px] font-medium text-ink block mb-1.5">Điểm đến</label>
+              <label className="text-[13px] font-medium text-ink block mb-1.5">
+                {isEn ? 'Destination' : 'Điểm đến'}
+              </label>
               <input
                 type="text"
                 value={newDest}
                 onChange={(e) => setNewDest(e.target.value)}
-                placeholder="VD: Sa Pa, Nha Trang"
+                placeholder={isEn ? 'e.g., Kyoto, Hoi An' : 'VD: Sa Pa, Nha Trang'}
                 className="w-full h-11 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
               />
             </div>
             <div>
-              <label className="text-[13px] font-medium text-ink block mb-1.5">Ngày đi · Ngày về</label>
+              <label className="text-[13px] font-medium text-ink block mb-1.5">
+                {isEn ? 'Start · End Date' : 'Ngày đi · Ngày về'}
+              </label>
               <div className="grid grid-cols-2 gap-1.5">
                 <CustomDatePicker
                   mode="date"
                   value={newStart}
                   onChange={setNewStart}
-                  placeholder="Ngày đi"
-                  ariaLabel="Ngày đi"
+                  placeholder={isEn ? 'Start' : 'Ngày đi'}
+                  ariaLabel={isEn ? 'Start date' : 'Ngày đi'}
                 />
                 <CustomDatePicker
                   mode="date"
                   value={newEnd}
                   onChange={setNewEnd}
-                  placeholder="Ngày về"
-                  ariaLabel="Ngày về"
+                  placeholder={isEn ? 'End' : 'Ngày về'}
+                  ariaLabel={isEn ? 'End date' : 'Ngày về'}
                 />
               </div>
             </div>
             <div>
-              <label className="text-[13px] font-medium text-ink block mb-1.5">Thời lượng</label>
+              <label className="text-[13px] font-medium text-ink block mb-1.5">
+                {isEn ? 'Duration' : 'Thời lượng'}
+              </label>
               <input
                 type="text"
                 value={newDuration}
                 onChange={(e) => setNewDuration(e.target.value)}
-                placeholder="VD: 3 ngày 2 đêm"
+                placeholder={isEn ? 'e.g., 3 days 2 nights' : 'VD: 3 ngày 2 đêm'}
                 className="w-full h-11 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
               />
             </div>

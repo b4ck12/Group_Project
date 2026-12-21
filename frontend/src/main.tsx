@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import './index.css';
 import App from './App.tsx';
+import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { I18nProvider } from './i18n/index.tsx';
 
 const queryClient = new QueryClient({
@@ -25,11 +26,13 @@ async function prepareApp() {
 prepareApp().then(() => {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <QueryClientProvider client={queryClient}>
-        <I18nProvider>
-          <App />
-        </I18nProvider>
-      </QueryClientProvider>
+      <ErrorBoundary>
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider>
+            <App />
+          </I18nProvider>
+        </QueryClientProvider>
+      </ErrorBoundary>
     </StrictMode>
   );
 });

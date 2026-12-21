@@ -147,3 +147,14 @@ async def login_facebook(
     oauth_info = await verify_facebook_oauth(payload.access_token)
     user = await AuthService(db).authenticate_oauth(oauth_info)
     return _issue_token_response(user, response)
+
+
+@router.post("/logout", summary="Đăng xuất và xóa Refresh Token cookie")
+async def logout(response: Response):
+    response.delete_cookie(
+        key="refresh_token",
+        httponly=True,
+        secure=settings.ENVIRONMENT != "development",
+        samesite="lax",
+    )
+    return {"message": "Đăng xuất thành công"}

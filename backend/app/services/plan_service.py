@@ -11,14 +11,32 @@ from decimal import Decimal
 from typing import List, Optional
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.enums import PlanStatus, StopStatus
+from app.models.enums import PlanStatus, StopCategory, StopStatus
 from app.models.event import Event
 from app.models.plan import Plan
 from app.models.stop import PlanStop
 from app.schemas.consensus import StopAdaptationRequest, StopAdaptationResponse
+from app.schemas.plan import (
+    PlanCloneRequest,
+    PlanCreate,
+    PlanStatusTransitionRequest,
+    RecommendedDishItem,
+    StopDishesResponse,
+)
+
+ALLOWED_STATUS_TRANSITIONS: dict[PlanStatus, set[PlanStatus]] = {
+    PlanStatus.INITIAL: {PlanStatus.VOTING, PlanStatus.ARCHIVED},
+    PlanStatus.DRAFT: {PlanStatus.INITIAL, PlanStatus.VOTING, PlanStatus.ARCHIVED},
+    PlanStatus.VOTING: {PlanStatus.FINALIZED, PlanStatus.ARCHIVED},
+    PlanStatus.FINALIZED: {PlanStatus.ONGOING, PlanStatus.COMPLETED, PlanStatus.ARCHIVED},
+    PlanStatus.ONGOING: {PlanStatus.COMPLETED, PlanStatus.ARCHIVED},
+    PlanStatus.COMPLETED: {PlanStatus.ARCHIVED},
+    PlanStatus.ARCHIVED: set(),
+    PlanStatus.CONFIRMED: {PlanStatus.ONGOING, PlanStatus.COMPLETED, PlanStatus.ARCHIVED},
+}
 
 
 def _clone_stop_for_plan(
@@ -313,4 +331,258 @@ class PlanService:
             change_reason=request.change_reason,
             cloned_plan_id=cloned_plan_id,
             updated_at=now,
+        )
+
+    @staticmethod
+    async def create_plan_version(
+        db: AsyncSession,
+        event_id: str,
+        plan_in: PlanCreate,
+        created_by_id: Optional[str] = None,
+    ) -> Plan:
+        """Create a new INITIAL plan version for an event room."""
+        event_res = await db.execute(select(Event).where(Event.id == event_id))
+        if not event_res.scalar_one_or_none():
+            raise HTTPException(status_code=404, detail="Event room not found")
+
+        max_res = await db.execute(
+            select(func.max(Plan.version_number)).where(Plan.event_id == event_id)
+        )
+        current_max = int(max_res.scalar_one_or_none() or 0)
+        next_version = (current_max + 1) if current_max > 0 else max(1, plan_in.version_number)
+
+        if plan_in.is_active:
+            await db.execute(
+                update(Plan)
+                .where(Plan.event_id == event_id, Plan.is_active.is_(True))
+                .values(is_active=False)
+            )
+
+        now = datetime.now(timezone.utc)
+        new_plan = Plan(
+            id=str(uuid.uuid4()),
+            event_id=event_id,
+            version_number=next_version,
+            parent_plan_id=plan_in.parent_plan_id,
+            title=plan_in.title,
+            status=PlanStatus.INITIAL,
+            is_ai_generated=plan_in.is_ai_generated,
+            is_active=plan_in.is_active,
+            total_budget=(
+                float(plan_in.total_budget) if plan_in.total_budget is not None else None
+            ),
+            created_by_id=created_by_id,
+            change_summary=plan_in.change_summary,
+            created_at=now,
+        )
+        new_plan.stops = []
+        db.add(new_plan)
+        await db.commit()
+        return new_plan
+
+    @staticmethod
+    async def clone_plan_version(
+        db: AsyncSession,
+        event_id: str,
+        plan_id: str,
+        request: PlanCloneRequest,
+        actor_user_id: Optional[str] = None,
+    ) -> Plan:
+        """Non-destructively deep-copy an existing plan version and its active stops."""
+        event_res = await db.execute(select(Event).where(Event.id == event_id))
+        if not event_res.scalar_one_or_none():
+            raise HTTPException(status_code=404, detail="Event room not found")
+
+        plan_res = await db.execute(
+            select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
+        )
+        source = plan_res.scalar_one_or_none()
+        if not source:
+            raise HTTPException(status_code=404, detail="Plan not found for this event")
+
+        max_res = await db.execute(
+            select(func.max(Plan.version_number)).where(Plan.event_id == event_id)
+        )
+        next_version = int(max_res.scalar_one_or_none() or source.version_number) + 1
+
+        stops_res = await db.execute(
+            select(PlanStop)
+            .where(
+                PlanStop.plan_id == source.id,
+                PlanStop.stop_status != StopStatus.REJECTED_IN_VOTE,
+            )
+            .order_by(PlanStop.day_number.asc(), PlanStop.order_index.asc())
+        )
+        source_stops = list(stops_res.scalars().all())
+
+        now = datetime.now(timezone.utc)
+        source.is_active = False
+
+        cloned_id = str(uuid.uuid4())
+        target_status = request.target_status
+        locked_at = (
+            now if target_status in (PlanStatus.VOTING, PlanStatus.FINALIZED) else None
+        )
+        cloned = Plan(
+            id=cloned_id,
+            event_id=event_id,
+            version_number=next_version,
+            parent_plan_id=source.id,
+            title=request.title or source.title,
+            status=target_status,
+            is_ai_generated=source.is_ai_generated,
+            is_active=True,
+            total_budget=source.total_budget,
+            created_by_id=actor_user_id or source.created_by_id,
+            macro_roadmap=source.macro_roadmap,
+            change_summary=request.change_summary,
+            locked_at=locked_at,
+            created_at=now,
+        )
+
+        target_stop_status = (
+            StopStatus.FINALIZED_LOCKED
+            if target_status == PlanStatus.FINALIZED
+            else StopStatus.ONGOING_ACTIVE
+            if target_status == PlanStatus.ONGOING
+            else StopStatus.VOTING_OPEN
+            if target_status == PlanStatus.VOTING
+            else StopStatus.INITIAL_PROPOSED
+        )
+        cloned.stops = [
+            _clone_stop_for_plan(
+                old_stop,
+                cloned_id,
+                stop_status=target_stop_status,
+                is_finalized_stop=(target_status == PlanStatus.FINALIZED),
+                locked_at=locked_at or old_stop.locked_at,
+            )
+            for old_stop in source_stops
+        ]
+        db.add(cloned)
+        await db.commit()
+        return cloned
+
+    @staticmethod
+    async def transition_plan_status(
+        db: AsyncSession,
+        event_id: str,
+        plan_id: str,
+        transition: PlanStatusTransitionRequest,
+    ) -> Plan:
+        """Transition a plan's lifecycle status according to `ALLOWED_STATUS_TRANSITIONS`."""
+        event_res = await db.execute(select(Event).where(Event.id == event_id))
+        if not event_res.scalar_one_or_none():
+            raise HTTPException(status_code=404, detail="Event room not found")
+
+        plan_res = await db.execute(
+            select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
+        )
+        plan = plan_res.scalar_one_or_none()
+        if not plan:
+            raise HTTPException(status_code=404, detail="Plan not found for this event")
+
+        if plan.status != transition.status:
+            allowed = ALLOWED_STATUS_TRANSITIONS.get(plan.status, set())
+            if transition.status not in allowed:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Invalid plan status transition: "
+                        f"{plan.status.value} -> {transition.status.value}"
+                    ),
+                )
+            plan.status = transition.status
+            if transition.status in (PlanStatus.VOTING, PlanStatus.FINALIZED):
+                plan.locked_at = datetime.now(timezone.utc)
+
+        if transition.change_summary is not None:
+            plan.change_summary = transition.change_summary[:500]
+
+        await db.commit()
+
+        stops_res = await db.execute(
+            select(PlanStop)
+            .where(PlanStop.plan_id == plan.id)
+            .order_by(PlanStop.day_number.asc(), PlanStop.order_index.asc())
+        )
+        plan.stops = list(stops_res.scalars().all())
+        return plan
+
+    @staticmethod
+    def evaluate_stop_dishes(
+        stop: PlanStop,
+        dietary_notes: List[str],
+    ) -> StopDishesResponse:
+        """Return in-venue recommended dishes annotated with group dietary compatibility."""
+        dishes: List[RecommendedDishItem] = []
+        raw_dishes = stop.recommended_dishes or []
+        for entry in raw_dishes:
+            if isinstance(entry, RecommendedDishItem):
+                dishes.append(entry.model_copy())
+            elif isinstance(entry, dict):
+                try:
+                    dishes.append(RecommendedDishItem.model_validate(entry))
+                except Exception:
+                    continue
+
+        if not dishes and stop.category in (StopCategory.RESTAURANT, StopCategory.CAFE):
+            if stop.category == StopCategory.CAFE:
+                dishes = [
+                    RecommendedDishItem(
+                        dish_name="Cà phê sữa đá",
+                        estimated_price=Decimal("35000"),
+                        tags=["Đặc sản", "Không cay"],
+                        dietary_match=True,
+                    ),
+                    RecommendedDishItem(
+                        dish_name="Trà đào cam sả",
+                        estimated_price=Decimal("45000"),
+                        tags=["Ăn chay được", "Không cay"],
+                        dietary_match=True,
+                    ),
+                ]
+            else:
+                dishes = [
+                    RecommendedDishItem(
+                        dish_name="Món đặc sản bản địa",
+                        estimated_price=Decimal("85000"),
+                        tags=["Đặc sản"],
+                        dietary_match=True,
+                    ),
+                    RecommendedDishItem(
+                        dish_name="Lẩu / cuốn rau củ chay",
+                        estimated_price=Decimal("120000"),
+                        tags=["Ăn chay được", "Không cay"],
+                        dietary_match=True,
+                    ),
+                ]
+
+        normalized_notes = " ".join(note.lower() for note in dietary_notes)
+        wants_veg = any(k in normalized_notes for k in ("chay", "vegetarian", "vegan"))
+        no_seafood = any(
+            k in normalized_notes
+            for k in ("dị ứng hải sản", "allergic seafood", "seafood allergy", "no seafood")
+        )
+        no_spicy = any(k in normalized_notes for k in ("không cay", "kiêng cay", "no spicy"))
+
+        evaluated: List[RecommendedDishItem] = []
+        for dish in dishes:
+            haystack = f"{dish.dish_name} {' '.join(dish.tags)}".lower()
+            is_match = dish.dietary_match
+            if wants_veg and not any(k in haystack for k in ("chay", "vegetarian", "vegan")):
+                is_match = False
+            if no_seafood and any(
+                k in haystack for k in ("hải sản", "tôm", "cua", "mực", "nghêu", "seafood")
+            ):
+                is_match = False
+            if no_spicy and "cay" in haystack and "không cay" not in haystack:
+                is_match = False
+            evaluated.append(dish.model_copy(update={"dietary_match": is_match}))
+
+        return StopDishesResponse(
+            stop_id=stop.id,
+            place_name=stop.place_name,
+            recommended_dishes=evaluated,
+            dietary_notes_applied=dietary_notes,
         )

@@ -67,7 +67,8 @@ export const InviteModal: React.FC<InviteModalProps> = ({
   const [copied, setCopied] = useState(false);
   const [openPickerFriendId, setOpenPickerFriendId] = useState<string | null>(null);
 
-  const inviteUrl = `https://tripmate.app/join/${activeTripId}?mode=${
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://tripmate.app';
+  const inviteUrl = `${origin}/join/${activeTripId}?mode=${
     invitePolicy === 'OPEN_FRIENDS' ? 'open' : 'approval'
   }`;
 

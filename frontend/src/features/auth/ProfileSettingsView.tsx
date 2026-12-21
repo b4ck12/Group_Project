@@ -37,7 +37,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
   onSaveSettings,
   onBackToRoom,
 }) => {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const [activeSection, setActiveSection] = useState<'profile' | 'settings'>(initialSection);
   const [draftProfile, setDraftProfile] = useState<UserProfile>(profile);
   const [draftSettings, setDraftSettings] = useState<AppSettings>(settings);
@@ -47,13 +47,31 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
   const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
+      setSavedNotice(
+        locale === 'en'
+          ? 'Please select a JPG, PNG, WebP, or GIF image.'
+          : 'Vui lòng chọn ảnh định dạng JPG, PNG, WebP hoặc GIF.'
+      );
+      setTimeout(() => setSavedNotice(null), 3000);
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setSavedNotice(
+        locale === 'en'
+          ? 'Avatar image must be smaller than 2MB.'
+          : 'Ảnh đại diện cần nhỏ hơn 2MB.'
+      );
+      setTimeout(() => setSavedNotice(null), 3000);
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
         const next = { ...draftProfile, avatar: reader.result };
         setDraftProfile(next);
         onSaveProfile(next);
-        setSavedNotice('Đã cập nhật ảnh đại diện.');
+        setSavedNotice(locale === 'en' ? 'Avatar updated.' : 'Đã cập nhật ảnh đại diện.');
         setTimeout(() => setSavedNotice(null), 2400);
       }
     };

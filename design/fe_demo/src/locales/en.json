@@ -121,7 +121,8 @@
   "auth": {
     "loginTitle": "Log in",
     "signupTitle": "Create account",
-    "googleBtn": "Continue with Google",
+    "googleBtn": "Google",
+    "facebookBtn": "Facebook",
     "orEmail": "or email",
     "displayName": "Display name",
     "email": "Email",

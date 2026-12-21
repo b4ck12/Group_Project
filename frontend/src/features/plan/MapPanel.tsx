@@ -19,9 +19,9 @@ interface MapPanelProps {
 
 const TILE_LAYERS = {
   standard: {
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
-    maxZoom: 20,
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '&copy; OpenStreetMap contributors',
+    maxZoom: 19,
   },
   satellite: {
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
@@ -30,16 +30,25 @@ const TILE_LAYERS = {
   },
 } as const;
 
+function escapeHtml(raw: string): string {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export const MapPanel: React.FC<MapPanelProps> = ({
   stops,
   activeStopId,
   setActiveStopId,
   weatherAlert,
-  tripTitle = 'Phố Cổ Hội An · 3 ngày 2 đêm',
+  tripTitle = 'TripMate',
   dockHeader,
   className = '',
 }) => {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const [mapStyle, setMapStyle] = useState<'standard' | 'satellite'>('standard');
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
@@ -48,6 +57,19 @@ export const MapPanel: React.FC<MapPanelProps> = ({
   const polylineRef = useRef<L.Polyline | null>(null);
 
   const activeStop = stops.find((s) => s.id === activeStopId) || stops[0];
+
+  // Cleanup Leaflet map instance on unmount to prevent memory leaks / remount errors
+  useEffect(() => {
+    return () => {
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+      }
+      tileLayerRef.current = null;
+      polylineRef.current = null;
+      markersRef.current = {};
+    };
+  }, []);
 
   // Initialize Leaflet map and switch tile layer when mapStyle changes
   useEffect(() => {
@@ -146,18 +168,22 @@ export const MapPanel: React.FC<MapPanelProps> = ({
           `${stop.name} ${stop.address || ''}`.trim()
         )}`;
         const badgeNote = isSkipped
-          ? '<div style="font-size:10px;font-weight:700;color:#bf5431;">Skipped · 15:30 Rain</div>'
+          ? `<div style="font-size:10px;font-weight:700;color:#bf5431;">${escapeHtml(
+              locale === 'en' ? 'Skipped · 15:30 Rain' : 'Đã bỏ qua · Mưa 15:30'
+            )}</div>`
           : isAdapted
-          ? '<div style="font-size:10px;font-weight:700;color:#264e41;">Indoor Swap (v3)</div>'
+          ? `<div style="font-size:10px;font-weight:700;color:#264e41;">${escapeHtml(
+              locale === 'en' ? 'Indoor Swap (v3)' : 'Đổi trong nhà (v3)'
+            )}</div>`
           : '';
 
         marker.bindPopup(`
           <div style="font-family: 'Be Vietnam Pro', system-ui, sans-serif; padding: 4px; max-width: 220px;">
             ${badgeNote}
-            <div style="font-size: 10px; font-weight: 700; color: #d99726; text-transform: uppercase;">${t('map.stopPrefix')} ${index + 1} · ${stop.time}</div>
-            <div style="font-size: 12px; font-weight: 700; color: #182230; margin-top: 2px;">${stop.name}</div>
-            <div style="font-size: 10px; color: #52606d; margin-top: 2px;">${stop.address}</div>
-            <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:6px;font-size:11px;font-weight:600;color:#12305c;text-decoration:underline;">${t('map.openGoogleMaps')} ↗</a>
+            <div style="font-size: 10px; font-weight: 700; color: #d99726; text-transform: uppercase;">${escapeHtml(t('map.stopPrefix'))} ${index + 1} · ${escapeHtml(stop.time)}</div>
+            <div style="font-size: 12px; font-weight: 700; color: #182230; margin-top: 2px;">${escapeHtml(stop.name)}</div>
+            <div style="font-size: 10px; color: #52606d; margin-top: 2px;">${escapeHtml(stop.address)}</div>
+            <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:6px;font-size:11px;font-weight:600;color:#12305c;text-decoration:underline;">${escapeHtml(t('map.openGoogleMaps'))} ↗</a>
           </div>
         `);
 
@@ -177,7 +203,7 @@ export const MapPanel: React.FC<MapPanelProps> = ({
     return () => {
       ro.disconnect();
     };
-  }, [stops, activeStopId, setActiveStopId, t]);
+  }, [stops, activeStopId, setActiveStopId, t, locale]);
 
   const activeLat = activeStop?.lat;
   const activeLng = activeStop?.lng;

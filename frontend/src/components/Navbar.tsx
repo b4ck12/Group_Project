@@ -1,7 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { History, Settings, Users, User, LogOut, LayoutGrid, Eye, EyeOff, Maximize2, Minimize2, RotateCcw, ChevronsUpDown, Check, Compass } from 'lucide-react';
+import { History, Settings, Users, User, LogOut, LayoutGrid, Eye, EyeOff, Maximize2, Minimize2, RotateCcw, ChevronsUpDown, Check, Compass, Shield, SlidersHorizontal } from 'lucide-react';
 import { CURATED_DESTINATIONS } from '../data/mockData';
 import { Destination, MemberRole, TripEvent, TripScope } from '../types';
+import type { SystemRole } from '../types/index';
+import type { WsConnectionStatus } from '../lib/wsClient';
 import { TripMateLogo } from './TripMateLogo';
 import { PaneId, PANE_LABELS, WorkspaceLayoutState } from './workspaceDockUtils';
 import { LanguageToggle } from '../i18n/index.tsx';
@@ -14,9 +16,11 @@ export type AppTab =
   | 'memories'
   | 'checklist'
   | 'friends'
+  | 'room-admin'
   | 'admin'
   | 'profile'
-  | 'settings';
+  | 'settings'
+  | 'reset-password';
 
 interface NavbarProps {
   currentTab: AppTab;
@@ -25,6 +29,8 @@ interface NavbarProps {
   userEmail: string;
   userName?: string;
   userAvatar?: string;
+  systemRole?: SystemRole;
+  wsStatus?: WsConnectionStatus;
   activeTripTitle?: string;
   trips?: TripEvent[];
   activeTripId?: string;
@@ -56,8 +62,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   setCurrentTab,
   isLoggedIn,
   userEmail,
-  userName = 'An',
+  userName = 'Thành viên',
   userAvatar,
+  systemRole = 'USER',
+  wsStatus = 'disconnected',
   activeTripTitle,
   trips = [],
   activeTripId,
@@ -81,7 +89,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onTogglePaneFloat,
   onApplyLayoutPreset,
 }) => {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
+  const isEn = locale === 'en';
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
@@ -188,6 +197,45 @@ export const Navbar: React.FC<NavbarProps> = ({
         <Settings className="w-3.5 h-3.5 text-navy" />
         <span>{t('nav.settings')}</span>
       </button>
+
+      {activeTripId && activeRole === 'host' && (
+        <button
+          type="button"
+          onClick={() => {
+            setAccountMenuOpen(false);
+            setCurrentTab('room-admin');
+          }}
+          className={`tm-menu-item w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center justify-between gap-2 ${
+            currentTab === 'room-admin' ? 'is-active text-navy font-medium' : 'text-ink'
+          }`}
+        >
+          <span className="inline-flex items-center gap-2">
+            <SlidersHorizontal className="w-3.5 h-3.5 text-navy" />
+            <span>{t('admin.roomAdminTitle')}</span>
+          </span>
+          {pendingRequestCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-terracotta text-pureWhite text-[10px] font-semibold">
+              {pendingRequestCount}
+            </span>
+          )}
+        </button>
+      )}
+
+      {systemRole === 'ADMIN' && (
+        <button
+          type="button"
+          onClick={() => {
+            setAccountMenuOpen(false);
+            setCurrentTab('admin');
+          }}
+          className={`tm-menu-item w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center gap-2 ${
+            currentTab === 'admin' ? 'is-active text-navy font-medium' : 'text-navy font-medium'
+          }`}
+        >
+          <Shield className="w-3.5 h-3.5 text-navy" />
+          <span>{t('admin.title')}</span>
+        </button>
+      )}
 
       <div className="pt-1 border-t border-ash">
         <button
@@ -505,16 +553,30 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 onClick={() => setLayoutMenuOpen((o) => !o)}
                 className="h-[40px] lg:h-[60px] px-1 text-[13px] font-medium text-muted hover:text-ink transition-colors inline-flex items-center gap-1.5"
-                title="Tùy chỉnh bố cục, ẩn/hiện hoặc thả nổi các khung"
+                title={isEn ? 'Customize pane layout, hide/show or float panels' : 'Tùy chỉnh bố cục, ẩn/hiện hoặc thả nổi các khung'}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
-                <span>Bố cục</span>
+                <span>{isEn ? 'Layout' : 'Bố cục'}</span>
               </button>
 
               {layoutMenuOpen && (
                 <div className="absolute right-0 mt-1.5 w-72 rounded-[10px] bg-pureWhite border border-[#dfd7c9] shadow-lg z-50 p-2 space-y-2 overflow-hidden">
-                  <div className="px-2.5 py-1">
-                    <p className="text-[12px] font-semibold text-ink">Khung làm việc</p>
+                  <div className="px-2.5 py-1 flex items-center justify-between">
+                    <p className="text-[12px] font-semibold text-ink">
+                      {isEn ? 'Workspace Panes' : 'Khung làm việc'}
+                    </p>
+                    <span className="inline-flex items-center gap-1 text-[10.5px] text-muted">
+                      <span
+                        className={`w-2 h-2 rounded-full ${
+                          wsStatus === 'connected'
+                            ? 'bg-olive'
+                            : wsStatus === 'connecting'
+                            ? 'bg-amber-500'
+                            : 'bg-ash'
+                        }`}
+                      />
+                      {wsStatus === 'connected' ? 'Live' : wsStatus === 'connecting' ? 'Sync...' : 'Offline'}
+                    </span>
                   </div>
 
                   <div className="space-y-0.5">
@@ -534,10 +596,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                                 className={`h-7 px-2 rounded-[6px] text-[11px] font-medium inline-flex items-center gap-1 transition-colors ${
                                   isFloating ? 'bg-navy text-canvas' : 'text-muted hover:text-ink hover:bg-surface'
                                 }`}
-                                title={isFloating ? 'Ghim lại' : 'Thả nổi lên trên'}
+                                title={isFloating ? (isEn ? 'Dock pane' : 'Ghim lại') : (isEn ? 'Float pane' : 'Thả nổi lên trên')}
                               >
                                 {isFloating ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
-                                <span>{isFloating ? 'Ghim' : 'Nổi'}</span>
+                                <span>{isFloating ? (isEn ? 'Dock' : 'Ghim') : (isEn ? 'Float' : 'Nổi')}</span>
                               </button>
                             )}
                             <button
@@ -546,7 +608,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                               className="h-7 px-2 rounded-[6px] text-[11px] font-medium text-ink hover:bg-surface inline-flex items-center gap-1"
                             >
                               {isHidden ? <Eye className="w-3 h-3 text-navy" /> : <EyeOff className="w-3 h-3 text-muted" />}
-                              <span>{isHidden ? 'Hiện' : 'Ẩn'}</span>
+                              <span>{isHidden ? (isEn ? 'Show' : 'Hiện') : (isEn ? 'Hide' : 'Ẩn')}</span>
                             </button>
                           </div>
                         </div>
@@ -564,7 +626,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         }}
                         className="w-full px-2.5 py-1.5 rounded-[6px] text-left text-[12px] text-ink hover:bg-pureWhite transition-colors"
                       >
-                        Tập trung Lịch trình (ẩn Bản đồ)
+                        {isEn ? 'Focus Timeline (hide Map)' : 'Tập trung Lịch trình (ẩn Bản đồ)'}
                       </button>
                       <button
                         type="button"
@@ -574,7 +636,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         }}
                         className="w-full px-2.5 py-1.5 rounded-[6px] text-left text-[12px] text-ink hover:bg-pureWhite transition-colors"
                       >
-                        Gộp Thảo luận + Bản đồ thành tab
+                        {isEn ? 'Stack Chat + Map as tabs' : 'Gộp Thảo luận + Bản đồ thành tab'}
                       </button>
                       <button
                         type="button"
@@ -585,7 +647,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         className="w-full px-2.5 py-1.5 rounded-[6px] text-left text-[12px] font-medium text-navy hover:bg-pureWhite inline-flex items-center gap-1.5 transition-colors"
                       >
                         <RotateCcw className="w-3 h-3" />
-                        <span>Khôi phục 3 cột mặc định</span>
+                        <span>{isEn ? 'Reset 3-column default' : 'Khôi phục 3 cột mặc định'}</span>
                       </button>
                     </div>
                   )}

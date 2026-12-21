@@ -14,22 +14,46 @@ from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import get_db
-from app.models.enums import EventRole
+from app.core.security import decode_token, oauth2_scheme
+from app.models.enums import EventRole, SystemRole
 from app.models.event import EventMember
 from app.models.user import User
 
 
 async def get_current_user_id(
+    token: Optional[str] = Depends(oauth2_scheme),
     x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
     db: AsyncSession = Depends(get_db),
 ) -> str:
     """
-    Resolve caller user ID.
-    Prefers 'X-User-Id' header; falls back to the first DB user or creates a dev user for local Swagger UI testing.
+    Resolve caller user ID:
+    1. Prefer Authorization: Bearer <access_token> JWT (production auth path).
+    2. Fallback to X-User-Id header in non-production environments (integration tests / local tooling).
+    3. Fallback to first DB user only in local development Swagger UI; reject 401 in production.
     """
-    if x_user_id:
+    if token:
+        payload = decode_token(token)
+        user_id = payload.get("sub")
+        token_type = payload.get("type")
+        if not user_id or token_type != "access":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Token không hợp lệ",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        return str(user_id)
+
+    if x_user_id and settings.ENVIRONMENT.lower() != "production":
         return x_user_id
+
+    if settings.ENVIRONMENT.lower() == "production":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Chưa đăng nhập hoặc thiếu token xác thực",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
     # TẦNG 2: Kích hoạt khi KHÔNG có Header (Dành riêng cho Dev test Swagger UI)
     stmt = select(User).limit(1)
@@ -47,6 +71,30 @@ async def get_current_user_id(
     await db.commit()
     await db.refresh(dev_user)
     return dev_user.id
+
+
+async def require_system_admin(
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """
+    RolesGuard cấp hệ thống (Web/Platform Admin):
+    Chỉ cho phép người dùng có SystemRole.ADMIN truy cập các API quản trị toàn web.
+    """
+    stmt = select(User).where(User.id == user_id)
+    res = await db.execute(stmt)
+    user = res.scalar_one_or_none()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Không tìm thấy người dùng xác thực.",
+        )
+    if user.role != SystemRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Chỉ quản trị viên hệ thống (System Admin) mới có quyền truy cập.",
+        )
+    return user
 
 
 async def get_event_membership(

@@ -304,15 +304,15 @@
 
 ### 3.2 Phase 2 Micro Curation State & Typed Checkpointing (AI Team)
 
-- [ ] **TASK-308** `[AI]` **Phase 2: Micro Curation State & Backup Stops Pre-fetching**
+- [x] **TASK-308** `[AI]` **Phase 2: Micro Curation State & Backup Stops Pre-fetching** *(Branch: `feature/TASK-308-micro-curator`)*
   - **Feature**: #22
   - **Target Files**: `backend/app/ai_agents/nodes/micro_curator.py`
   - **Acceptance Criteria**: Sau khi có Macro Lock, AI truy vấn Google Places/12Go Asia/Travel APIs qua PyBreaker, tự động tính cước đưa đón sân bay và Grab/xe máy theo Haversine, lọc quán theo phân khúc giá (`price_level`), áp dụng gom cụm 2--3 km, cơ chế cân đối bù trừ chi phí động (`running_cost <= total_budget`) và chuẩn bị sẵn 2 backup options cùng mức giá cho mỗi điểm dừng.
-- [ ] **TASK-309** `[AI]` **Typed State Persistence via SQLAlchemy Async DAL (JSONB Checkpoints)**
+- [x] **TASK-309** `[AI]` **Typed State Persistence via SQLAlchemy Async DAL (JSONB Checkpoints)** *(Branch: `feature/TASK-309-typed-checkpoints-dal`)*
   - **Feature**: #23
   - **Target Files**: `backend/app/ai_agents/dal.py`
   - **Acceptance Criteria**: Lưu vết snapshot JSONB của `AgentState` vào bảng `checkpoints.agent_checkpoints` trên Supabase qua SQLAlchemy 2.0 Async DAL (tương thích Supavisor port 6543), hỗ trợ khôi phục phiên tự động.
-- [ ] **TASK-310** `[AI]` **Dynamic On-The-Go Adaptation Agent Node**
+- [x] **TASK-310** `[AI]` **Dynamic On-The-Go Adaptation Agent Node** *(Branch: `feature/TASK-310-adaptive-replanner`)*
   - **Feature**: #16
   - **Target Files**: `backend/app/ai_agents/nodes/adaptive_replanner.py`
   - **Acceptance Criteria**: Xử lý yêu cầu khẩn cấp trong chuyến đi (tìm quán cafe trong nhà gần vị trí hiện tại khi trời mưa), sinh thay đổi cho 1 stop duy nhất.

@@ -88,7 +88,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <div className="ly-piece">
                 <figure className="tm-real-shot tm-real-shot--hero">
                   <img
-                    src="assets/img/workspace-hero-real.png"
+                    src="/assets/img/workspace-hero-real.png"
                     width={1440}
                     height={860}
                     alt="Giao diện không gian lập lịch trình nhóm TripMate với khung chat, danh sách điểm dừng và bản đồ"
@@ -125,7 +125,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="span-6 start-7">
               <figure className="tm-split-photo tm-split-photo--tall" data-visual>
                 <img
-                  src="assets/img/photo-f137548489.webp"
+                  src="/assets/img/photo-f137548489.webp"
                   width={640}
                   height={420}
                   alt="Cả nhóm cùng thống nhất điểm đến và thời gian khởi hành"
@@ -241,7 +241,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <article className="card card--open span-4">
               <figure className="tm-feature-photo" data-visual>
                 <img
-                  src="assets/img/photo-f196906146.webp"
+                  src="/assets/img/photo-f196906146.webp"
                   width={600}
                   height={340}
                   alt="Nhóm bạn khám phá điểm đến phù hợp qua gợi ý của @TripMate"
@@ -265,7 +265,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <article className="card card--open span-4">
               <figure className="tm-feature-photo" data-visual>
                 <img
-                  src="assets/img/photo-f108162444.webp"
+                  src="/assets/img/photo-f108162444.webp"
                   width={600}
                   height={340}
                   alt="Cả nhóm trao đổi hai chiều và thống nhất lịch trình nhanh chóng"
@@ -289,7 +289,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <article className="card card--open span-4">
               <figure className="tm-feature-photo" data-visual>
                 <img
-                  src="assets/img/photo-f85839492.webp"
+                  src="/assets/img/photo-f85839492.webp"
                   width={600}
                   height={340}
                   alt="Tối ưu khoảng cách di chuyển giữa các điểm dừng trên lộ trình"
@@ -415,7 +415,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="span-6 start-7">
             <figure className="tm-split-photo tm-split-photo--tall" data-visual>
               <img
-                src="assets/img/photo-kyoto-kinkakuji.jpg"
+                src="/assets/img/photo-kyoto-kinkakuji.jpg"
                 width={640}
                 height={420}
                 alt="Lịch trình hoàn chỉnh sẵn sàng tải về điện thoại trước giờ đi"
