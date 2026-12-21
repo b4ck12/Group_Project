@@ -132,7 +132,7 @@ export function mapEventDtoToTripEvent(raw: EventResponse | TripEvent): TripEven
     endDate: end,
     duration: dto.scope === 'DAY_HANGOUT' ? '1 ngày' : '3 ngày 2 đêm',
     scope: dto.scope || 'VACATION',
-    coverImage: '/assets/img/photo-f196906146.webp',
+    coverImage: '/assets/img/trip-default-cover.jpg',
     status: dto.final_locked ? 'FINALIZED' : 'PLANNING',
     invitePolicy: 'APPROVAL_REQUIRED',
     allowGuestPreview: true,
