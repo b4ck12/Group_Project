@@ -5,6 +5,13 @@ import { PaneHeaderControls, PaneHeaderTitleGroup } from '../../components/Works
 import type { PaneHeaderContext } from '../../components/workspaceDockUtils';
 import { useTranslation } from '../../i18n/context.ts';
 
+export interface ReadyMemberChip {
+  key: string;
+  name: string;
+  isReady: boolean;
+  isSelf: boolean;
+}
+
 interface PrepStageViewProps {
   dockHeader?: PaneHeaderContext;
   className?: string;
@@ -22,11 +29,12 @@ interface PrepStageViewProps {
   prepTheme: string;
   setPrepTheme: (v: string) => void;
   readyMembers: Record<string, boolean>;
+  readyMemberChips?: ReadyMemberChip[];
   readyCount: number;
   totalReadyMembers: number;
   allMembersReady: boolean;
   isCurrentUserReady: boolean;
-  onToggleReady: (member: string) => void;
+  onToggleReady: (memberKey?: string) => void;
   onCallAgentAfterReady: () => void;
   suggestedDestinations: Destination[];
   onSelectSuggestedDestination?: (dest: Destination) => void;
@@ -49,6 +57,7 @@ export const PrepStageView: React.FC<PrepStageViewProps> = ({
   prepTheme,
   setPrepTheme,
   readyMembers,
+  readyMemberChips,
   readyCount,
   totalReadyMembers,
   allMembersReady,
@@ -192,27 +201,33 @@ export const PrepStageView: React.FC<PrepStageViewProps> = ({
             </div>
 
             <div className="flex flex-wrap gap-1.5">
-              {Object.entries(readyMembers).map(([member, isReady]) => (
-                <button
-                  key={member}
-                  type="button"
-                  onClick={() => onToggleReady(member)}
-                  className={`px-2.5 py-1 rounded-[7px] text-[12px] font-medium border flex items-center gap-1 transition-colors ${
-                    isReady
+              {(readyMemberChips && readyMemberChips.length > 0
+                ? readyMemberChips
+                : Object.entries(readyMembers).map(([member, isReady]) => ({
+                    key: member,
+                    name: member,
+                    isReady,
+                    isSelf: member === currentUser,
+                  }))
+              ).map((chip) => (
+                <span
+                  key={chip.key}
+                  className={`px-2.5 py-1 rounded-[7px] text-[12px] font-medium border flex items-center gap-1 ${
+                    chip.isReady
                       ? 'bg-moss/10 border-moss/30 text-moss'
                       : 'bg-canvas border-[#dfd7c9] text-muted'
                   }`}
                 >
-                  {isReady ? <Check className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                  {chip.isReady ? <Check className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
                   <span>
-                    {member === currentUser
-                      ? `${member} (${locale === 'en' ? 'You' : 'Bạn'})`
-                      : member}
+                    {chip.isSelf
+                      ? `${chip.name} (${locale === 'en' ? 'You' : 'Bạn'})`
+                      : chip.name}
                   </span>
                   <span>
-                    · {isReady ? (locale === 'en' ? 'Ready' : 'Sẵn sàng') : locale === 'en' ? 'Waiting' : 'Đang đợi'}
+                    · {chip.isReady ? (locale === 'en' ? 'Ready' : 'Sẵn sàng') : locale === 'en' ? 'Waiting' : 'Đang đợi'}
                   </span>
-                </button>
+                </span>
               ))}
             </div>
 
@@ -220,7 +235,7 @@ export const PrepStageView: React.FC<PrepStageViewProps> = ({
               <button
                 type="button"
                 disabled={activeRole === 'guest'}
-                onClick={() => onToggleReady(currentUser)}
+                onClick={() => onToggleReady()}
                 className={`h-10 rounded-[8px] text-[13px] font-medium flex items-center justify-center gap-1.5 border transition-colors ${
                   activeRole === 'guest'
                     ? 'bg-surface border-ash text-muted cursor-not-allowed'

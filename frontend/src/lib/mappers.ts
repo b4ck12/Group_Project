@@ -61,6 +61,9 @@ export function mapChatDtoToMessage(dto: ChatMessageResponse): ChatMessage {
   const isAi = dto.role === 'AI' || dto.role === 'SYSTEM';
   return {
     id: stableHashId(dto.id),
+    remoteId: dto.id,
+    clientMsgId:
+      typeof dto.metadata?.client_msg_id === 'string' ? dto.metadata.client_msg_id : undefined,
     sender: isAi ? 'concierge' : 'user',
     name: isAi ? '@TripMate' : String(dto.metadata?.author_name || dto.user_id || 'Thành viên'),
     time: dto.created_at ? dto.created_at.slice(11, 16) : 'Vừa xong',
