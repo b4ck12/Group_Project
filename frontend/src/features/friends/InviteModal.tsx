@@ -7,6 +7,7 @@ import {
   UserPlus,
   UserMinus,
   ChevronDown,
+  LogOut,
 } from 'lucide-react';
 import { FriendContact, InvitePolicy, JoinRequest, MemberRole, RoomMember, TripEvent } from '../../types';
 import { useTranslation } from '../../i18n/context.ts';
@@ -30,6 +31,7 @@ interface InviteModalProps {
   onRejectRequest: (reqId: string) => void;
   onChangeMemberRole: (memberId: string, role: MemberRole) => void;
   onKickMember: (memberId: string) => void;
+  onLeaveRoom?: () => Promise<void> | void;
   onAcceptFriend: (friendId: string) => void;
   onRemoveFriend: (friendId: string) => void;
   onAddFriend: (name: string, note?: string) => void;
@@ -61,6 +63,7 @@ export const InviteModal: React.FC<InviteModalProps> = ({
   onApproveRequest,
   onRejectRequest,
   onKickMember,
+  onLeaveRoom,
   onInviteFriendToRoom,
   onClose,
 }) => {
@@ -70,6 +73,8 @@ export const InviteModal: React.FC<InviteModalProps> = ({
   const [copied, setCopied] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [openPickerFriendId, setOpenPickerFriendId] = useState<string | null>(null);
+  const [confirmingLeave, setConfirmingLeave] = useState(false);
+  const [isLeaving, setIsLeaving] = useState(false);
 
   const roleLabels: Record<MemberRole, string> = {
     host: isEn ? 'Host' : ROLE_LABEL.host,
@@ -345,6 +350,70 @@ export const InviteModal: React.FC<InviteModalProps> = ({
                   ))}
                 </div>
               </div>
+
+              {onLeaveRoom && activeRole !== 'guest' && (
+                <div className="pt-2">
+                  {!confirmingLeave ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingLeave(true)}
+                      className="h-9 px-3 -ml-3 rounded-[8px] text-[13px] font-medium text-terracotta hover:bg-terracotta/10 inline-flex items-center gap-2 transition-colors"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>{isEn ? 'Leave room' : 'Rời khỏi nhóm'}</span>
+                    </button>
+                  ) : (
+                    <div className="space-y-2.5">
+                      <p className="text-[12.5px] text-muted">
+                        {isHost
+                          ? members.length > 1
+                            ? isEn
+                              ? 'Host role will automatically transfer to the next member.'
+                              : 'Quyền Trưởng nhóm sẽ tự chuyển cho thành viên tiếp theo.'
+                            : isEn
+                            ? 'You are the last member. Leaving will delete this empty room.'
+                            : 'Bạn là thành viên cuối cùng. Rời nhóm sẽ giải tán phòng này.'
+                          : isEn
+                          ? 'Are you sure you want to leave this trip room?'
+                          : 'Bạn có chắc muốn rời khỏi phòng chuyến đi này?'}
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isLeaving}
+                          onClick={async () => {
+                            setIsLeaving(true);
+                            try {
+                              await onLeaveRoom();
+                              onClose();
+                            } finally {
+                              setIsLeaving(false);
+                              setConfirmingLeave(false);
+                            }
+                          }}
+                          className="h-8 px-3.5 rounded-[7px] bg-terracotta text-pureWhite hover:bg-terracotta/90 text-[12.5px] font-medium transition-colors disabled:opacity-60"
+                        >
+                          {isLeaving
+                            ? isEn
+                              ? 'Leaving...'
+                              : 'Đang rời...'
+                            : isEn
+                            ? 'Confirm leave'
+                            : 'Xác nhận rời nhóm'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isLeaving}
+                          onClick={() => setConfirmingLeave(false)}
+                          className="h-8 px-3 rounded-[7px] hover:bg-canvas text-[12.5px] font-medium text-muted hover:text-ink transition-colors"
+                        >
+                          {isEn ? 'Cancel' : 'Hủy'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </>
           )}
 
