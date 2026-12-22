@@ -282,6 +282,24 @@ async def join_event_by_code(
             user_id=user_id,
             payload={"action": "join_requested", "request_id": req.id},
         )
+        host_rows = (
+            await db.execute(
+                select(EventMember.user_id).where(
+                    EventMember.event_id == event.id,
+                    EventMember.role == EventRole.HOST,
+                )
+            )
+        ).scalars().all()
+        await room_socket_manager.push_to_users(
+            list(host_rows),
+            "user:join_requests_updated",
+            {"event_id": event.id, "request_id": req.id, "action": "join_requested"},
+        )
+        await room_socket_manager.push_to_user(
+            user_id,
+            "user:my_requests_updated",
+            {"event_id": event.id, "status": "pending"},
+        )
         return JoinByCodeResponse(
             status="pending_approval",
             event_id=event.id,
@@ -299,6 +317,14 @@ async def join_event_by_code(
         user_id=user_id,
         payload={"action": "joined"},
     )
+    member_ids = (
+        await db.execute(select(EventMember.user_id).where(EventMember.event_id == event.id))
+    ).scalars().all()
+    await room_socket_manager.push_to_users(
+        list(member_ids),
+        "user:trips_updated",
+        {"event_id": event.id, "action": "joined"},
+    )
     return JoinByCodeResponse(
         status="joined",
         event_id=event.id,
@@ -306,6 +332,55 @@ async def join_event_by_code(
         role=EventRole.MEMBER.value,
         allow_guest_preview=bool(event.allow_guest_preview),
     )
+
+
+@router.get(
+    "/my-join-requests",
+    summary="Danh sách các phòng mà người dùng hiện tại đang gửi yêu cầu chờ duyệt",
+)
+async def list_my_join_requests(
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(EventJoinRequest, Event)
+            .join(Event, Event.id == EventJoinRequest.event_id)
+            .where(EventJoinRequest.user_id == user_id)
+            .order_by(EventJoinRequest.created_at.desc())
+        )
+    ).all()
+
+    seen_events: set[str] = set()
+    items = []
+    for req, ev in rows:
+        if req.event_id in seen_events:
+            continue
+        seen_events.add(req.event_id)
+        is_member = (
+            await db.execute(
+                select(EventMember.id).where(
+                    EventMember.event_id == req.event_id,
+                    EventMember.user_id == user_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if is_member:
+            continue
+        items.append(
+            {
+                "id": req.id,
+                "event_id": req.event_id,
+                "event_name": ev.name,
+                "destination": ev.destination or ev.location or "Chưa chốt điểm đến",
+                "invite_code": ev.invite_code,
+                "allow_guest_preview": bool(ev.allow_guest_preview),
+                "message": req.message,
+                "status": req.status,
+                "created_at": req.created_at.isoformat(),
+            }
+        )
+    return items
 
 
 @router.get("/{event_id}", response_model=EventDetailResponse)
@@ -411,6 +486,16 @@ async def list_join_requests(
         stmt = stmt.where(EventJoinRequest.status == status_filter.strip().lower())
     stmt = stmt.order_by(EventJoinRequest.created_at.desc())
     rows = (await db.execute(stmt)).scalars().all()
+    # Deduplicate pending requests per user_id so concurrent double-submits never show twice
+    seen_pending_users: set[str] = set()
+    deduped_rows = []
+    for r in rows:
+        if r.status == "pending" and r.user_id:
+            if r.user_id in seen_pending_users:
+                continue
+            seen_pending_users.add(r.user_id)
+        deduped_rows.append(r)
+
     return [
         JoinRequestResponse(
             id=r.id,
@@ -423,7 +508,7 @@ async def list_join_requests(
             reviewed_by=r.reviewed_by,
             created_at=r.created_at,
         )
-        for r in rows
+        for r in deduped_rows
     ]
 
 
@@ -463,6 +548,22 @@ async def approve_join_request(
     req.updated_at = datetime.now(timezone.utc)
 
     if req.user_id:
+        # Also resolve any duplicate pending requests from the same user for this event
+        dup_reqs = (
+            await db.execute(
+                select(EventJoinRequest).where(
+                    EventJoinRequest.event_id == event_id,
+                    EventJoinRequest.user_id == req.user_id,
+                    EventJoinRequest.status == "pending",
+                    EventJoinRequest.id != req.id,
+                )
+            )
+        ).scalars().all()
+        for dup in dup_reqs:
+            dup.status = "approved"
+            dup.reviewed_by = host_member.user_id
+            dup.updated_at = datetime.now(timezone.utc)
+
         existing = (
             await db.execute(
                 select(EventMember).where(
@@ -481,6 +582,16 @@ async def approve_join_request(
         event_type="room:members_updated",
         user_id=host_member.user_id,
         payload={"action": "request_approved", "request_id": req.id},
+    )
+    await room_socket_manager.push_to_users(
+        [req.user_id, host_member.user_id],
+        "user:trips_updated",
+        {"event_id": event_id, "action": "request_approved"},
+    )
+    await room_socket_manager.push_to_user(
+        req.user_id,
+        "user:my_requests_updated",
+        {"event_id": event_id, "status": "approved"},
     )
     return JoinRequestResponse(
         id=req.id,
@@ -536,6 +647,16 @@ async def reject_join_request(
         event_type="room:members_updated",
         user_id=host_member.user_id,
         payload={"action": "request_approved", "request_id": req.id},
+    )
+    await room_socket_manager.push_to_users(
+        [req.user_id, host_member.user_id],
+        "user:trips_updated",
+        {"event_id": event_id, "action": "request_approved"},
+    )
+    await room_socket_manager.push_to_user(
+        req.user_id,
+        "user:my_requests_updated",
+        {"event_id": event_id, "status": "approved"},
     )
     return JoinRequestResponse(
         id=req.id,
