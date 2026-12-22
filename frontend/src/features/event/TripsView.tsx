@@ -5,14 +5,17 @@ import {
   ArrowRight,
   KeyRound,
   BookOpen,
+  Clock,
 } from 'lucide-react';
 import { InvitePolicy, MemberRole, TripEvent } from '../../types';
+import type { MyJoinRequestDto } from '../../lib/apiClient';
 import { CustomSelect } from '../../components/CustomSelect';
 import { CustomDatePicker } from '../../components/CustomDatePicker';
 import { useTranslation } from '../../i18n/context.ts';
 
 interface TripsViewProps {
   trips: TripEvent[];
+  myJoinRequests?: MyJoinRequestDto[];
   activeTripId: string;
   currentUser: string;
   onSelectTrip: (tripId: string, targetTab?: 'room' | 'memories' | 'checklist') => void;
@@ -31,6 +34,7 @@ interface TripsViewProps {
 
 export const TripsView: React.FC<TripsViewProps> = ({
   trips,
+  myJoinRequests = [],
   activeTripId,
   currentUser,
   onSelectTrip,
@@ -181,6 +185,57 @@ export const TripsView: React.FC<TripsViewProps> = ({
           </button>
         </div>
       </div>
+
+      {myJoinRequests.length > 0 && (
+        <section aria-label={isEn ? 'Pending room requests' : 'Nhóm đang chờ duyệt'} className="space-y-2">
+          <div className="flex items-center gap-2 text-[13px] font-medium text-muted">
+            <Clock className="w-3.5 h-3.5 text-navy shrink-0" />
+            <span>
+              {isEn
+                ? `Awaiting approval · ${myJoinRequests.length}`
+                : `Đang chờ xét duyệt · ${myJoinRequests.length}`}
+            </span>
+          </div>
+
+          <div className="divide-y divide-[#e6dfd3]">
+            {myJoinRequests.map((req) => (
+              <div
+                key={req.id}
+                className="py-2.5 px-2 -mx-2 rounded-[8px] hover:bg-pureWhite/80 transition-colors flex items-center justify-between gap-4"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      req.status === 'rejected' ? 'bg-terracotta' : 'bg-navy'
+                    }`}
+                  />
+                  <span className="text-[14px] font-semibold text-ink truncate">
+                    {req.event_name}
+                  </span>
+                  <span className="text-[12.5px] text-muted truncate">
+                    {req.destination}
+                    {req.invite_code ? ` · ${req.invite_code}` : ''}
+                  </span>
+                </div>
+
+                <span
+                  className={`text-[12px] font-medium shrink-0 ${
+                    req.status === 'rejected' ? 'text-terracotta' : 'text-navy'
+                  }`}
+                >
+                  {req.status === 'rejected'
+                    ? isEn
+                      ? 'Declined'
+                      : 'Từ chối'
+                    : isEn
+                    ? 'Pending'
+                    : 'Chờ duyệt'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Join by Invite Code Form — open inline band */}
       {showJoinForm && (

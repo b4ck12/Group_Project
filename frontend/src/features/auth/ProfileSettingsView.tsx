@@ -205,8 +205,8 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
               <div className="relative shrink-0">
                 <div className="w-16 h-16 rounded-full bg-navy text-canvas text-lg font-semibold flex items-center justify-center overflow-hidden border-2 border-[#dfd7c9]">
                   {draftProfile.avatar ? (
-                    draftProfile.avatar.startsWith('data:') || draftProfile.avatar.startsWith('http') || draftProfile.avatar.startsWith('assets/') ? (
-                      <img src={draftProfile.avatar} alt={draftProfile.fullName} className="w-full h-full object-cover" />
+                    draftProfile.avatar.startsWith('data:') || draftProfile.avatar.startsWith('http') || draftProfile.avatar.startsWith('assets/') || draftProfile.avatar.startsWith('/') ? (
+                      <img src={draftProfile.avatar} alt={draftProfile.fullName} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                     ) : (
                       <span className="text-[28px] leading-none">{draftProfile.avatar}</span>
                     )

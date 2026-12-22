@@ -256,6 +256,14 @@ async def create_event_memory(
         user_id=user_id,
         payload={"action": "created", "memory_id": memory.id},
     )
+    member_ids = (
+        await db.execute(select(EventMember.user_id).where(EventMember.event_id == event_id))
+    ).scalars().all()
+    await room_socket_manager.push_to_users(
+        list(member_ids),
+        "user:memories_updated",
+        {"event_id": event_id, "action": "created", "memory_id": memory.id},
+    )
     return _serialize_memory(loaded)
 
 
@@ -311,6 +319,20 @@ async def update_memory(
     await db.commit()
 
     loaded = await _load_memory_with_comments(db, memory.id)
+    await room_socket_manager.broadcast_event(
+        room_id=memory.event_id,
+        event_type="memories:updated",
+        user_id=user_id,
+        payload={"action": "liked", "memory_id": memory.id},
+    )
+    member_ids = (
+        await db.execute(select(EventMember.user_id).where(EventMember.event_id == memory.event_id))
+    ).scalars().all()
+    await room_socket_manager.push_to_users(
+        list(member_ids),
+        "user:memories_updated",
+        {"event_id": memory.event_id, "action": "liked", "memory_id": memory.id},
+    )
     return _serialize_memory(loaded)
 
 
@@ -339,8 +361,23 @@ async def delete_memory(
             detail="Chỉ tác giả bài viết hoặc Host phòng mới có quyền xóa.",
         )
 
+    event_id = memory.event_id
     await db.delete(memory)
     await db.commit()
+    await room_socket_manager.broadcast_event(
+        room_id=event_id,
+        event_type="memories:updated",
+        user_id=user_id,
+        payload={"action": "deleted", "memory_id": memory_id},
+    )
+    member_ids = (
+        await db.execute(select(EventMember.user_id).where(EventMember.event_id == event_id))
+    ).scalars().all()
+    await room_socket_manager.push_to_users(
+        list(member_ids),
+        "user:memories_updated",
+        {"event_id": event_id, "action": "deleted", "memory_id": memory_id},
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -371,6 +408,20 @@ async def toggle_memory_like(
     await db.commit()
 
     loaded = await _load_memory_with_comments(db, memory.id)
+    await room_socket_manager.broadcast_event(
+        room_id=memory.event_id,
+        event_type="memories:updated",
+        user_id=user_id,
+        payload={"action": "liked", "memory_id": memory.id},
+    )
+    member_ids = (
+        await db.execute(select(EventMember.user_id).where(EventMember.event_id == memory.event_id))
+    ).scalars().all()
+    await room_socket_manager.push_to_users(
+        list(member_ids),
+        "user:memories_updated",
+        {"event_id": memory.event_id, "action": "liked", "memory_id": memory.id},
+    )
     return _serialize_memory(loaded)
 
 
@@ -425,6 +476,14 @@ async def add_memory_comment(
         event_type="memories:updated",
         user_id=user_id,
         payload={"action": "commented", "memory_id": memory_id},
+    )
+    member_ids = (
+        await db.execute(select(EventMember.user_id).where(EventMember.event_id == memory.event_id))
+    ).scalars().all()
+    await room_socket_manager.push_to_users(
+        list(member_ids),
+        "user:memories_updated",
+        {"event_id": memory.event_id, "action": "commented", "memory_id": memory_id},
     )
     return _serialize_memory(loaded)
 

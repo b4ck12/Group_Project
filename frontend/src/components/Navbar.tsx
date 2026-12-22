@@ -95,9 +95,14 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
   const [roomSwitcherOpen, setRoomSwitcherOpen] = useState(false);
+  const [avatarLoadError, setAvatarLoadError] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const layoutMenuRef = useRef<HTMLDivElement>(null);
   const roomSwitcherRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setAvatarLoadError(false);
+  }, [userAvatar]);
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
@@ -353,9 +358,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                     title={`${userName} · Mở menu tài khoản`}
                     className="tm-avatar-btn relative w-9 h-9 rounded-full bg-navy text-canvas text-[12px] font-semibold flex items-center justify-center cursor-pointer"
                   >
-                    {userAvatar ? (
+                    {userAvatar && !avatarLoadError ? (
                       userAvatar.startsWith('data:') || userAvatar.startsWith('http') || userAvatar.startsWith('assets/') || userAvatar.startsWith('/') ? (
-                        <img src={userAvatar} alt={userName} className="w-full h-full rounded-full object-cover" />
+                        <img
+                          src={userAvatar}
+                          alt={userName}
+                          referrerPolicy="no-referrer"
+                          onError={() => setAvatarLoadError(true)}
+                          className="w-full h-full rounded-full object-cover"
+                        />
                       ) : (
                         <span className="text-[16px] leading-none">{userAvatar}</span>
                       )
@@ -689,9 +700,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                 title={`${userName} · Mở menu tài khoản`}
                 className="tm-avatar-btn relative w-9 h-9 rounded-full bg-navy text-canvas text-[12px] font-semibold flex items-center justify-center cursor-pointer"
               >
-                {userAvatar ? (
+                {userAvatar && !avatarLoadError ? (
                   userAvatar.startsWith('data:') || userAvatar.startsWith('http') || userAvatar.startsWith('assets/') || userAvatar.startsWith('/') ? (
-                    <img src={userAvatar} alt={userName} className="w-full h-full rounded-full object-cover" />
+                    <img
+                      src={userAvatar}
+                      alt={userName}
+                      referrerPolicy="no-referrer"
+                      onError={() => setAvatarLoadError(true)}
+                      className="w-full h-full rounded-full object-cover"
+                    />
                   ) : (
                     <span className="text-[16px] leading-none">{userAvatar}</span>
                   )

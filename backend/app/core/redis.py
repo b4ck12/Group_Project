@@ -26,7 +26,8 @@ async def init_redis_pool() -> None:
             url,
             decode_responses=True,  # Return Python str instead of raw bytes
             max_connections=20,
-            socket_timeout=5.0,
+            socket_connect_timeout=0.4,
+            socket_timeout=2.0,
         )
         _redis_client = Redis(connection_pool=_redis_pool)
 

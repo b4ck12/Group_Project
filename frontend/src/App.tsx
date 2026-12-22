@@ -23,7 +23,7 @@ import {
   mapStopDtoToStop,
   mapUserDtoToProfile,
 } from './lib/mappers';
-import { roomWsClient, type WsConnectionStatus } from './lib/wsClient';
+import { roomWsClient, userWsClient, type WsConnectionStatus } from './lib/wsClient';
 import { useTranslation } from './i18n/context.ts';
 import { exportItineraryIcs, exportItineraryPdf } from './features/plan/exportHelpers';
 
@@ -136,6 +136,7 @@ export function App() {
   const typingTimersRef = useRef<Record<string, number>>({});
   const lastTypingSentRef = useRef<number>(0);
   const prepSyncTimerRef = useRef<number | null>(null);
+  const joinInFlightRef = useRef<string | null>(null);
   const [activePlanId, setActivePlanId] = useState<string>('');
   const [apiNotice, setApiNotice] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
   const showNotice = useCallback((text: string, type: 'error' | 'info' = 'info') => {
@@ -305,11 +306,20 @@ export function App() {
     }
   }, [isLoggedIn, currentTab]);
 
-  // Hydrate trips from real backend API via TanStack Query
+  // Hydrate trips from real backend API via TanStack Query (updated instantly via User WebSocket)
   const { data: remoteEvents, refetch: refetchEvents } = useQuery({
     queryKey: ['events', isLoggedIn, userId],
     queryFn: () => tripApi.listEvents(),
     enabled: isLoggedIn,
+    refetchOnWindowFocus: true,
+  });
+
+  // Track user's own pending/rejected join requests (updated instantly via User WebSocket)
+  const { data: remoteMyJoinRequests, refetch: refetchMyJoinRequests } = useQuery({
+    queryKey: ['myJoinRequests', isLoggedIn, userId],
+    queryFn: () => tripApi.listMyJoinRequests(),
+    enabled: isLoggedIn,
+    refetchOnWindowFocus: true,
   });
 
   useEffect(() => {
@@ -357,11 +367,12 @@ export function App() {
     }
   }, [isLoggedIn, remoteEvents, userId, userProfile.fullName, currentUser, userEmail, setActiveTripId]);
 
-  // Dedicated TanStack Query for Memories (Blog) so F5 reload NEVER loses posts due to race conditions
+  // Dedicated TanStack Query for Memories (updated instantly via User WebSocket)
   const { data: remoteMemories, refetch: refetchMemories } = useQuery({
     queryKey: ['memories', isLoggedIn, userId],
     queryFn: () => tripApi.listMemories(),
     enabled: isLoggedIn,
+    refetchOnWindowFocus: true,
   });
 
   // Hydrate friends from backend when signed in
@@ -414,6 +425,8 @@ export function App() {
         });
     } else if (pendingJoinCode) {
       const code = pendingJoinCode;
+      if (joinInFlightRef.current === code) return;
+      joinInFlightRef.current = code;
       clearPendingJoin();
       const params = new URLSearchParams(window.location.search);
       const rawMode = params.get('mode');
@@ -423,9 +436,11 @@ export function App() {
         .joinByCode(code, mode)
         .then(async (res) => {
           if (res.status === 'pending_approval') {
+            await refetchMyJoinRequests();
+            setCurrentTab('trips');
             showNotice(`Đã gửi yêu cầu tham gia "${res.event_name}". Chờ Trưởng nhóm duyệt.`, 'info');
           } else {
-            await refetchEvents();
+            await Promise.all([refetchEvents(), refetchMyJoinRequests()]);
             setActiveTripId(res.event_id);
             setHasSelectedRoom(true);
             setCurrentTab('room');
@@ -434,9 +449,12 @@ export function App() {
         })
         .catch((err) => {
           showNotice(err instanceof ApiError ? err.message : 'Mã phòng không hợp lệ.', 'error');
+        })
+        .finally(() => {
+          if (joinInFlightRef.current === code) joinInFlightRef.current = null;
         });
     }
-  }, [isLoggedIn, pendingInviteToken, pendingJoinCode, clearPendingJoin, refetchEvents, setActiveTripId, setCurrentTab, showNotice]);
+  }, [isLoggedIn, pendingInviteToken, pendingJoinCode, clearPendingJoin, refetchEvents, refetchMyJoinRequests, setActiveTripId, setCurrentTab, showNotice]);
 
   // Reusable room hydration helper (used on room switch, F5 reload, and live WS updates)
   const hydrateActiveRoom = useCallback(async (roomId: string) => {
@@ -539,6 +557,68 @@ export function App() {
       // Keep current room state if offline
     }
   }, [userId, currentUser]);
+
+  // Global persistent User WebSocket (Facebook/Messenger-style < 50ms live push across ALL tabs!)
+  useEffect(() => {
+    if (!isLoggedIn) {
+      userWsClient.disconnect();
+      return;
+    }
+    userWsClient.connect();
+    const unsub = userWsClient.subscribe((evt) => {
+      if (evt.type === 'user:trips_updated') {
+        void refetchEvents();
+        void refetchMyJoinRequests();
+        const curRoomId = useAppStore.getState().activeTripId;
+        if (curRoomId && curRoomId !== 'empty-room') {
+          void hydrateActiveRoom(curRoomId);
+        }
+        return;
+      }
+      if (evt.type === 'user:my_requests_updated') {
+        void refetchMyJoinRequests();
+        void refetchEvents();
+        return;
+      }
+      if (evt.type === 'user:join_requests_updated') {
+        void refetchEvents();
+        const curRoomId = useAppStore.getState().activeTripId;
+        if (curRoomId && curRoomId !== 'empty-room') {
+          void hydrateActiveRoom(curRoomId);
+        }
+        return;
+      }
+      if (evt.type === 'user:memories_updated') {
+        void refetchMemories();
+        return;
+      }
+      if (evt.type === 'user:friends_updated') {
+        tripApi
+          .listFriends()
+          .then((list) => {
+            setFriends(
+              list.map((f) => ({
+                id: f.id,
+                name: f.name,
+                note: f.email || 'Bạn bè trên TripMate',
+                mutualCount: 1,
+                status:
+                  f.status === 'accepted'
+                    ? 'accepted'
+                    : f.status === 'pending_in'
+                    ? 'pending_incoming'
+                    : 'pending_outgoing',
+                online: f.status === 'accepted',
+              }))
+            );
+          })
+          .catch(() => {});
+      }
+    });
+    return () => {
+      unsub();
+    };
+  }, [isLoggedIn, refetchEvents, refetchMyJoinRequests, refetchMemories, hydrateActiveRoom]);
 
   // Hydrate active room details on room switch, F5 reload, or returning from non-room tabs (e.g. trips/profile)
   useEffect(() => {
@@ -822,160 +902,48 @@ export function App() {
   };
 
   const handleJoinByCode = async (code: string, message?: string): Promise<boolean> => {
+    if (!isLoggedIn) {
+      setAuthModalMode('login');
+      setIsAuthModalOpen(true);
+      return false;
+    }
     const parsed = parseJoinInput(code);
     const cleanCode = parsed.value;
     if (!cleanCode) return false;
-    if (isLoggedIn) {
-      try {
-        if (parsed.kind === 'invite_token') {
-          const res = await tripApi.acceptInvitation(cleanCode);
-          await refetchEvents();
-          setActiveTripId(res.event_id);
-          setHasSelectedRoom(true);
-          setCurrentTab('room');
-          showNotice('Đã tham gia phòng chuyến đi qua link mời.', 'info');
-          return true;
-        }
-        const res = await tripApi.joinByCode(cleanCode, parsed.mode, message);
-        if (res.status === 'pending_approval') {
-          showNotice(`Đã gửi yêu cầu tham gia "${res.event_name}". Chờ Trưởng nhóm duyệt.`, 'info');
-          return true;
-        }
-        await refetchEvents();
+    if (joinInFlightRef.current === cleanCode) return false;
+    joinInFlightRef.current = cleanCode;
+    try {
+      if (parsed.kind === 'invite_token') {
+        const res = await tripApi.acceptInvitation(cleanCode);
+        await Promise.all([refetchEvents(), refetchMyJoinRequests()]);
         setActiveTripId(res.event_id);
         setHasSelectedRoom(true);
         setCurrentTab('room');
-        showNotice(`Đã tham gia phòng "${res.event_name}".`, 'info');
+        showNotice('Đã tham gia phòng chuyến đi qua link mời.', 'info');
         return true;
-      } catch (err) {
-        showNotice(
-          err instanceof ApiError ? err.message : 'Không tìm thấy phòng với mã mời này.',
-          'error'
-        );
-        return false;
       }
-    }
-    const normalized = cleanCode.toLowerCase();
-    const matched = trips.find(
-      (t) =>
-        (t.inviteCode && t.inviteCode.toLowerCase() === normalized) ||
-        normalized.includes(t.id.replace('trip-', '')) ||
-        normalized.includes(t.destination.toLowerCase())
-    );
-
-    if (matched) {
-      const exists = matched.members.find((m) => m.name.startsWith(currentUser));
-      const hostMember = matched.members.find((m) => m.role === 'host');
-      const isFriendWithHost =
-        matched.invitePolicy === 'OPEN_FRIENDS' ||
-        friends.some((f) => f.status === 'accepted' && hostMember?.name.startsWith(f.name));
-
-      if (matched.invitePolicy === 'OPEN_FRIENDS' && isFriendWithHost) {
-        updateTripById(matched.id, (t) => {
-          const already = t.members.find((m) => m.name.startsWith(currentUser));
-          return {
-            ...t,
-            members: already
-              ? t.members.map((m) => (m.id === already.id && m.role === 'guest' ? { ...m, role: 'member', note: 'Bạn bè tự vào phòng' } : m))
-              : [
-                  ...t.members,
-                  {
-                    id: `mem-${Date.now()}`,
-                    name: currentUser,
-                    role: 'member',
-                    note: `Bạn bè tự vào qua mã ${code}`,
-                    joinedAt: 'Vừa xong',
-                  },
-                ],
-            messages: [
-              ...t.messages,
-              {
-                id: Date.now(),
-                sender: 'concierge',
-                name: '@TripMate',
-                time: 'Vừa xong',
-                isSystemEvent: true,
-                text: `${currentUser} (Bạn bè) vừa tự vào phòng qua chế độ Phòng mở.`,
-              },
-            ],
-          };
-        });
-      } else if (!exists) {
-        updateTripById(matched.id, (t) => ({
-          ...t,
-          joinRequests: [
-            {
-              id: `req-${Date.now()}`,
-              name: currentUser,
-              note: `Xin tham gia bằng mã ${code}`,
-              requestedAt: 'Vừa xong',
-              status: 'pending',
-            },
-            ...t.joinRequests,
-          ],
-          members: t.allowGuestPreview
-            ? [
-                ...t.members,
-                {
-                  id: `mem-${Date.now()}`,
-                  name: currentUser,
-                  role: 'guest',
-                  note: `Đang xem qua · chờ Trưởng nhóm duyệt (${code})`,
-                  joinedAt: 'Vừa xong',
-                },
-              ]
-            : t.members,
-        }));
+      const res = await tripApi.joinByCode(cleanCode, parsed.mode, message);
+      if (res.status === 'pending_approval') {
+        await refetchMyJoinRequests();
+        setCurrentTab('trips');
+        showNotice(`Đã gửi yêu cầu tham gia "${res.event_name}". Chờ Trưởng nhóm duyệt.`, 'info');
+        return true;
       }
-      handleSelectTrip(matched.id, 'room');
+      await Promise.all([refetchEvents(), refetchMyJoinRequests()]);
+      setActiveTripId(res.event_id);
+      setHasSelectedRoom(true);
+      setCurrentTab('room');
+      showNotice(`Đã tham gia phòng "${res.event_name}".`, 'info');
       return true;
+    } catch (err) {
+      showNotice(
+        err instanceof ApiError ? err.message : 'Không tìm thấy phòng với mã mời này.',
+        'error'
+      );
+      return false;
+    } finally {
+      if (joinInFlightRef.current === cleanCode) joinInFlightRef.current = null;
     }
-
-    // New invited room where user joins as Member
-    const cleanTitle = code.toUpperCase().includes('-')
-      ? `Chuyến đi nhóm · ${code.toUpperCase()}`
-      : `${code} · 3 ngày 2 đêm`;
-    const newId = `trip-${Date.now()}`;
-    const joinedTrip: TripEvent = {
-      id: newId,
-      title: cleanTitle,
-      destination: code.includes('-') ? 'Điểm đến theo mã mời' : code,
-      startDate: '2027-02-20',
-      endDate: '2027-02-22',
-      duration: '3 ngày 2 đêm',
-      scope: 'VACATION',
-      coverImage: '/assets/img/trip-default-cover.jpg',
-      status: 'PLANNING',
-      invitePolicy: 'APPROVAL_REQUIRED',
-      allowGuestPreview: true,
-      members: [
-        { id: `host-${Date.now()}`, name: 'Trưởng nhóm phòng', role: 'host', note: 'Chủ phòng tạo mã mời', joinedAt: 'Hôm qua' },
-        { id: `mem-${Date.now()}`, name: currentUser, role: 'member', note: `Tham gia bằng mã ${code}`, joinedAt: 'Vừa xong' },
-      ],
-      joinRequests: [],
-      planStage: 'proposals',
-      selectedProposalKey: 'A',
-      planVersionLabel: 'Bản 1 · Đang bình chọn',
-      isFinalLocked: false,
-      day1Stops: [],
-      day2Stops: [],
-      day3Stops: [],
-      messages: [
-        {
-          id: Date.now(),
-          sender: 'concierge',
-          name: '@TripMate',
-          time: 'Vừa xong',
-          isSystemEvent: true,
-          text: `${currentUser} đã tham gia phòng "${cleanTitle}" với vai trò Thành viên qua mã mời ${code}.`,
-        },
-      ],
-      checklist: [],
-      memories: [],
-      ratings: [],
-    };
-    setTrips((prev) => [joinedTrip, ...prev]);
-    return true;
   };
 
   const updateActiveTrip = (updater: (trip: TripEvent) => TripEvent) => {
@@ -1055,6 +1023,11 @@ export function App() {
     invitePolicy?: InvitePolicy;
     allowGuestPreview?: boolean;
   }) => {
+    if (!isLoggedIn) {
+      setAuthModalMode('login');
+      setIsAuthModalOpen(true);
+      return;
+    }
     let newId = `trip-${Date.now()}`;
     let inviteCode: string | undefined;
     const chosenScope: TripScope = input.scope || 'VACATION';
@@ -3108,6 +3081,9 @@ export function App() {
       tripsWithMemories.some((t) => t.id === activeTripId)
   );
 
+  const isPrivateTab = currentTab !== 'landing' && currentTab !== 'reset-password';
+  const isBlockedByAuth = !isLoggedIn && isPrivateTab;
+
   return (
     <>
       <Navbar
@@ -3138,6 +3114,7 @@ export function App() {
         onLogout={() => {
           tripApi.logout().catch(() => {});
           roomWsClient.disconnect();
+          userWsClient.disconnect();
           logoutSession();
           setTrips([]);
           setMessages([]);
@@ -3201,10 +3178,43 @@ export function App() {
           </div>
         }
       >
-      {currentTab === 'trips' && (
+      {isBlockedByAuth && (
+        <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col items-center justify-center px-4 py-12 text-center">
+          <div className="max-w-sm w-full bg-pureWhite border border-[#dfd7c9] rounded-[16px] p-6 space-y-4">
+            <h2 className="text-[18px] font-semibold text-ink">
+              {t('auth.loginTitle')}
+            </h2>
+            <p className="text-[13px] text-muted">
+              Vui lòng đăng nhập để truy cập chuyến đi, phòng nhóm và nhật ký của bạn.
+            </p>
+            <div className="flex items-center justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setCurrentTab('landing')}
+                className="h-10 px-4 rounded-[8px] border border-[#dfd7c9] text-[13px] font-medium text-muted hover:text-ink"
+              >
+                Trang chủ
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthModalMode('login');
+                  setIsAuthModalOpen(true);
+                }}
+                className="h-10 px-5 rounded-[8px] bg-navy text-canvas text-[13px] font-semibold hover:bg-navy/90"
+              >
+                {t('nav.login')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!isBlockedByAuth && currentTab === 'trips' && (
         <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
           <TripsView
             trips={tripsWithMemories}
+            myJoinRequests={remoteMyJoinRequests || []}
             activeTripId={activeTripId}
             currentUser={currentUser}
             onSelectTrip={handleSelectTrip}
@@ -3220,7 +3230,7 @@ export function App() {
         </div>
       )}
 
-      {currentTab === 'room' && !hasRealRoom && (
+      {!isBlockedByAuth && currentTab === 'room' && !hasRealRoom && (
         <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
           <CreateRoomLobby
             onCreateTrip={handleCreateTrip}
@@ -3230,7 +3240,7 @@ export function App() {
         </div>
       )}
 
-      {currentTab === 'room' && hasRealRoom && (
+      {!isBlockedByAuth && currentTab === 'room' && hasRealRoom && (
         <div className="tm-workspace-shell bg-canvas text-ink h-[calc(100dvh-60px)] overflow-hidden flex flex-col">
           {/* Desktop Interactive Dock / Split / Merge-Tabs / Float Workspace */}
           <div className="hidden lg:flex flex-1 min-h-0">
@@ -3278,7 +3288,7 @@ export function App() {
         </div>
       )}
 
-      {currentTab === 'memories' && (
+      {!isBlockedByAuth && currentTab === 'memories' && (
         <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
           <MemoriesView
             trips={tripsWithMemories}
@@ -3300,7 +3310,7 @@ export function App() {
         </div>
       )}
 
-      {currentTab === 'checklist' && (
+      {!isBlockedByAuth && currentTab === 'checklist' && (
         <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
           <ChecklistView
             tripTitle={tripTitle}
@@ -3341,7 +3351,7 @@ export function App() {
         </div>
       )}
 
-      {currentTab === 'friends' && (
+      {!isBlockedByAuth && currentTab === 'friends' && (
         <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
           <FriendsView
             friends={friends}
@@ -3359,7 +3369,7 @@ export function App() {
         </div>
       )}
 
-      {currentTab === 'room-admin' && (
+      {!isBlockedByAuth && currentTab === 'room-admin' && (
         <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
           <AdminView
             trips={tripsWithMemories}
@@ -3390,7 +3400,7 @@ export function App() {
         </div>
       )}
 
-      {currentTab === 'admin' && (
+      {!isBlockedByAuth && currentTab === 'admin' && (
         <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
           <SystemAdminView
             currentUserId={userId}
@@ -3415,7 +3425,7 @@ export function App() {
         </div>
       )}
 
-      {(currentTab === 'profile' || currentTab === 'settings') && (
+      {!isBlockedByAuth && (currentTab === 'profile' || currentTab === 'settings') && (
         <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
           <ProfileSettingsView
             initialSection={currentTab === 'settings' ? 'settings' : 'profile'}
@@ -3469,6 +3479,9 @@ export function App() {
           onClose={() => {
             setIsAuthModalOpen(false);
             setPendingRoomLaunch(null);
+            if (!isLoggedIn && isPrivateTab) {
+              setCurrentTab('landing');
+            }
           }}
           onSuccess={(account) => {
             const me = account.user;

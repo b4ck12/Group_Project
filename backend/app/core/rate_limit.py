@@ -21,11 +21,16 @@ AUTH_RATE_LIMIT_WINDOW_SECONDS = 60
 
 # In-memory sliding window fallback: bucket_key -> deque[monotonic timestamps]
 _memory_buckets: dict[str, Deque[float]] = defaultdict(deque)
+# Short circuit-breaker when Redis is unreachable locally so auth/OAuth never stalls 2s+ per request
+_redis_unavailable_until: float = 0.0
+REDIS_RETRY_COOLDOWN_SECONDS = 60.0
 
 
 def reset_in_memory_rate_limits() -> None:
     """Xóa sạch bộ đếm in-memory (phục vụ cô lập dữ liệu trong unit tests)."""
+    global _redis_unavailable_until
     _memory_buckets.clear()
+    _redis_unavailable_until = 0.0
 
 
 def extract_client_ip(request: Request) -> str:
@@ -62,6 +67,9 @@ async def _consume_redis(
     bucket_key: str, limit: int, window_seconds: int
 ) -> tuple[bool, int, int] | None:
     """Dùng Redis fixed-window counter nếu client sẵn sàng; trả None nếu lỗi để fallback."""
+    global _redis_unavailable_until
+    if time.monotonic() < _redis_unavailable_until:
+        return None
     client = get_redis_client()
     if client is None:
         return None
@@ -76,6 +84,7 @@ async def _consume_redis(
         remaining = max(0, limit - count)
         return True, remaining, 0
     except Exception as exc:
+        _redis_unavailable_until = time.monotonic() + REDIS_RETRY_COOLDOWN_SECONDS
         logger.warning("Redis rate limiter unavailable, falling back to in-memory: %s", exc)
         return None
 

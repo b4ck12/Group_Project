@@ -285,6 +285,18 @@ export interface BackendJoinRequestDto {
   created_at: string;
 }
 
+export interface MyJoinRequestDto {
+  id: string;
+  event_id: string;
+  event_name: string;
+  destination: string;
+  invite_code?: string | null;
+  allow_guest_preview: boolean;
+  message?: string | null;
+  status: 'pending' | 'approved' | 'rejected';
+  created_at: string;
+}
+
 export interface BackendChecklistItemDto {
   id: string;
   event_id: string;
@@ -493,6 +505,10 @@ export const tripApi = {
 
   async listJoinRequests(eventId: string): Promise<BackendJoinRequestDto[]> {
     return apiRequest<BackendJoinRequestDto[]>(`/events/${eventId}/join-requests`);
+  },
+
+  async listMyJoinRequests(): Promise<MyJoinRequestDto[]> {
+    return apiRequest<MyJoinRequestDto[]>('/events/my-join-requests');
   },
 
   async approveJoinRequest(eventId: string, reqId: string): Promise<BackendJoinRequestDto> {
