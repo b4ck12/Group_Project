@@ -538,13 +538,20 @@ export function App() {
     }
   }, [userId, currentUser]);
 
-  // Hydrate active room details on room switch or F5 reload
+  // Hydrate active room details on room switch, F5 reload, or returning from non-room tabs (e.g. trips/profile)
   useEffect(() => {
-    if (!isLoggedIn || !activeTripId || activeTripId === 'empty-room' || activeTripId.startsWith('trip-')) {
+    const roomTabs = new Set(['room', 'checklist', 'memories', 'room-admin']);
+    if (
+      !isLoggedIn ||
+      !roomTabs.has(currentTab) ||
+      !activeTripId ||
+      activeTripId === 'empty-room' ||
+      activeTripId.startsWith('trip-')
+    ) {
       return;
     }
     void hydrateActiveRoom(activeTripId);
-  }, [isLoggedIn, activeTripId, hydrateActiveRoom]);
+  }, [isLoggedIn, currentTab, activeTripId, hydrateActiveRoom]);
 
   // Live Messenger-style WebSocket subscription across all room tabs (room, checklist, memories, room-admin)
   useEffect(() => {
