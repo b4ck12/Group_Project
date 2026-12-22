@@ -5,14 +5,17 @@ import {
   ArrowRight,
   KeyRound,
   BookOpen,
+  Clock,
 } from 'lucide-react';
 import { InvitePolicy, MemberRole, TripEvent } from '../../types';
+import type { MyJoinRequestDto } from '../../lib/apiClient';
 import { CustomSelect } from '../../components/CustomSelect';
 import { CustomDatePicker } from '../../components/CustomDatePicker';
 import { useTranslation } from '../../i18n/context.ts';
 
 interface TripsViewProps {
   trips: TripEvent[];
+  myJoinRequests?: MyJoinRequestDto[];
   activeTripId: string;
   currentUser: string;
   onSelectTrip: (tripId: string, targetTab?: 'room' | 'memories' | 'checklist') => void;
@@ -31,6 +34,7 @@ interface TripsViewProps {
 
 export const TripsView: React.FC<TripsViewProps> = ({
   trips,
+  myJoinRequests = [],
   activeTripId,
   currentUser,
   onSelectTrip,
@@ -181,6 +185,57 @@ export const TripsView: React.FC<TripsViewProps> = ({
           </button>
         </div>
       </div>
+
+      {myJoinRequests.length > 0 && (
+        <div className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-[14px] font-semibold text-ink inline-flex items-center gap-2">
+              <Clock className="w-4 h-4 text-navy" />
+              <span>
+                {isEn
+                  ? `Rooms awaiting approval (${myJoinRequests.length})`
+                  : `Nhóm đang chờ xét duyệt (${myJoinRequests.length})`}
+              </span>
+            </h3>
+            <span className="text-[12px] text-muted">
+              {isEn
+                ? 'Updates automatically when the host approves'
+                : 'Tự động cập nhật ngay khi Trưởng nhóm duyệt'}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {myJoinRequests.map((req) => (
+              <div
+                key={req.id}
+                className="p-3.5 rounded-[10px] bg-canvas border border-[#dfd7c9] flex items-start justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-[14px] font-semibold text-ink truncate">{req.event_name}</p>
+                  <p className="text-[12px] text-muted truncate mt-0.5">
+                    {req.destination}
+                    {req.invite_code ? ` · ${req.invite_code}` : ''}
+                  </p>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
+                    req.status === 'rejected'
+                      ? 'bg-terracotta/15 text-terracotta'
+                      : 'bg-navy/10 text-navy'
+                  }`}
+                >
+                  {req.status === 'rejected'
+                    ? isEn
+                      ? 'Declined'
+                      : 'Từ chối'
+                    : isEn
+                    ? 'Pending'
+                    : 'Chờ duyệt'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Join by Invite Code Form — open inline band */}
       {showJoinForm && (
