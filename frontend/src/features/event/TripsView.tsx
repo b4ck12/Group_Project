@@ -187,40 +187,40 @@ export const TripsView: React.FC<TripsViewProps> = ({
       </div>
 
       {myJoinRequests.length > 0 && (
-        <div className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] p-4 sm:p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-[14px] font-semibold text-ink inline-flex items-center gap-2">
-              <Clock className="w-4 h-4 text-navy" />
-              <span>
-                {isEn
-                  ? `Rooms awaiting approval (${myJoinRequests.length})`
-                  : `Nhóm đang chờ xét duyệt (${myJoinRequests.length})`}
-              </span>
-            </h3>
-            <span className="text-[12px] text-muted">
+        <section aria-label={isEn ? 'Pending room requests' : 'Nhóm đang chờ duyệt'} className="space-y-2">
+          <div className="flex items-center gap-2 text-[13px] font-medium text-muted">
+            <Clock className="w-3.5 h-3.5 text-navy shrink-0" />
+            <span>
               {isEn
-                ? 'Updates automatically when the host approves'
-                : 'Tự động cập nhật ngay khi Trưởng nhóm duyệt'}
+                ? `Awaiting approval · ${myJoinRequests.length}`
+                : `Đang chờ xét duyệt · ${myJoinRequests.length}`}
             </span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+
+          <div className="divide-y divide-[#e6dfd3]">
             {myJoinRequests.map((req) => (
               <div
                 key={req.id}
-                className="p-3.5 rounded-[10px] bg-canvas border border-[#dfd7c9] flex items-start justify-between gap-3"
+                className="py-2.5 px-2 -mx-2 rounded-[8px] hover:bg-pureWhite/80 transition-colors flex items-center justify-between gap-4"
               >
-                <div className="min-w-0">
-                  <p className="text-[14px] font-semibold text-ink truncate">{req.event_name}</p>
-                  <p className="text-[12px] text-muted truncate mt-0.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      req.status === 'rejected' ? 'bg-terracotta' : 'bg-navy'
+                    }`}
+                  />
+                  <span className="text-[14px] font-semibold text-ink truncate">
+                    {req.event_name}
+                  </span>
+                  <span className="text-[12.5px] text-muted truncate">
                     {req.destination}
                     {req.invite_code ? ` · ${req.invite_code}` : ''}
-                  </p>
+                  </span>
                 </div>
+
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
-                    req.status === 'rejected'
-                      ? 'bg-terracotta/15 text-terracotta'
-                      : 'bg-navy/10 text-navy'
+                  className={`text-[12px] font-medium shrink-0 ${
+                    req.status === 'rejected' ? 'text-terracotta' : 'text-navy'
                   }`}
                 >
                   {req.status === 'rejected'
@@ -234,7 +234,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
               </div>
             ))}
           </div>
-        </div>
+        </section>
       )}
 
       {/* Join by Invite Code Form — open inline band */}
