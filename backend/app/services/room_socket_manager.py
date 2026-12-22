@@ -21,6 +21,63 @@ class RoomSocketManager:
 
     def __init__(self) -> None:
         self._rooms: Dict[str, Dict[WebSocket, str]] = {}
+        self._user_sockets: Dict[str, List[WebSocket]] = {}
+
+    async def connect_user(self, user_id: str, websocket: WebSocket) -> None:
+        """Đăng ký kênh WebSocket cá nhân (Messenger/Facebook-style global live push)."""
+        await websocket.accept()
+        sockets = self._user_sockets.setdefault(user_id, [])
+        if websocket not in sockets:
+            sockets.append(websocket)
+
+    def disconnect_user(self, user_id: str, websocket: WebSocket) -> None:
+        """Gỡ kết nối WebSocket cá nhân khi đóng tab."""
+        sockets = self._user_sockets.get(user_id)
+        if not sockets:
+            return
+        if websocket in sockets:
+            sockets.remove(websocket)
+        if not sockets:
+            self._user_sockets.pop(user_id, None)
+
+    async def push_to_user(
+        self, user_id: Optional[str], event_type: str, payload: Optional[Dict[str, Any]] = None
+    ) -> int:
+        """Đẩy sự kiện tức thì (< 30ms) tới mọi tab đang mở của 1 người dùng."""
+        if not user_id:
+            return 0
+        sockets = list(self._user_sockets.get(user_id, []))
+        if not sockets:
+            return 0
+        message = {
+            "type": event_type,
+            "user_id": user_id,
+            "payload": payload or {},
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        sent = 0
+        dead: List[WebSocket] = []
+        for ws in sockets:
+            try:
+                await ws.send_json(message)
+                sent += 1
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            self.disconnect_user(user_id, ws)
+        return sent
+
+    async def push_to_users(
+        self,
+        user_ids: List[str],
+        event_type: str,
+        payload: Optional[Dict[str, Any]] = None,
+    ) -> int:
+        """Đẩy sự kiện tức thì tới danh sách nhiều người dùng (loại trùng user_id)."""
+        total = 0
+        for uid in set(u for u in user_ids if u):
+            total += await self.push_to_user(uid, event_type, payload)
+        return total
 
     async def connect(self, room_id: str, websocket: WebSocket, user_id: str) -> None:
         """Chấp nhận kết nối WebSocket và đưa thành viên vào đúng phòng."""

@@ -105,3 +105,55 @@ async def room_websocket_endpoint(
                     "timestamp": datetime.now(timezone.utc).isoformat(),
                 },
             )
+
+
+@router.websocket("/ws/user")
+async def user_websocket_endpoint(
+    websocket: WebSocket,
+    token: Optional[str] = Query(default=None),
+):
+    """
+    Kênh WebSocket cá nhân toàn cục (/api/v1/ws/user) giống Facebook / Messenger:
+    - Nhận đẩy sự kiện tức thì (< 50ms) trên MỌI trang (Chuyến đi, Nhật ký, Bạn bè, Duyệt vào phòng)
+      mà không cần polling hay F5 reload.
+    """
+    raw_token = token
+    if not raw_token:
+        auth_header = websocket.headers.get("authorization") or ""
+        if auth_header.lower().startswith("bearer "):
+            raw_token = auth_header[7:].strip()
+
+    if not raw_token:
+        await websocket.close(code=4401, reason="Missing token")
+        return
+
+    try:
+        payload = decode_token(raw_token)
+        if payload.get("type") != "access" or not payload.get("sub"):
+            await websocket.close(code=4401, reason="Invalid token")
+            return
+        user_id = str(payload["sub"])
+    except HTTPException:
+        await websocket.close(code=4401, reason="Invalid or expired token")
+        return
+
+    await room_socket_manager.connect_user(user_id, websocket)
+    await room_socket_manager.send_personal_json(
+        websocket,
+        {
+            "type": "user:connected",
+            "user_id": user_id,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+
+    try:
+        while True:
+            raw_data = await websocket.receive_json()
+            if str(raw_data.get("type") or "") == "ping":
+                await room_socket_manager.send_personal_json(
+                    websocket,
+                    {"type": "pong", "timestamp": datetime.now(timezone.utc).isoformat()},
+                )
+    except WebSocketDisconnect:
+        room_socket_manager.disconnect_user(user_id, websocket)
