@@ -26,7 +26,7 @@ interface TripsViewProps {
     invitePolicy?: InvitePolicy;
     allowGuestPreview?: boolean;
   }) => void;
-  onJoinByCode: (code: string, asRoleIntent: 'member' | 'request') => void;
+  onJoinByCode: (code: string, asRoleIntent?: 'member' | 'request') => Promise<boolean> | void;
 }
 
 export const TripsView: React.FC<TripsViewProps> = ({
@@ -53,7 +53,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
   const [showJoinForm, setShowJoinForm] = useState(false);
 
   const [joinCode, setJoinCode] = useState('');
-  const [joinNotice, setJoinNotice] = useState<string | null>(null);
+  const [joiningByCode, setJoiningByCode] = useState(false);
 
   const [newTitle, setNewTitle] = useState('');
   const [newDest, setNewDest] = useState('');
@@ -130,15 +130,20 @@ export const TripsView: React.FC<TripsViewProps> = ({
     setShowCreateForm(false);
   };
 
-  const handleJoinSubmit = (e: React.FormEvent) => {
+  const handleJoinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = joinCode.trim();
-    if (!cleaned) return;
-    onJoinByCode(cleaned, 'request');
-    setJoinNotice(`Đã xử lý mã "${cleaned}" cho tài khoản ${currentUser}.`);
-    setJoinCode('');
-    setShowJoinForm(false);
-    setTimeout(() => setJoinNotice(null), 3000);
+    if (!cleaned || joiningByCode) return;
+    setJoiningByCode(true);
+    try {
+      const ok = await onJoinByCode(cleaned, 'request');
+      if (ok !== false) {
+        setJoinCode('');
+        setShowJoinForm(false);
+      }
+    } finally {
+      setJoiningByCode(false);
+    }
   };
 
   return (
@@ -177,12 +182,6 @@ export const TripsView: React.FC<TripsViewProps> = ({
         </div>
       </div>
 
-      {joinNotice && (
-        <div className="p-3 rounded-[8px] bg-moss/10 border border-moss/30 text-moss text-[14px] font-medium">
-          {joinNotice}
-        </div>
-      )}
-
       {/* Join by Invite Code Form — open inline band */}
       {showJoinForm && (
         <form
@@ -211,7 +210,8 @@ export const TripsView: React.FC<TripsViewProps> = ({
             </button>
             <button
               type="submit"
-              className="h-11 px-5 rounded-[8px] bg-navy text-canvas text-[14px] font-medium"
+              disabled={joiningByCode}
+              className="h-11 px-5 rounded-[8px] bg-navy text-canvas text-[14px] font-medium disabled:opacity-60"
             >
               {t('trips.sendJoin')}
             </button>

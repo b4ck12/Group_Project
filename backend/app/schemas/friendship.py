@@ -33,14 +33,14 @@ class FriendResponse(BaseModel):
 
 
 class JoinByCodeRequest(BaseModel):
-    code: str = Field(..., min_length=1, max_length=128)
+    code: str = Field(..., min_length=1, max_length=512)
     mode: Literal["instant", "approval", "guest_preview"] = "instant"
     message: Optional[str] = Field(None, max_length=500)
 
     @field_validator("code")
     @classmethod
     def sanitize_code(cls, value: str) -> str:
-        return sanitize_text(value, max_length=128)
+        return sanitize_text(value, max_length=512)
 
     @field_validator("message")
     @classmethod
