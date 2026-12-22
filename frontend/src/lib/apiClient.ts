@@ -443,6 +443,15 @@ export const tripApi = {
     await apiRequest(`/events/${eventId}/members/${memberId}`, { method: 'DELETE' });
   },
 
+  async leaveEvent(eventId: string): Promise<{
+    status: string;
+    event_id: string;
+    room_deleted: boolean;
+    new_host_id?: string | null;
+  }> {
+    return apiRequest(`/events/${eventId}/leave`, { method: 'POST' });
+  },
+
   async createInvitation(eventId: string, payload: { email?: string; role?: 'MEMBER' | 'VIEWER' } = {}) {
     return apiRequest<{ id: string; token?: string; invite_link?: string }>(`/events/${eventId}/invitations`, {
       method: 'POST',

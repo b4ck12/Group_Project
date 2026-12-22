@@ -147,6 +147,7 @@ export function App() {
   const [activeScope, setActiveScope] = useState<TripScope>('VACATION');
   const [trips, setTrips] = useState<TripEvent[]>(INITIAL_TRIP_EVENTS);
   const [, setHasSelectedRoom] = useState<boolean>(false);
+  const [isCreatingNewRoom, setIsCreatingNewRoom] = useState<boolean>(false);
   const [blogTripFilter, setBlogTripFilter] = useState<string>('ALL');
   const [tripTitle, setTripTitle] = useState('Chuyến đi mới');
   const [checklistItems, setChecklistItems] = useState<ChecklistItem[]>(INITIAL_CHECKLIST);
@@ -1370,6 +1371,36 @@ export function App() {
     }
   };
 
+  const handleLeaveRoom = async () => {
+    const targetId = activeTripId;
+    if (!targetId || targetId === 'empty-room') return;
+    if (isLoggedIn && !targetId.startsWith('trip-')) {
+      try {
+        const res = await tripApi.leaveEvent(targetId);
+        roomWsClient.disconnect();
+        setTrips((prev) => prev.filter((t) => t.id !== targetId));
+        setActiveTripId('');
+        setIsCreatingNewRoom(false);
+        setCurrentTab('trips');
+        void refetchEvents();
+        if (res.room_deleted) {
+          showNotice('Bạn đã rời nhóm và giải tán phòng trống.', 'info');
+        } else if (res.new_host_id) {
+          showNotice('Bạn đã rời nhóm. Quyền Trưởng nhóm đã tự động chuyển cho thành viên khác.', 'info');
+        } else {
+          showNotice('Bạn đã rời khỏi phòng chuyến đi.', 'info');
+        }
+        return;
+      } catch (err) {
+        showNotice(err instanceof ApiError ? err.message : 'Không thể rời khỏi phòng.', 'error');
+        return;
+      }
+    }
+    setTrips((prev) => prev.filter((t) => t.id !== targetId));
+    setActiveTripId('');
+    setCurrentTab('trips');
+  };
+
   // Post-Trip Memories & Ratings handlers (scoped explicitly per tripId)
   const handleAddMemory = async (
     tripId: string,
@@ -1551,8 +1582,9 @@ export function App() {
       setIsAuthModalOpen(true);
       return;
     }
-    setHasSelectedRoom(trips.length > 0);
-    setCurrentTab(trips.length > 0 ? 'room' : 'trips');
+    // Always open the Create Room lobby so "Create Trip Room" actually creates a new room
+    setIsCreatingNewRoom(true);
+    setCurrentTab('room');
     window.scrollTo(0, 0);
   };
 
@@ -3076,7 +3108,8 @@ export function App() {
   };
 
   const hasRealRoom = Boolean(
-    activeTripId &&
+    !isCreatingNewRoom &&
+      activeTripId &&
       activeTripId !== 'empty-room' &&
       tripsWithMemories.some((t) => t.id === activeTripId)
   );
@@ -3090,6 +3123,7 @@ export function App() {
         currentTab={currentTab}
         setCurrentTab={(tab) => {
           if (tab === 'memories') setBlogTripFilter('ALL');
+          if (tab === 'room') setIsCreatingNewRoom(false);
           setCurrentTab(tab);
         }}
         isLoggedIn={isLoggedIn}
@@ -3162,6 +3196,7 @@ export function App() {
         <>
           <LandingPage
             onLaunchRoom={handleLaunchRoom}
+            onOpenCreateRoom={handleOpenRoomOrAuth}
             onRunFilterGuardDemo={handleTestMissingFilter}
           />
           <Footer
@@ -3233,8 +3268,19 @@ export function App() {
       {!isBlockedByAuth && currentTab === 'room' && !hasRealRoom && (
         <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
           <CreateRoomLobby
-            onCreateTrip={handleCreateTrip}
-            onJoinByCode={(code, note) => handleJoinByCode(code, note).then(() => undefined)}
+            existingTripsCount={tripsWithMemories.length}
+            onBackToTrips={() => {
+              setIsCreatingNewRoom(false);
+              setCurrentTab('trips');
+            }}
+            onCreateTrip={async (input) => {
+              await handleCreateTrip(input);
+              setIsCreatingNewRoom(false);
+            }}
+            onJoinByCode={async (code, note) => {
+              const ok = await handleJoinByCode(code, note);
+              if (ok) setIsCreatingNewRoom(false);
+            }}
           />
           <Footer variant="compact" onEnterDemo={() => setCurrentTab('room')} />
         </div>
@@ -3510,8 +3556,8 @@ export function App() {
               return;
             }
             if (queued === 'open_trips') {
-              setHasSelectedRoom(trips.length > 0);
-              setCurrentTab(trips.length > 0 ? 'room' : 'trips');
+              setIsCreatingNewRoom(true);
+              setCurrentTab('room');
               window.scrollTo(0, 0);
             }
           }}
@@ -3559,6 +3605,7 @@ export function App() {
           onRejectRequest={handleRejectRequest}
           onChangeMemberRole={handleChangeMemberRole}
           onKickMember={handleKickMember}
+          onLeaveRoom={handleLeaveRoom}
           onAcceptFriend={handleAcceptFriend}
           onRemoveFriend={handleRemoveFriend}
           onAddFriend={handleAddFriend}

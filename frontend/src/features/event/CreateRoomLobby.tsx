@@ -6,6 +6,8 @@ import { CustomSelect } from '../../components/CustomSelect';
 import { useTranslation } from '../../i18n/context.ts';
 
 interface CreateRoomLobbyProps {
+  existingTripsCount?: number;
+  onBackToTrips?: () => void;
   onCreateTrip: (input: {
     title: string;
     destination: string;
@@ -38,6 +40,8 @@ function computeDurationLabel(start: string, end: string, isEn: boolean): string
 }
 
 export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
+  existingTripsCount = 0,
+  onBackToTrips,
   onCreateTrip,
   onJoinByCode,
 }) => {
@@ -428,6 +432,20 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
                 : 'Tham gia phòng'}
             </button>
           </form>
+        )}
+
+        {existingTripsCount > 0 && onBackToTrips && (
+          <div className="pt-2 text-center">
+            <button
+              type="button"
+              onClick={onBackToTrips}
+              className="text-[12.5px] font-medium text-muted hover:text-navy transition-colors"
+            >
+              {isEn
+                ? `← Back to My Trips (${existingTripsCount})`
+                : `← Quay lại bảng chuyến đi (${existingTripsCount})`}
+            </button>
+          </div>
         )}
       </div>
     </div>

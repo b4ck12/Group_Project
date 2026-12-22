@@ -685,6 +685,111 @@ async def update_event(
     return await EventService.update_event(db, event_id, event_update)
 
 
+@router.post(
+    "/{event_id}/leave",
+    summary="Thành viên hoặc Trưởng nhóm rời khỏi phòng chuyến đi",
+)
+async def leave_event(
+    event_id: str,
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Cho phép cả Thành viên lẫn Trưởng nhóm (Host) rời phòng:
+    - Nếu là Thành viên: xóa tư cách thành viên & dọn trạng thái Ready.
+    - Nếu là Host và còn người khác: tự động chuyển quyền HOST cho thành viên vào sớm nhất.
+    - Nếu là Host và là người cuối cùng: tự động giải tán (xóa) phòng trống.
+    """
+    member = (
+        await db.execute(
+            select(EventMember).where(
+                EventMember.event_id == event_id,
+                EventMember.user_id == user_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not member:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Bạn không phải thành viên của phòng này.",
+        )
+
+    other_members = (
+        await db.execute(
+            select(EventMember)
+            .where(
+                EventMember.event_id == event_id,
+                EventMember.user_id != user_id,
+            )
+            .order_by(EventMember.created_at.asc())
+        )
+    ).scalars().all()
+    other_user_ids = [m.user_id for m in other_members]
+
+    # Clean up leaving user from RoomLiveState.ready_members_json if present
+    from app.models.room_state import RoomLiveState
+
+    live_state = (
+        await db.execute(select(RoomLiveState).where(RoomLiveState.event_id == event_id))
+    ).scalar_one_or_none()
+    if live_state and isinstance(live_state.ready_members_json, dict) and user_id in live_state.ready_members_json:
+        next_ready = dict(live_state.ready_members_json)
+        next_ready.pop(user_id, None)
+        live_state.ready_members_json = next_ready
+
+    if member.role == EventRole.HOST and not other_members:
+        # Last person in the room -> delete empty room cleanly
+        event_obj = (await db.execute(select(Event).where(Event.id == event_id))).scalar_one_or_none()
+        if event_obj:
+            await db.delete(event_obj)
+        else:
+            await db.delete(member)
+        await db.commit()
+        await room_socket_manager.push_to_user(
+            user_id,
+            "user:trips_updated",
+            {"event_id": event_id, "action": "left_and_deleted"},
+        )
+        return {
+            "status": "left",
+            "event_id": event_id,
+            "room_deleted": True,
+            "new_host_id": None,
+        }
+
+    new_host_id: Optional[str] = None
+    if member.role == EventRole.HOST:
+        # Only promote if no other HOST already exists
+        existing_other_host = next((m for m in other_members if m.role == EventRole.HOST), None)
+        if existing_other_host:
+            new_host_id = existing_other_host.user_id
+        else:
+            successor = other_members[0]
+            successor.role = EventRole.HOST
+            new_host_id = successor.user_id
+
+    await db.delete(member)
+    await db.commit()
+
+    await room_socket_manager.broadcast_event(
+        room_id=event_id,
+        event_type="room:members_updated",
+        user_id=user_id,
+        payload={"action": "left", "user_id": user_id, "new_host_id": new_host_id},
+    )
+    await room_socket_manager.push_to_users(
+        [user_id, *other_user_ids],
+        "user:trips_updated",
+        {"event_id": event_id, "action": "left", "new_host_id": new_host_id},
+    )
+    return {
+        "status": "left",
+        "event_id": event_id,
+        "room_deleted": False,
+        "new_host_id": new_host_id,
+    }
+
+
 @router.delete("/{event_id}")
 async def delete_event(
     event_id: str,
