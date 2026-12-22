@@ -589,7 +589,8 @@ async def test_api_personal_invitations_and_token_accept():
                 r_acc = await client.post("/api/v1/invitations/accept", json={"token": "tok_live"})
                 assert r_acc.status_code == 200
                 assert r_acc.json()["member"]["user_id"] == "usr_guest"
-
+                assert r_acc.json()["event_id"] == "evt_1"
+                assert r_acc.json()["role"] == EventRole.MEMBER.value
                 r_empty_tok = await client.post("/api/v1/invitations/accept", json={"token": ""})
                 assert r_empty_tok.status_code == 422
 

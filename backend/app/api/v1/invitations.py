@@ -93,10 +93,17 @@ async def update_invitation_status(
     user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ):
-    return await InvitationService.update_invitation_status(
+    updated = await InvitationService.update_invitation_status(
         db=db, invitation_id=invitation_id, user_id=user_id, payload=payload
     )
-
+    if updated.status == payload.status and payload.status.value == "ACCEPTED":
+        await room_socket_manager.broadcast_event(
+            updated.event_id,
+            "room:members_updated",
+            {"action": "joined", "user_id": user_id},
+            user_id=user_id,
+        )
+    return updated
 
 @router.get(
     "/events/{event_id}/members", 
