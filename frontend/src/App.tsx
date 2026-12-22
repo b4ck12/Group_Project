@@ -405,6 +405,7 @@ export function App() {
         .then(async (res) => {
           await refetchEvents();
           setActiveTripId(res.event_id);
+          setHasSelectedRoom(true);
           setCurrentTab('room');
           showNotice('Đã tham gia phòng chuyến đi qua lời mời.', 'info');
         })
@@ -426,6 +427,7 @@ export function App() {
           } else {
             await refetchEvents();
             setActiveTripId(res.event_id);
+            setHasSelectedRoom(true);
             setCurrentTab('room');
             showNotice(`Đã tham gia phòng "${res.event_name}".`, 'info');
           }
@@ -775,34 +777,88 @@ export function App() {
     )?.role || (isLoggedIn && activeTrip.members.length === 0 ? 'host' : 'guest');
   const pendingRequestCount = activeTrip.joinRequests.filter((r) => r.status === 'pending').length;
 
-  const handleJoinByCode = (code: string) => {
-    const cleanCode = code.trim();
-    if (!cleanCode) return;
+  const parseJoinInput = (
+    raw: string
+  ): { kind: 'invite_token' | 'code'; value: string; mode?: 'instant' | 'approval' } => {
+    const cleaned = raw.trim().replace(/^["'<]+|["'>]+$/g, '');
+    if (!cleaned) return { kind: 'code', value: '' };
+
+    const looksLikeUrl =
+      /^[a-z]+:\/\//i.test(cleaned) ||
+      cleaned.startsWith('/') ||
+      /(?:^|\/)(?:join|invite|rooms|events|trips)\//i.test(cleaned);
+
+    if (looksLikeUrl) {
+      try {
+        const url = new URL(
+          /^[a-z]+:\/\//i.test(cleaned)
+            ? cleaned
+            : `https://local/${cleaned.replace(/^\/+/, '')}`
+        );
+        const rawMode = (url.searchParams.get('mode') || '').toLowerCase();
+        const mode: 'instant' | 'approval' | undefined =
+          rawMode === 'approval'
+            ? 'approval'
+            : rawMode === 'open' || rawMode === 'instant'
+            ? 'instant'
+            : undefined;
+        const pathname = decodeURIComponent(url.pathname).replace(/\/+$/, '');
+
+        const inviteMatch = pathname.match(/(?:^|\/)invite\/([^/]+)$/i);
+        if (inviteMatch?.[1]) {
+          return { kind: 'invite_token', value: inviteMatch[1].trim(), mode };
+        }
+
+        const joinMatch = pathname.match(/(?:^|\/)(?:join|rooms|events|trips)\/([^/]+)$/i);
+        if (joinMatch?.[1]) {
+          return { kind: 'code', value: joinMatch[1].trim(), mode };
+        }
+      } catch {
+        // Fall through to raw code handling
+      }
+    }
+
+    return { kind: 'code', value: cleaned };
+  };
+
+  const handleJoinByCode = async (code: string, message?: string): Promise<boolean> => {
+    const parsed = parseJoinInput(code);
+    const cleanCode = parsed.value;
+    if (!cleanCode) return false;
     if (isLoggedIn) {
-      tripApi
-        .joinByCode(cleanCode)
-        .then(async (res) => {
-          if (res.status === 'pending_approval') {
-            showNotice(`Đã gửi yêu cầu tham gia "${res.event_name}". Chờ Trưởng nhóm duyệt.`, 'info');
-            return;
-          }
+      try {
+        if (parsed.kind === 'invite_token') {
+          const res = await tripApi.acceptInvitation(cleanCode);
           await refetchEvents();
           setActiveTripId(res.event_id);
           setHasSelectedRoom(true);
           setCurrentTab('room');
-          showNotice(`Đã tham gia phòng "${res.event_name}".`, 'info');
-        })
-        .catch((err) => {
-          showNotice(
-            err instanceof ApiError ? err.message : 'Không tìm thấy phòng với mã mời này.',
-            'error'
-          );
-        });
-      return;
+          showNotice('Đã tham gia phòng chuyến đi qua link mời.', 'info');
+          return true;
+        }
+        const res = await tripApi.joinByCode(cleanCode, parsed.mode, message);
+        if (res.status === 'pending_approval') {
+          showNotice(`Đã gửi yêu cầu tham gia "${res.event_name}". Chờ Trưởng nhóm duyệt.`, 'info');
+          return true;
+        }
+        await refetchEvents();
+        setActiveTripId(res.event_id);
+        setHasSelectedRoom(true);
+        setCurrentTab('room');
+        showNotice(`Đã tham gia phòng "${res.event_name}".`, 'info');
+        return true;
+      } catch (err) {
+        showNotice(
+          err instanceof ApiError ? err.message : 'Không tìm thấy phòng với mã mời này.',
+          'error'
+        );
+        return false;
+      }
     }
     const normalized = cleanCode.toLowerCase();
     const matched = trips.find(
       (t) =>
+        (t.inviteCode && t.inviteCode.toLowerCase() === normalized) ||
         normalized.includes(t.id.replace('trip-', '')) ||
         normalized.includes(t.destination.toLowerCase())
     );
@@ -872,7 +928,7 @@ export function App() {
         }));
       }
       handleSelectTrip(matched.id, 'room');
-      return;
+      return true;
     }
 
     // New invited room where user joins as Member
@@ -919,6 +975,7 @@ export function App() {
       ratings: [],
     };
     setTrips((prev) => [joinedTrip, ...prev]);
+    return true;
   };
 
   const updateActiveTrip = (updater: (trip: TripEvent) => TripEvent) => {
@@ -1020,6 +1077,8 @@ export function App() {
           start_date: startIso,
           end_date: endIso,
           scope: chosenScope,
+          invite_policy: chosenPolicy === 'OPEN_FRIENDS' ? 'INSTANT' : 'APPROVAL_REQUIRED',
+          allow_guest_preview: chosenAllowPreview,
         });
         if (created?.id) {
           newId = created.id;
@@ -1036,7 +1095,7 @@ export function App() {
               },
             })
             .catch(() => null);
-          inviteCode = liveState?.invite_code;
+          inviteCode = liveState?.invite_code || created.invite_code || undefined;
         }
       } catch (err) {
         showNotice(
@@ -3155,7 +3214,7 @@ export function App() {
               setIsInviteModalOpen(true);
             }}
             onCreateTrip={handleCreateTrip}
-            onJoinByCode={handleJoinByCode}
+            onJoinByCode={(code) => handleJoinByCode(code)}
           />
           <Footer variant="compact" onEnterDemo={() => setCurrentTab('room')} />
         </div>
@@ -3165,7 +3224,7 @@ export function App() {
         <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
           <CreateRoomLobby
             onCreateTrip={handleCreateTrip}
-            onJoinByCode={handleJoinByCode}
+            onJoinByCode={(code, note) => handleJoinByCode(code, note).then(() => undefined)}
           />
           <Footer variant="compact" onEnterDemo={() => setCurrentTab('room')} />
         </div>
