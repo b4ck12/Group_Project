@@ -509,10 +509,13 @@ export const tripApi = {
 
   // --- Chat ---
   async getChatMessages(eventId: string): Promise<ChatMessageResponse[]> {
-    const res = await apiRequest<ChatMessageResponse[] | { items: ChatMessageResponse[] }>(
-      `/events/${eventId}/chat`
-    );
-    return Array.isArray(res) ? res : Array.isArray(res?.items) ? res.items : [];
+    const res = await apiRequest<
+      ChatMessageResponse[] | { messages?: ChatMessageResponse[]; items?: ChatMessageResponse[] }
+    >(`/events/${eventId}/chat`);
+    if (Array.isArray(res)) return res;
+    if (Array.isArray(res?.messages)) return res.messages;
+    if (Array.isArray(res?.items)) return res.items;
+    return [];
   },
 
   async sendChatMessage(eventId: string, payload: ChatMessageCreateRequest) {
