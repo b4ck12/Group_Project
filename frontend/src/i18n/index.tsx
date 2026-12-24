@@ -130,7 +130,7 @@ export function LanguageToggle({
           <div
             role="listbox"
             aria-label="Ngôn ngữ hiển thị"
-            className="relative w-40 rounded-[8px] bg-[#ffffff] border border-[#dfd7c9] shadow-[0_10px_28px_rgba(24,34,48,0.10)] py-2 px-1"
+            className="relative w-40 rounded-[8px] bg-[#ffffff] border border-[#dfd7c9] shadow-[0_10px_28px_rgba(24,34,48,0.08)] py-1"
           >
             <span
               aria-hidden="true"
@@ -148,9 +148,9 @@ export function LanguageToggle({
                     setLocale(opt.code);
                     setOpen(false);
                   }}
-                  className={`tm-menu-item w-full px-3 py-2 rounded-[6px] text-left flex items-center justify-between gap-2 text-[12.5px] tracking-wide ${
+                  className={`w-full px-3.5 py-2 text-left flex items-center justify-between gap-2 text-[12.5px] tracking-wide transition-colors hover:bg-[#faf7f2] ${
                     isActive
-                      ? 'is-active text-[#12305c] font-semibold'
+                      ? 'text-[#12305c] font-semibold'
                       : 'text-[#6b7a88] hover:text-[#182230] font-medium'
                   }`}
                 >

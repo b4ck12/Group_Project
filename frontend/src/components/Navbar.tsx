@@ -114,6 +114,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
   const [roomSwitcherOpen, setRoomSwitcherOpen] = useState(false);
   const [notifMenuOpen, setNotifMenuOpen] = useState(false);
+  const [accountNotifExpanded, setAccountNotifExpanded] = useState(false);
   const [avatarLoadError, setAvatarLoadError] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const layoutMenuRef = useRef<HTMLDivElement>(null);
@@ -208,6 +209,66 @@ export const Navbar: React.FC<NavbarProps> = ({
           </span>
         )}
       </button>
+
+      <button
+        type="button"
+        onClick={() => setAccountNotifExpanded((v) => !v)}
+        className={`tm-menu-item w-full px-2.5 py-2 rounded-[8px] text-left text-[13px] flex items-center justify-between gap-2 ${
+          accountNotifExpanded ? 'is-active text-navy font-medium' : 'text-ink'
+        }`}
+      >
+        <span className="inline-flex items-center gap-2">
+          <Bell className="w-3.5 h-3.5 text-navy" />
+          <span>{isEn ? 'Notifications' : 'Thông báo'}</span>
+        </span>
+        {unreadNotifCount > 0 && (
+          <span className="px-1.5 py-0.5 rounded-full bg-terracotta text-pureWhite text-[10px] font-semibold">
+            {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+          </span>
+        )}
+      </button>
+
+      {accountNotifExpanded && (
+        <div className="mx-1 mb-1 rounded-[8px] bg-canvas border border-ash p-1.5 space-y-1 max-h-52 overflow-y-auto tm-scroll">
+          {unreadNotifCount > 0 && onMarkNotificationsRead && (
+            <div className="flex justify-end px-1">
+              <button
+                type="button"
+                onClick={onMarkNotificationsRead}
+                className="text-[11px] font-medium text-navy hover:underline"
+              >
+                {isEn ? 'Mark all read' : 'Đọc tất cả'}
+              </button>
+            </div>
+          )}
+          {notifications.length === 0 ? (
+            <p className="px-2 py-2 text-center text-[11.5px] text-muted">
+              {isEn ? 'No notifications yet.' : 'Chưa có thông báo mới.'}
+            </p>
+          ) : (
+            notifications.slice(0, 6).map((n) => (
+              <button
+                key={n.id}
+                type="button"
+                onClick={() => {
+                  setAccountMenuOpen(false);
+                  setAccountNotifExpanded(false);
+                  onSelectNotification?.(n);
+                }}
+                className={`w-full px-2 py-1.5 rounded-[6px] text-left transition-colors ${
+                  n.read ? 'hover:bg-pureWhite' : 'bg-navy/[0.06] hover:bg-navy/[0.1]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-[12px] font-semibold text-ink truncate">{n.title}</span>
+                  <span className="text-[10px] text-muted shrink-0">{n.time}</span>
+                </div>
+                <p className="text-[11px] text-muted line-clamp-1 mt-0.5">{n.body}</p>
+              </button>
+            ))
+          )}
+        </div>
+      )}
 
       <button
         type="button"
@@ -374,81 +435,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <div className="nav__actions">
             <LanguageToggle compact className="shrink-0" />
-            {isLoggedIn && (
-            <div className="relative" ref={notifMenuRef}>
-              <button
-                type="button"
-                onClick={() => setNotifMenuOpen((o) => !o)}
-                aria-label={isEn ? 'Notifications' : 'Thông báo'}
-                title={isEn ? 'Notifications' : 'Thông báo'}
-                className="relative w-9 h-9 rounded-full hover:bg-canvas text-ink flex items-center justify-center transition-colors"
-              >
-                <Bell className="w-4 h-4 text-navy" />
-                {unreadNotifCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-terracotta text-pureWhite text-[10px] font-semibold flex items-center justify-center tabular-nums">
-                    {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
-                  </span>
-                )}
-              </button>
-
-              {notifMenuOpen && (
-                <div className="absolute right-0 mt-1.5 w-80 rounded-[12px] bg-pureWhite border border-[#dfd7c9] shadow-lg p-2 z-50 space-y-1 text-left">
-                  <div className="px-2.5 py-1.5 border-b border-ash flex items-center justify-between gap-2">
-                    <span className="text-[13px] font-semibold text-ink">
-                      {isEn ? 'Notifications' : 'Thông báo'}
-                    </span>
-                    {unreadNotifCount > 0 && onMarkNotificationsRead && (
-                      <button
-                        type="button"
-                        onClick={onMarkNotificationsRead}
-                        className="text-[11.5px] font-medium text-navy hover:underline"
-                      >
-                        {isEn ? 'Mark all read' : 'Đọc tất cả'}
-                      </button>
-                    )}
-                  </div>
-                  <div className="max-h-72 overflow-y-auto tm-scroll space-y-0.5">
-                    {notifications.length === 0 ? (
-                      <p className="px-3 py-5 text-center text-[12.5px] text-muted">
-                        {isEn ? 'No notifications yet.' : 'Chưa có thông báo mới.'}
-                      </p>
-                    ) : (
-                      notifications.map((n) => (
-                        <button
-                          key={n.id}
-                          type="button"
-                          onClick={() => {
-                            setNotifMenuOpen(false);
-                            onSelectNotification?.(n);
-                          }}
-                          className={`w-full px-2.5 py-2 rounded-[8px] text-left transition-colors flex items-start gap-2 ${
-                            n.read ? 'hover:bg-canvas' : 'bg-navy/[0.05] hover:bg-navy/[0.09]'
-                          }`}
-                        >
-                          <span
-                            className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${
-                              n.read ? 'bg-transparent' : 'bg-terracotta'
-                            }`}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[12.5px] font-semibold text-ink truncate">
-                                {n.title}
-                              </span>
-                              <span className="text-[10.5px] text-muted shrink-0">{n.time}</span>
-                            </div>
-                            <p className="text-[12px] text-muted line-clamp-2 mt-0.5">{n.body}</p>
-                          </div>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {isLoggedIn ? (
+            {isLoggedIn ? (
               <>
                 <div className="relative" ref={menuRef}>
                   <button
