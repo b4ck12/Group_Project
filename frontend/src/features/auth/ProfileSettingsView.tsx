@@ -1,13 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Check, RotateCcw, Camera } from 'lucide-react';
+import { Check, KeyRound, Plus, RotateCcw, Camera, X } from 'lucide-react';
 import { AppSettings, UserProfile } from '../../types';
 import { DEFAULT_APP_SETTINGS, DEFAULT_USER_PROFILE } from '../../data/mockData';
 import { CustomSelect } from '../../components/CustomSelect';
 import { LanguageToggle } from '../../i18n/index.tsx';
 import { useTranslation } from '../../i18n/context.ts';
 import { ApiError, tripApi } from '../../lib/apiClient';
-
-const AVATAR_PRESETS = ['🧭', '🎒', '🏖️', '🍜', '📸', '🌿', '✈️', '🦊'];
 
 interface ProfileSettingsViewProps {
   initialSection?: 'profile' | 'settings';
@@ -23,9 +21,17 @@ interface ProfileSettingsViewProps {
 const DIETARY_PRESETS = [
   'Không giới hạn',
   'Ăn chay trường',
+  'Thuần chay (Vegan)',
   'Không ăn cay',
   'Kiêng hải sản',
+  'Dị ứng đậu phộng / hạt',
+  'Kiêng thịt bò',
+  'Kiêng thịt heo',
+  'Không sữa (Lactose-free)',
+  'Không Gluten',
   'Ít dầu mỡ',
+  'Ít đường / Eat clean',
+  'Halal',
 ];
 
 export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
@@ -44,6 +50,13 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
   const [draftSettings, setDraftSettings] = useState<AppSettings>(settings);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [pwStatus, setPwStatus] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
+  const [isChangingPw, setIsChangingPw] = useState(false);
+  const [customDietaryInput, setCustomDietaryInput] = useState('');
+  const [showCustomDietaryInput, setShowCustomDietaryInput] = useState(false);
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -148,6 +161,43 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
     setTimeout(() => setSavedNotice(null), 2400);
   };
 
+  const handleChangePassword = async () => {
+    setPwStatus(null);
+    if (!currentPassword || !newPassword || !confirmNewPassword) {
+      setPwStatus({ type: 'error', text: 'Vui lòng nhập đầy đủ mật khẩu hiện tại và mật khẩu mới.' });
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPwStatus({ type: 'error', text: 'Mật khẩu mới cần tối thiểu 8 ký tự.' });
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPwStatus({ type: 'error', text: 'Mật khẩu xác nhận chưa khớp.' });
+      return;
+    }
+    setIsChangingPw(true);
+    try {
+      const res = await tripApi.changePassword({
+        current_password: currentPassword,
+        new_password: newPassword,
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setPwStatus({
+        type: 'success',
+        text: res?.message || 'Đã cập nhật mật khẩu mới thành công.',
+      });
+    } catch (err) {
+      setPwStatus({
+        type: 'error',
+        text: err instanceof ApiError ? err.message : 'Không thể đổi mật khẩu lúc này.',
+      });
+    } finally {
+      setIsChangingPw(false);
+    }
+  };
+
   return (
     <div className="max-w-[1280px] w-full mx-auto px-5 sm:px-8 lg:px-20 py-10 space-y-7">
       {/* Editorial Header directly on Warm Linen */}
@@ -236,45 +286,6 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
               </div>
             </div>
 
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[12px] font-medium text-muted">Chọn nhanh biểu tượng</span>
-                {draftProfile.avatar && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = { ...draftProfile, avatar: undefined };
-                      setDraftProfile(next);
-                      onSaveProfile(next);
-                    }}
-                    className="text-[11.5px] text-navy hover:underline"
-                  >
-                    Dùng chữ cái
-                  </button>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {AVATAR_PRESETS.map((emoji) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    onClick={() => {
-                      const next = { ...draftProfile, avatar: emoji };
-                      setDraftProfile(next);
-                      onSaveProfile(next);
-                    }}
-                    className={`w-9 h-9 rounded-full border text-[18px] flex items-center justify-center transition-colors ${
-                      draftProfile.avatar === emoji
-                        ? 'bg-navy/10 border-navy'
-                        : 'bg-pureWhite border-[#dfd7c9] hover:bg-surface'
-                    }`}
-                  >
-                    {emoji}
-                  </button>
-                ))}
-              </div>
-            </div>
-
             <dl className="grid grid-cols-2 gap-4 pt-4 border-t border-[#dfd7c9]">
               <div>
                 <dt className="text-[13px] text-muted">Chuyến đi</dt>
@@ -329,65 +340,6 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                   className="w-full h-11 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
                 />
               </div>
-              <div>
-                <label className="text-[13px] font-medium text-ink block mb-1.5">Xuất phát mặc định</label>
-                <CustomSelect
-                  value={draftProfile.homeCity}
-                  onChange={(val) => setDraftProfile((p) => ({ ...p, homeCity: val }))}
-                  options={[
-                    { value: 'Hà Nội', label: 'Hà Nội' },
-                    { value: 'TP. Hồ Chí Minh', label: 'TP. Hồ Chí Minh' },
-                    { value: 'Đà Nẵng', label: 'Đà Nẵng' },
-                    { value: 'Cần Thơ', label: 'Cần Thơ' },
-                  ]}
-                  className="[&>button]:h-11"
-                />
-              </div>
-              <div>
-                <label className="text-[13px] font-medium text-ink block mb-1.5">Phương tiện ưu tiên</label>
-                <CustomSelect
-                  value={draftProfile.transportPreference}
-                  onChange={(val) =>
-                    setDraftProfile((p) => ({
-                      ...p,
-                      transportPreference: val as UserProfile['transportPreference'],
-                    }))
-                  }
-                  options={[
-                    { value: 'Đi bộ & Xe nhóm', label: 'Đi bộ & Xe nhóm' },
-                    { value: 'Xe máy thuê', label: 'Xe máy thuê' },
-                    { value: 'Phương tiện công cộng', label: 'Phương tiện công cộng' },
-                  ]}
-                  className="[&>button]:h-11"
-                />
-              </div>
-              <div>
-                <label className="text-[13px] font-medium text-ink block mb-1.5">Nhịp độ lịch trình</label>
-                <CustomSelect
-                  value={draftProfile.pacePreference}
-                  onChange={(val) =>
-                    setDraftProfile((p) => ({
-                      ...p,
-                      pacePreference: val as UserProfile['pacePreference'],
-                    }))
-                  }
-                  options={[
-                    { value: 'Nhẹ nhàng (đi bộ gần)', label: 'Nhẹ nhàng (đi bộ gần)' },
-                    { value: 'Vừa phải', label: 'Vừa phải' },
-                    { value: 'Khám phá nhiều điểm', label: 'Khám phá nhiều điểm' },
-                  ]}
-                  className="[&>button]:h-11"
-                />
-              </div>
-              <div>
-                <label className="text-[13px] font-medium text-ink block mb-1.5">Ngân sách mỗi chuyến</label>
-                <input
-                  type="text"
-                  value={draftProfile.defaultBudget}
-                  onChange={(e) => setDraftProfile((p) => ({ ...p, defaultBudget: e.target.value }))}
-                  className="w-full h-11 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
-                />
-              </div>
             </div>
 
             <div>
@@ -410,6 +362,92 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                     </button>
                   );
                 })}
+                {draftProfile.dietaryTags
+                  .filter((tag) => !DIETARY_PRESETS.includes(tag))
+                  .map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => toggleDietaryTag(tag)}
+                      title="Bấm để bỏ lưu ý này"
+                      className="h-9 px-3 rounded-[8px] text-[13px] font-medium border bg-navy text-canvas border-navy inline-flex items-center gap-1.5 transition-colors hover:bg-navy/90"
+                    >
+                      <span>{tag}</span>
+                      <X className="w-3.5 h-3.5 opacity-80" />
+                    </button>
+                  ))}
+                {!showCustomDietaryInput ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomDietaryInput(true)}
+                    className="h-9 px-3.5 rounded-[8px] text-[13px] font-medium border border-dashed border-[#c7beae] bg-pureWhite hover:bg-surface text-navy inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Thêm</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      autoFocus
+                      value={customDietaryInput}
+                      onChange={(e) => setCustomDietaryInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const clean = customDietaryInput.trim();
+                          if (clean && !draftProfile.dietaryTags.includes(clean)) {
+                            setDraftProfile((p) => ({
+                              ...p,
+                              dietaryTags: [
+                                ...p.dietaryTags.filter((t) => t !== 'Không giới hạn'),
+                                clean,
+                              ],
+                            }));
+                          }
+                          setCustomDietaryInput('');
+                          setShowCustomDietaryInput(false);
+                        } else if (e.key === 'Escape') {
+                          setCustomDietaryInput('');
+                          setShowCustomDietaryInput(false);
+                        }
+                      }}
+                      placeholder="Nhập lưu ý..."
+                      className="h-9 w-48 px-3 rounded-[8px] bg-pureWhite border border-navy text-[13px] text-ink focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = customDietaryInput.trim();
+                        if (clean && !draftProfile.dietaryTags.includes(clean)) {
+                          setDraftProfile((p) => ({
+                            ...p,
+                            dietaryTags: [
+                              ...p.dietaryTags.filter((t) => t !== 'Không giới hạn'),
+                              clean,
+                            ],
+                          }));
+                        }
+                        setCustomDietaryInput('');
+                        setShowCustomDietaryInput(false);
+                      }}
+                      className="h-9 px-3 rounded-[8px] bg-navy text-canvas text-[12.5px] font-medium hover:bg-navy/90 transition-colors"
+                    >
+                      Thêm
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomDietaryInput('');
+                        setShowCustomDietaryInput(false);
+                      }}
+                      aria-label="Hủy"
+                      className="h-9 w-9 rounded-[8px] hover:bg-surface text-muted hover:text-ink flex items-center justify-center"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -475,16 +513,6 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
               </label>
 
               <label className="flex items-start justify-between gap-3 cursor-pointer">
-                <span className="text-[14px] text-ink">Cảnh báo mưa &amp; gợi ý đổi điểm mái che</span>
-                <input
-                  type="checkbox"
-                  checked={draftSettings.weatherRainAlert}
-                  onChange={(e) => setDraftSettings((s) => ({ ...s, weatherRainAlert: e.target.checked }))}
-                  className="mt-1 h-4 w-4 accent-[#12305c]"
-                />
-              </label>
-
-              <label className="flex items-start justify-between gap-3 cursor-pointer">
                 <span className="text-[14px] text-ink">Báo khi có người xin vào nhóm</span>
                 <input
                   type="checkbox"
@@ -499,40 +527,42 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
               <h3 className="text-[16px] font-semibold text-ink">Quyền riêng tư &amp; Đơn vị</h3>
 
               <div>
-                <label className="text-[13px] font-medium text-ink block mb-1.5">Link mời mặc định</label>
+                <label className="text-[13px] font-medium text-ink block mb-1.5">Chế độ phòng mặc định</label>
                 <CustomSelect
-                  value={draftSettings.defaultInvitePolicy}
+                  value={draftSettings.defaultInvitePolicy === 'OPEN_FRIENDS' ? 'OPEN_FRIENDS' : 'CLOSED'}
                   onChange={(val) =>
                     setDraftSettings((s) => ({
                       ...s,
-                      defaultInvitePolicy: val as AppSettings['defaultInvitePolicy'],
+                      defaultInvitePolicy:
+                        val === 'OPEN_FRIENDS'
+                          ? 'OPEN_FRIENDS'
+                          : s.defaultInvitePolicy === 'FRIENDS_AUTO'
+                            ? 'FRIENDS_AUTO'
+                            : 'APPROVAL_REQUIRED',
                     }))
                   }
                   options={[
-                    { value: 'OPEN_FRIENDS', label: 'Phòng mở · Bạn bè tự vào' },
-                    { value: 'APPROVAL_REQUIRED', label: 'Phòng kín · Cần duyệt khi vào' },
+                    { value: 'CLOSED', label: 'Phòng kín · Cần duyệt khi vào' },
+                    { value: 'OPEN_FRIENDS', label: 'Phòng mở · Vào ngay bằng mã / link' },
                   ]}
                   className="[&>button]:h-11"
                 />
-              </div>
-
-              <div>
-                <label className="text-[13px] font-medium text-ink block mb-1.5">Chế độ kết bạn</label>
-                <CustomSelect
-                  value={draftSettings.friendRequestPolicy}
-                  onChange={(val) =>
-                    setDraftSettings((s) => ({
-                      ...s,
-                      friendRequestPolicy: val as AppSettings['friendRequestPolicy'],
-                    }))
-                  }
-                  options={[
-                    { value: 'MANUAL_CONFIRM', label: 'Cần bạn xác nhận lời mời' },
-                    { value: 'AUTO_IN_ROOM', label: 'Tự động kết bạn khi chung phòng' },
-                    { value: 'NO_NEW_REQUESTS', label: 'Tạm tắt nhận lời mời kết bạn' },
-                  ]}
-                  className="[&>button]:h-11"
-                />
+                {draftSettings.defaultInvitePolicy !== 'OPEN_FRIENDS' && (
+                  <label className="mt-2.5 flex items-center justify-between gap-3 cursor-pointer">
+                    <span className="text-[13px] text-ink">Bạn bè trong nhóm tự vào (không cần xin)</span>
+                    <input
+                      type="checkbox"
+                      checked={draftSettings.defaultInvitePolicy === 'FRIENDS_AUTO'}
+                      onChange={(e) =>
+                        setDraftSettings((s) => ({
+                          ...s,
+                          defaultInvitePolicy: e.target.checked ? 'FRIENDS_AUTO' : 'APPROVAL_REQUIRED',
+                        }))
+                      }
+                      className="h-4 w-4 accent-[#12305c]"
+                    />
+                  </label>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -590,6 +620,70 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
             >
               Lưu cài đặt
             </button>
+          </div>
+
+          <div className="pt-6 border-t border-ash space-y-4">
+            <div className="flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-navy" />
+              <h3 className="text-[16px] font-semibold text-ink">Bảo mật &amp; Đổi mật khẩu</h3>
+            </div>
+            <p className="text-[12.5px] text-muted">
+              Đổi mật khẩu cho tài khoản đăng nhập bằng email. Tài khoản đăng nhập qua Google hoặc Facebook được quản lý trực tiếp bởi nhà cung cấp.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="text-[12.5px] font-medium text-ink block mb-1.5">Mật khẩu hiện tại</label>
+                <input
+                  type="password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full h-10 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[13.5px] text-ink focus:outline-none focus:border-navy"
+                />
+              </div>
+              <div>
+                <label className="text-[12.5px] font-medium text-ink block mb-1.5">Mật khẩu mới</label>
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Tối thiểu 8 ký tự"
+                  className="w-full h-10 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[13.5px] text-ink focus:outline-none focus:border-navy"
+                />
+              </div>
+              <div>
+                <label className="text-[12.5px] font-medium text-ink block mb-1.5">Xác nhận mật khẩu mới</label>
+                <input
+                  type="password"
+                  value={confirmNewPassword}
+                  onChange={(e) => setConfirmNewPassword(e.target.value)}
+                  placeholder="Nhập lại mật khẩu mới"
+                  className="w-full h-10 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[13.5px] text-ink focus:outline-none focus:border-navy"
+                />
+              </div>
+            </div>
+            {pwStatus && (
+              <p
+                role="status"
+                className={`text-[12.5px] px-3 py-2 rounded-[8px] ${
+                  pwStatus.type === 'error'
+                    ? 'bg-[#fff5f2] border border-[#c45a3c]/30 text-[#9c3a21]'
+                    : 'bg-olive/10 border border-olive/25 text-ink'
+                }`}
+              >
+                {pwStatus.text}
+              </p>
+            )}
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={isChangingPw}
+                onClick={handleChangePassword}
+                className="h-9 px-4 rounded-[8px] border border-[#dfd7c9] bg-canvas hover:bg-surface text-[13px] font-semibold text-ink disabled:opacity-60 transition-colors"
+              >
+                {isChangingPw ? 'Đang cập nhật...' : 'Cập nhật mật khẩu'}
+              </button>
+            </div>
           </div>
         </form>
       )}
