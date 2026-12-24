@@ -59,16 +59,28 @@ function formatTimeRange(start?: string | null, end?: string | null): string {
 
 export function mapChatDtoToMessage(dto: ChatMessageResponse): ChatMessage {
   const isAi = dto.role === 'AI' || dto.role === 'SYSTEM';
+  const meta = dto.metadata || {};
   return {
     id: stableHashId(dto.id),
     remoteId: dto.id,
     clientMsgId:
-      typeof dto.metadata?.client_msg_id === 'string' ? dto.metadata.client_msg_id : undefined,
+      typeof meta.client_msg_id === 'string' ? meta.client_msg_id : undefined,
     sender: isAi ? 'concierge' : 'user',
-    name: isAi ? '@TripMate' : String(dto.metadata?.author_name || dto.user_id || 'Thành viên'),
+    name: isAi ? '@TripMate' : String(meta.author_name || dto.user_id || 'Thành viên'),
     time: dto.created_at ? dto.created_at.slice(11, 16) : 'Vừa xong',
     text: dto.content,
-    isSystemEvent: dto.role === 'SYSTEM' || dto.message_type === 'SYSTEM',
+    isSystemEvent: dto.role === 'SYSTEM' || dto.message_type === 'SYSTEM' || Boolean(meta.isSystemEvent),
+    agentTrace: Array.isArray(meta.agentTrace) ? (meta.agentTrace as string[]) : undefined,
+    flightOptions: Array.isArray(meta.flightOptions)
+      ? (meta.flightOptions as ChatMessage['flightOptions'])
+      : undefined,
+    hotelOptions: Array.isArray(meta.hotelOptions)
+      ? (meta.hotelOptions as ChatMessage['hotelOptions'])
+      : undefined,
+    actionType:
+      typeof meta.actionType === 'string'
+        ? (meta.actionType as ChatMessage['actionType'])
+        : undefined,
   };
 }
 

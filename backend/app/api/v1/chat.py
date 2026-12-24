@@ -84,7 +84,75 @@ async def create_event_chat_message(
     filtered: Tuple[Event, InputFilterResult] = Depends(filter_chat_input),
     db: AsyncSession = Depends(get_db),
 ):
-    """Send a group chat message routed through Gateway Input Filter (TASK-404 — Owner: BE-Services)."""
+    """Send a group chat message (USER or persisted AI concierge reply) and broadcast realtime."""
+    msg_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc)
+    merged_metadata = dict(message.metadata_ or {})
+    is_ai_reply = message.role == ChatRole.AI
+
+    if is_ai_reply:
+        author_name = str(merged_metadata.get("author_name") or "@TripMate")
+        merged_metadata["author_name"] = author_name
+        ai_msg = ChatMessage(
+            id=msg_id,
+            event_id=event_id,
+            user_id=None,
+            role=ChatRole.AI,
+            message_type=message.message_type or ChatMessageType.CHAT,
+            content=message.content,
+            metadata_=merged_metadata,
+            created_at=now,
+        )
+        db.add(ai_msg)
+        await db.commit()
+
+        client_msg_id = merged_metadata.get("client_msg_id") or ai_msg.id
+        ai_ws_payload: Dict[str, Any] = {
+            "id": ai_msg.id,
+            "client_msg_id": client_msg_id,
+            "sender": "concierge",
+            "name": "@TripMate",
+            "text": ai_msg.content,
+            "time": now.strftime("%H:%M"),
+            "isSystemEvent": bool(merged_metadata.get("isSystemEvent")),
+            "message_type": ai_msg.message_type.value,
+        }
+        for rich_key in ("agentTrace", "flightOptions", "hotelOptions", "actionType"):
+            if merged_metadata.get(rich_key) is not None:
+                ai_ws_payload[rich_key] = merged_metadata[rich_key]
+
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="chat:message",
+            user_id=member.user_id,
+            exclude_user_id=member.user_id,
+            payload=ai_ws_payload,
+        )
+        other_member_ids = [
+            uid
+            for uid in (
+                await db.execute(
+                    select(EventMember.user_id).where(
+                        EventMember.event_id == event_id,
+                        EventMember.user_id != member.user_id,
+                    )
+                )
+            ).scalars().all()
+            if uid
+        ]
+        if other_member_ids:
+            await room_socket_manager.push_to_users(
+                other_member_ids,
+                "user:unread_updated",
+                {
+                    "event_id": event_id,
+                    "message_id": ai_msg.id,
+                    "sender_name": "@TripMate",
+                    "preview": ai_msg.content[:90],
+                },
+            )
+        return _to_chat_response(ai_msg)
+
     _event, filter_result = filtered
     msg_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc)
@@ -170,6 +238,30 @@ async def create_event_chat_message(
             "message_type": user_msg.message_type.value,
         },
     )
+
+    other_member_ids = [
+        uid
+        for uid in (
+            await db.execute(
+                select(EventMember.user_id).where(
+                    EventMember.event_id == event_id,
+                    EventMember.user_id != member.user_id,
+                )
+            )
+        ).scalars().all()
+        if uid
+    ]
+    if other_member_ids:
+        await room_socket_manager.push_to_users(
+            other_member_ids,
+            "user:unread_updated",
+            {
+                "event_id": event_id,
+                "message_id": user_msg.id,
+                "sender_name": author_name,
+                "preview": user_msg.content[:90],
+            },
+        )
 
     if guidance_msg is not None:
         guidance_payload = {

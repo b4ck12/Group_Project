@@ -54,21 +54,24 @@
   GET    /users/me                                   # Thông tin profile, avatar & app settings của user hiện tại
   PATCH  /users/me                                   # Cập nhật họ tên, avatar URL/preset, dietary_tags, show_all_plan_details, show_agent_trace
 
-/api/v1/friends (Social & Friend Requests — đồng bộ fe_demo FriendsView, TASK-216)
+/api/v1/friends (Social & Friend Requests — đồng bộ FriendsView, TASK-216)
+  GET    /friends/search?q=                          # Tìm kiếm người dùng theo tên, email hoặc mã TMU-XXXXXX
   GET    /friends?q=&status=                         # Danh sách bạn bè & lời mời kết bạn đến/đi (lọc theo tên/email & trạng thái)
-  POST   /friends/requests                           # Gửi lời mời kết bạn (kiểm tra trùng 2 chiều, tự accept nếu đối phương đã mời)
-  POST   /friends/requests/{reqId}/accept            # Chấp nhận lời mời kết bạn (chỉ người nhận)
-  POST   /friends/requests/{reqId}/reject            # Từ chối lời mời kết bạn (chỉ người nhận)
-  DELETE /friends/{friendId}                         # Hủy lời mời hoặc gỡ bạn bè
+  POST   /friends/requests                           # Gửi lời mời kết bạn theo email, tên, hoặc mã TMU-XXXXXX / link /add-friend/:code
+  POST   /friends/requests/{reqId}/accept            # Chấp nhận lời mời kết bạn (chỉ người nhận; push WS user:friends_updated)
+  POST   /friends/requests/{reqId}/reject            # Từ chối lời mời kết bạn (chỉ người nhận; push WS user:friends_updated)
+  DELETE /friends/{friendId}                         # Hủy lời mời hoặc gỡ bạn bè (push WS user:friends_updated)
 
 /api/v1/events (Room Management, Join Requests, Guest Preview & Members)
   GET    /events                                     # Danh sách phòng của user hiện tại
+  GET    /events/my-join-requests                    # Danh sách các phòng user hiện tại đang gửi yêu cầu chờ duyệt
   POST   /events                                     # Tạo phòng mới (name, scope: DAY_HANGOUT | VACATION, dates, invite_policy, allow_guest_preview; tự sinh invite_code)
   POST   /events/join-by-code                        # Tham gia phòng qua mã mời/ID (mode: instant | approval | guest_preview; tuân thủ invite_policy)
+  POST   /events/{id}/leave                          # Thành viên hoặc Host rời phòng (tự chuyển Host hoặc xóa phòng nếu là người cuối cùng)
   GET    /events/{id}                                # Chi tiết phòng, danh sách thành viên, trạng thái lock
   GET    /events/{id}/preview                        # Xem trước phòng ở chế độ Khách xem qua (chỉ khi allow_guest_preview=true hoặc là thành viên)
   PATCH  /events/{id}                                # Chỉnh sửa thông tin phòng, invite_policy & allow_guest_preview (chỉ Host)
-  DELETE /events/{id}                                # Xóa phòng (chỉ Host)
+  DELETE /events/{id}                                # Xóa phòng vĩnh viễn cho toàn bộ thành viên (chỉ Host; push WS user:trips_updated)
   POST   /events/{id}/invitations                    # Sinh link/mã mời thành viên vào phòng
   GET    /events/{id}/members                        # Danh sách thành viên và phân quyền (Host vs Member vs Guest)
   PATCH  /events/{id}/members/{memberId}/role        # Đổi quyền thành viên (chỉ Host)
@@ -82,9 +85,13 @@
   POST   /invitations/accept                         # Chấp nhận lời mời qua token link để join event_members
   PATCH  /invitations/{id}                           # Chấp nhận / Từ chối lời mời đích danh (ACCEPTED | DECLINED)
 
-/api/v1/events/{id}/chat (Group Room Chat Channel + Phụ lục Chuẩn bị)
-  GET    /events/{id}/chat                           # Lịch sử tin nhắn phòng chat chung (hỗ trợ limit, before; kèm agent_trace)
-  POST   /events/{id}/chat                           # Gửi tin nhắn (CHAT | PREP_FORM | AGENT_QA | AGENT_TRIGGER qua Input Filter)
+/api/v1/events/{id}/chat (Group Room Chat Channel + AI Concierge Persistence)
+  GET    /events/{id}/chat                           # Lịch sử tin nhắn phòng chat chung (kèm tin nhắn AI role=AI đã lưu)
+  POST   /events/{id}/chat                           # Gửi tin nhắn USER (qua Input Filter) hoặc lưu phản hồi AI (role=AI) & broadcast WS + push user:unread_updated
+
+/api/v1/ws (Realtime WebSocket Channels)
+  WS     /api/v1/ws/rooms/{roomId}?token=            # Kênh phòng realtime (chat:message, typing, presence, room:state_updated, room:ready_updated)
+  WS     /api/v1/ws/user?token=                      # Kênh cá nhân toàn cục (user:unread_updated, user:trips_updated, user:memories_updated, user:friends_updated, user:join_requests_updated)
 
 /api/v1/events/{id}/plans (Plan Management, Macro Plan Phần 1 & 2, PlanStop & Consensus)
   GET    /events/{id}/plans                          # Danh sách các phiên bản Plan của phòng (v1, v2, v3...)

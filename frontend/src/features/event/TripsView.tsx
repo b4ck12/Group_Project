@@ -16,6 +16,7 @@ import { useTranslation } from '../../i18n/context.ts';
 interface TripsViewProps {
   trips: TripEvent[];
   myJoinRequests?: MyJoinRequestDto[];
+  unreadByRoom?: Record<string, number>;
   activeTripId: string;
   currentUser: string;
   onSelectTrip: (tripId: string, targetTab?: 'room' | 'memories' | 'checklist') => void;
@@ -35,6 +36,7 @@ interface TripsViewProps {
 export const TripsView: React.FC<TripsViewProps> = ({
   trips,
   myJoinRequests = [],
+  unreadByRoom = {},
   activeTripId,
   currentUser,
   onSelectTrip,
@@ -524,6 +526,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
             const isActive = trip.id === activeTripId;
             const myRole = getUserRoleInTrip(trip);
             const pendingCount = trip.joinRequests.filter((r) => r.status === 'pending').length;
+            const unreadCount = unreadByRoom[trip.id] || 0;
             const totalStops =
               trip.day1Stops.length + trip.day2Stops.length + trip.day3Stops.length;
 
@@ -545,6 +548,11 @@ export const TripsView: React.FC<TripsViewProps> = ({
                     <span className="px-2.5 py-0.5 rounded-[6px] bg-pureWhite/95 text-[12px] font-medium text-ink">
                       {roleBadge[myRole]}
                     </span>
+                    {unreadCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-[6px] bg-navy text-canvas text-[11.5px] font-semibold tabular-nums">
+                        {unreadCount} {isEn ? 'unread' : 'tin chưa đọc'}
+                      </span>
+                    )}
                     {myRole === 'host' && pendingCount > 0 && (
                       <button
                         type="button"

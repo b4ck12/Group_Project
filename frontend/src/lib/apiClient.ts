@@ -658,6 +658,19 @@ export const tripApi = {
   },
 
   // --- Friends ---
+  async searchFriends(q: string): Promise<
+    {
+      id: string;
+      friend_code: string;
+      full_name: string;
+      email: string;
+      avatar_url?: string | null;
+      friendship_status: 'none' | 'accepted' | 'pending_in' | 'pending_out';
+    }[]
+  > {
+    return apiRequest(`/friends/search?q=${encodeURIComponent(q)}`);
+  },
+
   async listFriends(): Promise<BackendFriendDto[]> {
     return apiRequest<BackendFriendDto[]>('/friends');
   },
@@ -671,6 +684,12 @@ export const tripApi = {
 
   async acceptFriend(friendId: string): Promise<BackendFriendDto> {
     return apiRequest<BackendFriendDto>(`/friends/requests/${friendId}/accept`, {
+      method: 'POST',
+    });
+  },
+
+  async rejectFriend(friendId: string): Promise<BackendFriendDto> {
+    return apiRequest<BackendFriendDto>(`/friends/requests/${friendId}/reject`, {
       method: 'POST',
     });
   },
