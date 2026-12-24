@@ -130,7 +130,7 @@ export interface UserProfile {
   defaultBudget: string;
 }
 
-export type InvitePolicy = 'OPEN_FRIENDS' | 'APPROVAL_REQUIRED';
+export type InvitePolicy = 'FRIENDS_AUTO' | 'APPROVAL_REQUIRED' | 'OPEN_FRIENDS';
 export type FriendRequestPolicy = 'MANUAL_CONFIRM' | 'AUTO_IN_ROOM' | 'NO_NEW_REQUESTS';
 export type PlanTier = 'free' | 'vip' | 'team';
 export type PaymentGatewayId = 'vietqr' | 'momo' | 'vnpay' | 'card';

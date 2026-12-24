@@ -263,22 +263,22 @@ export const MapPanel: React.FC<MapPanelProps> = ({
         <div ref={mapContainerRef} className="absolute inset-0 w-full h-full z-0" />
 
         {/* Layer Switcher (Standard Voyager / Satellite) */}
-        <div className="absolute top-3 left-3 z-10 flex items-center rounded-[8px] bg-pureWhite/95 border border-[#dfd7c9] p-0.5 shadow-sm">
+        <div className="absolute top-3 left-3 z-10 inline-flex items-center overflow-hidden rounded-[8px] bg-pureWhite border border-[#dfd7c9] divide-x divide-ash">
           <button
             type="button"
             onClick={() => setMapStyle('standard')}
-            className={`h-7 px-2.5 rounded-[6px] text-[11.5px] font-medium inline-flex items-center gap-1 transition-colors ${
-              mapStyle === 'standard' ? 'bg-navy text-pureWhite' : 'text-ink hover:bg-surface'
+            className={`h-8 px-3 text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors ${
+              mapStyle === 'standard' ? 'bg-navy text-pureWhite' : 'text-ink hover:bg-canvas'
             }`}
           >
-            <Layers className="w-3 h-3" />
+            <Layers className="w-3.5 h-3.5" />
             <span>{t('map.standard')}</span>
           </button>
           <button
             type="button"
             onClick={() => setMapStyle('satellite')}
-            className={`h-7 px-2.5 rounded-[6px] text-[11.5px] font-medium transition-colors ${
-              mapStyle === 'satellite' ? 'bg-navy text-pureWhite' : 'text-ink hover:bg-surface'
+            className={`h-8 px-3 text-[12px] font-medium transition-colors ${
+              mapStyle === 'satellite' ? 'bg-navy text-pureWhite' : 'text-ink hover:bg-canvas'
             }`}
           >
             {t('map.satellite')}

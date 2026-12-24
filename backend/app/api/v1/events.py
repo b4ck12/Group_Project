@@ -4,14 +4,15 @@ from typing import List, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, or_, select
+from pydantic import BaseModel
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.dependencies import get_current_user_id, require_host
+from app.api.v1.dependencies import get_current_user_id, get_event_membership, require_host
 from app.core.database import get_db
 from app.models.enums import EventRole, InvitePolicy
 from app.models.event import Event, EventMember
-from app.models.friendship import EventJoinRequest
+from app.models.friendship import EventJoinRequest, Friendship
 from app.models.invitation import Invitation
 from app.models.room_state import RoomLiveState
 from app.models.user import User
@@ -242,10 +243,46 @@ async def join_event_by_code(
     policy_val = (
         event.invite_policy.value
         if isinstance(event.invite_policy, InvitePolicy)
-        else str(event.invite_policy or InvitePolicy.INSTANT.value)
+        else str(event.invite_policy or InvitePolicy.APPROVAL_REQUIRED.value)
     ).upper()
 
+    requires_approval = False
     if policy_val == InvitePolicy.APPROVAL_REQUIRED.value or effective_mode == "approval":
+        requires_approval = True
+    elif policy_val == InvitePolicy.FRIENDS_AUTO.value:
+        member_rows = (
+            await db.execute(
+                select(EventMember.user_id).where(EventMember.event_id == event.id)
+            )
+        ).scalars().all()
+        room_member_ids = {uid for uid in member_rows if uid}
+        if event.created_by:
+            room_member_ids.add(event.created_by)
+        is_room_friend = False
+        if room_member_ids:
+            accepted_fr = (
+                await db.execute(
+                    select(Friendship.id)
+                    .where(
+                        Friendship.status == "accepted",
+                        or_(
+                            and_(
+                                Friendship.requester_id == user_id,
+                                Friendship.addressee_id.in_(room_member_ids),
+                            ),
+                            and_(
+                                Friendship.addressee_id == user_id,
+                                Friendship.requester_id.in_(room_member_ids),
+                            ),
+                        ),
+                    )
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            is_room_friend = accepted_fr is not None
+        requires_approval = not is_room_friend
+
+    if requires_approval:
         existing_req = (
             await db.execute(
                 select(EventJoinRequest).where(
@@ -814,3 +851,171 @@ async def delete_event(
             {"event_id": event_id, "action": "deleted"},
         )
     return {"message": "Đã xóa phòng thành công", "event_id": event_id}
+
+
+class InviteFriendToEventPayload(BaseModel):
+    friend_id: Optional[str] = None
+    email: Optional[str] = None
+    name: Optional[str] = None
+
+
+@router.post("/{event_id}/invite-friend")
+async def invite_friend_to_event(
+    event_id: str,
+    payload: InviteFriendToEventPayload,
+    member: EventMember = Depends(get_event_membership),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Mời bạn bè vào phòng chuyến đi:
+    - Nếu người mời là HOST: thêm thẳng bạn bè vào phòng (EventMember).
+    - Nếu người mời là thành viên thường (không phải HOST): tạo yêu cầu chờ Trưởng nhóm duyệt (EventJoinRequest).
+    """
+    target_user: Optional[User] = None
+
+    if payload.friend_id:
+        fr = (
+            await db.execute(select(Friendship).where(Friendship.id == payload.friend_id))
+        ).scalar_one_or_none()
+        if fr is not None:
+            other_id = fr.addressee_id if fr.requester_id == member.user_id else fr.requester_id
+            if other_id:
+                target_user = (
+                    await db.execute(select(User).where(User.id == other_id))
+                ).scalar_one_or_none()
+            elif fr.target_email:
+                target_user = (
+                    await db.execute(select(User).where(User.email == fr.target_email.lower()))
+                ).scalar_one_or_none()
+
+    if target_user is None and payload.email:
+        target_user = (
+            await db.execute(select(User).where(User.email == payload.email.strip().lower()))
+        ).scalar_one_or_none()
+
+    if target_user is None and payload.name:
+        target_user = (
+            await db.execute(
+                select(User).where(User.full_name.ilike(f"%{payload.name.strip()}%")).limit(1)
+            )
+        ).scalar_one_or_none()
+
+    if target_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy tài khoản bạn bè để mời vào phòng.",
+        )
+
+    existing_member = (
+        await db.execute(
+            select(EventMember).where(
+                EventMember.event_id == event_id,
+                EventMember.user_id == target_user.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing_member is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{target_user.full_name} đã là thành viên trong phòng này.",
+        )
+
+    inviter = (
+        await db.execute(select(User).where(User.id == member.user_id))
+    ).scalar_one_or_none()
+    inviter_name = inviter.full_name if inviter else "Thành viên"
+
+    if member.role == EventRole.HOST:
+        new_member = EventMember(
+            event_id=event_id,
+            user_id=target_user.id,
+            role=EventRole.MEMBER,
+        )
+        db.add(new_member)
+        await db.commit()
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="room:members_updated",
+            user_id=member.user_id,
+            payload={"action": "joined", "user_id": target_user.id},
+        )
+        member_ids = (
+            await db.execute(select(EventMember.user_id).where(EventMember.event_id == event_id))
+        ).scalars().all()
+        await room_socket_manager.push_to_users(
+            list(member_ids),
+            "user:trips_updated",
+            {"event_id": event_id, "action": "joined"},
+        )
+        return {
+            "status": "added",
+            "event_id": event_id,
+            "user_id": target_user.id,
+            "user_name": target_user.full_name,
+            "message": f"Đã thêm {target_user.full_name} vào phòng.",
+        }
+
+    # Thành viên thường (không phải HOST) mời bạn -> luôn tạo yêu cầu chờ Trưởng nhóm duyệt
+    existing_req = (
+        await db.execute(
+            select(EventJoinRequest).where(
+                EventJoinRequest.event_id == event_id,
+                EventJoinRequest.user_id == target_user.id,
+                EventJoinRequest.status == "pending",
+            )
+        )
+    ).scalar_one_or_none()
+    if existing_req is not None:
+        return {
+            "status": "pending_approval",
+            "event_id": event_id,
+            "request_id": existing_req.id,
+            "user_id": target_user.id,
+            "user_name": target_user.full_name,
+            "message": f"Đã gửi đề xuất mời {target_user.full_name} — đang chờ Trưởng nhóm duyệt.",
+        }
+
+    req = EventJoinRequest(
+        event_id=event_id,
+        user_id=target_user.id,
+        user_name=target_user.full_name,
+        user_email=target_user.email,
+        message=f"Được {inviter_name} mời vào phòng",
+        status="pending",
+    )
+    db.add(req)
+    await db.commit()
+    await db.refresh(req)
+
+    await room_socket_manager.broadcast_event(
+        room_id=event_id,
+        event_type="room:members_updated",
+        user_id=member.user_id,
+        payload={"action": "join_requested", "request_id": req.id},
+    )
+    host_rows = (
+        await db.execute(
+            select(EventMember.user_id).where(
+                EventMember.event_id == event_id,
+                EventMember.role == EventRole.HOST,
+            )
+        )
+    ).scalars().all()
+    await room_socket_manager.push_to_users(
+        list(host_rows),
+        "user:join_requests_updated",
+        {"event_id": event_id, "request_id": req.id, "action": "join_requested"},
+    )
+    await room_socket_manager.push_to_user(
+        target_user.id,
+        "user:my_requests_updated",
+        {"event_id": event_id, "status": "pending"},
+    )
+    return {
+        "status": "pending_approval",
+        "event_id": event_id,
+        "request_id": req.id,
+        "user_id": target_user.id,
+        "user_name": target_user.full_name,
+        "message": f"Đã gửi đề xuất mời {target_user.full_name} — đang chờ Trưởng nhóm duyệt.",
+    }

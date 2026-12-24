@@ -71,7 +71,7 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
   const [budget, setBudget] = useState('');
   const [vibe, setVibe] = useState('');
   const [invitePolicy, setInvitePolicy] = useState<InvitePolicy>('APPROVAL_REQUIRED');
-  const [allowGuestPreview, setAllowGuestPreview] = useState(true);
+  const allowGuestPreview = false;
   const [submitting, setSubmitting] = useState(false);
 
   const [joinCode, setJoinCode] = useState('');
@@ -148,12 +148,12 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
   const durationChips = isEn ? DURATION_CHIPS_EN : DURATION_CHIPS_VI;
   const policyOptions = [
     {
-      value: 'APPROVAL_REQUIRED',
-      label: isEn ? 'Private · Host approval required' : 'Phòng kín · Cần Trưởng nhóm duyệt',
+      value: 'CLOSED',
+      label: isEn ? 'Closed Room · Approval required' : 'Phòng kín · Cần duyệt khi vào',
     },
     {
       value: 'OPEN_FRIENDS',
-      label: isEn ? 'Open · Friends join directly with code' : 'Phòng mở · Bạn bè vào thẳng bằng mã',
+      label: isEn ? 'Open Room · Public code/link' : 'Phòng mở · Vào ngay bằng mã / link',
     },
   ];
 
@@ -380,27 +380,51 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
                   {isEn ? 'Room Access Policy' : 'Chế độ vào phòng'}
                 </label>
                 <CustomSelect
-                  value={invitePolicy}
-                  onChange={(val) => setInvitePolicy(val as InvitePolicy)}
+                  value={invitePolicy === 'OPEN_FRIENDS' ? 'OPEN_FRIENDS' : 'CLOSED'}
+                  onChange={(val) =>
+                    setInvitePolicy(
+                      val === 'OPEN_FRIENDS'
+                        ? 'OPEN_FRIENDS'
+                        : invitePolicy === 'FRIENDS_AUTO'
+                          ? 'FRIENDS_AUTO'
+                          : 'APPROVAL_REQUIRED'
+                    )
+                  }
                   options={policyOptions}
                   ariaLabel={isEn ? 'Room Access Policy' : 'Chế độ vào phòng'}
                 />
               </div>
             </div>
 
-            <label className="flex items-center gap-2.5 text-[13px] text-muted cursor-pointer select-none pt-0.5">
-              <input
-                type="checkbox"
-                checked={allowGuestPreview}
-                onChange={(e) => setAllowGuestPreview(e.target.checked)}
-                className="w-4 h-4 rounded-[4px] accent-[#12305c]"
-              />
-              <span>
-                {isEn
-                  ? 'Allow guests to preview itinerary while waiting for approval'
-                  : 'Cho người xin vào xem qua lịch trình trong lúc chờ duyệt'}
-              </span>
-            </label>
+            {invitePolicy !== 'OPEN_FRIENDS' && (
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <span className="text-[13px] text-ink">
+                  {isEn
+                    ? 'Allow friends in group to join freely (no approval needed)'
+                    : 'Bạn bè trong nhóm tự vào (không cần xin phép)'}
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={invitePolicy === 'FRIENDS_AUTO'}
+                  aria-label={isEn ? 'Allow friends in group to join freely' : 'Bạn bè trong nhóm tự vào'}
+                  onClick={() =>
+                    setInvitePolicy(
+                      invitePolicy === 'FRIENDS_AUTO' ? 'APPROVAL_REQUIRED' : 'FRIENDS_AUTO'
+                    )
+                  }
+                  className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                    invitePolicy === 'FRIENDS_AUTO' ? 'bg-navy' : 'bg-[#d6cfc2]'
+                  }`}
+                >
+                  <span
+                    className={`block w-5 h-5 rounded-full bg-pureWhite transition-transform ${
+                      invitePolicy === 'FRIENDS_AUTO' ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            )}
 
             {errorMsg && <p className="text-[12px] text-terracotta font-medium">{errorMsg}</p>}
 

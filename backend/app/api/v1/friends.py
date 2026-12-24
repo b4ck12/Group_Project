@@ -262,7 +262,7 @@ async def create_friend_request(
                 await db.refresh(existing)
                 return _serialize_friendship(existing, user_id, users_by_id)
 
-            # Trước đó bị rejected -> cho phép gửi lại lời mời mới
+            # Trước đó bị rejected -> cho phép gửi lại lời mời mới (bắt buộc chờ xác nhận)
             existing.requester_id = user_id
             existing.addressee_id = target_user.id
             existing.target_name = target_user.full_name

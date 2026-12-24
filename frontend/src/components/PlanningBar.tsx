@@ -43,7 +43,7 @@ export const PlanningBar: React.FC<PlanningBarProps> = ({
   const [endDate, setEndDate] = useState('');
   const [vibe, setVibe] = useState('');
   const [invitePolicy, setInvitePolicy] = useState<InvitePolicy>('APPROVAL_REQUIRED');
-  const [allowGuestPreview, setAllowGuestPreview] = useState(true);
+  const allowGuestPreview = false;
   const [filterAlert, setFilterAlert] = useState<string | null>(null);
 
   useEffect(() => {
@@ -208,44 +208,65 @@ export const PlanningBar: React.FC<PlanningBarProps> = ({
       <div className="field tm-modal-scope">
         <label>{isEn ? 'Room Join Policy' : 'Cài đặt tham gia phòng'}</label>
         <CustomSelect
-          value={invitePolicy}
-          onChange={(val) => setInvitePolicy(val as InvitePolicy)}
+          value={invitePolicy === 'OPEN_FRIENDS' ? 'OPEN_FRIENDS' : 'CLOSED'}
+          onChange={(val) =>
+            setInvitePolicy(
+              val === 'OPEN_FRIENDS'
+                ? 'OPEN_FRIENDS'
+                : invitePolicy === 'FRIENDS_AUTO'
+                  ? 'FRIENDS_AUTO'
+                  : 'APPROVAL_REQUIRED'
+            )
+          }
           options={[
             {
-              value: 'APPROVAL_REQUIRED',
-              label: isEn ? 'Private · Host approval required' : 'Phòng kín · Cần Trưởng nhóm duyệt',
+              value: 'CLOSED',
+              label: isEn ? 'Closed Room · Approval required' : 'Phòng kín · Cần duyệt khi vào',
             },
             {
               value: 'OPEN_FRIENDS',
-              label: isEn ? 'Open · Join directly with code/link' : 'Phòng mở · Vào ngay bằng mã / link mời',
+              label: isEn ? 'Open Room · Public code/link' : 'Phòng mở · Vào ngay bằng mã / link',
             },
           ]}
           ariaLabel={isEn ? 'Room Join Policy' : 'Cài đặt tham gia phòng'}
         />
       </div>
 
-      <label
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          fontSize: '13px',
-          color: 'var(--muted)',
-          cursor: 'pointer',
-        }}
-      >
-        <input
-          type="checkbox"
-          checked={allowGuestPreview}
-          onChange={(e) => setAllowGuestPreview(e.target.checked)}
-          style={{ width: '16px', height: '16px', accentColor: '#12305c' }}
-        />
-        <span>
-          {isEn
-            ? 'Allow invited guests to preview itinerary before approval'
-            : 'Cho phép người xin vào xem qua lịch trình khi chờ duyệt'}
-        </span>
-      </label>
+      {invitePolicy !== 'OPEN_FRIENDS' && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            fontSize: '13px',
+            color: 'var(--ink)',
+          }}
+        >
+          <span>
+            {isEn ? 'Allow friends in group to join freely' : 'Bạn bè trong nhóm tự vào (không cần xin)'}
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={invitePolicy === 'FRIENDS_AUTO'}
+            onClick={() =>
+              setInvitePolicy(
+                invitePolicy === 'FRIENDS_AUTO' ? 'APPROVAL_REQUIRED' : 'FRIENDS_AUTO'
+              )
+            }
+            className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+              invitePolicy === 'FRIENDS_AUTO' ? 'bg-navy' : 'bg-[#d6cfc2]'
+            }`}
+          >
+            <span
+              className={`block w-5 h-5 rounded-full bg-pureWhite transition-transform ${
+                invitePolicy === 'FRIENDS_AUTO' ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+      )}
 
       {filterAlert && (
         <div
