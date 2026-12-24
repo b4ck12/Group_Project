@@ -30,7 +30,17 @@ class InvitationUpdate(BaseModel):
 
 class InvitationAcceptRequest(BaseModel):
 
-    token: str = Field(..., min_length=1, max_length=128)
+    token: str = Field(..., min_length=1, max_length=512)
+
+    @field_validator("token")
+    @classmethod
+    def normalize_token(cls, value: str) -> str:
+        cleaned = value.strip()
+        if "/invite/" in cleaned:
+            cleaned = cleaned.split("/invite/", 1)[1].split("?", 1)[0].strip("/")
+        if not cleaned or len(cleaned) > 128:
+            raise ValueError("Invitation token is invalid.")
+        return cleaned
 
 class InvitationResponse(InvitationBase):
     id: str
@@ -78,3 +88,12 @@ class InvitationAcceptResponse(BaseModel):
     invitation: InvitationResponse
     member: EventMemberDetailResponse
 
+    @computed_field
+    @property
+    def event_id(self) -> str:
+        return self.invitation.event_id
+
+    @computed_field
+    @property
+    def role(self) -> EventRole:
+        return self.member.role

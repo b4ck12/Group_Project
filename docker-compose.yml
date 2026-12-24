@@ -62,5 +62,26 @@ services:
       retries: 5
       start_period: 15s
 
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: travel_ai_worker
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/travel_ai
+      DIRECT_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/travel_ai
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+
 volumes:
   postgres_data:

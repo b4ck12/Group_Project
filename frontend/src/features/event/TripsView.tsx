@@ -5,14 +5,17 @@ import {
   ArrowRight,
   KeyRound,
   BookOpen,
+  Clock,
 } from 'lucide-react';
 import { InvitePolicy, MemberRole, TripEvent } from '../../types';
+import type { MyJoinRequestDto } from '../../lib/apiClient';
 import { CustomSelect } from '../../components/CustomSelect';
 import { CustomDatePicker } from '../../components/CustomDatePicker';
 import { useTranslation } from '../../i18n/context.ts';
 
 interface TripsViewProps {
   trips: TripEvent[];
+  myJoinRequests?: MyJoinRequestDto[];
   activeTripId: string;
   currentUser: string;
   onSelectTrip: (tripId: string, targetTab?: 'room' | 'memories' | 'checklist') => void;
@@ -26,11 +29,12 @@ interface TripsViewProps {
     invitePolicy?: InvitePolicy;
     allowGuestPreview?: boolean;
   }) => void;
-  onJoinByCode: (code: string, asRoleIntent: 'member' | 'request') => void;
+  onJoinByCode: (code: string, asRoleIntent?: 'member' | 'request') => Promise<boolean> | void;
 }
 
 export const TripsView: React.FC<TripsViewProps> = ({
   trips,
+  myJoinRequests = [],
   activeTripId,
   currentUser,
   onSelectTrip,
@@ -53,7 +57,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
   const [showJoinForm, setShowJoinForm] = useState(false);
 
   const [joinCode, setJoinCode] = useState('');
-  const [joinNotice, setJoinNotice] = useState<string | null>(null);
+  const [joiningByCode, setJoiningByCode] = useState(false);
 
   const [newTitle, setNewTitle] = useState('');
   const [newDest, setNewDest] = useState('');
@@ -130,15 +134,20 @@ export const TripsView: React.FC<TripsViewProps> = ({
     setShowCreateForm(false);
   };
 
-  const handleJoinSubmit = (e: React.FormEvent) => {
+  const handleJoinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = joinCode.trim();
-    if (!cleaned) return;
-    onJoinByCode(cleaned, 'request');
-    setJoinNotice(`Đã xử lý mã "${cleaned}" cho tài khoản ${currentUser}.`);
-    setJoinCode('');
-    setShowJoinForm(false);
-    setTimeout(() => setJoinNotice(null), 3000);
+    if (!cleaned || joiningByCode) return;
+    setJoiningByCode(true);
+    try {
+      const ok = await onJoinByCode(cleaned, 'request');
+      if (ok !== false) {
+        setJoinCode('');
+        setShowJoinForm(false);
+      }
+    } finally {
+      setJoiningByCode(false);
+    }
   };
 
   return (
@@ -177,10 +186,55 @@ export const TripsView: React.FC<TripsViewProps> = ({
         </div>
       </div>
 
-      {joinNotice && (
-        <div className="p-3 rounded-[8px] bg-moss/10 border border-moss/30 text-moss text-[14px] font-medium">
-          {joinNotice}
-        </div>
+      {myJoinRequests.length > 0 && (
+        <section aria-label={isEn ? 'Pending room requests' : 'Nhóm đang chờ duyệt'} className="space-y-2">
+          <div className="flex items-center gap-2 text-[13px] font-medium text-muted">
+            <Clock className="w-3.5 h-3.5 text-navy shrink-0" />
+            <span>
+              {isEn
+                ? `Awaiting approval · ${myJoinRequests.length}`
+                : `Đang chờ xét duyệt · ${myJoinRequests.length}`}
+            </span>
+          </div>
+
+          <div className="divide-y divide-[#e6dfd3]">
+            {myJoinRequests.map((req) => (
+              <div
+                key={req.id}
+                className="py-2.5 px-2 -mx-2 rounded-[8px] hover:bg-pureWhite/80 transition-colors flex items-center justify-between gap-4"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      req.status === 'rejected' ? 'bg-terracotta' : 'bg-navy'
+                    }`}
+                  />
+                  <span className="text-[14px] font-semibold text-ink truncate">
+                    {req.event_name}
+                  </span>
+                  <span className="text-[12.5px] text-muted truncate">
+                    {req.destination}
+                    {req.invite_code ? ` · ${req.invite_code}` : ''}
+                  </span>
+                </div>
+
+                <span
+                  className={`text-[12px] font-medium shrink-0 ${
+                    req.status === 'rejected' ? 'text-terracotta' : 'text-navy'
+                  }`}
+                >
+                  {req.status === 'rejected'
+                    ? isEn
+                      ? 'Declined'
+                      : 'Từ chối'
+                    : isEn
+                    ? 'Pending'
+                    : 'Chờ duyệt'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
 
       {/* Join by Invite Code Form — open inline band */}
@@ -211,7 +265,8 @@ export const TripsView: React.FC<TripsViewProps> = ({
             </button>
             <button
               type="submit"
-              className="h-11 px-5 rounded-[8px] bg-navy text-canvas text-[14px] font-medium"
+              disabled={joiningByCode}
+              className="h-11 px-5 rounded-[8px] bg-navy text-canvas text-[14px] font-medium disabled:opacity-60"
             >
               {t('trips.sendJoin')}
             </button>

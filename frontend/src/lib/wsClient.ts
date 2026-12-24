@@ -142,3 +142,106 @@ export class RoomWebSocketClient {
 }
 
 export const roomWsClient = new RoomWebSocketClient();
+
+class UserWebSocketClient {
+  private ws: WebSocket | null = null;
+  private listeners = new Set<EventHandler>();
+  private reconnectTimer: number | null = null;
+  private pingTimer: number | null = null;
+  private retryCount = 0;
+  private manuallyClosed = false;
+
+  connect() {
+    const token = getAuthToken();
+    if (!token) return;
+    if (
+      this.ws &&
+      (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)
+    ) {
+      return;
+    }
+    this.manuallyClosed = false;
+    this.retryCount = 0;
+    this.openSocket();
+  }
+
+  private openSocket() {
+    const token = getAuthToken();
+    if (!token || this.manuallyClosed) return;
+
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsBase =
+      import.meta.env.VITE_WS_BASE_URL || `${protocol}//${window.location.host}/api/v1/ws`;
+    const url = `${wsBase.replace(/\/+$/, '')}/user?token=${encodeURIComponent(token)}`;
+    try {
+      const socket = new WebSocket(url);
+      this.ws = socket;
+
+      socket.onopen = () => {
+        this.retryCount = 0;
+        if (this.pingTimer !== null) window.clearInterval(this.pingTimer);
+        this.pingTimer = window.setInterval(() => {
+          if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+            this.ws.send(JSON.stringify({ type: 'ping' }));
+          }
+        }, 25000);
+      };
+
+      socket.onmessage = (evt) => {
+        try {
+          const parsed = JSON.parse(evt.data) as RoomWsEvent;
+          this.listeners.forEach((fn) => fn(parsed));
+        } catch {
+          // Ignore malformed frame
+        }
+      };
+
+      socket.onclose = (evt) => {
+        if (this.pingTimer !== null) {
+          window.clearInterval(this.pingTimer);
+          this.pingTimer = null;
+        }
+        if (this.manuallyClosed || evt.code === 4401) return;
+        if (this.retryCount < MAX_RETRIES) {
+          const delayMs = Math.min(1500 * 2 ** this.retryCount, 20000);
+          this.retryCount += 1;
+          this.reconnectTimer = window.setTimeout(() => {
+            if (!this.manuallyClosed) this.openSocket();
+          }, delayMs);
+        }
+      };
+
+      socket.onerror = () => {
+        socket.close();
+      };
+    } catch {
+      // Ignore transient connect error
+    }
+  }
+
+  subscribe(handler: EventHandler): () => void {
+    this.listeners.add(handler);
+    return () => {
+      this.listeners.delete(handler);
+    };
+  }
+
+  disconnect() {
+    this.manuallyClosed = true;
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.pingTimer !== null) {
+      window.clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
+    if (this.ws) {
+      this.ws.onclose = null;
+      this.ws.close();
+      this.ws = null;
+    }
+  }
+}
+
+export const userWsClient = new UserWebSocketClient();

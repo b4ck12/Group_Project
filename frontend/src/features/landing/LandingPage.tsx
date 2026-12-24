@@ -7,6 +7,7 @@ import { useTranslation } from '../../i18n/context.ts';
 
 interface LandingPageProps {
   onLaunchRoom: (payload: PlanningLaunchPayload) => void;
+  onOpenCreateRoom?: () => void;
   onRunFilterGuardDemo: () => void;
 }
 
@@ -23,6 +24,7 @@ const TAB_SETS: { id: RegionFilter; labelKey: string; ids: string[] }[] = [
 
 export const LandingPage: React.FC<LandingPageProps> = ({
   onLaunchRoom,
+  onOpenCreateRoom,
   onRunFilterGuardDemo,
 }) => {
   const { t } = useTranslation();
@@ -67,14 +69,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <button
                   type="button"
                   className="btn btn--primary"
-                  onClick={() =>
+                  onClick={() => {
+                    if (onOpenCreateRoom) {
+                      onOpenCreateRoom();
+                      return;
+                    }
                     onLaunchRoom({
                       destination: 'Phố Cổ Hội An',
                       duration: '3 ngày 2 đêm',
                       scope: 'VACATION',
                       vibe: 'Di sản & Ẩm thực',
-                    })
-                  }
+                    });
+                  }}
                 >
                   {t('landing.ctaStart')}
                 </button>

@@ -9,6 +9,7 @@ import type {
   ForgotPasswordRequest,
   GoogleLoginRequest,
   LoginRequest,
+  PlanGenerateRequest,
   PlanResponse,
   RegisterRequest,
   ResetPasswordRequest,
@@ -285,6 +286,18 @@ export interface BackendJoinRequestDto {
   created_at: string;
 }
 
+export interface MyJoinRequestDto {
+  id: string;
+  event_id: string;
+  event_name: string;
+  destination: string;
+  invite_code?: string | null;
+  allow_guest_preview: boolean;
+  message?: string | null;
+  status: 'pending' | 'approved' | 'rejected';
+  created_at: string;
+}
+
 export interface BackendChecklistItemDto {
   id: string;
   event_id: string;
@@ -431,6 +444,15 @@ export const tripApi = {
     await apiRequest(`/events/${eventId}/members/${memberId}`, { method: 'DELETE' });
   },
 
+  async leaveEvent(eventId: string): Promise<{
+    status: string;
+    event_id: string;
+    room_deleted: boolean;
+    new_host_id?: string | null;
+  }> {
+    return apiRequest(`/events/${eventId}/leave`, { method: 'POST' });
+  },
+
   async createInvitation(eventId: string, payload: { email?: string; role?: 'MEMBER' | 'VIEWER' } = {}) {
     return apiRequest<{ id: string; token?: string; invite_link?: string }>(`/events/${eventId}/invitations`, {
       method: 'POST',
@@ -495,6 +517,10 @@ export const tripApi = {
     return apiRequest<BackendJoinRequestDto[]>(`/events/${eventId}/join-requests`);
   },
 
+  async listMyJoinRequests(): Promise<MyJoinRequestDto[]> {
+    return apiRequest<MyJoinRequestDto[]>('/events/my-join-requests');
+  },
+
   async approveJoinRequest(eventId: string, reqId: string): Promise<BackendJoinRequestDto> {
     return apiRequest<BackendJoinRequestDto>(`/events/${eventId}/join-requests/${reqId}/approve`, {
       method: 'POST',
@@ -509,10 +535,13 @@ export const tripApi = {
 
   // --- Chat ---
   async getChatMessages(eventId: string): Promise<ChatMessageResponse[]> {
-    const res = await apiRequest<ChatMessageResponse[] | { items: ChatMessageResponse[] }>(
-      `/events/${eventId}/chat`
-    );
-    return Array.isArray(res) ? res : Array.isArray(res?.items) ? res.items : [];
+    const res = await apiRequest<
+      ChatMessageResponse[] | { messages?: ChatMessageResponse[]; items?: ChatMessageResponse[] }
+    >(`/events/${eventId}/chat`);
+    if (Array.isArray(res)) return res;
+    if (Array.isArray(res?.messages)) return res.messages;
+    if (Array.isArray(res?.items)) return res.items;
+    return [];
   },
 
   async sendChatMessage(eventId: string, payload: ChatMessageCreateRequest) {
@@ -527,11 +556,97 @@ export const tripApi = {
     return apiRequest<PlanResponse[]>(`/events/${eventId}/plans`);
   },
 
-  async generatePlan(eventId: string, payload: { prompt?: string; preferences?: Record<string, unknown> } = {}) {
+  async generatePlan(eventId: string, payload: PlanGenerateRequest) {
     return apiRequest<PlanResponse>(`/events/${eventId}/plans/generate`, {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  },
+
+  async streamAiChat(
+    params: { prompt: string; eventId?: string; destination?: string },
+    callbacks: {
+      onToken: (token: string) => void;
+      onDone?: (meta: Record<string, unknown>) => void;
+      onError?: (detail: string) => void;
+      signal?: AbortSignal;
+    }
+  ): Promise<void> {
+    const query = new URLSearchParams({ prompt: params.prompt });
+    if (params.eventId) query.set('event_id', params.eventId);
+    if (params.destination) query.set('destination', params.destination);
+
+    const headers: Record<string, string> = { Accept: 'text/event-stream' };
+    const token = getAuthToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    const res = await fetch(`${API_BASE}/ai/chat/stream?${query.toString()}`, {
+      method: 'GET',
+      headers,
+      credentials: 'include',
+      signal: callbacks.signal,
+    });
+    if (!res.ok) {
+      let body: unknown = null;
+      try {
+        body = await res.json();
+      } catch {
+        // Non-JSON error body
+      }
+      throw new ApiError(res.status, formatErrorMessage(body, res.status));
+    }
+    if (!res.body) {
+      throw new ApiError(500, 'Streaming response body unavailable');
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    const handleFrame = (frame: string) => {
+      let eventName = 'message';
+      const dataLines: string[] = [];
+      for (const rawLine of frame.split(/\r?\n/)) {
+        if (rawLine.startsWith('event:')) {
+          eventName = rawLine.slice(6).trim();
+        } else if (rawLine.startsWith('data:')) {
+          dataLines.push(rawLine.slice(5).trim());
+        }
+      }
+      if (dataLines.length === 0) return;
+      const rawData = dataLines.join('\n');
+      let parsed: Record<string, unknown> = {};
+      try {
+        parsed = JSON.parse(rawData) as Record<string, unknown>;
+      } catch {
+        parsed = { token: rawData };
+      }
+      if (eventName === 'token' && typeof parsed.token === 'string') {
+        callbacks.onToken(parsed.token);
+      } else if (eventName === 'done') {
+        callbacks.onDone?.(parsed);
+      } else if (eventName === 'error') {
+        callbacks.onError?.(
+          typeof parsed.detail === 'string' ? parsed.detail : 'AI stream error'
+        );
+      }
+    };
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split(/\r?\n\r?\n/);
+        buffer = frames.pop() ?? '';
+        for (const frame of frames) {
+          if (frame.trim()) handleFrame(frame);
+        }
+      }
+      if (buffer.trim()) handleFrame(buffer);
+    } finally {
+      reader.releaseLock();
+    }
   },
 
   async voteStop(eventId: string, planId: string, stopId: string, candidateId: string, comment?: string) {

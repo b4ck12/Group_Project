@@ -123,9 +123,14 @@ export function mapEventDtoToTripEvent(raw: EventResponse | TripEvent): TripEven
   const destination = dto.destination || dto.location || dto.name;
   const start = dto.start_date ? dto.start_date.slice(0, 10) : '';
   const end = dto.end_date ? dto.end_date.slice(0, 10) : '';
+  const mappedPolicy =
+    dto.invite_policy === 'INSTANT' || dto.invite_policy === 'OPEN_FRIENDS'
+      ? 'OPEN_FRIENDS'
+      : 'APPROVAL_REQUIRED';
 
   return {
     id: dto.id,
+    inviteCode: dto.invite_code || undefined,
     title: dto.name,
     destination,
     startDate: start,
@@ -134,8 +139,8 @@ export function mapEventDtoToTripEvent(raw: EventResponse | TripEvent): TripEven
     scope: dto.scope || 'VACATION',
     coverImage: '/assets/img/trip-default-cover.jpg',
     status: dto.final_locked ? 'FINALIZED' : 'PLANNING',
-    invitePolicy: 'APPROVAL_REQUIRED',
-    allowGuestPreview: true,
+    invitePolicy: mappedPolicy,
+    allowGuestPreview: dto.allow_guest_preview ?? true,
     members: [],
     joinRequests: [],
     planStage: dto.final_locked ? 'finalized' : dto.macro_locked ? 'detailed' : 'empty',

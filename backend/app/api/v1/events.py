@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
-from typing import List, Optional
+import re
+from typing import List, Optional, Tuple
+from urllib.parse import parse_qs, unquote, urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, or_, select
@@ -10,6 +12,8 @@ from app.core.database import get_db
 from app.models.enums import EventRole, InvitePolicy
 from app.models.event import Event, EventMember
 from app.models.friendship import EventJoinRequest
+from app.models.invitation import Invitation
+from app.models.room_state import RoomLiveState
 from app.models.user import User
 from app.schemas.event import (
     EventCreate,
@@ -24,9 +28,107 @@ from app.schemas.friendship import (
     JoinRequestResponse,
 )
 from app.services.event_service import EventService
+from app.services.invitation_service import InvitationService
 from app.services.room_socket_manager import room_socket_manager
 
 router = APIRouter(prefix="/events", tags=["events"])
+
+
+def _extract_join_identifier(raw_input: str) -> Tuple[str, str, Optional[str]]:
+    """Parse raw invite code, TM-XXXXXX fallback code, or full invite/join URL."""
+    cleaned = raw_input.strip().strip("\"'<>")
+    if not cleaned:
+        return "", "code", None
+
+    query_mode: Optional[str] = None
+    candidate = cleaned
+
+    if "://" in cleaned or cleaned.startswith("/") or any(
+        seg in cleaned.lower() for seg in ("/join/", "/invite/", "/rooms/", "/events/", "/trips/")
+    ):
+        parsed = urlparse(cleaned if "://" in cleaned or cleaned.startswith("/") else f"https://local/{cleaned}")
+        qs = parse_qs(parsed.query)
+        raw_mode = (qs.get("mode") or [None])[0]
+        if raw_mode:
+            norm_mode = raw_mode.strip().lower()
+            if norm_mode == "approval":
+                query_mode = "approval"
+            elif norm_mode in ("open", "instant"):
+                query_mode = "instant"
+            elif norm_mode == "guest_preview":
+                query_mode = "guest_preview"
+
+        path = unquote(parsed.path or "").strip("/")
+        invite_match = re.search(r"(?:^|/)invite/([^/?#]+)", path, flags=re.IGNORECASE)
+        if invite_match:
+            return invite_match.group(1).strip(), "invite_token", query_mode
+
+        join_match = re.search(
+            r"(?:^|/)(?:join|rooms|events|trips)/([^/?#]+)", path, flags=re.IGNORECASE
+        )
+        if join_match:
+            candidate = join_match.group(1).strip()
+
+    return candidate, "code", query_mode
+
+
+async def _find_event_by_code(db: AsyncSession, code: str) -> Optional[Event]:
+    """Resolve an Event from invite_code, RoomLiveState.invite_code, UUID, or TM-XXXXXX fallback."""
+    if not code:
+        return None
+    upper_code = code.upper()
+
+    stmt = select(Event).where(
+        or_(Event.id == code, func.upper(Event.invite_code) == upper_code)
+    )
+    event = (await db.execute(stmt)).scalar_one_or_none()
+    if event:
+        return event
+
+    # Fallback 1: check RoomLiveState.invite_code (in case room_live_states has a synced code)
+    state_event_id = (
+        await db.execute(
+            select(RoomLiveState.event_id).where(
+                func.upper(RoomLiveState.invite_code) == upper_code
+            )
+        )
+    ).scalar_one_or_none()
+    if state_event_id:
+        event = (
+            await db.execute(select(Event).where(Event.id == state_event_id))
+        ).scalar_one_or_none()
+        if event:
+            return event
+
+    # Fallback 2: support legacy frontend fallback code format TM-<6+ hex chars of UUID>
+    if upper_code.startswith("TM-") and len(upper_code) >= 9:
+        hex_prefix = re.sub(r"[^A-Z0-9]", "", upper_code[3:])
+        if len(hex_prefix) >= 6:
+            event = (
+                await db.execute(
+                    select(Event)
+                    .where(
+                        func.upper(func.replace(Event.id, "-", "")).like(f"{hex_prefix}%")
+                    )
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if event:
+                return event
+
+    # Fallback 3: Event.id prefix (with or without dashes)
+    if len(code) >= 6:
+        compact_upper = re.sub(r"[^A-Z0-9]", "", upper_code)
+        conditions = [Event.id.ilike(f"{code}%")]
+        if len(compact_upper) >= 6:
+            conditions.append(
+                func.upper(func.replace(Event.id, "-", "")).like(f"{compact_upper}%")
+            )
+        event = (
+            await db.execute(select(Event).where(or_(*conditions)).limit(1))
+        ).scalar_one_or_none()
+
+    return event
 
 
 @router.get("", response_model=List[EventResponse])
@@ -63,19 +165,40 @@ async def join_event_by_code(
     user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ):
-    code = payload.code.strip()
-    upper_code = code.upper()
+    code, identifier_kind, query_mode = _extract_join_identifier(payload.code)
+    effective_mode = payload.mode
+    if payload.mode == "instant" and query_mode in ("approval", "guest_preview"):
+        effective_mode = query_mode
 
-    # Truy vấn theo chỉ mục (tránh full-table scan)
-    stmt = select(Event).where(or_(Event.id == code, Event.invite_code == upper_code))
-    event = (await db.execute(stmt)).scalar_one_or_none()
+    # If user pasted an /invite/<token> link, or a raw Invitation.token, accept via InvitationService
+    event = None if identifier_kind == "invite_token" else await _find_event_by_code(db, code)
 
-    if not event and len(code) >= 6:
-        event = (
-            await db.execute(
-                select(Event).where(Event.id.ilike(f"{code}%")).limit(1)
-            )
+    if not event and code:
+        matched_invitation = (
+            await db.execute(select(Invitation).where(Invitation.token == code))
         ).scalar_one_or_none()
+        if matched_invitation is not None:
+            accept_result = await InvitationService.accept_by_token(
+                db=db, token=code, user_id=user_id
+            )
+            inv_event = (
+                await db.execute(
+                    select(Event).where(Event.id == accept_result.invitation.event_id)
+                )
+            ).scalar_one_or_none()
+            await room_socket_manager.broadcast_event(
+                room_id=accept_result.invitation.event_id,
+                event_type="room:members_updated",
+                user_id=user_id,
+                payload={"action": "joined", "user_id": user_id},
+            )
+            return JoinByCodeResponse(
+                status="joined",
+                event_id=accept_result.invitation.event_id,
+                event_name=inv_event.name if inv_event else "Phòng chuyến đi",
+                role=accept_result.member.role.value,
+                allow_guest_preview=bool(inv_event.allow_guest_preview) if inv_event else False,
+            )
 
     if not event:
         raise HTTPException(
@@ -101,7 +224,7 @@ async def join_event_by_code(
         )
 
     # Chế độ Khách xem qua (read-only)
-    if payload.mode == "guest_preview":
+    if effective_mode == "guest_preview":
         if not event.allow_guest_preview:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -122,7 +245,7 @@ async def join_event_by_code(
         else str(event.invite_policy or InvitePolicy.INSTANT.value)
     ).upper()
 
-    if policy_val == InvitePolicy.APPROVAL_REQUIRED.value or payload.mode == "approval":
+    if policy_val == InvitePolicy.APPROVAL_REQUIRED.value or effective_mode == "approval":
         existing_req = (
             await db.execute(
                 select(EventJoinRequest).where(
@@ -159,6 +282,24 @@ async def join_event_by_code(
             user_id=user_id,
             payload={"action": "join_requested", "request_id": req.id},
         )
+        host_rows = (
+            await db.execute(
+                select(EventMember.user_id).where(
+                    EventMember.event_id == event.id,
+                    EventMember.role == EventRole.HOST,
+                )
+            )
+        ).scalars().all()
+        await room_socket_manager.push_to_users(
+            list(host_rows),
+            "user:join_requests_updated",
+            {"event_id": event.id, "request_id": req.id, "action": "join_requested"},
+        )
+        await room_socket_manager.push_to_user(
+            user_id,
+            "user:my_requests_updated",
+            {"event_id": event.id, "status": "pending"},
+        )
         return JoinByCodeResponse(
             status="pending_approval",
             event_id=event.id,
@@ -176,6 +317,14 @@ async def join_event_by_code(
         user_id=user_id,
         payload={"action": "joined"},
     )
+    member_ids = (
+        await db.execute(select(EventMember.user_id).where(EventMember.event_id == event.id))
+    ).scalars().all()
+    await room_socket_manager.push_to_users(
+        list(member_ids),
+        "user:trips_updated",
+        {"event_id": event.id, "action": "joined"},
+    )
     return JoinByCodeResponse(
         status="joined",
         event_id=event.id,
@@ -183,6 +332,55 @@ async def join_event_by_code(
         role=EventRole.MEMBER.value,
         allow_guest_preview=bool(event.allow_guest_preview),
     )
+
+
+@router.get(
+    "/my-join-requests",
+    summary="Danh sách các phòng mà người dùng hiện tại đang gửi yêu cầu chờ duyệt",
+)
+async def list_my_join_requests(
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(EventJoinRequest, Event)
+            .join(Event, Event.id == EventJoinRequest.event_id)
+            .where(EventJoinRequest.user_id == user_id)
+            .order_by(EventJoinRequest.created_at.desc())
+        )
+    ).all()
+
+    seen_events: set[str] = set()
+    items = []
+    for req, ev in rows:
+        if req.event_id in seen_events:
+            continue
+        seen_events.add(req.event_id)
+        is_member = (
+            await db.execute(
+                select(EventMember.id).where(
+                    EventMember.event_id == req.event_id,
+                    EventMember.user_id == user_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if is_member:
+            continue
+        items.append(
+            {
+                "id": req.id,
+                "event_id": req.event_id,
+                "event_name": ev.name,
+                "destination": ev.destination or ev.location or "Chưa chốt điểm đến",
+                "invite_code": ev.invite_code,
+                "allow_guest_preview": bool(ev.allow_guest_preview),
+                "message": req.message,
+                "status": req.status,
+                "created_at": req.created_at.isoformat(),
+            }
+        )
+    return items
 
 
 @router.get("/{event_id}", response_model=EventDetailResponse)
@@ -288,6 +486,16 @@ async def list_join_requests(
         stmt = stmt.where(EventJoinRequest.status == status_filter.strip().lower())
     stmt = stmt.order_by(EventJoinRequest.created_at.desc())
     rows = (await db.execute(stmt)).scalars().all()
+    # Deduplicate pending requests per user_id so concurrent double-submits never show twice
+    seen_pending_users: set[str] = set()
+    deduped_rows = []
+    for r in rows:
+        if r.status == "pending" and r.user_id:
+            if r.user_id in seen_pending_users:
+                continue
+            seen_pending_users.add(r.user_id)
+        deduped_rows.append(r)
+
     return [
         JoinRequestResponse(
             id=r.id,
@@ -300,7 +508,7 @@ async def list_join_requests(
             reviewed_by=r.reviewed_by,
             created_at=r.created_at,
         )
-        for r in rows
+        for r in deduped_rows
     ]
 
 
@@ -340,6 +548,22 @@ async def approve_join_request(
     req.updated_at = datetime.now(timezone.utc)
 
     if req.user_id:
+        # Also resolve any duplicate pending requests from the same user for this event
+        dup_reqs = (
+            await db.execute(
+                select(EventJoinRequest).where(
+                    EventJoinRequest.event_id == event_id,
+                    EventJoinRequest.user_id == req.user_id,
+                    EventJoinRequest.status == "pending",
+                    EventJoinRequest.id != req.id,
+                )
+            )
+        ).scalars().all()
+        for dup in dup_reqs:
+            dup.status = "approved"
+            dup.reviewed_by = host_member.user_id
+            dup.updated_at = datetime.now(timezone.utc)
+
         existing = (
             await db.execute(
                 select(EventMember).where(
@@ -358,6 +582,16 @@ async def approve_join_request(
         event_type="room:members_updated",
         user_id=host_member.user_id,
         payload={"action": "request_approved", "request_id": req.id},
+    )
+    await room_socket_manager.push_to_users(
+        [req.user_id, host_member.user_id],
+        "user:trips_updated",
+        {"event_id": event_id, "action": "request_approved"},
+    )
+    await room_socket_manager.push_to_user(
+        req.user_id,
+        "user:my_requests_updated",
+        {"event_id": event_id, "status": "approved"},
     )
     return JoinRequestResponse(
         id=req.id,
@@ -414,6 +648,16 @@ async def reject_join_request(
         user_id=host_member.user_id,
         payload={"action": "request_approved", "request_id": req.id},
     )
+    await room_socket_manager.push_to_users(
+        [req.user_id, host_member.user_id],
+        "user:trips_updated",
+        {"event_id": event_id, "action": "request_approved"},
+    )
+    await room_socket_manager.push_to_user(
+        req.user_id,
+        "user:my_requests_updated",
+        {"event_id": event_id, "status": "approved"},
+    )
     return JoinRequestResponse(
         id=req.id,
         event_id=req.event_id,
@@ -439,6 +683,111 @@ async def update_event(
     RolesGuard: Chỉ Trưởng nhóm (HOST) mới có quyền cập nhật (TASK-204).
     """
     return await EventService.update_event(db, event_id, event_update)
+
+
+@router.post(
+    "/{event_id}/leave",
+    summary="Thành viên hoặc Trưởng nhóm rời khỏi phòng chuyến đi",
+)
+async def leave_event(
+    event_id: str,
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Cho phép cả Thành viên lẫn Trưởng nhóm (Host) rời phòng:
+    - Nếu là Thành viên: xóa tư cách thành viên & dọn trạng thái Ready.
+    - Nếu là Host và còn người khác: tự động chuyển quyền HOST cho thành viên vào sớm nhất.
+    - Nếu là Host và là người cuối cùng: tự động giải tán (xóa) phòng trống.
+    """
+    member = (
+        await db.execute(
+            select(EventMember).where(
+                EventMember.event_id == event_id,
+                EventMember.user_id == user_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not member:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Bạn không phải thành viên của phòng này.",
+        )
+
+    other_members = (
+        await db.execute(
+            select(EventMember)
+            .where(
+                EventMember.event_id == event_id,
+                EventMember.user_id != user_id,
+            )
+            .order_by(EventMember.created_at.asc())
+        )
+    ).scalars().all()
+    other_user_ids = [m.user_id for m in other_members]
+
+    # Clean up leaving user from RoomLiveState.ready_members_json if present
+    from app.models.room_state import RoomLiveState
+
+    live_state = (
+        await db.execute(select(RoomLiveState).where(RoomLiveState.event_id == event_id))
+    ).scalar_one_or_none()
+    if live_state and isinstance(live_state.ready_members_json, dict) and user_id in live_state.ready_members_json:
+        next_ready = dict(live_state.ready_members_json)
+        next_ready.pop(user_id, None)
+        live_state.ready_members_json = next_ready
+
+    if member.role == EventRole.HOST and not other_members:
+        # Last person in the room -> delete empty room cleanly
+        event_obj = (await db.execute(select(Event).where(Event.id == event_id))).scalar_one_or_none()
+        if event_obj:
+            await db.delete(event_obj)
+        else:
+            await db.delete(member)
+        await db.commit()
+        await room_socket_manager.push_to_user(
+            user_id,
+            "user:trips_updated",
+            {"event_id": event_id, "action": "left_and_deleted"},
+        )
+        return {
+            "status": "left",
+            "event_id": event_id,
+            "room_deleted": True,
+            "new_host_id": None,
+        }
+
+    new_host_id: Optional[str] = None
+    if member.role == EventRole.HOST:
+        # Only promote if no other HOST already exists
+        existing_other_host = next((m for m in other_members if m.role == EventRole.HOST), None)
+        if existing_other_host:
+            new_host_id = existing_other_host.user_id
+        else:
+            successor = other_members[0]
+            successor.role = EventRole.HOST
+            new_host_id = successor.user_id
+
+    await db.delete(member)
+    await db.commit()
+
+    await room_socket_manager.broadcast_event(
+        room_id=event_id,
+        event_type="room:members_updated",
+        user_id=user_id,
+        payload={"action": "left", "user_id": user_id, "new_host_id": new_host_id},
+    )
+    await room_socket_manager.push_to_users(
+        [user_id, *other_user_ids],
+        "user:trips_updated",
+        {"event_id": event_id, "action": "left", "new_host_id": new_host_id},
+    )
+    return {
+        "status": "left",
+        "event_id": event_id,
+        "room_deleted": False,
+        "new_host_id": new_host_id,
+    }
 
 
 @router.delete("/{event_id}")

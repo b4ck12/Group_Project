@@ -140,3 +140,100 @@ async def test_join_by_code_policy_approval_reject_and_guest_preview(events_env)
         assert upd.status_code == 200
         assert (await client.get(f"/api/v1/events/{event_id}/preview", headers=g2_h)).status_code == 403
         assert (await client.post("/api/v1/events/join-by-code", headers=g2_h, json={"code": invite_code, "mode": "guest_preview"})).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_join_by_code_supports_full_urls_tm_fallback_and_invite_token(events_env):
+    from app.api.v1 import invitations as invitations_api
+
+    test_app, _ = events_env
+    test_app.include_router(invitations_api.router, prefix="/api/v1")
+
+    host_h = {"Authorization": f"Bearer {create_access_token('u_host')}"}
+    g1_h = {"Authorization": f"Bearer {create_access_token('u_guest1')}"}
+    g2_h = {"Authorization": f"Bearer {create_access_token('u_guest2')}"}
+
+    start = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
+    end = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
+
+    async with AsyncClient(transport=ASGITransport(app=test_app), base_url="http://test") as client:
+        # Instant room so valid joins immediately succeed
+        ev_res = await client.post(
+            "/api/v1/events",
+            headers=host_h,
+            json={
+                "name": "Da Nang Open Room",
+                "destination": "Da Nang",
+                "start_date": start,
+                "end_date": end,
+                "invite_policy": "INSTANT",
+                "allow_guest_preview": True,
+            },
+        )
+        assert ev_res.status_code == 201
+        ev = ev_res.json()
+        event_id = ev["id"]
+        invite_code = ev["invite_code"]
+
+        # 1. Guest 1 pastes full /join/<code>?mode=open URL -> extracts code and joins
+        url_join = await client.post(
+            "/api/v1/events/join-by-code",
+            headers=g1_h,
+            json={"code": f"  http://localhost:5173/join/{invite_code.lower()}?mode=open  "},
+        )
+        assert url_join.status_code == 200
+        assert url_join.json()["status"] == "joined"
+        assert url_join.json()["event_id"] == event_id
+
+        # 2. Guest 2 pastes legacy TM-<6-char-uuid> fallback code -> resolves event and joins
+        tm_fallback = f"TM-{event_id.replace('-', '')[:6].upper()}"
+        tm_join = await client.post(
+            "/api/v1/events/join-by-code",
+            headers=g2_h,
+            json={"code": tm_fallback},
+        )
+        assert tm_join.status_code == 200
+        assert tm_join.json()["status"] == "joined"
+        assert tm_join.json()["event_id"] == event_id
+
+        # 3. Private room with open invitation link /invite/<token> pasted into join-by-code
+        ev2_res = await client.post(
+            "/api/v1/events",
+            headers=host_h,
+            json={
+                "name": "Sa Pa Invite Token Room",
+                "destination": "Sa Pa",
+                "start_date": start,
+                "end_date": end,
+                "invite_policy": "APPROVAL_REQUIRED",
+            },
+        )
+        assert ev2_res.status_code == 201
+        ev2_id = ev2_res.json()["id"]
+
+        inv_res = await client.post(
+            f"/api/v1/events/{ev2_id}/invitations",
+            headers=host_h,
+            json={"role": "MEMBER"},
+        )
+        assert inv_res.status_code == 201
+        token = inv_res.json()["token"]
+
+        token_join = await client.post(
+            "/api/v1/events/join-by-code",
+            headers=g1_h,
+            json={"code": f"http://localhost:5173/invite/{token}"},
+        )
+        assert token_join.status_code == 200
+        assert token_join.json()["status"] == "joined"
+        assert token_join.json()["event_id"] == ev2_id
+        assert token_join.json()["role"] == "MEMBER"
+
+        # 4. Unknown code still returns 404
+        not_found = await client.post(
+            "/api/v1/events/join-by-code",
+            headers=g2_h,
+            json={"code": "https://tripmate.app/join/NOPE9999?mode=open"},
+        )
+        assert not_found.status_code == 404
+
