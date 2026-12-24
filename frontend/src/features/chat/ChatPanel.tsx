@@ -106,6 +106,51 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const [prepWindow, setPrepWindow] = useState(prepState?.availableWindow || '');
   const [prepBudget, setPrepBudget] = useState(prepState?.budget || '');
   const [prepTheme, setPrepTheme] = useState(prepState?.theme || '');
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const mentionCandidates = React.useMemo(() => {
+    const base: { id: string; tag: string; label: string; sub: string; isAi?: boolean }[] = [
+      { id: 'ai', tag: '@TripMate', label: '@TripMate', sub: 'Trợ lý AI lập lịch trình', isAi: true },
+      { id: 'all', tag: '@mọi người', label: '@mọi người', sub: 'Thông báo tới cả phòng' },
+    ];
+    members.forEach((m) => {
+      const cleanName = m.name.replace(/\s*\((?:Trưởng nhóm|Trưởng phòng)\)\s*/gi, '').trim();
+      if (!cleanName) return;
+      base.push({
+        id: m.id,
+        tag: `@${cleanName}`,
+        label: `@${cleanName}`,
+        sub: m.role === 'host' ? 'Trưởng nhóm' : 'Thành viên',
+      });
+    });
+    if (mentionQuery === null) return [];
+    const q = mentionQuery.toLowerCase();
+    return base.filter(
+      (c) => c.tag.toLowerCase().includes(q) || c.sub.toLowerCase().includes(q)
+    );
+  }, [members, mentionQuery]);
+
+  const detectMentionQuery = (val: string) => {
+    const match = val.match(/(?:^|\s)@([^\s@]*)$/);
+    if (match) {
+      setMentionQuery(match[1]);
+      setMentionIndex(0);
+    } else {
+      setMentionQuery(null);
+    }
+  };
+
+  const applyMention = (tag: string) => {
+    const replaced = inputMsg.replace(/(?:^|\s)@([^\s@]*)$/, (full) => {
+      const leadingSpace = full.startsWith(' ') ? ' ' : '';
+      return `${leadingSpace}${tag} `;
+    });
+    setInputMsg(replaced);
+    setMentionQuery(null);
+    inputRef.current?.focus();
+  };
 
   const toggleTrace = (id: number) =>
     setExpandedTraces((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -118,24 +163,39 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     if (!inputMsg.includes('@TripMate')) {
       setInputMsg(`@TripMate ${inputMsg}`);
     }
+    setMentionQuery(null);
+    inputRef.current?.focus();
   };
 
   const renderMessageContent = (text: string) => {
-    if (!text.includes('@TripMate') && !text.includes('@agent')) return text;
+    const mentionRegex = /(@TripMate|@agent|@mọi người|@everyone)/gi;
+    if (!mentionRegex.test(text)) return text;
 
-    const parts = text.split(/(@TripMate|@agent)/g);
-    return parts.map((part, i) =>
-      part === '@TripMate' || part === '@agent' ? (
-        <span
-          key={i}
-          className="inline-flex items-center px-1.5 py-0.5 rounded bg-navy/10 text-navy font-medium text-[12px] mx-0.5"
-        >
-          @TripMate
-        </span>
-      ) : (
-        part
-      )
-    );
+    const parts = text.split(/(@TripMate|@agent|@mọi người|@everyone)/gi);
+    return parts.map((part, i) => {
+      const low = part.toLowerCase();
+      if (low === '@tripmate' || low === '@agent') {
+        return (
+          <span
+            key={i}
+            className="inline-flex items-center px-1.5 py-0.5 rounded bg-navy/10 text-navy font-medium text-[12px] mx-0.5"
+          >
+            @TripMate
+          </span>
+        );
+      }
+      if (low === '@mọi người' || low === '@everyone') {
+        return (
+          <span
+            key={i}
+            className="inline-flex items-center px-1.5 py-0.5 rounded bg-ochre/20 text-ink font-medium text-[12px] mx-0.5"
+          >
+            {part}
+          </span>
+        );
+      }
+      return part;
+    });
   };
 
   return (
@@ -480,6 +540,42 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               </div>
             )}
 
+            {mentionQuery !== null && mentionCandidates.length > 0 && (
+              <div
+                role="listbox"
+                aria-label="Gợi ý gắn thẻ"
+                className="mx-3 mt-2 rounded-xl bg-pureWhite border border-[#dfd7c9] shadow-lg py-1 max-h-48 overflow-y-auto tm-scroll z-30"
+              >
+                {mentionCandidates.map((cand, idx) => (
+                  <button
+                    key={cand.id}
+                    type="button"
+                    role="option"
+                    aria-selected={idx === mentionIndex}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applyMention(cand.tag);
+                    }}
+                    className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors ${
+                      idx === mentionIndex ? 'bg-surface text-navy' : 'hover:bg-canvas text-ink'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2 min-w-0">
+                      <span
+                        className={`w-6 h-6 rounded-full text-[11px] font-semibold flex items-center justify-center shrink-0 ${
+                          cand.isAi ? 'bg-navy text-canvas' : 'bg-surface text-navy'
+                        }`}
+                      >
+                        {cand.isAi ? 'AI' : '@'}
+                      </span>
+                      <span className="text-[13px] font-semibold truncate">{cand.label}</span>
+                    </span>
+                    <span className="text-[11.5px] text-muted shrink-0">{cand.sub}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
             <form onSubmit={onSendChat} className="p-3">
               <div className="flex items-center gap-1.5">
                 {onSubmitTripPrep && (
@@ -519,11 +615,36 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 </button>
                 <div className="relative flex-1 flex items-center">
                   <input
+                    ref={inputRef}
                     type="text"
                     value={inputMsg}
                     onChange={(e) => {
-                      setInputMsg(e.target.value);
-                      if (e.target.value.trim()) onTyping?.();
+                      const val = e.target.value;
+                      setInputMsg(val);
+                      detectMentionQuery(val);
+                      if (val.trim()) onTyping?.();
+                    }}
+                    onKeyDown={(e) => {
+                      if (mentionQuery !== null && mentionCandidates.length > 0) {
+                        if (e.key === 'ArrowDown') {
+                          e.preventDefault();
+                          setMentionIndex((i) => (i + 1) % mentionCandidates.length);
+                          return;
+                        }
+                        if (e.key === 'ArrowUp') {
+                          e.preventDefault();
+                          setMentionIndex((i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length);
+                          return;
+                        }
+                        if (e.key === 'Tab' || e.key === 'Enter') {
+                          e.preventDefault();
+                          applyMention(mentionCandidates[mentionIndex]?.tag || '@TripMate');
+                          return;
+                        }
+                        if (e.key === 'Escape') {
+                          setMentionQuery(null);
+                        }
+                      }
                     }}
                     placeholder={t('chat.placeholder')}
                     className="w-full h-10 pl-3.5 pr-11 rounded-xl bg-canvas border border-[#dfd7c9] text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-navy"
