@@ -331,7 +331,7 @@ CREATE INDEX idx_chat_event_time ON core.chat_messages(event_id, created_at);
 Để toàn bộ hệ thống vận hành đầy đủ như `design/fe_demo` (không có gói VIP/thanh toán trực tuyến), bổ sung các bảng sau trong `core` schema:
 
 ```sql
--- Yêu cầu xin tham gia phòng (APPROVAL_REQUIRED / Guest Preview)
+-- Yêu cầu xin tham gia phòng (APPROVAL_REQUIRED / FRIENDS_AUTO cho người lạ & thành viên mời)
 CREATE TABLE core.event_join_requests (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     event_id UUID NOT NULL REFERENCES core.events(id) ON DELETE CASCADE,
