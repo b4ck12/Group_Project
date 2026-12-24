@@ -737,8 +737,8 @@ async def leave_event(
         next_ready.pop(user_id, None)
         live_state.ready_members_json = next_ready
 
-    if member.role == EventRole.HOST and not other_members:
-        # Last person in the room -> delete empty room cleanly
+    if not other_members:
+        # Last person in the room (Host or Member) -> delete empty room cleanly
         event_obj = (await db.execute(select(Event).where(Event.id == event_id))).scalar_one_or_none()
         if event_obj:
             await db.delete(event_obj)
@@ -800,5 +800,17 @@ async def delete_event(
     Xóa phòng kế hoạch (TASK-202).
     RolesGuard: Chỉ Trưởng nhóm (HOST) mới có quyền xóa phòng (TASK-204).
     """
+    try:
+        member_ids = (
+            await db.execute(select(EventMember.user_id).where(EventMember.event_id == event_id))
+        ).scalars().all()
+    except Exception:
+        member_ids = []
     await EventService.delete_event(db, event_id)
+    if member_ids:
+        await room_socket_manager.push_to_users(
+            list(member_ids),
+            "user:trips_updated",
+            {"event_id": event_id, "action": "deleted"},
+        )
     return {"message": "Đã xóa phòng thành công", "event_id": event_id}
