@@ -1161,7 +1161,12 @@ export function App() {
           start_date: startIso,
           end_date: endIso,
           scope: chosenScope,
-          invite_policy: chosenPolicy === 'OPEN_FRIENDS' ? 'INSTANT' : 'APPROVAL_REQUIRED',
+          invite_policy:
+            chosenPolicy === 'FRIENDS_AUTO'
+              ? 'FRIENDS_AUTO'
+              : chosenPolicy === 'OPEN_FRIENDS'
+                ? 'INSTANT'
+                : 'APPROVAL_REQUIRED',
           allow_guest_preview: chosenAllowPreview,
         });
         if (created?.id) {
@@ -1366,8 +1371,22 @@ export function App() {
     if (!clean) return;
     const urlMatch = clean.match(/\/add-friend\/([^/?#]+)/i);
     if (urlMatch) clean = decodeURIComponent(urlMatch[1]);
-    const exists = friends.some((f) => f.name.toLowerCase() === clean.toLowerCase());
-    if (exists) return;
+    const existing = friends.find(
+      (f) =>
+        f.name.toLowerCase() === clean.toLowerCase() ||
+        (f.note && f.note.toLowerCase() === clean.toLowerCase())
+    );
+    if (existing) {
+      showNotice(
+        existing.status === 'accepted'
+          ? `Bạn và ${existing.name} đã là bạn bè.`
+          : existing.status === 'pending_outgoing'
+            ? `Bạn đã gửi lời mời kết bạn tới ${existing.name} rồi.`
+            : `${existing.name} đã gửi lời mời kết bạn cho bạn — hãy bấm Xác nhận ở mục Lời mời kết bạn.`,
+        'info'
+      );
+      return;
+    }
 
     if (isLoggedIn) {
       try {
@@ -1403,13 +1422,111 @@ export function App() {
     ]);
   };
 
-  const handleInviteFriendToRoom = (friendId: string, targetTripId?: string) => {
+  const handleInviteFriendToRoom = async (friendId: string, targetTripId?: string) => {
     const friend = friends.find((f) => f.id === friendId && f.status === 'accepted');
     const tripId = targetTripId || activeTripId;
     const targetTrip = trips.find((t) => t.id === tripId);
     if (!friend || !targetTrip) return;
     const already = targetTrip.members.find((m) => m.name.startsWith(friend.name));
-    if (already && already.role !== 'guest') return;
+    if (already && already.role !== 'guest') {
+      showNotice(`${friend.name} đã có trong phòng rồi.`, 'info');
+      return;
+    }
+    const isHostInTarget =
+      (tripId === activeTripId && activeRole === 'host') ||
+      targetTrip.members.some(
+        (m) => m.role === 'host' && ((userId && m.userId === userId) || m.name === currentUser)
+      );
+
+    if (isLoggedIn && !tripId.startsWith('trip-')) {
+      try {
+        const res = await tripApi.inviteFriendToEvent(tripId, {
+          friend_id: friend.id,
+          email: friend.note?.includes('@') ? friend.note : undefined,
+          name: friend.name,
+        });
+        if (res.status === 'pending_approval') {
+          const newReq = {
+            id: res.request_id || `req-${Date.now()}`,
+            name: res.user_name || friend.name,
+            note: `Được ${currentUser} mời vào phòng`,
+            requestedAt: 'Vừa xong',
+            status: 'pending' as const,
+          };
+          updateTripById(tripId, (t) => ({
+            ...t,
+            joinRequests: t.joinRequests.some((r) => r.id === newReq.id)
+              ? t.joinRequests
+              : [newReq, ...t.joinRequests],
+          }));
+          if (tripId === activeTripId) {
+            appendAndSyncConciergeMessage({
+              isSystemEvent: true,
+              text: `${currentUser} đã mời ${friend.name} (Bạn bè) vào phòng · đang chờ Trưởng nhóm duyệt.`,
+            });
+          }
+          showNotice(
+            res.message || `Đã gửi đề xuất mời ${friend.name} — đang chờ Trưởng nhóm duyệt.`,
+            'info'
+          );
+          return;
+        }
+        updateTripById(tripId, (t) => ({
+          ...t,
+          members: already
+            ? t.members.map((m) =>
+                m.id === already.id ? { ...m, role: 'member', joinedAt: 'Vừa mời' } : m
+              )
+            : [
+                ...t.members,
+                {
+                  id: res.user_id || `mem-${Date.now()}`,
+                  name: res.user_name || friend.name,
+                  role: 'member',
+                  note: friend.note || 'Được mời từ danh sách bạn bè',
+                  joinedAt: 'Vừa mời',
+                },
+              ],
+        }));
+        if (tripId === activeTripId) {
+          appendAndSyncConciergeMessage({
+            isSystemEvent: true,
+            text: `${currentUser} đã mời ${friend.name} (Bạn bè) vào phòng · đã tham gia Thành viên.`,
+          });
+        }
+        showNotice(res.message || `Đã mời ${friend.name} vào phòng.`, 'info');
+        return;
+      } catch (err) {
+        showNotice(
+          err instanceof ApiError ? err.message : 'Không thể gửi lời mời vào phòng.',
+          'error'
+        );
+        return;
+      }
+    }
+
+    if (!isHostInTarget) {
+      const newReq = {
+        id: `req-${Date.now()}`,
+        name: friend.name,
+        note: `Được ${currentUser} mời vào phòng`,
+        requestedAt: 'Vừa xong',
+        status: 'pending' as const,
+      };
+      updateTripById(tripId, (t) => ({
+        ...t,
+        joinRequests: [newReq, ...t.joinRequests],
+      }));
+      if (tripId === activeTripId) {
+        appendAndSyncConciergeMessage({
+          isSystemEvent: true,
+          text: `${currentUser} đã mời ${friend.name} (Bạn bè) vào phòng · đang chờ Trưởng nhóm duyệt.`,
+        });
+      }
+      showNotice(`Đã gửi đề xuất mời ${friend.name} — đang chờ Trưởng nhóm duyệt.`, 'info');
+      return;
+    }
+
     const inviteMsg: ChatMessage = {
       id: Date.now(),
       sender: 'concierge',
@@ -3459,10 +3576,6 @@ export function App() {
             currentUserId={userId}
             friends={friends}
             trips={trips}
-            friendRequestPolicy={appSettings.friendRequestPolicy}
-            onChangeFriendRequestPolicy={(next) =>
-              setAppSettings((s) => ({ ...s, friendRequestPolicy: next }))
-            }
             onAcceptFriend={handleAcceptFriend}
             onRejectFriend={handleRejectFriend}
             onRemoveFriend={handleRemoveFriend}
@@ -3561,6 +3674,9 @@ export function App() {
                 tripApi
                   .updateProfile({
                     app_settings: nextSettings as unknown as Record<string, unknown>,
+                  })
+                  .then(() => {
+                    showNotice('Đã lưu cài đặt hệ thống.', 'info');
                   })
                   .catch((err) => {
                     showNotice(

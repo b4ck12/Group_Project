@@ -33,7 +33,7 @@ export interface EventCreateRequest {
   total_budget?: string | null; // Decimal serialized as string
   start_date: string; // ISO 8601
   end_date: string;
-  invite_policy?: 'INSTANT' | 'APPROVAL_REQUIRED';
+  invite_policy?: 'FRIENDS_AUTO' | 'INSTANT' | 'APPROVAL_REQUIRED';
   allow_guest_preview?: boolean;
 }
 
@@ -75,7 +75,7 @@ export interface EventResponse {
   start_date: string;
   end_date: string;
   invite_code?: string | null;
-  invite_policy?: 'INSTANT' | 'APPROVAL_REQUIRED' | 'OPEN_FRIENDS' | null;
+  invite_policy?: 'FRIENDS_AUTO' | 'INSTANT' | 'APPROVAL_REQUIRED' | 'OPEN_FRIENDS' | null;
   allow_guest_preview?: boolean;
   macro_locked: boolean;
   final_locked: boolean;

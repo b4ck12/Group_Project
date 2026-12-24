@@ -67,7 +67,6 @@ export const TripsView: React.FC<TripsViewProps> = ({
   const [newEnd, setNewEnd] = useState('');
   const [newDuration, setNewDuration] = useState('');
   const [newInvitePolicy, setNewInvitePolicy] = useState<InvitePolicy>('APPROVAL_REQUIRED');
-  const [newAllowPreview, setNewAllowPreview] = useState(true);
 
   const computeDuration = (start: string, end: string): string => {
     if (!start || !end) return '';
@@ -126,7 +125,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
       endDate: newEnd,
       duration: resolvedDuration,
       invitePolicy: newInvitePolicy,
-      allowGuestPreview: newAllowPreview,
+      allowGuestPreview: false,
     });
     setNewTitle('');
     setNewDest('');
@@ -389,35 +388,58 @@ export const TripsView: React.FC<TripsViewProps> = ({
                 {isEn ? 'Room Join Policy' : 'Chế độ vào phòng'}
               </label>
               <CustomSelect
-                value={newInvitePolicy}
-                onChange={(val) => setNewInvitePolicy(val as InvitePolicy)}
+                value={newInvitePolicy === 'OPEN_FRIENDS' ? 'OPEN_FRIENDS' : 'CLOSED'}
+                onChange={(val) =>
+                  setNewInvitePolicy(
+                    val === 'OPEN_FRIENDS'
+                      ? 'OPEN_FRIENDS'
+                      : newInvitePolicy === 'FRIENDS_AUTO'
+                        ? 'FRIENDS_AUTO'
+                        : 'APPROVAL_REQUIRED'
+                  )
+                }
                 options={[
                   {
-                    value: 'APPROVAL_REQUIRED',
-                    label: isEn ? 'Private · Host approval required' : 'Phòng kín · Cần Trưởng nhóm duyệt',
+                    value: 'CLOSED',
+                    label: isEn ? 'Closed Room · Approval required' : 'Phòng kín · Cần duyệt khi vào',
                   },
                   {
                     value: 'OPEN_FRIENDS',
-                    label: isEn ? 'Open · Join directly with code/link' : 'Phòng mở · Vào ngay bằng mã / link mời',
+                    label: isEn ? 'Open Room · Public code/link' : 'Phòng mở · Vào ngay bằng mã / link',
                   },
                 ]}
                 ariaLabel={isEn ? 'Room Join Policy' : 'Chế độ vào phòng'}
               />
             </div>
 
-            <label className="flex items-center gap-2.5 text-[13px] text-ink cursor-pointer h-10">
-              <input
-                type="checkbox"
-                checked={newAllowPreview}
-                onChange={(e) => setNewAllowPreview(e.target.checked)}
-                className="w-4 h-4 rounded-[4px] accent-[#12305c]"
-              />
-              <span>
-                {isEn
-                  ? 'Allow guests to preview itinerary while waiting'
-                  : 'Cho phép xem qua lịch trình khi chờ duyệt'}
-              </span>
-            </label>
+            {newInvitePolicy !== 'OPEN_FRIENDS' && (
+              <div className="flex items-center justify-between gap-3 h-10">
+                <span className="text-[13px] text-ink">
+                  {isEn ? 'Allow friends in group to join freely' : 'Bạn bè trong nhóm tự vào'}
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={newInvitePolicy === 'FRIENDS_AUTO'}
+                  aria-label={isEn ? 'Allow friends in group to join freely' : 'Bạn bè trong nhóm tự vào'}
+                  onClick={() =>
+                    setNewInvitePolicy(
+                      newInvitePolicy === 'FRIENDS_AUTO' ? 'APPROVAL_REQUIRED' : 'FRIENDS_AUTO'
+                    )
+                  }
+                  className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                    newInvitePolicy === 'FRIENDS_AUTO' ? 'bg-navy' : 'bg-[#d6cfc2]'
+                  }`}
+                >
+                  <span
+                    className={`block w-5 h-5 rounded-full bg-pureWhite transition-transform ${
+                      newInvitePolicy === 'FRIENDS_AUTO' ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            )}
+
           </div>
 
           <div className="flex items-center justify-end gap-2 pt-1">

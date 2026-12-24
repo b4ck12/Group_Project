@@ -136,9 +136,11 @@ export function mapEventDtoToTripEvent(raw: EventResponse | TripEvent): TripEven
   const start = dto.start_date ? dto.start_date.slice(0, 10) : '';
   const end = dto.end_date ? dto.end_date.slice(0, 10) : '';
   const mappedPolicy =
-    dto.invite_policy === 'INSTANT' || dto.invite_policy === 'OPEN_FRIENDS'
-      ? 'OPEN_FRIENDS'
-      : 'APPROVAL_REQUIRED';
+    dto.invite_policy === 'FRIENDS_AUTO'
+      ? 'FRIENDS_AUTO'
+      : dto.invite_policy === 'INSTANT' || dto.invite_policy === 'OPEN_FRIENDS'
+        ? 'OPEN_FRIENDS'
+        : 'APPROVAL_REQUIRED';
 
   return {
     id: dto.id,

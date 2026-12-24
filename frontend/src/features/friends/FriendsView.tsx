@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Copy, Link2, Search, Shield, UserMinus, UserPlus, Users } from 'lucide-react';
-import { FriendContact, FriendRequestPolicy, TripEvent } from '../../types';
+import { Check, ChevronDown, Copy, Link2, Search, UserMinus, UserPlus, Users } from 'lucide-react';
+import { FriendContact, TripEvent } from '../../types';
 import { tripApi } from '../../lib/apiClient';
 import { useTranslation } from '../../i18n/context.ts';
 
@@ -8,8 +8,6 @@ interface FriendsViewProps {
   currentUserId?: string;
   friends: FriendContact[];
   trips: TripEvent[];
-  friendRequestPolicy: FriendRequestPolicy;
-  onChangeFriendRequestPolicy: (next: FriendRequestPolicy) => void;
   onAcceptFriend: (friendId: string) => void;
   onRejectFriend?: (friendId: string) => void;
   onRemoveFriend: (friendId: string) => void;
@@ -17,34 +15,10 @@ interface FriendsViewProps {
   onInviteFriendToRoom: (friendId: string, targetTripId: string) => void;
 }
 
-const FRIEND_POLICY_OPTIONS: {
-  id: FriendRequestPolicy;
-  title: string;
-  desc: string;
-}[] = [
-  {
-    id: 'MANUAL_CONFIRM',
-    title: 'Cần bạn xác nhận lời mời',
-    desc: 'Lời mời kết bạn từ người khác sẽ vào hàng chờ để bạn bấm Xác nhận hoặc Xóa.',
-  },
-  {
-    id: 'AUTO_IN_ROOM',
-    title: 'Tự động kết bạn khi chung phòng',
-    desc: 'Thành viên cùng tham gia một chuyến đi có thể tự động kết bạn với nhau.',
-  },
-  {
-    id: 'NO_NEW_REQUESTS',
-    title: 'Tạm tắt nhận lời mời kết bạn',
-    desc: 'Không nhận lời mời kết bạn mới từ người lạ; chỉ bạn chủ động thêm bạn.',
-  },
-];
-
 export const FriendsView: React.FC<FriendsViewProps> = ({
   currentUserId = '',
   friends,
   trips,
-  friendRequestPolicy,
-  onChangeFriendRequestPolicy,
   onAcceptFriend,
   onRejectFriend,
   onRemoveFriend,
@@ -53,7 +27,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
 }) => {
   const { t, locale } = useTranslation();
   const isEn = locale === 'en';
-  const [subTab, setSubTab] = useState<'all' | 'requests' | 'policy'>('all');
+  const [subTab, setSubTab] = useState<'all' | 'requests'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [newFriendName, setNewFriendName] = useState('');
   const [directoryResults, setDirectoryResults] = useState<
@@ -72,6 +46,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
   const [showMyCodePopover, setShowMyCodePopover] = useState(false);
   const [openInviteForFriendId, setOpenInviteForFriendId] = useState<string | null>(null);
   const [recentInviteFeedback, setRecentInviteFeedback] = useState<string | null>(null);
+  const [sentRequestBanner, setSentRequestBanner] = useState<string | null>(null);
   const popoverRootRef = useRef<HTMLDivElement>(null);
 
   const myFriendCode = currentUserId ? `TMU-${currentUserId.replace(/-/g, '').slice(0, 6).toUpperCase()}` : '';
@@ -113,6 +88,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
   );
   const incomingFriends = useMemo(
     () => friends.filter((f) => f.status === 'pending_incoming'),
+    [friends]
+  );
+  const outgoingFriends = useMemo(
+    () => friends.filter((f) => f.status === 'pending_outgoing'),
     [friends]
   );
 
@@ -276,8 +255,16 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                         type="button"
                         onClick={() => {
                           onAddFriend(u.email || u.friend_code);
-                          setNewFriendName('');
-                          setDirectoryResults([]);
+                          setSentRequestBanner(
+                            isEn
+                              ? `Friend request sent to ${u.full_name}.`
+                              : `Đã gửi lời mời kết bạn tới ${u.full_name}.`
+                          );
+                          setDirectoryResults((prev) =>
+                            prev.map((item) =>
+                              item.id === u.id ? { ...item, friendship_status: 'pending_out' } : item
+                            )
+                          );
                         }}
                         className="h-7 px-3 rounded-[7px] bg-navy text-canvas text-[12px] font-medium hover:bg-navy/90 shrink-0"
                       >
@@ -294,6 +281,24 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
 
       {/* Single Outer Card Frame holding clean Navigation Tabs + Flat List */}
       <div className="bg-pureWhite border border-[#dfd7c9] rounded-[12px] p-6 space-y-6">
+        {sentRequestBanner && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[8px] bg-olive/10 border border-olive/25 text-[13px] font-medium text-ink"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Check className="w-4 h-4 text-olive shrink-0" />
+              <span>{sentRequestBanner}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setSentRequestBanner(null)}
+              className="text-[12px] text-muted hover:text-ink"
+            >
+              {isEn ? 'Dismiss' : 'Đóng'}
+            </button>
+          </div>
+        )}
         {/* Top Bar: Separated Sub-Tabs + Search */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-ash pb-0">
           <div role="tablist" aria-label="Quản lý bạn bè" className="flex items-center gap-6">
@@ -330,35 +335,18 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                 </span>
               )}
             </button>
-
-            <button
-              type="button"
-              role="tab"
-              aria-selected={subTab === 'policy'}
-              onClick={() => setSubTab('policy')}
-              className={`pb-3.5 text-[14px] border-b-2 transition-colors inline-flex items-center gap-2 ${
-                subTab === 'policy'
-                  ? 'border-navy text-ink font-semibold'
-                  : 'border-transparent text-muted hover:text-ink font-medium'
-              }`}
-            >
-              <Shield className="w-4 h-4" />
-              <span>Chế độ kết bạn</span>
-            </button>
           </div>
 
-          {subTab !== 'policy' && (
-            <div className="relative pb-2.5 w-full sm:w-64">
-              <Search className="w-3.5 h-3.5 text-muted absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm bạn theo tên..."
-                className="w-full h-9 pl-8 pr-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
-              />
-            </div>
-          )}
+          <div className="relative pb-2.5 w-full sm:w-64">
+            <Search className="w-3.5 h-3.5 text-muted absolute left-3 top-2.5" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm bạn theo tên..."
+              className="w-full h-9 pl-8 pr-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
+            />
+          </div>
         </div>
 
         {recentInviteFeedback && (
@@ -493,17 +481,46 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                 })}
               </div>
             )}
+
+            {outgoingFriends.length > 0 && (
+              <div className="pt-4 border-t border-ash space-y-3">
+                <h3 className="text-[13.5px] font-semibold text-ink">
+                  {isEn
+                    ? `Sent Requests (${outgoingFriends.length})`
+                    : `Lời mời đã gửi (${outgoingFriends.length})`}
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
+                  {outgoingFriends.map((fr) => (
+                    <div key={fr.id} className="flex items-center justify-between gap-3 py-1">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-full bg-surface text-ink text-[12px] font-semibold flex items-center justify-center shrink-0">
+                          {fr.name.slice(0, 2).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[14px] font-semibold text-ink truncate">{fr.name}</p>
+                          <p className="text-[12px] text-muted">
+                            {isEn ? 'Pending approval' : 'Đã gửi · Đang chờ xác nhận'}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveFriend(fr.id)}
+                        className="h-8 px-3 rounded-[7px] bg-surface hover:bg-ash/60 text-ink text-[12px] font-medium shrink-0 transition-colors"
+                      >
+                        {isEn ? 'Cancel' : 'Hủy lời mời'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
         {/* TAB 2: Separated Facebook-style Friend Requests */}
         {subTab === 'requests' && (
           <div className="space-y-4">
-            {friendRequestPolicy === 'NO_NEW_REQUESTS' && (
-              <p className="text-[12.5px] text-muted">
-                Bạn đang bật chế độ tạm tắt nhận lời mời kết bạn mới (chỉnh trong mục Chế độ kết bạn).
-              </p>
-            )}
             {filteredIncoming.length === 0 ? (
               <p className="text-[14px] text-muted py-8 text-center">
                 Hiện không có lời mời kết bạn nào đang chờ.
@@ -554,49 +571,40 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                 ))}
               </div>
             )}
-          </div>
-        )}
 
-        {/* TAB 3: Friend Request Mode / Privacy Settings */}
-        {subTab === 'policy' && (
-          <div className="max-w-xl space-y-3">
-            <h3 className="text-[15px] font-semibold text-ink">
-              Ai có thể gửi lời mời kết bạn với bạn?
-            </h3>
-
-            <div role="radiogroup" aria-label="Chế độ kết bạn" className="space-y-1.5">
-              {FRIEND_POLICY_OPTIONS.map((opt) => {
-                const selected = friendRequestPolicy === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => onChangeFriendRequestPolicy(opt.id)}
-                    className={`w-full text-left px-3.5 py-3 -mx-3.5 rounded-[10px] flex items-start gap-3 transition-colors ${
-                      selected ? 'bg-navy/[0.06]' : 'hover:bg-canvas'
-                    }`}
-                  >
-                    <span
-                      className={`mt-0.5 w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                        selected ? 'border-navy' : 'border-graphite/35'
-                      }`}
-                    >
-                      {selected && <span className="w-2 h-2 rounded-full bg-navy" />}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-[14px] font-semibold text-ink">
-                        {opt.title}
-                      </span>
-                      <span className="block text-[12.5px] text-muted mt-0.5">
-                        {opt.desc}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            {outgoingFriends.length > 0 && (
+              <div className="pt-4 border-t border-ash space-y-3">
+                <h3 className="text-[13.5px] font-semibold text-ink">
+                  {isEn
+                    ? `Sent Requests (${outgoingFriends.length})`
+                    : `Lời mời đã gửi (${outgoingFriends.length})`}
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
+                  {outgoingFriends.map((fr) => (
+                    <div key={fr.id} className="flex items-center justify-between gap-3 py-1">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-full bg-surface text-ink text-[12px] font-semibold flex items-center justify-center shrink-0">
+                          {fr.name.slice(0, 2).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[14px] font-semibold text-ink truncate">{fr.name}</p>
+                          <p className="text-[12px] text-muted">
+                            {isEn ? 'Pending approval' : 'Đã gửi · Đang chờ xác nhận'}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveFriend(fr.id)}
+                        className="h-8 px-3 rounded-[7px] bg-surface hover:bg-ash/60 text-ink text-[12px] font-medium shrink-0 transition-colors"
+                      >
+                        {isEn ? 'Cancel' : 'Hủy lời mời'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
