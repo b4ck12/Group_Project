@@ -67,8 +67,8 @@ export const ResetPasswordView: React.FC<ResetPasswordViewProps> = ({
           </h2>
           <p className="text-[13px] text-[#52606d] text-center mt-1">
             {locale === 'en'
-              ? 'Enter your one-time recovery token and a new password (min 8 characters).'
-              : 'Nhập mã khôi phục 1 lần từ email và mật khẩu mới (tối thiểu 8 ký tự).'}
+              ? 'Enter your one-time recovery token and a new password, min 8 characters.'
+              : 'Nhập mã khôi phục 1 lần từ email và mật khẩu mới, tối thiểu 8 ký tự.'}
           </p>
         </div>
 
@@ -97,7 +97,7 @@ export const ResetPasswordView: React.FC<ResetPasswordViewProps> = ({
               required
               value={token}
               onChange={(e) => setToken(e.target.value)}
-              placeholder={locale === 'en' ? 'RECOVERY TOKEN' : 'MÃ KHÔI PHỤC (TOKEN)'}
+              placeholder={locale === 'en' ? 'RECOVERY TOKEN' : 'MÃ KHÔI PHỤC'}
               className="w-full h-11 px-4 rounded-[8px] bg-[#faf7f2] border border-[#dfd7c9] focus:border-[#12305c] text-[13px] text-[#182230] focus:outline-none"
             />
             <input
@@ -106,7 +106,7 @@ export const ResetPasswordView: React.FC<ResetPasswordViewProps> = ({
               minLength={8}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              placeholder={locale === 'en' ? 'NEW PASSWORD (MIN 8 CHARS)' : 'MẬT KHẨU MỚI (TỐI THIỂU 8 KÝ TỰ)'}
+              placeholder={locale === 'en' ? 'NEW PASSWORD · MIN 8 CHARS' : 'MẬT KHẨU MỚI · TỐI THIỂU 8 KÝ TỰ'}
               className="w-full h-11 px-4 rounded-[8px] bg-[#faf7f2] border border-[#dfd7c9] focus:border-[#12305c] text-[13px] text-[#182230] focus:outline-none"
             />
             <input

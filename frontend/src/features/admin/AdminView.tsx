@@ -20,7 +20,6 @@ interface AdminViewProps {
   friends: FriendContact[];
   onSelectTrip: (tripId: string) => void;
   onChangeInvitePolicy: (next: InvitePolicy) => void;
-  onToggleGuestPreview: (next: boolean) => void;
   onApproveRequest: (reqId: string) => void;
   onRejectRequest: (reqId: string) => void;
   onChangeMemberRole: (memberId: string, role: MemberRole) => void;
@@ -32,7 +31,6 @@ interface AdminViewProps {
 const ROLE_LABEL: Record<MemberRole, string> = {
   host: 'Trưởng nhóm',
   member: 'Thành viên',
-  guest: 'Đang xem qua',
 };
 
 export const AdminView: React.FC<AdminViewProps> = ({
@@ -42,7 +40,6 @@ export const AdminView: React.FC<AdminViewProps> = ({
   friends,
   onSelectTrip,
   onChangeInvitePolicy,
-  onToggleGuestPreview: _onToggleGuestPreview,
   onApproveRequest,
   onRejectRequest,
   onKickMember,
@@ -126,7 +123,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         <div>
           <span className="text-[13px] text-muted block">Thành viên trong phòng</span>
           <strong className="text-[22px] font-semibold text-navy block mt-0.5">
-            {activeTrip.members.filter((m) => m.role !== 'guest').length} thành viên
+            {activeTrip.members.length} thành viên
           </strong>
         </div>
 
@@ -430,8 +427,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
           ) : (
             <div className="space-y-1">
               {acceptedFriends.map((fr) => {
-                const inActiveRoom = activeTrip.members.some(
-                  (m) => m.name.startsWith(fr.name) && m.role !== 'guest'
+                const inActiveRoom = activeTrip.members.some((m) =>
+                  m.name.startsWith(fr.name)
                 );
                 const isRoomPickerOpen = openRoomMenuForId === fr.id;
 
@@ -489,8 +486,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         {isRoomPickerOpen && (
                           <div className="absolute right-0 mt-1.5 w-64 rounded-[10px] bg-pureWhite border border-[#dfd7c9] shadow-lg z-40 p-1.5 space-y-0.5">
                             {trips.map((trip) => {
-                              const already = trip.members.some(
-                                (m) => m.name.startsWith(fr.name) && m.role !== 'guest'
+                              const already = trip.members.some((m) =>
+                                m.name.startsWith(fr.name)
                               );
                               return (
                                 <button

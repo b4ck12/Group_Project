@@ -147,7 +147,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   const roleLabel: Record<MemberRole, string> = {
     host: t('nav.roleHost'),
     member: t('nav.roleMember'),
-    guest: t('nav.roleGuest'),
   };
 
   const totalUnreadMessages = Object.values(unreadByRoom).reduce((sum, n) => sum + (n || 0), 0);
@@ -558,7 +557,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {trips.map((trip) => {
                       const isCurrent = trip.id === activeTripId;
                       const roleInTrip =
-                        trip.members.find((m) => m.name.startsWith(userName))?.role || 'guest';
+                        trip.members.find((m) => m.name.startsWith(userName))?.role || 'member';
                       const unread = unreadByRoom[trip.id] || 0;
                       return (
                         <button
@@ -724,7 +723,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         }}
                         className="w-full px-2.5 py-1.5 rounded-[6px] text-left text-[12px] text-ink hover:bg-pureWhite transition-colors"
                       >
-                        {isEn ? 'Focus Timeline (hide Map)' : 'Tập trung Lịch trình (ẩn Bản đồ)'}
+                        {isEn ? 'Focus Timeline' : 'Tập trung Lịch trình'}
                       </button>
                       <button
                         type="button"

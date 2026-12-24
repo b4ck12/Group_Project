@@ -47,30 +47,34 @@
   POST    /auth/login/facebook                       # Đăng nhập qua Facebook OAuth2
   POST   /auth/refresh-token                         # Xoay vòng JWT token qua httpOnly cookie
   POST   /auth/logout                                # Đăng xuất và xóa httpOnly refresh_token cookie
-  POST   /auth/forgot-password                       # Gửi email reset password token (15 phút)
-  POST   /auth/reset-password                        # Đặt lại mật khẩu mới
+  POST   /auth/forgot-password                       # Gửi email reset password token (15 phút; có InMemoryCache fallback khi không bật Redis)
+  POST   /auth/reset-password                        # Đặt lại mật khẩu mới bằng token 1 lần
+  POST   /auth/change-password                       # Đổi mật khẩu cho user đang đăng nhập (chặn tài khoản Google/Facebook)
 
 /api/v1/users
-  GET    /users/me                                   # Thông tin profile, avatar & app settings của user hiện tại
-  PATCH  /users/me                                   # Cập nhật họ tên, avatar URL/preset, dietary_tags, show_all_plan_details, show_agent_trace
+  GET    /users/me                                   # Thông tin profile (bio, quote, cover, interests, photos), avatar & app settings của user hiện tại
+  PATCH  /users/me                                   # Cập nhật họ tên, bio, quote, cover_url, avatar_url, interests, photos, dietary_preferences, app_settings
+  GET    /users/{userId}/profile                     # Hồ sơ công khai của người dùng khác kèm bài viết cá nhân & trạng thái kết bạn
+  POST   /users/me/posts                             # Đăng bài viết cá nhân lên tường hồ sơ (content, image_url, location)
+  DELETE /users/me/posts/{postId}                    # Xóa bài viết cá nhân của chính mình
 
 /api/v1/friends (Social & Friend Requests — đồng bộ FriendsView, TASK-216)
-  GET    /friends/search?q=                          # Tìm kiếm người dùng theo tên, email hoặc mã TMU-XXXXXX
+  GET    /friends/search?q=                          # Tìm kiếm người dùng theo tên, email hoặc mã TMU-XXXXXX (trả kèm bio, quote, cover, interests, friendship_status)
   GET    /friends?q=&status=                         # Danh sách bạn bè & lời mời kết bạn đến/đi (lọc theo tên/email & trạng thái)
-  POST   /friends/requests                           # Gửi lời mời kết bạn theo email, tên, hoặc mã TMU-XXXXXX / link /add-friend/:code
+  POST   /friends/requests                           # Gửi lời mời kết bạn (luôn ở trạng thái pending chờ người nhận xác nhận như Facebook)
   POST   /friends/requests/{reqId}/accept            # Chấp nhận lời mời kết bạn (chỉ người nhận; push WS user:friends_updated)
   POST   /friends/requests/{reqId}/reject            # Từ chối lời mời kết bạn (chỉ người nhận; push WS user:friends_updated)
   DELETE /friends/{friendId}                         # Hủy lời mời hoặc gỡ bạn bè (push WS user:friends_updated)
 
-/api/v1/events (Room Management, Join Requests, Guest Preview & Members)
+/api/v1/events (Room Management, Join Requests & Members)
   GET    /events                                     # Danh sách phòng của user hiện tại
   GET    /events/my-join-requests                    # Danh sách các phòng user hiện tại đang gửi yêu cầu chờ duyệt
-  POST   /events                                     # Tạo phòng mới (name, scope: DAY_HANGOUT | VACATION, dates, invite_policy, allow_guest_preview; tự sinh invite_code)
-  POST   /events/join-by-code                        # Tham gia phòng qua mã mời/ID (mode: instant | approval | guest_preview; tuân thủ invite_policy)
+  POST   /events                                     # Tạo phòng mới (name, scope, dates, invite_policy: FRIENDS_AUTO | APPROVAL_REQUIRED | INSTANT; tự sinh invite_code)
+  POST   /events/join-by-code                        # Tham gia phòng qua mã mời/link (/join/{code}): FRIENDS_AUTO chỉ cho bạn bè của thành viên vào thẳng, người lạ chờ duyệt; APPROVAL_REQUIRED duyệt tất cả; INSTANT mở công khai
+  POST   /events/{id}/invite-friend                  # Mời bạn bè vào phòng (Host thêm thẳng vào phòng; Thành viên thường tạo EventJoinRequest chờ Host duyệt)
   POST   /events/{id}/leave                          # Thành viên hoặc Host rời phòng (tự chuyển Host hoặc xóa phòng nếu là người cuối cùng)
   GET    /events/{id}                                # Chi tiết phòng, danh sách thành viên, trạng thái lock
-  GET    /events/{id}/preview                        # Xem trước phòng ở chế độ Khách xem qua (chỉ khi allow_guest_preview=true hoặc là thành viên)
-  PATCH  /events/{id}                                # Chỉnh sửa thông tin phòng, invite_policy & allow_guest_preview (chỉ Host)
+  PATCH  /events/{id}                                # Chỉnh sửa thông tin phòng & invite_policy (chỉ Host)
   DELETE /events/{id}                                # Xóa phòng vĩnh viễn cho toàn bộ thành viên (chỉ Host; push WS user:trips_updated)
   POST   /events/{id}/invitations                    # Sinh link/mã mời thành viên vào phòng
   GET    /events/{id}/members                        # Danh sách thành viên và phân quyền (Host vs Member vs Guest)
@@ -121,7 +125,7 @@
 
 /api/v1/memories (Nhật ký chuyến đi — đồng bộ fe_demo MemoriesView, TASK-416)
   GET    /memories?q=&trip_id=&location=&min_rating=&limit=&offset= # Tìm kiếm & lọc bài viết nhật ký đa tiêu chí
-  GET    /events/{id}/memories?q=&location=          # Danh sách nhật ký của 1 phòng (thành viên hoặc allow_guest_preview)
+  GET    /events/{id}/memories?q=&location=          # Danh sách nhật ký của 1 phòng (thành viên phòng)
   POST   /events/{id}/memories                       # Đăng bài chia sẻ kỷ niệm + đánh giá sao (1..5)
   GET    /memories/{postId}                          # Chi tiết bài viết kèm danh sách memory_comments
   PATCH  /memories/{postId}                          # Chỉnh sửa bài viết (tác giả hoặc Host)

@@ -50,12 +50,12 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
   initialFilterTripId,
   currentUser,
   currentUserId = '',
-  activeRole,
+  activeRole: _activeRole,
   onAddMemory,
   onToggleLikeMemory,
   onAddMemoryComment,
   onSubmitRating,
-  onRequestJoin,
+  onRequestJoin: _onRequestJoin,
 }) => {
   const { t } = useTranslation();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -136,8 +136,6 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
     });
   }, [allPosts, tripFilter, locationFilter, searchQuery]);
 
-  const isGuest = activeRole === 'guest';
-
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -177,7 +175,7 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
 
   const handlePublishPost = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!caption.trim() || isGuest || !targetTrip) return;
+    if (!caption.trim() || !targetTrip) return;
     onAddMemory(targetTrip.id, {
       title: postTitle.trim() || `Chuyến đi ${targetTrip.destination}`,
       locationArea: targetTrip.destination,
@@ -296,23 +294,7 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
       </div>
 
       {/* Facebook-style Post Box */}
-      {isGuest ? (
-        <div className="max-w-[780px] mx-auto p-4 rounded-[12px] bg-surface border border-[#dfd7c9] flex flex-wrap items-center justify-between gap-3">
-          <p className="text-[14px] text-ink">
-            Bạn đang <strong>xem qua</strong> hành trình.
-          </p>
-          {onRequestJoin && (
-            <button
-              type="button"
-              onClick={onRequestJoin}
-              className="h-9 px-4 rounded-[8px] bg-navy text-canvas text-[13px] font-medium"
-            >
-              Xin tham gia để viết bài
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="max-w-[780px] mx-auto bg-pureWhite rounded-[12px] border border-[#dfd7c9] p-4 space-y-3">
+      <div className="max-w-[780px] mx-auto bg-pureWhite rounded-[12px] border border-[#dfd7c9] p-4 space-y-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-full bg-navy text-canvas text-[13px] font-semibold flex items-center justify-center shrink-0">
               {currentUser.slice(0, 2).toUpperCase()}
@@ -341,7 +323,7 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
                   type="text"
                   value={postTitle}
                   onChange={(e) => setPostTitle(e.target.value)}
-                  placeholder="Tiêu đề ngắn (VD: Đồi chè sáng sớm)"
+                  placeholder="Tiêu đề ngắn · VD: Đồi chè sáng sớm"
                   className="h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
                 />
                 <CustomSelect
@@ -447,7 +429,6 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
             </form>
           )}
         </div>
-      )}
 
       {/* BLOG POSTS: CLEAN VERTICAL FEED */}
       {filteredPosts.length === 0 ? (
@@ -621,15 +602,14 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
                     );
                   })}
 
-                  {!isGuest && (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        if (!draft.trim()) return;
-                        onAddMemoryComment(post.tripId, post.id, draft.trim());
-                        setCommentDrafts((prev) => ({ ...prev, [post.id]: '' }));
-                      }}
-                      className="flex items-center gap-2.5 pt-1"
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!draft.trim()) return;
+                      onAddMemoryComment(post.tripId, post.id, draft.trim());
+                      setCommentDrafts((prev) => ({ ...prev, [post.id]: '' }));
+                    }}
+                    className="flex items-center gap-2.5 pt-1"
                     >
                       <div className="w-8 h-8 rounded-full bg-navy text-canvas text-[11px] font-semibold flex items-center justify-center shrink-0">
                         {currentUser.slice(0, 2).toUpperCase()}
@@ -654,7 +634,6 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
                         </button>
                       </div>
                     </form>
-                  )}
                 </div>
               </article>
             );

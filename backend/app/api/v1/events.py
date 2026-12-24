@@ -56,8 +56,6 @@ def _extract_join_identifier(raw_input: str) -> Tuple[str, str, Optional[str]]:
                 query_mode = "approval"
             elif norm_mode in ("open", "instant"):
                 query_mode = "instant"
-            elif norm_mode == "guest_preview":
-                query_mode = "guest_preview"
 
         path = unquote(parsed.path or "").strip("/")
         invite_match = re.search(r"(?:^|/)invite/([^/?#]+)", path, flags=re.IGNORECASE)
@@ -224,19 +222,11 @@ async def join_event_by_code(
             allow_guest_preview=bool(event.allow_guest_preview),
         )
 
-    # Chế độ Khách xem qua (read-only)
+    # Chế độ Khách xem qua đã bị tắt — bắt buộc tham gia thành viên
     if effective_mode == "guest_preview":
-        if not event.allow_guest_preview:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Phòng này không bật chế độ Khách xem qua.",
-            )
-        return JoinByCodeResponse(
-            status="guest_preview",
-            event_id=event.id,
-            event_name=event.name,
-            role=EventRole.VIEWER.value,
-            allow_guest_preview=True,
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Chế độ khách xem qua lịch trình đã bị tắt. Vui lòng gửi yêu cầu tham gia phòng.",
         )
 
     # Không cho phép bypass APPROVAL_REQUIRED bằng mode="instant"
@@ -452,10 +442,10 @@ async def preview_event(
         )
     ).scalar_one_or_none()
 
-    if not member and not event.allow_guest_preview:
+    if not member:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Phòng này không bật chế độ Khách xem qua.",
+            detail="Chỉ thành viên phòng mới có quyền xem thông tin phòng.",
         )
 
     member_count = (

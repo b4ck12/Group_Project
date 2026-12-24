@@ -90,6 +90,15 @@ async def search_users_for_friends(
             "full_name": u.full_name,
             "email": u.email,
             "avatar_url": u.avatar_url,
+            "bio": (u.dietary_preferences or {}).get("bio")
+            if isinstance(u.dietary_preferences, dict)
+            else None,
+            "quote": (u.dietary_preferences or {}).get("quote")
+            if isinstance(u.dietary_preferences, dict)
+            else None,
+            "interests": list((u.dietary_preferences or {}).get("interests") or [])
+            if isinstance(u.dietary_preferences, dict)
+            else [],
             "friendship_status": rel_by_other.get(u.id, "none"),
         }
         for u in users

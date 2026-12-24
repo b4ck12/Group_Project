@@ -16,8 +16,7 @@ import type {
 export function mapEventRoleToMemberRole(role?: EventRole | string): MemberRole {
   const upper = (role || '').toUpperCase();
   if (upper === 'HOST' || upper === 'OWNER') return 'host';
-  if (upper === 'MEMBER') return 'member';
-  return 'guest';
+  return 'member';
 }
 
 export function mapUserDtoToProfile(dto: UserResponse, fallback: UserProfile): UserProfile {
@@ -25,10 +24,13 @@ export function mapUserDtoToProfile(dto: UserResponse, fallback: UserProfile): U
   const cleanedName = fullName.replace(/\([^)]*\)/g, '').trim();
   const shortName =
     cleanedName.split(/\s+/).filter(Boolean).slice(-1)[0] || fallback.shortName;
-  const dietaryRaw = dto.dietary_preferences?.tags;
+  const prefs = dto.dietary_preferences || {};
+  const dietaryRaw = prefs.tags;
   const dietaryTags = Array.isArray(dietaryRaw)
     ? dietaryRaw.map(String)
     : fallback.dietaryTags;
+  const interestsRaw = dto.interests ?? prefs.interests;
+  const photosRaw = dto.photos ?? prefs.photos;
 
   return {
     ...fallback,
@@ -36,6 +38,11 @@ export function mapUserDtoToProfile(dto: UserResponse, fallback: UserProfile): U
     shortName,
     email: dto.email || fallback.email,
     avatar: dto.avatar_url || fallback.avatar,
+    coverUrl: (dto.cover_url ?? (prefs.cover_url as string | undefined)) || fallback.coverUrl,
+    bio: (dto.bio ?? (prefs.bio as string | undefined)) || '',
+    quote: (dto.quote ?? (prefs.quote as string | undefined)) || '',
+    interests: Array.isArray(interestsRaw) ? interestsRaw.map(String) : [],
+    photos: Array.isArray(photosRaw) ? photosRaw.map(String) : [],
     dietaryTags,
   };
 }
@@ -154,7 +161,6 @@ export function mapEventDtoToTripEvent(raw: EventResponse | TripEvent): TripEven
     coverImage: '/assets/img/trip-default-cover.jpg',
     status: dto.final_locked ? 'FINALIZED' : 'PLANNING',
     invitePolicy: mappedPolicy,
-    allowGuestPreview: dto.allow_guest_preview ?? true,
     members: [],
     joinRequests: [],
     planStage: dto.final_locked ? 'finalized' : dto.macro_locked ? 'detailed' : 'empty',

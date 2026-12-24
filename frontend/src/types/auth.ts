@@ -43,6 +43,11 @@ export interface UserUpdateRequest {
   avatar_url?: string | null;
   dietary_preferences?: Record<string, unknown> | null;
   app_settings?: Record<string, unknown> | null;
+  bio?: string | null;
+  quote?: string | null;
+  cover_url?: string | null;
+  interests?: string[] | null;
+  photos?: string[] | null;
 }
 
 export type UserProfileUpdateRequest = UserUpdateRequest;
@@ -54,6 +59,36 @@ export interface TokenResponse {
   refresh_token?: string | null;
 }
 
+export interface UserPostDto {
+  id: string;
+  user_id: string;
+  author_name: string;
+  author_avatar?: string | null;
+  content: string;
+  image_url?: string | null;
+  location?: string | null;
+  likes: string[];
+  created_at: string;
+}
+
+export interface PublicUserProfileDto {
+  id: string;
+  friend_code: string;
+  full_name: string;
+  email: string;
+  avatar_url?: string | null;
+  cover_url?: string | null;
+  bio?: string | null;
+  quote?: string | null;
+  interests: string[];
+  dietary_tags: string[];
+  photos: string[];
+  posts: UserPostDto[];
+  friendship_status: 'self' | 'none' | 'accepted' | 'pending_in' | 'pending_out';
+  friend_count: number;
+  trips_count: number;
+}
+
 export interface UserResponse {
   id: string;
   email: string;
@@ -61,6 +96,11 @@ export interface UserResponse {
   avatar_url: string | null;
   dietary_preferences?: Record<string, unknown> | null;
   app_settings?: Record<string, unknown> | null;
+  bio?: string | null;
+  quote?: string | null;
+  cover_url?: string | null;
+  interests?: string[];
+  photos?: string[];
   provider: AuthProvider;
   role: SystemRole;
   created_at: string; // ISO 8601

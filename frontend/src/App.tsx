@@ -233,7 +233,6 @@ export function App() {
   const [readyMembers, setReadyMembers] = useState<Record<string, boolean>>({});
 
   const handleToggleReadyMember = async (_memberKey?: string) => {
-    if (activeRole === 'guest') return;
     const selfKey = userId || currentUser;
     const nextReady = !readyMembers[selfKey];
 
@@ -267,7 +266,6 @@ export function App() {
     coverImage: '/assets/img/trip-default-cover.jpg',
     status: 'PLANNING',
     invitePolicy: 'APPROVAL_REQUIRED',
-    allowGuestPreview: true,
     members: isLoggedIn
       ? [{ id: userId || 'm-self', name: currentUser, role: 'host', note: 'Trưởng nhóm', joinedAt: 'Vừa xong' }]
       : [],
@@ -366,7 +364,6 @@ export function App() {
           ...ev,
           inviteCode: existing.inviteCode || ev.inviteCode,
           invitePolicy: existing.invitePolicy || ev.invitePolicy,
-          allowGuestPreview: existing.allowGuestPreview,
           members: existing.members.length > 0 ? existing.members : fallbackMembers,
           joinRequests: existing.joinRequests.length > 0 ? existing.joinRequests : ev.joinRequests,
           day1Stops: existing.day1Stops.length > 0 ? existing.day1Stops : ev.day1Stops,
@@ -549,8 +546,6 @@ export function App() {
             ...tr,
             inviteCode: roomStateDto?.invite_code || tr.inviteCode,
             invitePolicy: roomStateDto?.invite_policy || tr.invitePolicy,
-            allowGuestPreview:
-              roomStateDto !== null ? roomStateDto.allow_guest_preview : tr.allowGuestPreview,
             members: mappedMembers.length > 0 ? mappedMembers : tr.members,
             joinRequests: mappedRequests,
             messages: mappedMessages.length > 0 ? mappedMessages : tr.messages,
@@ -851,17 +846,13 @@ export function App() {
         ) {
           setPlanStage(p.plan_stage);
         }
-        if (typeof p.invite_policy === 'string' || typeof p.allow_guest_preview === 'boolean') {
+        if (typeof p.invite_policy === 'string') {
           setTrips((prev) =>
             prev.map((tr) =>
               tr.id === activeTripId
                 ? {
                     ...tr,
                     invitePolicy: (p.invite_policy as InvitePolicy) || tr.invitePolicy,
-                    allowGuestPreview:
-                      typeof p.allow_guest_preview === 'boolean'
-                        ? p.allow_guest_preview
-                        : tr.allowGuestPreview,
                   }
                 : tr
             )
@@ -964,7 +955,7 @@ export function App() {
         (userId && m.userId === userId) ||
         m.name.includes(currentUser) ||
         (userEmail && m.note === userEmail)
-    )?.role || (isLoggedIn && activeTrip.members.length === 0 ? 'host' : 'guest');
+    )?.role || (isLoggedIn && activeTrip.members.length === 0 ? 'host' : 'member');
   const pendingRequestCount = activeTrip.joinRequests.filter((r) => r.status === 'pending').length;
 
   const parseJoinInput = (
@@ -1132,7 +1123,6 @@ export function App() {
     scope?: TripScope;
     vibe?: string;
     invitePolicy?: InvitePolicy;
-    allowGuestPreview?: boolean;
   }) => {
     if (!isLoggedIn) {
       setAuthModalMode('login');
@@ -1143,8 +1133,6 @@ export function App() {
     let inviteCode: string | undefined;
     const chosenScope: TripScope = input.scope || 'VACATION';
     const chosenPolicy: InvitePolicy = input.invitePolicy || appSettings.defaultInvitePolicy;
-    const chosenAllowPreview: boolean =
-      input.allowGuestPreview !== undefined ? input.allowGuestPreview : appSettings.defaultAllowGuestPreview;
 
     const startIso = input.startDate
       ? `${input.startDate.slice(0, 10)}T09:00:00Z`
@@ -1167,14 +1155,12 @@ export function App() {
               : chosenPolicy === 'OPEN_FRIENDS'
                 ? 'INSTANT'
                 : 'APPROVAL_REQUIRED',
-          allow_guest_preview: chosenAllowPreview,
         });
         if (created?.id) {
           newId = created.id;
           const liveState = await tripApi
             .updateRoomState(newId, {
               invite_policy: chosenPolicy,
-              allow_guest_preview: chosenAllowPreview,
               prep_state: {
                 dest: input.destination === 'Chưa chốt điểm đến' || input.destination === 'Undecided' ? '' : input.destination,
                 days: input.duration,
@@ -1208,7 +1194,6 @@ export function App() {
       coverImage: '/assets/img/trip-default-cover.jpg',
       status: 'PLANNING',
       invitePolicy: chosenPolicy,
-      allowGuestPreview: chosenAllowPreview,
       members: [
         {
           id: userId || `host-${Date.now()}`,
@@ -1333,7 +1318,7 @@ export function App() {
     updateActiveTrip((t) => ({
       ...t,
       joinRequests: t.joinRequests.map((r) => (r.id === reqId ? { ...r, status: 'rejected' } : r)),
-      members: req ? t.members.filter((m) => !(m.name.startsWith(req.name) && m.role === 'guest')) : t.members,
+      members: req ? t.members.filter((m) => !m.name.startsWith(req.name)) : t.members,
     }));
   };
 
@@ -1428,7 +1413,7 @@ export function App() {
     const targetTrip = trips.find((t) => t.id === tripId);
     if (!friend || !targetTrip) return;
     const already = targetTrip.members.find((m) => m.name.startsWith(friend.name));
-    if (already && already.role !== 'guest') {
+    if (already) {
       showNotice(`${friend.name} đã có trong phòng rồi.`, 'info');
       return;
     }
@@ -1473,20 +1458,16 @@ export function App() {
         }
         updateTripById(tripId, (t) => ({
           ...t,
-          members: already
-            ? t.members.map((m) =>
-                m.id === already.id ? { ...m, role: 'member', joinedAt: 'Vừa mời' } : m
-              )
-            : [
-                ...t.members,
-                {
-                  id: res.user_id || `mem-${Date.now()}`,
-                  name: res.user_name || friend.name,
-                  role: 'member',
-                  note: friend.note || 'Được mời từ danh sách bạn bè',
-                  joinedAt: 'Vừa mời',
-                },
-              ],
+          members: [
+            ...t.members,
+            {
+              id: res.user_id || `mem-${Date.now()}`,
+              name: res.user_name || friend.name,
+              role: 'member',
+              note: friend.note || 'Được mời từ danh sách bạn bè',
+              joinedAt: 'Vừa mời',
+            },
+          ],
         }));
         if (tripId === activeTripId) {
           appendAndSyncConciergeMessage({
@@ -1537,18 +1518,16 @@ export function App() {
     };
     updateTripById(tripId, (t) => ({
       ...t,
-      members: already
-        ? t.members.map((m) => (m.id === already.id ? { ...m, role: 'member', joinedAt: 'Vừa mời' } : m))
-        : [
-            ...t.members,
-            {
-              id: `mem-${Date.now()}`,
-              name: friend.name,
-              role: 'member',
-              note: friend.note || 'Được mời từ danh sách bạn bè',
-              joinedAt: 'Vừa mời',
-            },
-          ],
+      members: [
+        ...t.members,
+        {
+          id: `mem-${Date.now()}`,
+          name: friend.name,
+          role: 'member',
+          note: friend.note || 'Được mời từ danh sách bạn bè',
+          joinedAt: 'Vừa mời',
+        },
+      ],
       messages: [...t.messages, inviteMsg],
     }));
     if (tripId === activeTripId) {
@@ -1807,7 +1786,6 @@ export function App() {
       scope: payload.scope,
       vibe: payload.vibe,
       invitePolicy: payload.invitePolicy,
-      allowGuestPreview: payload.allowGuestPreview,
     });
   };
 
@@ -2041,7 +2019,6 @@ export function App() {
   };
 
   const handleVoteProposal = (key: string) => {
-    if (activeRole === 'guest') return;
     setProposals((prev) => {
       const next = prev.map((p) => {
         if (p.key !== key) return p;
@@ -2060,7 +2037,6 @@ export function App() {
   };
 
   const handleDislikeProposal = (key: string) => {
-    if (activeRole === 'guest') return;
     setProposals((prev) => {
       const next = prev.map((p) => {
         if (p.key !== key) return p;
@@ -2083,7 +2059,6 @@ export function App() {
     themeId: string,
     reaction: 'like' | 'dislike'
   ) => {
-    if (activeRole === 'guest') return;
     setProposals((prev) =>
       prev.map((p) => {
         if (p.key !== proposalKey || !p.daysOverview) return p;
@@ -2133,7 +2108,7 @@ export function App() {
 
   const handleSuggestMacroOption = (feedback: string) => {
     const raw = feedback.trim();
-    if (!raw || activeRole === 'guest') return;
+    if (!raw) return;
     const base =
       proposals.find((p) => p.key === selectedProposalKey) || proposals[0];
     const nextKey = `C${proposals.length + 1}`;
@@ -2179,7 +2154,7 @@ export function App() {
     feedback: string
   ) => {
     const raw = feedback.trim();
-    if (!raw || activeRole === 'guest') return;
+    if (!raw) return;
     const isModification =
       /sửa|đổi|thêm|giảm|nhẹ|rẻ|biển|chay|nghỉ|muốn|thích|không|ưu tiên/i.test(raw);
     const themeTitle = isModification
@@ -2304,7 +2279,6 @@ export function App() {
   };
 
   const handleReactCandidate = (stopId: string, candidateId: string, reaction: 'like' | 'dislike') => {
-    if (activeRole === 'guest') return;
     if (reaction === 'like') {
       setCurrentStopsForActiveDay((prev) =>
         prev.map((stop) => {
@@ -3424,6 +3398,9 @@ export function App() {
             unreadByRoom={unreadByRoom}
             activeTripId={activeTripId}
             currentUser={currentUser}
+            currentUserId={userId}
+            currentUserEmail={userEmail}
+            currentUserFullName={userProfile.fullName}
             onSelectTrip={handleSelectTrip}
             onOpenTripRequests={(tripId) => {
               handleSelectTrip(tripId, 'room');
@@ -3600,12 +3577,6 @@ export function App() {
                 tripApi.updateRoomState(activeTripId, { invite_policy: next }).catch(() => {});
               }
             }}
-            onToggleGuestPreview={(next: boolean) => {
-              updateActiveTrip((t) => ({ ...t, allowGuestPreview: next }));
-              if (isLoggedIn && activeTripId && !activeTripId.startsWith('trip-')) {
-                tripApi.updateRoomState(activeTripId, { allow_guest_preview: next }).catch(() => {});
-              }
-            }}
             onApproveRequest={handleApproveRequest}
             onRejectRequest={handleRejectRequest}
             onChangeMemberRole={handleChangeMemberRole}
@@ -3646,6 +3617,7 @@ export function App() {
         <div className="tm-workspace-shell bg-canvas text-ink min-h-[calc(100dvh-60px)] flex flex-col justify-between">
           <ProfileSettingsView
             initialSection={currentTab === 'settings' ? 'settings' : 'profile'}
+            currentUserId={userId}
             profile={userProfile}
             settings={appSettings}
             tripsCount={trips.length}
@@ -3659,6 +3631,14 @@ export function App() {
                     full_name: next.fullName || next.shortName,
                     avatar_url: next.avatar,
                     dietary_preferences: { tags: next.dietaryTags },
+                    bio: next.bio || '',
+                    quote: next.quote || '',
+                    cover_url: next.coverUrl || '',
+                    interests: next.interests || [],
+                    photos: next.photos || [],
+                  })
+                  .then(() => {
+                    showNotice('Đã lưu hồ sơ cá nhân.', 'info');
                   })
                   .catch((err) => {
                     showNotice(
@@ -3759,19 +3739,12 @@ export function App() {
           members={activeTrip.members}
           joinRequests={activeTrip.joinRequests}
           invitePolicy={activeTrip.invitePolicy}
-          allowGuestPreview={activeTrip.allowGuestPreview}
           activeRole={activeRole}
           friends={friends}
           onChangeInvitePolicy={(next: InvitePolicy) => {
             updateActiveTrip((t) => ({ ...t, invitePolicy: next }));
             if (isLoggedIn && activeTripId && !activeTripId.startsWith('trip-')) {
               tripApi.updateRoomState(activeTripId, { invite_policy: next }).catch(() => {});
-            }
-          }}
-          onToggleGuestPreview={(next: boolean) => {
-            updateActiveTrip((t) => ({ ...t, allowGuestPreview: next }));
-            if (isLoggedIn && activeTripId && !activeTripId.startsWith('trip-')) {
-              tripApi.updateRoomState(activeTripId, { allow_guest_preview: next }).catch(() => {});
             }
           }}
           onSimulateJoinRequest={handleSimulateJoinRequest}

@@ -43,7 +43,6 @@ export const PlanningBar: React.FC<PlanningBarProps> = ({
   const [endDate, setEndDate] = useState('');
   const [vibe, setVibe] = useState('');
   const [invitePolicy, setInvitePolicy] = useState<InvitePolicy>('APPROVAL_REQUIRED');
-  const allowGuestPreview = false;
   const [filterAlert, setFilterAlert] = useState<string | null>(null);
 
   useEffect(() => {
@@ -79,7 +78,6 @@ export const PlanningBar: React.FC<PlanningBarProps> = ({
       scope,
       vibe: vibe || (isEn ? 'Flexible' : 'Linh hoạt'),
       invitePolicy,
-      allowGuestPreview,
     });
   };
 
@@ -142,7 +140,7 @@ export const PlanningBar: React.FC<PlanningBarProps> = ({
 
       <div className="tm-modal-scope" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
         <div className="field">
-          <label>{isEn ? 'Start date (optional)' : 'Ngày đi (tuỳ chọn)'}</label>
+          <label>{isEn ? 'Start date' : 'Ngày đi'}</label>
           <CustomDatePicker
             mode="date"
             size="sm"
@@ -161,7 +159,7 @@ export const PlanningBar: React.FC<PlanningBarProps> = ({
           />
         </div>
         <div className="field">
-          <label>{isEn ? 'End date (optional)' : 'Ngày về (tuỳ chọn)'}</label>
+          <label>{isEn ? 'End date' : 'Ngày về'}</label>
           <CustomDatePicker
             mode="date"
             size="sm"
@@ -244,7 +242,7 @@ export const PlanningBar: React.FC<PlanningBarProps> = ({
           }}
         >
           <span>
-            {isEn ? 'Allow friends in group to join freely' : 'Bạn bè trong nhóm tự vào (không cần xin)'}
+            {isEn ? 'Allow friends in group to join freely' : 'Bạn bè trong nhóm tự vào không cần xin'}
           </span>
           <button
             type="button"

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Check, KeyRound, Plus, RotateCcw, Camera, X } from 'lucide-react';
+import { Check, Heart, ImagePlus, KeyRound, MapPin, Plus, Quote, RotateCcw, Camera, Trash2, X } from 'lucide-react';
 import { AppSettings, UserProfile } from '../../types';
+import type { UserPostDto } from '../../types/index';
 import { DEFAULT_APP_SETTINGS, DEFAULT_USER_PROFILE } from '../../data/mockData';
 import { CustomSelect } from '../../components/CustomSelect';
 import { LanguageToggle } from '../../i18n/index.tsx';
@@ -9,6 +10,7 @@ import { ApiError, tripApi } from '../../lib/apiClient';
 
 interface ProfileSettingsViewProps {
   initialSection?: 'profile' | 'settings';
+  currentUserId?: string;
   profile: UserProfile;
   settings: AppSettings;
   tripsCount: number;
@@ -18,16 +20,27 @@ interface ProfileSettingsViewProps {
   onBackToRoom: () => void;
 }
 
+const INTEREST_PRESETS = [
+  'Chụp ảnh',
+  'Cà phê',
+  'Leo núi',
+  'Ẩm thực đường phố',
+  'Biển đảo',
+  'Cắm trại',
+  'Bảo tàng',
+  'Du lịch bụi',
+];
+
 const DIETARY_PRESETS = [
   'Không giới hạn',
   'Ăn chay trường',
-  'Thuần chay (Vegan)',
+  'Thuần chay',
   'Không ăn cay',
   'Kiêng hải sản',
   'Dị ứng đậu phộng / hạt',
   'Kiêng thịt bò',
   'Kiêng thịt heo',
-  'Không sữa (Lactose-free)',
+  'Không sữa',
   'Không Gluten',
   'Ít dầu mỡ',
   'Ít đường / Eat clean',
@@ -36,6 +49,7 @@ const DIETARY_PRESETS = [
 
 export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
   initialSection = 'profile',
+  currentUserId = '',
   profile,
   settings,
   tripsCount,
@@ -46,10 +60,14 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
 }) => {
   const { t, locale } = useTranslation();
   const [activeSection, setActiveSection] = useState<'profile' | 'settings'>(initialSection);
+  const [profileSubTab, setProfileSubTab] = useState<'info' | 'photos' | 'posts'>('info');
   const [draftProfile, setDraftProfile] = useState<UserProfile>(profile);
   const [draftSettings, setDraftSettings] = useState<AppSettings>(settings);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
+  const coverInputRef = useRef<HTMLInputElement>(null);
+  const albumInputRef = useRef<HTMLInputElement>(null);
+  const postImgInputRef = useRef<HTMLInputElement>(null);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
@@ -57,6 +75,80 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
   const [isChangingPw, setIsChangingPw] = useState(false);
   const [customDietaryInput, setCustomDietaryInput] = useState('');
   const [showCustomDietaryInput, setShowCustomDietaryInput] = useState(false);
+  const [customInterestInput, setCustomInterestInput] = useState('');
+  const [showCustomInterestInput, setShowCustomInterestInput] = useState(false);
+  const [myPosts, setMyPosts] = useState<UserPostDto[]>([]);
+  const [newPostContent, setNewPostContent] = useState('');
+  const [newPostLocation, setNewPostLocation] = useState('');
+  const [newPostImage, setNewPostImage] = useState<string | null>(null);
+  const [isPostingStatus, setIsPostingStatus] = useState(false);
+
+  useEffect(() => {
+    if (!currentUserId) return;
+    let cancelled = false;
+    tripApi
+      .getPublicUserProfile(currentUserId)
+      .then((res) => {
+        if (!cancelled) setMyPosts(res.posts || []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUserId]);
+
+  const readImageDataUrl = (file: File, onReady: (dataUrl: string) => void) => {
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
+      setSavedNotice('Vui lòng chọn ảnh định dạng JPG, PNG, WebP hoặc GIF.');
+      setTimeout(() => setSavedNotice(null), 3000);
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setSavedNotice('Ảnh vượt quá 10MB.');
+      setTimeout(() => setSavedNotice(null), 3000);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') onReady(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const toggleInterestTag = (tag: string) => {
+    setDraftProfile((prev) => {
+      const current = prev.interests || [];
+      const exists = current.includes(tag);
+      return {
+        ...prev,
+        interests: exists ? current.filter((t) => t !== tag) : [...current, tag],
+      };
+    });
+  };
+
+  const handlePublishPersonalPost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPostContent.trim()) return;
+    setIsPostingStatus(true);
+    try {
+      const created = await tripApi.createUserPost({
+        content: newPostContent.trim(),
+        image_url: newPostImage || undefined,
+        location: newPostLocation.trim() || undefined,
+      });
+      setMyPosts((prev) => [created, ...prev]);
+      setNewPostContent('');
+      setNewPostLocation('');
+      setNewPostImage(null);
+      setSavedNotice('Đã đăng bài viết cá nhân.');
+      setTimeout(() => setSavedNotice(null), 2200);
+    } catch (err) {
+      setSavedNotice(err instanceof ApiError ? err.message : 'Không thể đăng bài viết.');
+      setTimeout(() => setSavedNotice(null), 2600);
+    } finally {
+      setIsPostingStatus(false);
+    }
+  };
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -249,60 +341,131 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
 
       {activeSection === 'profile' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Open Identity Column */}
+          {/* Open Identity Column with Cover + Avatar + Quote + Bio */}
           <aside className="lg:col-span-4 space-y-5">
-            <div className="flex items-center gap-3.5">
-              <div className="relative shrink-0">
-                <div className="w-16 h-16 rounded-full bg-navy text-canvas text-lg font-semibold flex items-center justify-center overflow-hidden border-2 border-[#dfd7c9]">
-                  {draftProfile.avatar ? (
-                    draftProfile.avatar.startsWith('data:') || draftProfile.avatar.startsWith('http') || draftProfile.avatar.startsWith('assets/') || draftProfile.avatar.startsWith('/') ? (
-                      <img src={draftProfile.avatar} alt={draftProfile.fullName} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
-                    ) : (
-                      <span className="text-[28px] leading-none">{draftProfile.avatar}</span>
-                    )
-                  ) : (
-                    draftProfile.shortName.slice(0, 2).toUpperCase()
-                  )}
-                </div>
+            <div className="rounded-[12px] border border-[#dfd7c9] bg-pureWhite overflow-hidden">
+              <div className="h-28 w-full bg-gradient-to-r from-[#12305c] via-[#1f487e] to-[#2e6295] relative">
+                {draftProfile.coverUrl && (
+                  <img
+                    src={draftProfile.coverUrl}
+                    alt="Ảnh bìa"
+                    className="w-full h-full object-cover"
+                  />
+                )}
                 <button
                   type="button"
-                  onClick={() => avatarInputRef.current?.click()}
-                  title="Tải ảnh đại diện"
-                  className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-pureWhite border border-[#dfd7c9] text-ink hover:bg-surface flex items-center justify-center shadow-sm"
+                  onClick={() => coverInputRef.current?.click()}
+                  className="absolute bottom-2 right-2 h-7 px-2.5 rounded-[7px] bg-pureWhite/90 hover:bg-pureWhite text-ink text-[11.5px] font-medium inline-flex items-center gap-1 border border-[#dfd7c9]"
                 >
-                  <Camera className="w-3.5 h-3.5" />
+                  <Camera className="w-3 h-3" />
+                  <span>Đổi ảnh bìa</span>
                 </button>
                 <input
-                  ref={avatarInputRef}
+                  ref={coverInputRef}
                   type="file"
                   accept="image/*"
-                  onChange={handleAvatarUpload}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    readImageDataUrl(f, (dataUrl) => {
+                      const next = { ...draftProfile, coverUrl: dataUrl };
+                      setDraftProfile(next);
+                      onSaveProfile(next);
+                    });
+                  }}
                   className="hidden"
                 />
               </div>
-              <div className="min-w-0">
-                <h3 className="text-[18px] font-medium text-ink truncate">{draftProfile.fullName}</h3>
-                <p className="text-[14px] text-muted truncate">{draftProfile.email}</p>
+
+              <div className="px-5 pb-5">
+                <div className="-mt-8 flex items-end gap-3.5 relative z-10">
+                  <div className="relative shrink-0">
+                    <div className="w-16 h-16 rounded-full bg-navy text-canvas text-lg font-semibold flex items-center justify-center overflow-hidden border-[3px] border-pureWhite">
+                      {draftProfile.avatar ? (
+                        draftProfile.avatar.startsWith('data:') || draftProfile.avatar.startsWith('http') || draftProfile.avatar.startsWith('assets/') || draftProfile.avatar.startsWith('/') ? (
+                          <img src={draftProfile.avatar} alt={draftProfile.fullName} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                        ) : (
+                          <span className="text-[28px] leading-none">{draftProfile.avatar}</span>
+                        )
+                      ) : (
+                        draftProfile.shortName.slice(0, 2).toUpperCase()
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => avatarInputRef.current?.click()}
+                      title="Tải ảnh đại diện"
+                      className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-pureWhite border border-[#dfd7c9] text-ink hover:bg-surface flex items-center justify-center shadow-sm"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                    </button>
+                    <input
+                      ref={avatarInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleAvatarUpload}
+                      className="hidden"
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-3 space-y-1.5">
+                  <h3 className="text-[18px] font-semibold text-ink truncate">{draftProfile.fullName}</h3>
+                  <p className="text-[13px] text-muted truncate">{draftProfile.email}</p>
+                  {draftProfile.quote && (
+                    <p className="text-[13px] italic text-navy pt-1 flex items-start gap-1.5">
+                      <Quote className="w-3.5 h-3.5 mt-0.5 shrink-0 opacity-70" />
+                      <span>“{draftProfile.quote}”</span>
+                    </p>
+                  )}
+                  {draftProfile.bio && (
+                    <p className="text-[13px] text-ink/90 leading-relaxed pt-0.5">{draftProfile.bio}</p>
+                  )}
+                </div>
+
+                <dl className="grid grid-cols-3 gap-2 pt-4 mt-4 border-t border-ash text-center">
+                  <div>
+                    <dt className="text-[11.5px] text-muted">Chuyến đi</dt>
+                    <dd className="text-[20px] font-semibold text-ink tracking-tight">{tripsCount}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11.5px] text-muted">Kỷ niệm</dt>
+                    <dd className="text-[20px] font-semibold text-ink tracking-tight">{memoriesCount}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11.5px] text-muted">Bài viết</dt>
+                    <dd className="text-[20px] font-semibold text-ink tracking-tight">{myPosts.length}</dd>
+                  </div>
+                </dl>
               </div>
             </div>
-
-            <dl className="grid grid-cols-2 gap-4 pt-4 border-t border-[#dfd7c9]">
-              <div>
-                <dt className="text-[13px] text-muted">Chuyến đi</dt>
-                <dd className="text-[28px] font-semibold text-ink tracking-tight">{tripsCount}</dd>
-              </div>
-              <div>
-                <dt className="text-[13px] text-muted">Kỷ niệm</dt>
-                <dd className="text-[28px] font-semibold text-ink tracking-tight">{memoriesCount}</dd>
-              </div>
-            </dl>
           </aside>
 
-          {/* Outer framed form card directly on canvas — zero inner nested cards */}
-          <form
-            onSubmit={handleSaveProfileSubmit}
-            className="lg:col-span-8 bg-pureWhite border border-[#dfd7c9] rounded-[12px] p-6 space-y-4"
-          >
+          {/* Right Column: Profile Sub-Tabs (Info | Photos | Personal Posts) */}
+          <div className="lg:col-span-8 bg-pureWhite border border-[#dfd7c9] rounded-[12px] p-6 space-y-5">
+            <div className="border-b border-ash flex items-center gap-6">
+              {[
+                { id: 'info', label: 'Thông tin & Sở thích' },
+                { id: 'posts', label: `Bài viết cá nhân (${myPosts.length})` },
+                { id: 'photos', label: `Ảnh cá nhân (${(draftProfile.photos || []).length})` },
+              ].map((tItem) => (
+                <button
+                  key={tItem.id}
+                  type="button"
+                  onClick={() => setProfileSubTab(tItem.id as 'info' | 'photos' | 'posts')}
+                  className={`pb-3 text-[13.5px] border-b-2 transition-colors ${
+                    profileSubTab === tItem.id
+                      ? 'border-navy text-ink font-semibold'
+                      : 'border-transparent text-muted hover:text-ink font-medium'
+                  }`}
+                >
+                  {tItem.label}
+                </button>
+              ))}
+            </div>
+
+            {profileSubTab === 'info' && (
+            <form onSubmit={handleSaveProfileSubmit} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="text-[13px] font-medium text-ink block mb-1.5">Họ và tên</label>
@@ -339,6 +502,134 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                   onChange={(e) => setDraftProfile((p) => ({ ...p, emergencyContact: e.target.value }))}
                   className="w-full h-11 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[14px] text-ink focus:outline-none focus:border-navy"
                 />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4">
+              <div>
+                <label className="text-[13px] font-medium text-ink block mb-1.5">Quote yêu thích</label>
+                <input
+                  type="text"
+                  maxLength={220}
+                  value={draftProfile.quote || ''}
+                  onChange={(e) => setDraftProfile((p) => ({ ...p, quote: e.target.value }))}
+                  placeholder="VD: Đi để thấy thế giới rộng lớn và bản thân nhỏ bé..."
+                  className="w-full h-10 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[13.5px] text-ink focus:outline-none focus:border-navy"
+                />
+              </div>
+              <div>
+                <label className="text-[13px] font-medium text-ink block mb-1.5">Bio / Giới thiệu bản thân</label>
+                <textarea
+                  rows={2}
+                  maxLength={600}
+                  value={draftProfile.bio || ''}
+                  onChange={(e) => setDraftProfile((p) => ({ ...p, bio: e.target.value }))}
+                  placeholder="Chia sẻ ngắn về bạn, phong cách du lịch hoặc điều bạn thích..."
+                  className="w-full p-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[13.5px] text-ink focus:outline-none focus:border-navy resize-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[13px] font-medium text-ink block mb-2">Sở thích cá nhân</label>
+              <div className="flex flex-wrap gap-2">
+                {INTEREST_PRESETS.map((tag) => {
+                  const active = (draftProfile.interests || []).includes(tag);
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => toggleInterestTag(tag)}
+                      className={`h-9 px-3.5 rounded-[8px] text-[13px] font-medium border transition-colors ${
+                        active
+                          ? 'bg-navy text-canvas border-navy'
+                          : 'bg-canvas border-[#dfd7c9] text-graphite hover:text-ink'
+                      }`}
+                    >
+                      {tag}
+                    </button>
+                  );
+                })}
+                {(draftProfile.interests || [])
+                  .filter((tag) => !INTEREST_PRESETS.includes(tag))
+                  .map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => toggleInterestTag(tag)}
+                      title="Bấm để bỏ sở thích này"
+                      className="h-9 px-3 rounded-[8px] text-[13px] font-medium border bg-navy text-canvas border-navy inline-flex items-center gap-1.5 transition-colors hover:bg-navy/90"
+                    >
+                      <span>{tag}</span>
+                      <X className="w-3.5 h-3.5 opacity-80" />
+                    </button>
+                  ))}
+                {!showCustomInterestInput ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomInterestInput(true)}
+                    className="h-9 px-3.5 rounded-[8px] text-[13px] font-medium border border-dashed border-[#c7beae] bg-pureWhite hover:bg-surface text-navy inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Thêm</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      autoFocus
+                      value={customInterestInput}
+                      onChange={(e) => setCustomInterestInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const clean = customInterestInput.trim();
+                          if (clean && !(draftProfile.interests || []).includes(clean)) {
+                            setDraftProfile((p) => ({
+                              ...p,
+                              interests: [...(p.interests || []), clean],
+                            }));
+                          }
+                          setCustomInterestInput('');
+                          setShowCustomInterestInput(false);
+                        } else if (e.key === 'Escape') {
+                          setCustomInterestInput('');
+                          setShowCustomInterestInput(false);
+                        }
+                      }}
+                      placeholder="Nhập sở thích..."
+                      className="h-9 w-44 px-3 rounded-[8px] bg-pureWhite border border-navy text-[13px] text-ink focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = customInterestInput.trim();
+                        if (clean && !(draftProfile.interests || []).includes(clean)) {
+                          setDraftProfile((p) => ({
+                            ...p,
+                            interests: [...(p.interests || []), clean],
+                          }));
+                        }
+                        setCustomInterestInput('');
+                        setShowCustomInterestInput(false);
+                      }}
+                      className="h-9 px-3 rounded-[8px] bg-navy text-canvas text-[12.5px] font-medium hover:bg-navy/90 transition-colors"
+                    >
+                      Thêm
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomInterestInput('');
+                        setShowCustomInterestInput(false);
+                      }}
+                      aria-label="Hủy"
+                      className="h-9 w-9 rounded-[8px] hover:bg-surface text-muted hover:text-ink flex items-center justify-center"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -468,6 +759,219 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
               </button>
             </div>
           </form>
+            )}
+
+            {profileSubTab === 'posts' && (
+              <div className="space-y-5">
+                <form onSubmit={handlePublishPersonalPost} className="space-y-3 pb-4 border-b border-ash">
+                  <textarea
+                    rows={3}
+                    value={newPostContent}
+                    onChange={(e) => setNewPostContent(e.target.value)}
+                    placeholder={`${draftProfile.shortName} ơi, bạn muốn chia sẻ khoảnh khắc hay suy nghĩ gì?`}
+                    className="w-full p-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13.5px] text-ink focus:outline-none focus:border-navy resize-none"
+                  />
+                  {newPostImage && (
+                    <div className="relative inline-block">
+                      <img
+                        src={newPostImage}
+                        alt="Ảnh đính kèm"
+                        className="max-h-44 rounded-[8px] border border-[#dfd7c9] object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setNewPostImage(null)}
+                        aria-label="Xóa ảnh"
+                        className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-ink/70 text-pureWhite flex items-center justify-center"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => postImgInputRef.current?.click()}
+                        className="h-9 px-3 rounded-[8px] border border-[#dfd7c9] bg-pureWhite hover:bg-surface text-ink text-[12.5px] font-medium inline-flex items-center gap-1.5"
+                      >
+                        <ImagePlus className="w-4 h-4 text-navy" />
+                        <span>Thêm ảnh</span>
+                      </button>
+                      <input
+                        ref={postImgInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) readImageDataUrl(f, setNewPostImage);
+                        }}
+                        className="hidden"
+                      />
+                      <input
+                        type="text"
+                        value={newPostLocation}
+                        onChange={(e) => setNewPostLocation(e.target.value)}
+                        placeholder="Vị trí"
+                        className="h-9 w-40 px-2.5 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[12.5px] text-ink focus:outline-none focus:border-navy"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={isPostingStatus || !newPostContent.trim()}
+                      className="h-9 px-4 rounded-[8px] bg-navy text-canvas text-[13px] font-semibold hover:bg-navy/90 disabled:opacity-50"
+                    >
+                      {isPostingStatus ? 'Đang đăng...' : 'Đăng bài'}
+                    </button>
+                  </div>
+                </form>
+
+                {myPosts.length === 0 ? (
+                  <p className="text-[13.5px] text-muted py-6 text-center">
+                    Bạn chưa đăng bài viết cá nhân nào.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {myPosts.map((post) => {
+                      const liked = Boolean(currentUserId && post.likes.includes(currentUserId));
+                      return (
+                        <article
+                          key={post.id}
+                          className="rounded-[10px] border border-[#dfd7c9] bg-canvas/35 p-4 space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <span className="text-[13.5px] font-semibold text-ink">
+                                {post.author_name}
+                              </span>
+                              <span className="text-[12px] text-muted ml-2">
+                                {post.created_at ? post.created_at.slice(0, 10) : ''}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await tripApi.deleteUserPost(post.id).catch(() => {});
+                                setMyPosts((prev) => prev.filter((p) => p.id !== post.id));
+                              }}
+                              aria-label="Xóa bài viết"
+                              className="p-1.5 rounded-[6px] text-muted hover:text-terracotta hover:bg-terracotta/10"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <p className="text-[13.5px] text-ink whitespace-pre-line">{post.content}</p>
+                          {post.image_url && (
+                            <img
+                              src={post.image_url}
+                              alt="Ảnh bài viết"
+                              className="w-full max-h-72 object-cover rounded-[8px] border border-[#dfd7c9]"
+                            />
+                          )}
+                          <div className="flex items-center justify-between pt-1">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const updated = await tripApi
+                                  .toggleLikeUserPost(post.id)
+                                  .catch(() => null);
+                                if (updated) {
+                                  setMyPosts((prev) =>
+                                    prev.map((p) => (p.id === post.id ? updated : p))
+                                  );
+                                }
+                              }}
+                              className={`inline-flex items-center gap-1.5 text-[12.5px] font-medium ${
+                                liked ? 'text-[#e04838]' : 'text-muted hover:text-ink'
+                              }`}
+                            >
+                              <Heart className={`w-4 h-4 ${liked ? 'fill-[#e04838]' : ''}`} />
+                              <span>{post.likes.length > 0 ? post.likes.length : 'Thích'}</span>
+                            </button>
+                            {post.location && (
+                              <span className="inline-flex items-center gap-1 text-[11.5px] text-muted">
+                                <MapPin className="w-3 h-3" />
+                                <span>{post.location}</span>
+                              </span>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {profileSubTab === 'photos' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-[13px] text-muted">
+                    Ảnh nổi bật hiển thị trên trang cá nhân của bạn.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => albumInputRef.current?.click()}
+                    className="h-9 px-3.5 rounded-[8px] bg-navy text-canvas text-[12.5px] font-medium inline-flex items-center gap-1.5 hover:bg-navy/90"
+                  >
+                    <ImagePlus className="w-4 h-4" />
+                    <span>Thêm ảnh</span>
+                  </button>
+                  <input
+                    ref={albumInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      readImageDataUrl(f, (dataUrl) => {
+                        const next = {
+                          ...draftProfile,
+                          photos: [dataUrl, ...(draftProfile.photos || [])],
+                        };
+                        setDraftProfile(next);
+                        onSaveProfile(next);
+                      });
+                    }}
+                    className="hidden"
+                  />
+                </div>
+
+                {(draftProfile.photos || []).length === 0 ? (
+                  <p className="text-[13.5px] text-muted py-8 text-center">
+                    Chưa có ảnh cá nhân nào. Bấm &ldquo;Thêm ảnh&rdquo; để đăng khoảnh khắc của bạn.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {(draftProfile.photos || []).map((src, idx) => (
+                      <div key={`${src.slice(0, 24)}-${idx}`} className="relative group">
+                        <img
+                          src={src}
+                          alt={`Ảnh cá nhân ${idx + 1}`}
+                          className="w-full h-36 object-cover rounded-[8px] border border-[#dfd7c9]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = {
+                              ...draftProfile,
+                              photos: (draftProfile.photos || []).filter((_, i) => i !== idx),
+                            };
+                            setDraftProfile(next);
+                            onSaveProfile(next);
+                          }}
+                          aria-label="Xóa ảnh"
+                          className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-ink/70 text-pureWhite flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -549,7 +1053,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                 />
                 {draftSettings.defaultInvitePolicy !== 'OPEN_FRIENDS' && (
                   <label className="mt-2.5 flex items-center justify-between gap-3 cursor-pointer">
-                    <span className="text-[13px] text-ink">Bạn bè trong nhóm tự vào (không cần xin)</span>
+                    <span className="text-[13px] text-ink">Bạn bè trong nhóm tự vào không cần xin</span>
                     <input
                       type="checkbox"
                       checked={draftSettings.defaultInvitePolicy === 'FRIENDS_AUTO'}

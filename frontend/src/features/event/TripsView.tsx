@@ -19,6 +19,9 @@ interface TripsViewProps {
   unreadByRoom?: Record<string, number>;
   activeTripId: string;
   currentUser: string;
+  currentUserId?: string;
+  currentUserEmail?: string;
+  currentUserFullName?: string;
   onSelectTrip: (tripId: string, targetTab?: 'room' | 'memories' | 'checklist') => void;
   onOpenTripRequests?: (tripId: string) => void;
   onCreateTrip: (input: {
@@ -28,7 +31,6 @@ interface TripsViewProps {
     endDate: string;
     duration: string;
     invitePolicy?: InvitePolicy;
-    allowGuestPreview?: boolean;
   }) => void;
   onJoinByCode: (code: string, asRoleIntent?: 'member' | 'request') => Promise<boolean> | void;
 }
@@ -39,6 +41,9 @@ export const TripsView: React.FC<TripsViewProps> = ({
   unreadByRoom = {},
   activeTripId,
   currentUser,
+  currentUserId,
+  currentUserEmail,
+  currentUserFullName,
   onSelectTrip,
   onOpenTripRequests,
   onCreateTrip,
@@ -49,7 +54,6 @@ export const TripsView: React.FC<TripsViewProps> = ({
   const roleBadge: Record<MemberRole, string> = {
     host: t('trips.badgeHost'),
     member: t('trips.badgeMember'),
-    guest: t('trips.badgeGuest'),
   };
   const [searchQuery, setSearchQuery] = useState('');
   const [locationFilter, setLocationFilter] = useState('ALL');
@@ -84,11 +88,21 @@ export const TripsView: React.FC<TripsViewProps> = ({
   );
 
   const getUserRoleInTrip = useCallback(
-    (trip: TripEvent): MemberRole | 'guest' => {
-      const found = trip.members.find((m) => m.name.includes(currentUser));
-      return found ? found.role : 'guest';
+    (trip: TripEvent): MemberRole => {
+      const normalizedUser = currentUser.trim().toLowerCase();
+      const normalizedFullName = (currentUserFullName || '').trim().toLowerCase();
+      const normalizedEmail = (currentUserEmail || '').trim().toLowerCase();
+      const found = trip.members.find((m) => {
+        if (currentUserId && m.userId && m.userId === currentUserId) return true;
+        if (normalizedEmail && m.note && m.note.trim().toLowerCase() === normalizedEmail) return true;
+        const memberName = m.name.trim().toLowerCase();
+        if (normalizedFullName && memberName === normalizedFullName) return true;
+        if (normalizedUser && (memberName.includes(normalizedUser) || normalizedUser.includes(memberName))) return true;
+        return false;
+      });
+      return found ? found.role : 'member';
     },
-    [currentUser]
+    [currentUser, currentUserId, currentUserEmail, currentUserFullName]
   );
 
   const filteredTrips = useMemo(() => {
@@ -98,7 +112,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
       const matchesRole =
         roleFilter === 'ALL' ||
         (roleFilter === 'HOST' && myRole === 'host') ||
-        (roleFilter === 'MEMBER' && (myRole === 'member' || myRole === 'guest'));
+        (roleFilter === 'MEMBER' && myRole === 'member');
       const matchesQuery =
         !q ||
         trip.title.toLowerCase().includes(q) ||
@@ -125,7 +139,6 @@ export const TripsView: React.FC<TripsViewProps> = ({
       endDate: newEnd,
       duration: resolvedDuration,
       invitePolicy: newInvitePolicy,
-      allowGuestPreview: false,
     });
     setNewTitle('');
     setNewDest('');
@@ -310,7 +323,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
 
             <div>
               <label className="text-[12.5px] font-medium text-ink block mb-1.5">
-                {isEn ? 'Destination (optional)' : 'Điểm đến (tuỳ chọn)'}
+                {isEn ? 'Destination' : 'Điểm đến'}
               </label>
               <input
                 type="text"
@@ -325,7 +338,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="text-[12.5px] font-medium text-ink block mb-1.5">
-                {isEn ? 'Start Date (optional)' : 'Ngày đi (tuỳ chọn)'}
+                {isEn ? 'Start Date' : 'Ngày đi'}
               </label>
               <CustomDatePicker
                 mode="date"
@@ -348,7 +361,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
 
             <div>
               <label className="text-[12.5px] font-medium text-ink block mb-1.5">
-                {isEn ? 'End Date (optional)' : 'Ngày về (tuỳ chọn)'}
+                {isEn ? 'End Date' : 'Ngày về'}
               </label>
               <CustomDatePicker
                 mode="date"
@@ -370,7 +383,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
 
             <div>
               <label className="text-[12.5px] font-medium text-ink block mb-1.5">
-                {isEn ? 'Duration (optional)' : 'Thời lượng (tuỳ chọn)'}
+                {isEn ? 'Duration' : 'Thời lượng'}
               </label>
               <input
                 type="text"

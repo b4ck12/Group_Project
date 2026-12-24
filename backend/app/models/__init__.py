@@ -12,3 +12,4 @@ from .checkpoint import AgentCheckpoint
 from .friendship import Friendship, EventJoinRequest
 from .memory import TripMemory, MemoryComment
 from .room_state import RoomLiveState
+from .user_post import UserPost
