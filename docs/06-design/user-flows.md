@@ -28,12 +28,12 @@ flowchart TD
 
 1. **Đăng ký & Hồ sơ (`AuthModal` + `ProfileSettingsView`)**:
    - Đăng ký mới và đăng nhập qua `/api/v1/auth/register` & `/api/v1/auth/login` (**Tên hiển thị**, **Email**, **Mật khẩu**, **Xác nhận mật khẩu**) hoặc Google OAuth (không dùng tài khoản thử nghiệm mẫu trong bản sản phẩm).
-   - Chỉnh sửa **Avatar** (tải ảnh từ máy hoặc chọn biểu tượng nhanh) và bật/tắt `showAllPlanDetails` (mặc định `false`).
+   - Chỉnh sửa **Hồ sơ chi tiết** (ảnh bìa, ảnh đại diện tải từ máy, châm ngôn, giới thiệu bản thân, sở thích & lưu ý ăn uống tùy chỉnh, bộ sưu tập ảnh, bài viết cá nhân) và bật/tắt `showAllPlanDetails` (mặc định `false`).
    - Chuyển đổi ngôn ngữ **Tiếng Việt (`VI`) / English (`EN`)** qua `LanguageToggle` dạng hover-dropdown phẳng ngay trên thanh điều hướng (`Navbar`) hoặc trong **Cài đặt cá nhân (`ProfileSettingsView`)**, áp dụng cho Landing Page, AuthModal, Footer, Navbar và các màn hình Workspace (`Trips`, `Memories`, `Checklist`, `Friends`, `Profile/Settings`), lưu qua `localStorage` (`tripmate_locale`) và đồng bộ `html[lang]`.
    - Không có gói VIP, nạp token hay phương thức thanh toán.
-2. **Bạn bè & Yêu cầu tham gia (`FriendsView` + `InviteModal`)**:
-   - Kết bạn, duyệt lời mời kết bạn, mời bạn trực tiếp vào phòng.
-   - Khách xem qua (`guest`) hoặc người dùng nhập mã mời tạo `join_request` để Host duyệt (`approve` / `reject`).
+2. **Bạn bè & Yêu cầu tham gia (`FriendsView` + `UserProfileModal` + `InviteModal`)**:
+   - Tìm kiếm người dùng theo tên/email/mã `TMU-...` hiển thị danh sách kết quả kiểu Facebook (bấm vào từng người để mở `UserProfileModal` xem hồ sơ chi tiết, bài viết cá nhân và gửi lời mời kết bạn).
+   - Người dùng nhập mã/link mời tham gia phòng (`join_by_code`) sẽ vào thẳng hoặc tạo `join_request` chờ Host duyệt tùy theo cấu hình phòng (đã bỏ chế độ khách xem qua `guest`).
 3. **Nhật ký chuyến đi (`MemoriesView`)**:
    - Đăng bài chia sẻ kỷ niệm + đánh giá sao, thích và bình luận.
    - Nút kính lúp tìm kiếm kiểu Facebook: mặc định ẩn thanh tìm kiếm và bộ lọc nâng cao; bấm vào mới mở thanh nhập từ khóa và nút **Lọc** (chuyến đi, địa điểm).

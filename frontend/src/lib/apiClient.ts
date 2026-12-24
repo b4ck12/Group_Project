@@ -11,10 +11,12 @@ import type {
   LoginRequest,
   PlanGenerateRequest,
   PlanResponse,
+  PublicUserProfileDto,
   RegisterRequest,
   ResetPasswordRequest,
   SystemRole,
   TokenResponse,
+  UserPostDto,
   UserResponse,
   UserUpdateRequest,
 } from '../types/index';
@@ -58,31 +60,59 @@ export class ApiError extends Error {
   }
 }
 
-function formatErrorMessage(body: unknown, status: number): string {
-  if (!body || typeof body !== 'object') return `HTTP ${status}`;
-  const rec = body as Record<string, unknown>;
-  if (typeof rec.detail === 'string') return rec.detail;
-  if (Array.isArray(rec.detail)) {
-    const msgs = rec.detail
-      .map((item) => {
-        if (typeof item === 'string') return item;
-        if (item && typeof item === 'object') {
-          const obj = item as Record<string, unknown>;
-          const loc = Array.isArray(obj.loc) ? obj.loc.slice(-1)[0] : '';
-          const msg = typeof obj.msg === 'string' ? obj.msg : JSON.stringify(obj);
-          return loc ? `${String(loc)}: ${msg}` : msg;
-        }
-        return '';
-      })
-      .filter(Boolean);
-    if (msgs.length > 0) return msgs.join('; ');
+const HTTP_STATUS_FALLBACK_MESSAGES: Record<number, string> = {
+  400: 'Yêu cầu không hợp lệ (HTTP 400). Vui lòng kiểm tra lại thông tin.',
+  401: 'Phiên đăng nhập đã hết hạn hoặc chưa đăng nhập (HTTP 401).',
+  403: 'Bạn không có quyền thực hiện thao tác này (HTTP 403).',
+  404: 'Không tìm thấy dữ liệu hoặc đường dẫn yêu cầu (HTTP 404).',
+  408: 'Yêu cầu quá thời gian chờ (HTTP 408). Vui lòng thử lại.',
+  409: 'Dữ liệu bị trùng lặp hoặc xung đột trạng thái (HTTP 409).',
+  413: 'Tệp hoặc nội dung tải lên vượt quá giới hạn cho phép (HTTP 413).',
+  422: 'Dữ liệu đầu vào chưa đúng định dạng (HTTP 422).',
+  429: 'Bạn thao tác quá nhanh. Vui lòng đợi ít giây rồi thử lại (HTTP 429).',
+  500: 'Máy chủ gặp lỗi trong quá trình xử lý (HTTP 500). Vui lòng thử lại sau.',
+  502: 'Không thể kết nối tới máy chủ xử lý phía sau (HTTP 502).',
+  503: 'Dịch vụ tạm thời gián đoạn hoặc đang quá tải (HTTP 503).',
+  504: 'Máy chủ phản hồi quá chậm (HTTP 504). Vui lòng thử lại.',
+};
+
+function formatErrorMessage(body: unknown, status: number, rawText = ''): string {
+  const fallback = HTTP_STATUS_FALLBACK_MESSAGES[status] || `Lỗi kết nối máy chủ (HTTP ${status}).`;
+  if (body && typeof body === 'object') {
+    const rec = body as Record<string, unknown>;
+    if (typeof rec.detail === 'string' && rec.detail.trim()) {
+      return rec.detail.trim();
+    }
+    if (Array.isArray(rec.detail)) {
+      const msgs = rec.detail
+        .map((item) => {
+          if (typeof item === 'string') return item;
+          if (item && typeof item === 'object') {
+            const obj = item as Record<string, unknown>;
+            const loc = Array.isArray(obj.loc) ? obj.loc.slice(-1)[0] : '';
+            const msg = typeof obj.msg === 'string' ? obj.msg : JSON.stringify(obj);
+            return loc ? `${String(loc)}: ${msg}` : msg;
+          }
+          return '';
+        })
+        .filter(Boolean);
+      if (msgs.length > 0) return msgs.join('; ');
+    }
+    if (rec.error && typeof rec.error === 'object') {
+      const errObj = rec.error as Record<string, unknown>;
+      if (typeof errObj.message === 'string' && errObj.message.trim()) {
+        return errObj.message.trim();
+      }
+    }
+    if (typeof rec.message === 'string' && rec.message.trim()) {
+      return rec.message.trim();
+    }
   }
-  if (rec.error && typeof rec.error === 'object') {
-    const errObj = rec.error as Record<string, unknown>;
-    if (typeof errObj.message === 'string') return errObj.message;
+  const plainText = rawText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (plainText && plainText.toLowerCase() !== 'internal server error') {
+    return `${plainText.slice(0, 180)} (HTTP ${status})`;
   }
-  if (typeof rec.message === 'string') return rec.message;
-  return `HTTP ${status}`;
+  return fallback;
 }
 
 function unwrapResponse<T>(json: unknown): T {
@@ -144,11 +174,19 @@ export async function apiRequest<T>(
     ? path
     : `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`;
 
-  const res = await fetch(url, {
-    credentials: 'include',
-    ...options,
-    headers,
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      credentials: 'include',
+      ...options,
+      headers,
+    });
+  } catch {
+    throw new ApiError(
+      0,
+      'Không thể kết nối tới máy chủ. Vui lòng kiểm tra kết nối mạng hoặc trạng thái backend.'
+    );
+  }
 
   if (
     res.status === 401 &&
@@ -169,8 +207,14 @@ export async function apiRequest<T>(
   }
 
   if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    throw new ApiError(res.status, formatErrorMessage(body, res.status));
+    const rawText = await res.text().catch(() => '');
+    let parsedBody: unknown = null;
+    try {
+      parsedBody = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      parsedBody = null;
+    }
+    throw new ApiError(res.status, formatErrorMessage(parsedBody, res.status, rawText));
   }
 
   if (res.status === 204) {
@@ -292,7 +336,6 @@ export interface MyJoinRequestDto {
   event_name: string;
   destination: string;
   invite_code?: string | null;
-  allow_guest_preview: boolean;
   message?: string | null;
   status: 'pending' | 'approved' | 'rejected';
   created_at: string;
@@ -321,8 +364,7 @@ export interface RoomLiveStateDto {
   event_id: string;
   invite_code: string;
   invite_link: string;
-  invite_policy: 'OPEN_FRIENDS' | 'APPROVAL_REQUIRED';
-  allow_guest_preview: boolean;
+  invite_policy: 'FRIENDS_AUTO' | 'OPEN_FRIENDS' | 'APPROVAL_REQUIRED';
   ready_members: Record<string, boolean>;
   prep_state: Record<string, string>;
   proposals: Record<string, unknown>[];
@@ -373,7 +415,11 @@ export const tripApi = {
   },
 
   async forgotPassword(payload: ForgotPasswordRequest) {
-    return apiRequest<{ message?: string }>('/auth/forgot-password', {
+    return apiRequest<{
+      message?: string;
+      dev_reset_token?: string;
+      dev_reset_url?: string;
+    }>('/auth/forgot-password', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
@@ -381,6 +427,13 @@ export const tripApi = {
 
   async resetPassword(payload: ResetPasswordRequest) {
     return apiRequest<{ message?: string }>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async changePassword(payload: { current_password: string; new_password: string }) {
+    return apiRequest<{ message?: string }>('/auth/change-password', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
@@ -394,6 +447,33 @@ export const tripApi = {
     return apiRequest<UserResponse>('/users/me', {
       method: 'PATCH',
       body: JSON.stringify(payload),
+    });
+  },
+
+  async getPublicUserProfile(targetUserId: string): Promise<PublicUserProfileDto> {
+    return apiRequest<PublicUserProfileDto>(`/users/${encodeURIComponent(targetUserId)}/profile`);
+  },
+
+  async createUserPost(payload: {
+    content: string;
+    image_url?: string | null;
+    location?: string | null;
+  }): Promise<UserPostDto> {
+    return apiRequest<UserPostDto>('/users/me/posts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async deleteUserPost(postId: string): Promise<void> {
+    await apiRequest(`/users/me/posts/${encodeURIComponent(postId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async toggleLikeUserPost(postId: string): Promise<UserPostDto> {
+    return apiRequest<UserPostDto>(`/users/posts/${encodeURIComponent(postId)}/like`, {
+      method: 'POST',
     });
   },
 
@@ -484,8 +564,7 @@ export const tripApi = {
   async updateRoomState(
     eventId: string,
     payload: {
-      invite_policy?: 'OPEN_FRIENDS' | 'APPROVAL_REQUIRED';
-      allow_guest_preview?: boolean;
+      invite_policy?: 'FRIENDS_AUTO' | 'OPEN_FRIENDS' | 'APPROVAL_REQUIRED';
       prep_state?: Record<string, string>;
       proposals?: Record<string, unknown>[];
       plan_stage?: string;
@@ -713,6 +792,23 @@ export const tripApi = {
     });
   },
 
+  async inviteFriendToEvent(
+    eventId: string,
+    payload: { friend_id?: string; email?: string; name?: string }
+  ) {
+    return apiRequest<{
+      status: 'added' | 'pending_approval';
+      event_id: string;
+      request_id?: string;
+      user_id?: string;
+      user_name?: string;
+      message: string;
+    }>(`/events/${eventId}/invite-friend`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   // --- Checklist ---
   async listChecklist(eventId: string): Promise<BackendChecklistItemDto[]> {
     return apiRequest<BackendChecklistItemDto[]>(`/events/${eventId}/checklist`);
@@ -771,6 +867,22 @@ export const tripApi = {
   },
 
   // --- Friends ---
+  async searchFriends(q: string): Promise<
+    {
+      id: string;
+      friend_code: string;
+      full_name: string;
+      email: string;
+      avatar_url?: string | null;
+      bio?: string | null;
+      quote?: string | null;
+      interests?: string[];
+      friendship_status: 'none' | 'accepted' | 'pending_in' | 'pending_out';
+    }[]
+  > {
+    return apiRequest(`/friends/search?q=${encodeURIComponent(q)}`);
+  },
+
   async listFriends(): Promise<BackendFriendDto[]> {
     return apiRequest<BackendFriendDto[]>('/friends');
   },
@@ -784,6 +896,12 @@ export const tripApi = {
 
   async acceptFriend(friendId: string): Promise<BackendFriendDto> {
     return apiRequest<BackendFriendDto>(`/friends/requests/${friendId}/accept`, {
+      method: 'POST',
+    });
+  },
+
+  async rejectFriend(friendId: string): Promise<BackendFriendDto> {
+    return apiRequest<BackendFriendDto>(`/friends/requests/${friendId}/reject`, {
       method: 'POST',
     });
   },

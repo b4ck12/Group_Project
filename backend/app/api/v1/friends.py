@@ -15,8 +15,94 @@ from app.core.database import get_db
 from app.models.friendship import Friendship
 from app.models.user import User
 from app.schemas.friendship import FriendRequestCreate, FriendResponse
+from app.services.room_socket_manager import room_socket_manager
 
 router = APIRouter(prefix="/friends", tags=["friends"])
+
+
+def _user_friend_code(uid: str) -> str:
+    return f"TMU-{uid.replace('-', '')[:6].upper()}"
+
+
+@router.get(
+    "/search",
+    summary="Tìm kiếm người dùng theo tên, email hoặc mã kết bạn (như FB/game)",
+)
+async def search_users_for_friends(
+    q: str = Query(..., min_length=1, max_length=100),
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+):
+    raw = q.strip()
+    low = raw.lower()
+    clean_code = low.replace("tmu-", "").replace("-", "")
+
+    users = (
+        await db.execute(
+            select(User)
+            .where(
+                User.id != user_id,
+                or_(
+                    User.full_name.ilike(f"%{raw}%"),
+                    User.email.ilike(f"%{raw}%"),
+                    User.id.ilike(f"{clean_code}%"),
+                ),
+            )
+            .limit(12)
+        )
+    ).scalars().all()
+
+    if not users:
+        return []
+
+    target_ids = [u.id for u in users]
+    existing_rows = (
+        await db.execute(
+            select(Friendship).where(
+                or_(
+                    and_(
+                        Friendship.requester_id == user_id,
+                        Friendship.addressee_id.in_(target_ids),
+                    ),
+                    and_(
+                        Friendship.addressee_id == user_id,
+                        Friendship.requester_id.in_(target_ids),
+                    ),
+                )
+            )
+        )
+    ).scalars().all()
+
+    rel_by_other: Dict[str, str] = {}
+    for row in existing_rows:
+        other = row.addressee_id if row.requester_id == user_id else row.requester_id
+        if not other:
+            continue
+        if row.status == "accepted":
+            rel_by_other[other] = "accepted"
+        elif row.status == "pending":
+            rel_by_other[other] = "pending_out" if row.requester_id == user_id else "pending_in"
+
+    return [
+        {
+            "id": u.id,
+            "friend_code": _user_friend_code(u.id),
+            "full_name": u.full_name,
+            "email": u.email,
+            "avatar_url": u.avatar_url,
+            "bio": (u.dietary_preferences or {}).get("bio")
+            if isinstance(u.dietary_preferences, dict)
+            else None,
+            "quote": (u.dietary_preferences or {}).get("quote")
+            if isinstance(u.dietary_preferences, dict)
+            else None,
+            "interests": list((u.dietary_preferences or {}).get("interests") or [])
+            if isinstance(u.dietary_preferences, dict)
+            else [],
+            "friendship_status": rel_by_other.get(u.id, "none"),
+        }
+        for u in users
+    ]
 
 
 def _serialize_friendship(
@@ -115,14 +201,27 @@ async def create_friend_request(
         )
 
     target_user: Optional[User] = None
-    if "@" in raw_target:
+    low_target = raw_target.lower()
+    if low_target.startswith("tmu-"):
+        prefix = low_target.replace("tmu-", "").replace("-", "")
         target_user = (
-            await db.execute(select(User).where(User.email == raw_target.lower()))
+            await db.execute(select(User).where(User.id.ilike(f"{prefix}%")).limit(1))
+        ).scalar_one_or_none()
+    elif "@" in raw_target:
+        target_user = (
+            await db.execute(select(User).where(User.email == low_target))
         ).scalar_one_or_none()
     else:
         target_user = (
             await db.execute(
-                select(User).where(User.full_name.ilike(f"%{raw_target}%")).limit(1)
+                select(User)
+                .where(
+                    or_(
+                        User.id == raw_target,
+                        User.full_name.ilike(f"%{raw_target}%"),
+                    )
+                )
+                .limit(1)
             )
         ).scalar_one_or_none()
 
@@ -172,7 +271,7 @@ async def create_friend_request(
                 await db.refresh(existing)
                 return _serialize_friendship(existing, user_id, users_by_id)
 
-            # Trước đó bị rejected -> cho phép gửi lại lời mời mới
+            # Trước đó bị rejected -> cho phép gửi lại lời mời mới (bắt buộc chờ xác nhận)
             existing.requester_id = user_id
             existing.addressee_id = target_user.id
             existing.target_name = target_user.full_name
@@ -193,6 +292,13 @@ async def create_friend_request(
     db.add(friendship)
     await db.commit()
     await db.refresh(friendship)
+
+    if target_user:
+        await room_socket_manager.push_to_users(
+            [user_id, target_user.id],
+            "user:friends_updated",
+            {"action": "requested", "friendship_id": friendship.id},
+        )
 
     return _serialize_friendship(friendship, user_id, users_by_id)
 
@@ -239,6 +345,11 @@ async def accept_friend_request(
         else None
     )
     users_by_id = {other_user.id: other_user} if other_user else {}
+    await room_socket_manager.push_to_users(
+        [user_id, friendship.requester_id or ""],
+        "user:friends_updated",
+        {"action": "accepted", "friendship_id": friendship.id},
+    )
     return _serialize_friendship(friendship, user_id, users_by_id)
 
 
@@ -284,6 +395,11 @@ async def reject_friend_request(
         else None
     )
     users_by_id = {other_user.id: other_user} if other_user else {}
+    await room_socket_manager.push_to_users(
+        [user_id, friendship.requester_id or ""],
+        "user:friends_updated",
+        {"action": "rejected", "friendship_id": friendship.id},
+    )
     return _serialize_friendship(friendship, user_id, users_by_id)
 
 
@@ -311,6 +427,12 @@ async def delete_friend(
             detail="Bạn không có quyền xóa liên kết bạn bè này.",
         )
 
+    other_uid = friendship.addressee_id if friendship.requester_id == user_id else friendship.requester_id
     await db.delete(friendship)
     await db.commit()
+    await room_socket_manager.push_to_users(
+        [user_id, other_uid or ""],
+        "user:friends_updated",
+        {"action": "deleted", "friendship_id": friendship_id},
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -43,9 +43,9 @@ interface PrepStageViewProps {
 export const PrepStageView: React.FC<PrepStageViewProps> = ({
   dockHeader,
   className = '',
-  activeRole,
+  activeRole: _activeRole,
   currentUser,
-  onRequestJoin,
+  onRequestJoin: _onRequestJoin,
   prepDest,
   setPrepDest,
   prepDays,
@@ -85,25 +85,6 @@ export const PrepStageView: React.FC<PrepStageViewProps> = ({
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto tm-scroll px-5 py-4 bg-pureWhite space-y-5">
-        {activeRole === 'guest' && (
-          <div className="pb-3 border-b border-ash flex flex-wrap items-center justify-between gap-2 text-[12px]">
-            <span className="text-ink">
-              {locale === 'en'
-                ? 'You are previewing this trip · Request approval to vote.'
-                : 'Bạn đang xem qua lịch trình · Cần được duyệt để cùng chọn điểm.'}
-            </span>
-            {onRequestJoin && (
-              <button
-                type="button"
-                onClick={onRequestJoin}
-                className="px-2.5 py-1 rounded-[7px] bg-navy text-pureWhite font-medium"
-              >
-                {locale === 'en' ? 'Request to join' : 'Xin vào nhóm'}
-              </button>
-            )}
-          </div>
-        )}
-
         <div className="space-y-3.5">
           <div>
             <label className="text-[12px] font-medium text-ink block mb-1">
@@ -234,23 +215,16 @@ export const PrepStageView: React.FC<PrepStageViewProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
               <button
                 type="button"
-                disabled={activeRole === 'guest'}
                 onClick={() => onToggleReady()}
                 className={`h-10 rounded-[8px] text-[13px] font-medium flex items-center justify-center gap-1.5 border transition-colors ${
-                  activeRole === 'guest'
-                    ? 'bg-surface border-ash text-muted cursor-not-allowed'
-                    : isCurrentUserReady
+                  isCurrentUserReady
                     ? 'bg-moss/10 border-moss/40 text-moss hover:bg-moss/15'
                     : 'bg-pureWhite border-navy text-navy hover:bg-surface'
                 }`}
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>
-                  {activeRole === 'guest'
-                    ? locale === 'en'
-                      ? 'Join room to confirm'
-                      : 'Cần tham gia để xác nhận'
-                    : isCurrentUserReady
+                  {isCurrentUserReady
                     ? locale === 'en'
                       ? 'Marked as Ready'
                       : 'Đã xác nhận sẵn sàng'
@@ -262,10 +236,10 @@ export const PrepStageView: React.FC<PrepStageViewProps> = ({
 
               <button
                 type="button"
-                disabled={!allMembersReady || activeRole === 'guest'}
+                disabled={!allMembersReady}
                 onClick={onCallAgentAfterReady}
                 className={`h-10 rounded-[8px] text-[13px] font-medium flex items-center justify-center gap-1.5 transition-colors ${
-                  allMembersReady && activeRole !== 'guest'
+                  allMembersReady
                     ? 'bg-navy hover:bg-navy/90 text-pureWhite cursor-pointer'
                     : 'bg-surface border border-ash text-muted cursor-not-allowed'
                 }`}

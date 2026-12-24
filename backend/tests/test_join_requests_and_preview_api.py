@@ -108,18 +108,15 @@ async def test_join_by_code_policy_approval_reject_and_guest_preview(events_env)
         # Non-host cannot view join requests
         assert (await client.get(f"/api/v1/events/{event_id}/join-requests", headers=g1_h)).status_code == 403
 
-        # Guest 2 enters guest preview while enabled
+        # Guest preview is disabled -> mode="guest_preview" and /preview for non-members return 403
         gp = await client.post(
             "/api/v1/events/join-by-code",
             headers=g2_h,
             json={"code": invite_code, "mode": "guest_preview"},
         )
-        assert gp.status_code == 200
-        assert gp.json()["status"] == "guest_preview"
+        assert gp.status_code == 403
         prev = await client.get(f"/api/v1/events/{event_id}/preview", headers=g2_h)
-        assert prev.status_code == 200
-        assert prev.json()["is_guest_preview"] is True
-        assert prev.json()["is_member"] is False
+        assert prev.status_code == 403
 
         # Host approves Guest 1; re-approving returns 400
         app_res = await client.post(f"/api/v1/events/{event_id}/join-requests/{req1_id}/approve", headers=host_h)

@@ -122,6 +122,11 @@ export interface UserProfile {
   shortName: string;
   email: string;
   avatar?: string;
+  coverUrl?: string;
+  bio?: string;
+  quote?: string;
+  interests?: string[];
+  photos?: string[];
   homeCity: string;
   emergencyContact: string;
   dietaryTags: string[];
@@ -130,7 +135,7 @@ export interface UserProfile {
   defaultBudget: string;
 }
 
-export type InvitePolicy = 'OPEN_FRIENDS' | 'APPROVAL_REQUIRED';
+export type InvitePolicy = 'FRIENDS_AUTO' | 'APPROVAL_REQUIRED' | 'OPEN_FRIENDS';
 export type FriendRequestPolicy = 'MANUAL_CONFIRM' | 'AUTO_IN_ROOM' | 'NO_NEW_REQUESTS';
 export type PlanTier = 'free' | 'vip' | 'team';
 export type PaymentGatewayId = 'vietqr' | 'momo' | 'vnpay' | 'card';
@@ -163,7 +168,6 @@ export interface AppSettings {
   weatherRainAlert: boolean;
   joinRequestAlert: boolean;
   defaultInvitePolicy: InvitePolicy;
-  defaultAllowGuestPreview: boolean;
   friendRequestPolicy: FriendRequestPolicy;
   currencyLabel: 'VND (đ)' | 'USD ($)';
   distanceUnit: 'km & phút đi bộ';
@@ -263,7 +267,6 @@ export interface PlanningLaunchPayload {
   scope: TripScope;
   vibe: string;
   invitePolicy?: InvitePolicy;
-  allowGuestPreview?: boolean;
 }
 
 export interface ChatMessage {
@@ -294,7 +297,7 @@ export interface ChecklistItem {
   done: boolean;
 }
 
-export type MemberRole = 'host' | 'member' | 'guest';
+export type MemberRole = 'host' | 'member';
 
 export interface FriendContact {
   id: string;
@@ -366,7 +369,6 @@ export interface TripEvent {
   coverImage: string;
   status: 'PLANNING' | 'FINALIZED' | 'COMPLETED';
   invitePolicy: InvitePolicy;
-  allowGuestPreview: boolean;
   members: RoomMember[];
   joinRequests: JoinRequest[];
   planStage: 'empty' | 'proposals' | 'detailed' | 'finalized';

@@ -6,8 +6,8 @@ import {
   Shield,
   UserPlus,
   UserMinus,
-  ChevronDown,
   LogOut,
+  Trash2,
 } from 'lucide-react';
 import { FriendContact, InvitePolicy, JoinRequest, MemberRole, RoomMember, TripEvent } from '../../types';
 import { useTranslation } from '../../i18n/context.ts';
@@ -21,17 +21,16 @@ interface InviteModalProps {
   members: RoomMember[];
   joinRequests: JoinRequest[];
   invitePolicy: InvitePolicy;
-  allowGuestPreview: boolean;
   activeRole: MemberRole;
   friends: FriendContact[];
   onChangeInvitePolicy: (next: InvitePolicy) => void;
-  onToggleGuestPreview: (next: boolean) => void;
   onSimulateJoinRequest: (name?: string, note?: string) => void;
   onApproveRequest: (reqId: string) => void;
   onRejectRequest: (reqId: string) => void;
   onChangeMemberRole: (memberId: string, role: MemberRole) => void;
   onKickMember: (memberId: string) => void;
   onLeaveRoom?: () => Promise<void> | void;
+  onDeleteRoom?: () => Promise<void> | void;
   onAcceptFriend: (friendId: string) => void;
   onRemoveFriend: (friendId: string) => void;
   onAddFriend: (name: string, note?: string) => void;
@@ -42,7 +41,6 @@ interface InviteModalProps {
 const ROLE_LABEL: Record<MemberRole, string> = {
   host: 'Trưởng nhóm',
   member: 'Thành viên',
-  guest: 'Đang xem qua',
 };
 
 export const InviteModal: React.FC<InviteModalProps> = ({
@@ -50,20 +48,19 @@ export const InviteModal: React.FC<InviteModalProps> = ({
   activeTripId,
   inviteCode,
   initialTab = 'room',
-  trips,
+  trips: _trips,
   members,
   joinRequests,
   invitePolicy,
-  allowGuestPreview,
   activeRole,
   friends,
   onChangeInvitePolicy,
-  onToggleGuestPreview,
   onSimulateJoinRequest: _onSimulateJoinRequest,
   onApproveRequest,
   onRejectRequest,
   onKickMember,
   onLeaveRoom,
+  onDeleteRoom,
   onInviteFriendToRoom,
   onClose,
 }) => {
@@ -72,21 +69,19 @@ export const InviteModal: React.FC<InviteModalProps> = ({
   const [modalTab, setModalTab] = useState<'room' | 'requests' | 'friends'>(initialTab);
   const [copied, setCopied] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
-  const [openPickerFriendId, setOpenPickerFriendId] = useState<string | null>(null);
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const roleLabels: Record<MemberRole, string> = {
     host: isEn ? 'Host' : ROLE_LABEL.host,
     member: isEn ? 'Member' : ROLE_LABEL.member,
-    guest: isEn ? 'Guest' : ROLE_LABEL.guest,
   };
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://tripmate.app';
   const shortCode = inviteCode || `TM-${activeTripId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase()}`;
-  const inviteUrl = `${origin}/join/${shortCode}?mode=${
-    invitePolicy === 'OPEN_FRIENDS' ? 'open' : 'approval'
-  }`;
+  const inviteUrl = `${origin}/join/${shortCode}`;
 
   const isHost = activeRole === 'host';
   const pendingRequests = joinRequests.filter((r) => r.status === 'pending');
@@ -190,6 +185,41 @@ export const InviteModal: React.FC<InviteModalProps> = ({
                   <button
                     type="button"
                     role="radio"
+                    aria-checked={invitePolicy !== 'OPEN_FRIENDS'}
+                    disabled={!isHost}
+                    onClick={() =>
+                      onChangeInvitePolicy(
+                        invitePolicy === 'FRIENDS_AUTO' ? 'FRIENDS_AUTO' : 'APPROVAL_REQUIRED'
+                      )
+                    }
+                    className={`w-full text-left px-2.5 py-2 -mx-2.5 rounded-[8px] flex items-start gap-2.5 transition-colors hover:bg-canvas/70 ${
+                      !isHost ? 'opacity-70 cursor-not-allowed' : ''
+                    }`}
+                  >
+                    <span
+                      className={`mt-0.5 w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                        invitePolicy !== 'OPEN_FRIENDS' ? 'border-navy' : 'border-graphite/35'
+                      }`}
+                    >
+                      {invitePolicy !== 'OPEN_FRIENDS' && (
+                        <span className="w-2 h-2 rounded-full bg-navy" />
+                      )}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-[13px] font-medium text-ink">
+                        {isEn ? 'Closed Room · Approval required' : 'Phòng kín · Cần duyệt khi vào'}
+                      </span>
+                      <span className="block text-[11.5px] text-muted">
+                        {isEn
+                          ? 'Newcomers need Host approval unless friends auto-join is enabled below.'
+                          : 'Người xin vào qua mã hoặc link cần Trưởng nhóm xác nhận.'}
+                      </span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="radio"
                     aria-checked={invitePolicy === 'OPEN_FRIENDS'}
                     disabled={!isHost}
                     onClick={() => onChangeInvitePolicy('OPEN_FRIENDS')}
@@ -208,70 +238,52 @@ export const InviteModal: React.FC<InviteModalProps> = ({
                     </span>
                     <span className="min-w-0">
                       <span className="block text-[13px] font-medium text-ink">
-                        {isEn ? 'Open · Friends join directly' : 'Phòng mở · Bạn bè tự vào'}
+                        {isEn ? 'Open Room · Public code/link' : 'Phòng mở · Vào ngay bằng mã / link'}
                       </span>
                       <span className="block text-[11.5px] text-muted">
                         {isEn
                           ? 'Anyone with the code or link joins immediately.'
-                          : 'Bạn bè tự vào thẳng phòng không cần chờ duyệt.'}
+                          : 'Bất kỳ ai có mã mời hoặc link mời đều vào thẳng phòng.'}
                       </span>
                     </span>
                   </button>
+                </div>
 
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={invitePolicy === 'APPROVAL_REQUIRED'}
-                    disabled={!isHost}
-                    onClick={() => onChangeInvitePolicy('APPROVAL_REQUIRED')}
-                    className={`w-full text-left px-2.5 py-2 -mx-2.5 rounded-[8px] flex items-start gap-2.5 transition-colors hover:bg-canvas/70 ${
-                      !isHost ? 'opacity-70 cursor-not-allowed' : ''
-                    }`}
-                  >
-                    <span
-                      className={`mt-0.5 w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                        invitePolicy === 'APPROVAL_REQUIRED' ? 'border-navy' : 'border-graphite/35'
-                      }`}
-                    >
-                      {invitePolicy === 'APPROVAL_REQUIRED' && (
-                        <span className="w-2 h-2 rounded-full bg-navy" />
-                      )}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-[13px] font-medium text-ink">
-                        {isEn ? 'Private · Host approval required' : 'Phòng kín · Cần duyệt khi vào'}
+                {invitePolicy !== 'OPEN_FRIENDS' && (
+                  <div className="pt-2 flex items-center justify-between gap-3 border-t border-ash">
+                    <div className="min-w-0">
+                      <span className="block text-[12.5px] font-medium text-ink">
+                        {isEn ? 'Allow friends to join freely' : 'Bạn bè trong nhóm tự vào'}
                       </span>
-                      <span className="block text-[11.5px] text-muted">
+                      <span className="block text-[11px] text-muted">
                         {isEn
-                          ? 'Requests must be approved by the host.'
-                          : 'Người xin vào cần Trưởng nhóm xác nhận.'}
+                          ? 'Friends of room members skip approval.'
+                          : 'Bạn bè của thành viên trong phòng không cần xin phép.'}
                       </span>
-                    </span>
-                  </button>
-                </div>
-
-                <div className="pt-1 flex items-center justify-between gap-3">
-                  <span className="text-[13px] text-ink">
-                    {isEn ? 'Allow guests to preview itinerary' : 'Cho người xin vào xem qua lịch trình'}
-                  </span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={allowGuestPreview}
-                    aria-label={isEn ? 'Allow guests to preview itinerary' : 'Cho người xin vào xem qua lịch trình'}
-                    disabled={!isHost}
-                    onClick={() => onToggleGuestPreview(!allowGuestPreview)}
-                    className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
-                      allowGuestPreview ? 'bg-navy' : 'bg-[#d6cfc2]'
-                    } ${!isHost ? 'opacity-65 cursor-not-allowed' : ''}`}
-                  >
-                    <span
-                      className={`block w-5 h-5 rounded-full bg-pureWhite transition-transform ${
-                        allowGuestPreview ? 'translate-x-5' : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
-                </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={invitePolicy === 'FRIENDS_AUTO'}
+                      aria-label={isEn ? 'Allow friends to join freely' : 'Bạn bè trong nhóm tự vào'}
+                      disabled={!isHost}
+                      onClick={() =>
+                        onChangeInvitePolicy(
+                          invitePolicy === 'FRIENDS_AUTO' ? 'APPROVAL_REQUIRED' : 'FRIENDS_AUTO'
+                        )
+                      }
+                      className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                        invitePolicy === 'FRIENDS_AUTO' ? 'bg-navy' : 'bg-[#d6cfc2]'
+                      } ${!isHost ? 'opacity-65 cursor-not-allowed' : ''}`}
+                    >
+                      <span
+                        className={`block w-5 h-5 rounded-full bg-pureWhite transition-transform ${
+                          invitePolicy === 'FRIENDS_AUTO' ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-3">
@@ -351,18 +363,32 @@ export const InviteModal: React.FC<InviteModalProps> = ({
                 </div>
               </div>
 
-              {onLeaveRoom && activeRole !== 'guest' && (
-                <div className="pt-2">
-                  {!confirmingLeave ? (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmingLeave(true)}
-                      className="h-9 px-3 -ml-3 rounded-[8px] text-[13px] font-medium text-terracotta hover:bg-terracotta/10 inline-flex items-center gap-2 transition-colors"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      <span>{isEn ? 'Leave room' : 'Rời khỏi nhóm'}</span>
-                    </button>
-                  ) : (
+              {(onLeaveRoom || (isHost && onDeleteRoom)) && (
+                <div className="pt-2 space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onLeaveRoom && !confirmingLeave && !confirmingDelete && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingLeave(true)}
+                        className="h-9 px-3 -ml-3 rounded-[8px] text-[13px] font-medium text-terracotta hover:bg-terracotta/10 inline-flex items-center gap-2 transition-colors"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>{isEn ? 'Leave room' : 'Rời khỏi nhóm'}</span>
+                      </button>
+                    )}
+                    {isHost && onDeleteRoom && !confirmingLeave && !confirmingDelete && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingDelete(true)}
+                        className="h-9 px-3 rounded-[8px] text-[13px] font-medium text-terracotta hover:bg-terracotta/10 inline-flex items-center gap-2 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>{isEn ? 'Delete room' : 'Xóa phòng'}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {confirmingLeave && onLeaveRoom && (
                     <div className="space-y-2.5">
                       <p className="text-[12.5px] text-muted">
                         {isHost
@@ -405,6 +431,49 @@ export const InviteModal: React.FC<InviteModalProps> = ({
                           type="button"
                           disabled={isLeaving}
                           onClick={() => setConfirmingLeave(false)}
+                          className="h-8 px-3 rounded-[7px] hover:bg-canvas text-[12.5px] font-medium text-muted hover:text-ink transition-colors"
+                        >
+                          {isEn ? 'Cancel' : 'Hủy'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {confirmingDelete && isHost && onDeleteRoom && (
+                    <div className="space-y-2.5">
+                      <p className="text-[12.5px] text-muted">
+                        {isEn
+                          ? 'Permanently delete this trip room for all members?'
+                          : 'Xóa vĩnh viễn phòng chuyến đi này cho tất cả thành viên?'}
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isDeleting}
+                          onClick={async () => {
+                            setIsDeleting(true);
+                            try {
+                              await onDeleteRoom();
+                              onClose();
+                            } finally {
+                              setIsDeleting(false);
+                              setConfirmingDelete(false);
+                            }
+                          }}
+                          className="h-8 px-3.5 rounded-[7px] bg-terracotta text-pureWhite hover:bg-terracotta/90 text-[12.5px] font-medium transition-colors disabled:opacity-60"
+                        >
+                          {isDeleting
+                            ? isEn
+                              ? 'Deleting...'
+                              : 'Đang xóa...'
+                            : isEn
+                            ? 'Confirm delete'
+                            : 'Xác nhận xóa phòng'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isDeleting}
+                          onClick={() => setConfirmingDelete(false)}
                           className="h-8 px-3 rounded-[7px] hover:bg-canvas text-[12.5px] font-medium text-muted hover:text-ink transition-colors"
                         >
                           {isEn ? 'Cancel' : 'Hủy'}
@@ -477,13 +546,18 @@ export const InviteModal: React.FC<InviteModalProps> = ({
                   <span>Chọn bạn bè để mời vào phòng</span>
                 </span>
               </div>
+              {!isHost && (
+                <p className="text-[12px] text-muted">
+                  Bạn đang là Thành viên — bạn bè được mời sẽ vào hàng chờ để Trưởng nhóm duyệt.
+                </p>
+              )}
 
               <div className="space-y-1">
                 {acceptedFriends.map((fr) => {
-                  const inRoom = members.some(
-                    (m) => m.name.startsWith(fr.name) && m.role !== 'guest'
+                  const inRoom = members.some((m) => m.name.startsWith(fr.name));
+                  const pendingInvite = joinRequests.some(
+                    (r) => r.status === 'pending' && r.name.startsWith(fr.name)
                   );
-                  const isPickerOpen = openPickerFriendId === fr.id;
 
                   return (
                     <div
@@ -510,57 +584,17 @@ export const InviteModal: React.FC<InviteModalProps> = ({
                       <div className="flex items-center gap-1.5 shrink-0">
                         {inRoom ? (
                           <span className="text-[11.5px] text-moss font-medium px-1.5">Đã vào</span>
+                        ) : pendingInvite ? (
+                          <span className="text-[11.5px] text-amber-700 font-medium px-1.5">Chờ duyệt</span>
                         ) : (
                           <button
                             type="button"
                             onClick={() => onInviteFriendToRoom(fr.id, activeTripId)}
                             className="h-8 px-2.5 rounded-[7px] bg-navy text-pureWhite text-[11.5px] font-medium"
                           >
-                            Mời vào
+                            {isHost ? 'Mời vào' : 'Đề xuất mời'}
                           </button>
                         )}
-                        <div className="relative">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setOpenPickerFriendId(isPickerOpen ? null : fr.id)
-                            }
-                            aria-label={`Chọn phòng để mời ${fr.name}`}
-                            className="h-8 px-2 rounded-[7px] bg-surface hover:bg-ash/60 text-ink text-[11.5px] font-medium inline-flex items-center gap-0.5"
-                          >
-                            <span>Phòng</span>
-                            <ChevronDown className="w-3 h-3" />
-                          </button>
-
-                          {isPickerOpen && (
-                            <div className="absolute right-0 mt-1 w-56 rounded-[9px] bg-pureWhite border border-[#dfd7c9] shadow-lg z-40 p-1 space-y-0.5">
-                              {trips.map((trip) => {
-                                const already = trip.members.some(
-                                  (m) => m.name.startsWith(fr.name) && m.role !== 'guest'
-                                );
-                                return (
-                                  <button
-                                    key={trip.id}
-                                    type="button"
-                                    disabled={already}
-                                    onClick={() => {
-                                      onInviteFriendToRoom(fr.id, trip.id);
-                                      setOpenPickerFriendId(null);
-                                    }}
-                                    className={`w-full px-2 py-1.5 rounded-[6px] text-left flex items-center justify-between gap-2 text-[12px] ${
-                                      already ? 'text-muted' : 'text-ink hover:bg-surface'
-                                    }`}
-                                  >
-                                    <span className="truncate">{trip.title.split('·')[0].trim()}</span>
-                                    <span className={already ? 'text-moss text-[11px]' : 'text-navy text-[11px] font-semibold'}>
-                                      {already ? 'Đã vào' : 'Mời'}
-                                    </span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
                       </div>
                     </div>
                   );

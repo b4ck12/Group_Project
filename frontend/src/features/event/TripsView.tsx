@@ -16,8 +16,12 @@ import { useTranslation } from '../../i18n/context.ts';
 interface TripsViewProps {
   trips: TripEvent[];
   myJoinRequests?: MyJoinRequestDto[];
+  unreadByRoom?: Record<string, number>;
   activeTripId: string;
   currentUser: string;
+  currentUserId?: string;
+  currentUserEmail?: string;
+  currentUserFullName?: string;
   onSelectTrip: (tripId: string, targetTab?: 'room' | 'memories' | 'checklist') => void;
   onOpenTripRequests?: (tripId: string) => void;
   onCreateTrip: (input: {
@@ -27,7 +31,6 @@ interface TripsViewProps {
     endDate: string;
     duration: string;
     invitePolicy?: InvitePolicy;
-    allowGuestPreview?: boolean;
   }) => void;
   onJoinByCode: (code: string, asRoleIntent?: 'member' | 'request') => Promise<boolean> | void;
 }
@@ -35,8 +38,12 @@ interface TripsViewProps {
 export const TripsView: React.FC<TripsViewProps> = ({
   trips,
   myJoinRequests = [],
+  unreadByRoom = {},
   activeTripId,
   currentUser,
+  currentUserId,
+  currentUserEmail,
+  currentUserFullName,
   onSelectTrip,
   onOpenTripRequests,
   onCreateTrip,
@@ -47,7 +54,6 @@ export const TripsView: React.FC<TripsViewProps> = ({
   const roleBadge: Record<MemberRole, string> = {
     host: t('trips.badgeHost'),
     member: t('trips.badgeMember'),
-    guest: t('trips.badgeGuest'),
   };
   const [searchQuery, setSearchQuery] = useState('');
   const [locationFilter, setLocationFilter] = useState('ALL');
@@ -65,7 +71,6 @@ export const TripsView: React.FC<TripsViewProps> = ({
   const [newEnd, setNewEnd] = useState('');
   const [newDuration, setNewDuration] = useState('');
   const [newInvitePolicy, setNewInvitePolicy] = useState<InvitePolicy>('APPROVAL_REQUIRED');
-  const [newAllowPreview, setNewAllowPreview] = useState(true);
 
   const computeDuration = (start: string, end: string): string => {
     if (!start || !end) return '';
@@ -83,11 +88,21 @@ export const TripsView: React.FC<TripsViewProps> = ({
   );
 
   const getUserRoleInTrip = useCallback(
-    (trip: TripEvent): MemberRole | 'guest' => {
-      const found = trip.members.find((m) => m.name.includes(currentUser));
-      return found ? found.role : 'guest';
+    (trip: TripEvent): MemberRole => {
+      const normalizedUser = currentUser.trim().toLowerCase();
+      const normalizedFullName = (currentUserFullName || '').trim().toLowerCase();
+      const normalizedEmail = (currentUserEmail || '').trim().toLowerCase();
+      const found = trip.members.find((m) => {
+        if (currentUserId && m.userId && m.userId === currentUserId) return true;
+        if (normalizedEmail && m.note && m.note.trim().toLowerCase() === normalizedEmail) return true;
+        const memberName = m.name.trim().toLowerCase();
+        if (normalizedFullName && memberName === normalizedFullName) return true;
+        if (normalizedUser && (memberName.includes(normalizedUser) || normalizedUser.includes(memberName))) return true;
+        return false;
+      });
+      return found ? found.role : 'member';
     },
-    [currentUser]
+    [currentUser, currentUserId, currentUserEmail, currentUserFullName]
   );
 
   const filteredTrips = useMemo(() => {
@@ -97,7 +112,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
       const matchesRole =
         roleFilter === 'ALL' ||
         (roleFilter === 'HOST' && myRole === 'host') ||
-        (roleFilter === 'MEMBER' && (myRole === 'member' || myRole === 'guest'));
+        (roleFilter === 'MEMBER' && myRole === 'member');
       const matchesQuery =
         !q ||
         trip.title.toLowerCase().includes(q) ||
@@ -124,7 +139,6 @@ export const TripsView: React.FC<TripsViewProps> = ({
       endDate: newEnd,
       duration: resolvedDuration,
       invitePolicy: newInvitePolicy,
-      allowGuestPreview: newAllowPreview,
     });
     setNewTitle('');
     setNewDest('');
@@ -309,7 +323,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
 
             <div>
               <label className="text-[12.5px] font-medium text-ink block mb-1.5">
-                {isEn ? 'Destination (optional)' : 'Điểm đến (tuỳ chọn)'}
+                {isEn ? 'Destination' : 'Điểm đến'}
               </label>
               <input
                 type="text"
@@ -324,7 +338,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="text-[12.5px] font-medium text-ink block mb-1.5">
-                {isEn ? 'Start Date (optional)' : 'Ngày đi (tuỳ chọn)'}
+                {isEn ? 'Start Date' : 'Ngày đi'}
               </label>
               <CustomDatePicker
                 mode="date"
@@ -347,7 +361,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
 
             <div>
               <label className="text-[12.5px] font-medium text-ink block mb-1.5">
-                {isEn ? 'End Date (optional)' : 'Ngày về (tuỳ chọn)'}
+                {isEn ? 'End Date' : 'Ngày về'}
               </label>
               <CustomDatePicker
                 mode="date"
@@ -369,7 +383,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
 
             <div>
               <label className="text-[12.5px] font-medium text-ink block mb-1.5">
-                {isEn ? 'Duration (optional)' : 'Thời lượng (tuỳ chọn)'}
+                {isEn ? 'Duration' : 'Thời lượng'}
               </label>
               <input
                 type="text"
@@ -387,35 +401,58 @@ export const TripsView: React.FC<TripsViewProps> = ({
                 {isEn ? 'Room Join Policy' : 'Chế độ vào phòng'}
               </label>
               <CustomSelect
-                value={newInvitePolicy}
-                onChange={(val) => setNewInvitePolicy(val as InvitePolicy)}
+                value={newInvitePolicy === 'OPEN_FRIENDS' ? 'OPEN_FRIENDS' : 'CLOSED'}
+                onChange={(val) =>
+                  setNewInvitePolicy(
+                    val === 'OPEN_FRIENDS'
+                      ? 'OPEN_FRIENDS'
+                      : newInvitePolicy === 'FRIENDS_AUTO'
+                        ? 'FRIENDS_AUTO'
+                        : 'APPROVAL_REQUIRED'
+                  )
+                }
                 options={[
                   {
-                    value: 'APPROVAL_REQUIRED',
-                    label: isEn ? 'Private · Host approval required' : 'Phòng kín · Cần Trưởng nhóm duyệt',
+                    value: 'CLOSED',
+                    label: isEn ? 'Closed Room · Approval required' : 'Phòng kín · Cần duyệt khi vào',
                   },
                   {
                     value: 'OPEN_FRIENDS',
-                    label: isEn ? 'Open · Join directly with code/link' : 'Phòng mở · Vào ngay bằng mã / link mời',
+                    label: isEn ? 'Open Room · Public code/link' : 'Phòng mở · Vào ngay bằng mã / link',
                   },
                 ]}
                 ariaLabel={isEn ? 'Room Join Policy' : 'Chế độ vào phòng'}
               />
             </div>
 
-            <label className="flex items-center gap-2.5 text-[13px] text-ink cursor-pointer h-10">
-              <input
-                type="checkbox"
-                checked={newAllowPreview}
-                onChange={(e) => setNewAllowPreview(e.target.checked)}
-                className="w-4 h-4 rounded-[4px] accent-[#12305c]"
-              />
-              <span>
-                {isEn
-                  ? 'Allow guests to preview itinerary while waiting'
-                  : 'Cho phép xem qua lịch trình khi chờ duyệt'}
-              </span>
-            </label>
+            {newInvitePolicy !== 'OPEN_FRIENDS' && (
+              <div className="flex items-center justify-between gap-3 h-10">
+                <span className="text-[13px] text-ink">
+                  {isEn ? 'Allow friends in group to join freely' : 'Bạn bè trong nhóm tự vào'}
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={newInvitePolicy === 'FRIENDS_AUTO'}
+                  aria-label={isEn ? 'Allow friends in group to join freely' : 'Bạn bè trong nhóm tự vào'}
+                  onClick={() =>
+                    setNewInvitePolicy(
+                      newInvitePolicy === 'FRIENDS_AUTO' ? 'APPROVAL_REQUIRED' : 'FRIENDS_AUTO'
+                    )
+                  }
+                  className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                    newInvitePolicy === 'FRIENDS_AUTO' ? 'bg-navy' : 'bg-[#d6cfc2]'
+                  }`}
+                >
+                  <span
+                    className={`block w-5 h-5 rounded-full bg-pureWhite transition-transform ${
+                      newInvitePolicy === 'FRIENDS_AUTO' ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            )}
+
           </div>
 
           <div className="flex items-center justify-end gap-2 pt-1">
@@ -524,6 +561,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
             const isActive = trip.id === activeTripId;
             const myRole = getUserRoleInTrip(trip);
             const pendingCount = trip.joinRequests.filter((r) => r.status === 'pending').length;
+            const unreadCount = unreadByRoom[trip.id] || 0;
             const totalStops =
               trip.day1Stops.length + trip.day2Stops.length + trip.day3Stops.length;
 
@@ -545,6 +583,11 @@ export const TripsView: React.FC<TripsViewProps> = ({
                     <span className="px-2.5 py-0.5 rounded-[6px] bg-pureWhite/95 text-[12px] font-medium text-ink">
                       {roleBadge[myRole]}
                     </span>
+                    {unreadCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-[6px] bg-navy text-canvas text-[11.5px] font-semibold tabular-nums">
+                        {unreadCount} {isEn ? 'unread' : 'tin chưa đọc'}
+                      </span>
+                    )}
                     {myRole === 'host' && pendingCount > 0 && (
                       <button
                         type="button"

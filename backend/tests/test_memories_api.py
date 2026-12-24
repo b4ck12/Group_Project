@@ -175,9 +175,9 @@ async def test_memories_crud_rating_comments_and_search(memories_env):
         by_loc = (await client.get("/api/v1/memories?location=Hoi+An&min_rating=5", headers=host_h)).json()
         assert len(by_loc) == 1 and by_loc[0]["id"] == m1_id
 
-        # Outsider can view guest-preview trip, NOT private trip
+        # Outsider cannot view any trip memories (guest preview disabled)
         out_preview = (await client.get("/api/v1/memories?trip_id=evt_hoian", headers=out_h)).json()
-        assert len(out_preview) == 1
+        assert len(out_preview) == 0
         out_private = (await client.get("/api/v1/memories?trip_id=evt_private", headers=out_h)).json()
         assert out_private == []
 

@@ -428,7 +428,7 @@
 - [ ] **TASK-216** `[BE-Services + FE-A]` **Friends Network & Room Join Requests API + UI**
   - **Feature**: #43
   - **Target Files**: `backend/app/models/friendship.py`, `backend/app/api/v1/friends.py`, `backend/app/api/v1/events.py`, `frontend/src/features/friends/`
-  - **Acceptance Criteria**: Đầy đủ CRUD bạn bè (`/friends`), lời mời kết bạn, tham gia phòng qua mã mời (`/events/join-by-code`), duyệt/từ chối `event_join_requests`, và chế độ Khách xem qua (`allow_guest_preview`).
+  - **Acceptance Criteria**: Đầy đủ CRUD bạn bè (`/friends`, bắt buộc xác nhận lời mời như Facebook), tham gia phòng qua mã mời (`/events/join-by-code` với 2 chế độ Phòng kín/Phòng mở + công tắc `Bạn bè trong nhóm tự vào`), mời bạn bè (`POST /events/{id}/invite-friend` — thành viên mời vẫn cần Host duyệt), duyệt/từ chối `event_join_requests`.
 - [x] **TASK-318** `[BE-Core + FE-B]` **Packing Checklist API & UI**
   - **Feature**: #44
   - **Target Files**: `backend/app/models/checklist.py`, `backend/app/api/v1/checklist.py`, `frontend/src/features/checklist/`

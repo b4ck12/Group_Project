@@ -21,6 +21,7 @@ interface MemoriesViewProps {
   activeTripId: string;
   initialFilterTripId?: string;
   currentUser: string;
+  currentUserId?: string;
   activeRole: MemberRole;
   onAddMemory: (
     tripId: string,
@@ -48,12 +49,13 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
   activeTripId,
   initialFilterTripId,
   currentUser,
-  activeRole,
+  currentUserId = '',
+  activeRole: _activeRole,
   onAddMemory,
   onToggleLikeMemory,
   onAddMemoryComment,
   onSubmitRating,
-  onRequestJoin,
+  onRequestJoin: _onRequestJoin,
 }) => {
   const { t } = useTranslation();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -76,6 +78,7 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
   // Facebook-style comment & like UI state
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [likedComments, setLikedComments] = useState<Record<string, boolean>>({});
+  const [openLikesForPostId, setOpenLikesForPostId] = useState<string | null>(null);
 
   useEffect(() => {
     setTargetTripId(activeTripId);
@@ -133,8 +136,6 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
     });
   }, [allPosts, tripFilter, locationFilter, searchQuery]);
 
-  const isGuest = activeRole === 'guest';
-
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -174,7 +175,7 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
 
   const handlePublishPost = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!caption.trim() || isGuest || !targetTrip) return;
+    if (!caption.trim() || !targetTrip) return;
     onAddMemory(targetTrip.id, {
       title: postTitle.trim() || `Chuyến đi ${targetTrip.destination}`,
       locationArea: targetTrip.destination,
@@ -293,23 +294,7 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
       </div>
 
       {/* Facebook-style Post Box */}
-      {isGuest ? (
-        <div className="max-w-[780px] mx-auto p-4 rounded-[12px] bg-surface border border-[#dfd7c9] flex flex-wrap items-center justify-between gap-3">
-          <p className="text-[14px] text-ink">
-            Bạn đang <strong>xem qua</strong> hành trình.
-          </p>
-          {onRequestJoin && (
-            <button
-              type="button"
-              onClick={onRequestJoin}
-              className="h-9 px-4 rounded-[8px] bg-navy text-canvas text-[13px] font-medium"
-            >
-              Xin tham gia để viết bài
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="max-w-[780px] mx-auto bg-pureWhite rounded-[12px] border border-[#dfd7c9] p-4 space-y-3">
+      <div className="max-w-[780px] mx-auto bg-pureWhite rounded-[12px] border border-[#dfd7c9] p-4 space-y-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-full bg-navy text-canvas text-[13px] font-semibold flex items-center justify-center shrink-0">
               {currentUser.slice(0, 2).toUpperCase()}
@@ -338,7 +323,7 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
                   type="text"
                   value={postTitle}
                   onChange={(e) => setPostTitle(e.target.value)}
-                  placeholder="Tiêu đề ngắn (VD: Đồi chè sáng sớm)"
+                  placeholder="Tiêu đề ngắn · VD: Đồi chè sáng sớm"
                   className="h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
                 />
                 <CustomSelect
@@ -444,7 +429,6 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
             </form>
           )}
         </div>
-      )}
 
       {/* BLOG POSTS: CLEAN VERTICAL FEED */}
       {filteredPosts.length === 0 ? (
@@ -455,7 +439,18 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
       ) : (
         <div className="max-w-[780px] mx-auto space-y-5">
           {filteredPosts.map((post) => {
-            const hasLiked = post.likes.includes(currentUser);
+            const hasLiked = Boolean(
+              (currentUserId && post.likes.includes(currentUserId)) ||
+                post.likes.includes(currentUser)
+            );
+            const tripRef = trips.find((t) => t.id === post.tripId);
+            const likerNames = post.likes.map((idOrName) => {
+              if (currentUserId && idOrName === currentUserId) return currentUser;
+              const matched = tripRef?.members.find(
+                (m) => m.userId === idOrName || m.id === idOrName || m.name === idOrName
+              );
+              return matched ? matched.name : idOrName;
+            });
             const draft = commentDrafts[post.id] || '';
 
             return (
@@ -519,7 +514,26 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
 
                 {/* Facebook-style Action Counts + Buttons */}
                 <div className="px-5 py-2.5 flex items-center justify-between text-[13px] text-muted">
-                  <span>{post.likes.length > 0 ? `${post.likes.length} người yêu thích` : 'Hãy là người đầu tiên thích bài viết'}</span>
+                  {post.likes.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenLikesForPostId((cur) => (cur === post.id ? null : post.id))
+                      }
+                      className="inline-flex items-center gap-1.5 text-ink hover:underline text-left"
+                    >
+                      <span className="w-5 h-5 rounded-full bg-[#e04838] text-white inline-flex items-center justify-center shrink-0">
+                        <Heart className="w-3 h-3 fill-current" />
+                      </span>
+                      <span>
+                        {likerNames.length === 1
+                          ? likerNames[0]
+                          : `${likerNames[0]} và ${likerNames.length - 1} người khác`}
+                      </span>
+                    </button>
+                  ) : (
+                    <span>Hãy là người đầu tiên yêu thích</span>
+                  )}
                   <span>{post.comments.length} bình luận</span>
                 </div>
 
@@ -528,10 +542,10 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
                     type="button"
                     onClick={() => onToggleLikeMemory(post.tripId, post.id)}
                     className={`h-9 rounded-[8px] text-[14px] font-medium inline-flex items-center justify-center gap-2 transition-colors ${
-                      hasLiked ? 'text-terracotta bg-terracotta/10' : 'text-graphite hover:bg-canvas'
+                      hasLiked ? 'text-[#e04838] bg-[#e04838]/10 font-semibold' : 'text-graphite hover:bg-canvas'
                     }`}
                   >
-                    <Heart className={`w-4 h-4 ${hasLiked ? 'fill-terracotta' : ''}`} />
+                    <Heart className={`w-4 h-4 ${hasLiked ? 'fill-[#e04838] text-[#e04838]' : ''}`} />
                     <span>{hasLiked ? 'Đã thích' : 'Thích'}</span>
                   </button>
 
@@ -588,15 +602,14 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
                     );
                   })}
 
-                  {!isGuest && (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        if (!draft.trim()) return;
-                        onAddMemoryComment(post.tripId, post.id, draft.trim());
-                        setCommentDrafts((prev) => ({ ...prev, [post.id]: '' }));
-                      }}
-                      className="flex items-center gap-2.5 pt-1"
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!draft.trim()) return;
+                      onAddMemoryComment(post.tripId, post.id, draft.trim());
+                      setCommentDrafts((prev) => ({ ...prev, [post.id]: '' }));
+                    }}
+                    className="flex items-center gap-2.5 pt-1"
                     >
                       <div className="w-8 h-8 rounded-full bg-navy text-canvas text-[11px] font-semibold flex items-center justify-center shrink-0">
                         {currentUser.slice(0, 2).toUpperCase()}
@@ -621,13 +634,70 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
                         </button>
                       </div>
                     </form>
-                  )}
                 </div>
               </article>
             );
           })}
         </div>
       )}
+
+      {openLikesForPostId &&
+        (() => {
+          const modalPost = filteredPosts.find((p) => p.id === openLikesForPostId);
+          if (!modalPost || modalPost.likes.length === 0) return null;
+          const modalTripRef = trips.find((t) => t.id === modalPost.tripId);
+          const modalLikerNames = modalPost.likes.map((idOrName) => {
+            if (currentUserId && idOrName === currentUserId) return currentUser;
+            const matched = modalTripRef?.members.find(
+              (m) => m.userId === idOrName || m.id === idOrName || m.name === idOrName
+            );
+            return matched ? matched.name : idOrName;
+          });
+          return (
+            <div
+              className="tm-modal-scope fixed inset-0 z-50 bg-ink/40 flex items-center justify-center p-4"
+              onClick={() => setOpenLikesForPostId(null)}
+            >
+              <div
+                className="w-full max-w-[400px] bg-pureWhite rounded-[12px] border border-[#dfd7c9] shadow-xl overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="px-4 py-3 border-b border-ash flex items-center justify-between">
+                  <div className="inline-flex items-center gap-2 text-[14px] font-semibold text-ink">
+                    <span className="w-6 h-6 rounded-full bg-[#e04838] text-white inline-flex items-center justify-center">
+                      <Heart className="w-3.5 h-3.5 fill-current" />
+                    </span>
+                    <span>Đã bày tỏ cảm xúc ({modalLikerNames.length})</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setOpenLikesForPostId(null)}
+                    aria-label="Đóng"
+                    className="w-8 h-8 rounded-full hover:bg-surface text-muted hover:text-ink flex items-center justify-center transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="max-h-[320px] overflow-y-auto tm-scroll p-2 space-y-1">
+                  {modalLikerNames.map((name, idx) => (
+                    <div
+                      key={`${name}-${idx}`}
+                      className="flex items-center gap-3 px-2.5 py-2 rounded-[8px] hover:bg-canvas transition-colors"
+                    >
+                      <div className="relative w-9 h-9 rounded-full bg-surface border border-[#dfd7c9] text-navy text-[12px] font-semibold flex items-center justify-center shrink-0">
+                        {name.slice(0, 2).toUpperCase()}
+                        <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#e04838] text-white border-[1.5px] border-pureWhite inline-flex items-center justify-center">
+                          <Heart className="w-2.5 h-2.5 fill-current" />
+                        </span>
+                      </div>
+                      <span className="text-[14px] font-medium text-ink truncate">{name}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
     </div>
   );
 };

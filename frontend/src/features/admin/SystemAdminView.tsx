@@ -158,12 +158,12 @@ export const SystemAdminView: React.FC<SystemAdminViewProps> = ({
             <ShieldAlert className="w-6 h-6" />
           </div>
           <h2 className="text-[19px] font-semibold text-ink">
-            {isEn ? 'System Admin Access Required' : 'Yêu cầu quyền Quản trị Hệ thống (Web Admin)'}
+            {isEn ? 'System Admin Access Required' : 'Yêu cầu quyền Quản trị Hệ thống'}
           </h2>
           <p className="text-[13px] text-slate leading-relaxed">
             {isEn
-              ? 'This dashboard is restricted to platform administrators (SystemRole.ADMIN). Room hosts manage their own rooms via Room Admin.'
-              : 'Khu vực này chỉ dành cho Quản trị viên toàn hệ thống (SystemRole.ADMIN). Trưởng nhóm phòng chuyến đi sử dụng mục Quản lý phòng riêng.'}
+              ? 'This dashboard is restricted to platform administrators. Room hosts manage their own rooms via Room Management.'
+              : 'Khu vực này chỉ dành cho Quản trị viên toàn hệ thống. Trưởng nhóm phòng chuyến đi sử dụng mục Quản lý phòng riêng.'}
           </p>
           <button
             type="button"
@@ -329,12 +329,12 @@ export const SystemAdminView: React.FC<SystemAdminViewProps> = ({
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className="bg-pureWhite border border-ash rounded-xl p-5">
                   <h3 className="text-[15px] font-semibold text-ink mb-3">
-                    {isEn ? 'Role Separation Architecture' : 'Phân tách 2 cấp Quản trị (RBAC)'}
+                    {isEn ? 'Role Separation Architecture' : 'Phân tách 2 cấp Quản trị'}
                   </h3>
                   <div className="space-y-3 text-[13px]">
                     <div className="p-3 rounded-lg bg-canvas border border-ash">
                       <div className="font-semibold text-navy">
-                        1. {isEn ? 'Web / System Admin (SystemRole.ADMIN)' : 'Quản trị hệ thống (SystemRole.ADMIN)'}
+                        1. {isEn ? 'Web / System Admin' : 'Quản trị hệ thống'}
                       </div>
                       <p className="text-slate text-[12.5px] mt-0.5">
                         {isEn
@@ -344,7 +344,7 @@ export const SystemAdminView: React.FC<SystemAdminViewProps> = ({
                     </div>
                     <div className="p-3 rounded-lg bg-canvas border border-ash">
                       <div className="font-semibold text-ink">
-                        2. {isEn ? 'Room Admin / Host (EventRole.HOST)' : 'Quản trị phòng / Trưởng nhóm (EventRole.HOST)'}
+                        2. {isEn ? 'Room Admin / Host' : 'Quản trị phòng / Trưởng nhóm'}
                       </div>
                       <p className="text-slate text-[12.5px] mt-0.5">
                         {isEn

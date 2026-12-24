@@ -20,7 +20,6 @@ interface AdminViewProps {
   friends: FriendContact[];
   onSelectTrip: (tripId: string) => void;
   onChangeInvitePolicy: (next: InvitePolicy) => void;
-  onToggleGuestPreview: (next: boolean) => void;
   onApproveRequest: (reqId: string) => void;
   onRejectRequest: (reqId: string) => void;
   onChangeMemberRole: (memberId: string, role: MemberRole) => void;
@@ -32,7 +31,6 @@ interface AdminViewProps {
 const ROLE_LABEL: Record<MemberRole, string> = {
   host: 'Trưởng nhóm',
   member: 'Thành viên',
-  guest: 'Đang xem qua',
 };
 
 export const AdminView: React.FC<AdminViewProps> = ({
@@ -42,7 +40,6 @@ export const AdminView: React.FC<AdminViewProps> = ({
   friends,
   onSelectTrip,
   onChangeInvitePolicy,
-  onToggleGuestPreview,
   onApproveRequest,
   onRejectRequest,
   onKickMember,
@@ -71,9 +68,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const shortCode =
     activeTrip.inviteCode ||
     `TM-${activeTrip.id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase()}`;
-  const inviteUrl = `${origin}/join/${shortCode}?mode=${
-    activeTrip.invitePolicy === 'OPEN_FRIENDS' ? 'open' : 'approval'
-  }`;
+  const inviteUrl = `${origin}/join/${shortCode}`;
 
   const handleCopy = () => {
     navigator.clipboard?.writeText(inviteUrl).catch(() => {});
@@ -128,7 +123,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         <div>
           <span className="text-[13px] text-muted block">Thành viên trong phòng</span>
           <strong className="text-[22px] font-semibold text-navy block mt-0.5">
-            {activeTrip.members.filter((m) => m.role !== 'guest').length} thành viên
+            {activeTrip.members.length} thành viên
           </strong>
         </div>
 
@@ -158,6 +153,45 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <button
                 type="button"
                 role="radio"
+                aria-checked={activeTrip.invitePolicy !== 'OPEN_FRIENDS'}
+                disabled={!isHost}
+                onClick={() =>
+                  onChangeInvitePolicy(
+                    activeTrip.invitePolicy === 'FRIENDS_AUTO'
+                      ? 'FRIENDS_AUTO'
+                      : 'APPROVAL_REQUIRED'
+                  )
+                }
+                className={`w-full text-left px-3 py-2.5 -mx-3 rounded-[8px] flex items-start gap-3 transition-colors ${
+                  activeTrip.invitePolicy !== 'OPEN_FRIENDS'
+                    ? 'bg-navy/[0.06]'
+                    : 'hover:bg-canvas'
+                } ${!isHost ? 'opacity-70 cursor-not-allowed' : ''}`}
+              >
+                <span
+                  className={`mt-0.5 w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                    activeTrip.invitePolicy !== 'OPEN_FRIENDS'
+                      ? 'border-navy'
+                      : 'border-graphite/35'
+                  }`}
+                >
+                  {activeTrip.invitePolicy !== 'OPEN_FRIENDS' && (
+                    <span className="w-2 h-2 rounded-full bg-navy" />
+                  )}
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[13.5px] font-semibold text-ink">
+                    Phòng kín · Cần duyệt khi vào
+                  </span>
+                  <span className="block text-[12px] text-muted mt-0.5">
+                    Người xin vào qua mã hoặc link cần Trưởng nhóm xác nhận.
+                  </span>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="radio"
                 aria-checked={activeTrip.invitePolicy === 'OPEN_FRIENDS'}
                 disabled={!isHost}
                 onClick={() => onChangeInvitePolicy('OPEN_FRIENDS')}
@@ -180,83 +214,56 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 </span>
                 <span className="min-w-0">
                   <span className="block text-[13.5px] font-semibold text-ink">
-                    Phòng mở · Bạn bè tự vào
+                    Phòng mở · Vào ngay bằng mã / link
                   </span>
                   <span className="block text-[12px] text-muted mt-0.5">
-                    Bạn bè đã kết bạn có thể tham gia ngay không cần chờ duyệt.
+                    Bất kỳ ai có mã mời hoặc link mời đều vào thẳng phòng.
                   </span>
                 </span>
               </button>
+            </div>
 
-              <button
-                type="button"
-                role="radio"
-                aria-checked={activeTrip.invitePolicy === 'APPROVAL_REQUIRED'}
-                disabled={!isHost}
-                onClick={() => onChangeInvitePolicy('APPROVAL_REQUIRED')}
-                className={`w-full text-left px-3 py-2.5 -mx-3 rounded-[8px] flex items-start gap-3 transition-colors ${
-                  activeTrip.invitePolicy === 'APPROVAL_REQUIRED'
-                    ? 'bg-navy/[0.06]'
-                    : 'hover:bg-canvas'
-                } ${!isHost ? 'opacity-70 cursor-not-allowed' : ''}`}
-              >
-                <span
-                  className={`mt-0.5 w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                    activeTrip.invitePolicy === 'APPROVAL_REQUIRED'
-                      ? 'border-navy'
-                      : 'border-graphite/35'
-                  }`}
+            {activeTrip.invitePolicy !== 'OPEN_FRIENDS' && (
+              <div className="pt-2 flex items-center justify-between gap-3 border-t border-ash">
+                <div className="min-w-0">
+                  <span className="block text-[13.5px] font-medium text-ink">
+                    Bạn bè trong nhóm tự vào
+                  </span>
+                  <span className="block text-[12px] text-muted">
+                    Bạn bè của thành viên trong phòng tự do vào, không cần xin phép.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={activeTrip.invitePolicy === 'FRIENDS_AUTO'}
+                  aria-label="Bạn bè trong nhóm tự vào"
+                  disabled={!isHost}
+                  onClick={() =>
+                    onChangeInvitePolicy(
+                      activeTrip.invitePolicy === 'FRIENDS_AUTO'
+                        ? 'APPROVAL_REQUIRED'
+                        : 'FRIENDS_AUTO'
+                    )
+                  }
+                  className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                    activeTrip.invitePolicy === 'FRIENDS_AUTO' ? 'bg-navy' : 'bg-[#d6cfc2]'
+                  } ${!isHost ? 'opacity-65 cursor-not-allowed' : ''}`}
                 >
-                  {activeTrip.invitePolicy === 'APPROVAL_REQUIRED' && (
-                    <span className="w-2 h-2 rounded-full bg-navy" />
-                  )}
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[13.5px] font-semibold text-ink">
-                    Phòng kín · Cần duyệt khi vào
-                  </span>
-                  <span className="block text-[12px] text-muted mt-0.5">
-                    Người xin vào qua mã hoặc link cần Trưởng nhóm xác nhận.
-                  </span>
-                </span>
-              </button>
-            </div>
-
-            <div className="pt-2 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <span className="block text-[13.5px] font-medium text-ink">
-                  Cho người xin vào xem qua lịch trình
-                </span>
-                <span className="block text-[12px] text-muted">
-                  {activeTrip.allowGuestPreview
-                    ? 'Có thể xem trước lịch khi đang chờ duyệt'
-                    : 'Ẩn lịch trình cho tới khi được xác nhận'}
-                </span>
+                  <span
+                    className={`block w-5 h-5 rounded-full bg-pureWhite transition-transform ${
+                      activeTrip.invitePolicy === 'FRIENDS_AUTO' ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={activeTrip.allowGuestPreview}
-                aria-label="Cho người xin vào xem qua lịch trình"
-                disabled={!isHost}
-                onClick={() => onToggleGuestPreview(!activeTrip.allowGuestPreview)}
-                className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
-                  activeTrip.allowGuestPreview ? 'bg-navy' : 'bg-[#d6cfc2]'
-                } ${!isHost ? 'opacity-65 cursor-not-allowed' : ''}`}
-              >
-                <span
-                  className={`block w-5 h-5 rounded-full bg-pureWhite transition-transform ${
-                    activeTrip.allowGuestPreview ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </button>
-            </div>
+            )}
 
-            <div className="space-y-2 pt-2 border-t border-ash">
-              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[8px] bg-canvas border border-[#dfd7c9]">
-                <div>
-                  <span className="block text-[10.5px] uppercase tracking-wider text-muted font-semibold">
-                    Mã mời ngắn
+            <div className="space-y-3 pt-3 border-t border-ash">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="block text-[11.5px] text-muted">
+                    Mã mời
                   </span>
                   <span className="text-[14px] font-mono font-semibold text-navy tracking-wider">
                     {shortCode}
@@ -265,29 +272,34 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <button
                   type="button"
                   onClick={handleCopyCode}
-                  className="h-8 px-3 rounded-[7px] bg-pureWhite border border-[#dfd7c9] hover:bg-surface text-ink text-[12px] font-medium inline-flex items-center gap-1 shrink-0 transition-colors"
+                  className="h-8 px-3 rounded-[7px] hover:bg-canvas text-ink text-[12px] font-medium inline-flex items-center gap-1 shrink-0 transition-colors"
                 >
                   {copiedCode && <Check className="w-3.5 h-3.5 text-moss" />}
                   <span>{copiedCode ? 'Đã chép mã' : 'Chép mã'}</span>
                 </button>
               </div>
 
-              <div className="flex items-center gap-2 px-3 py-2 rounded-[8px] bg-canvas border border-[#dfd7c9]">
-                <Link2 className="w-4 h-4 text-muted shrink-0" />
-                <input
-                  type="text"
-                  readOnly
-                  value={inviteUrl}
-                  className="flex-1 bg-transparent text-[12.5px] text-ink outline-none min-w-0 font-mono"
-                />
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  className="h-8 px-3 rounded-[7px] bg-navy hover:bg-navy/90 text-pureWhite text-[12px] font-medium inline-flex items-center gap-1 shrink-0 transition-colors"
-                >
-                  {copied && <Check className="w-3.5 h-3.5" />}
-                  <span>{copied ? 'Đã chép' : 'Chép link'}</span>
-                </button>
+              <div className="space-y-1">
+                <span className="block text-[11.5px] text-muted">
+                  Link mời
+                </span>
+                <div className="flex items-center gap-2">
+                  <Link2 className="w-3.5 h-3.5 text-muted shrink-0" />
+                  <input
+                    type="text"
+                    readOnly
+                    value={inviteUrl}
+                    className="flex-1 bg-transparent text-[12px] text-muted outline-none min-w-0 font-mono truncate"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCopy}
+                    className="h-8 px-3 rounded-[7px] bg-navy hover:bg-navy/90 text-canvas text-[12px] font-medium inline-flex items-center gap-1 shrink-0 transition-colors"
+                  >
+                    {copied && <Check className="w-3.5 h-3.5" />}
+                    <span>{copied ? 'Đã chép' : 'Chép link'}</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -415,8 +427,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
           ) : (
             <div className="space-y-1">
               {acceptedFriends.map((fr) => {
-                const inActiveRoom = activeTrip.members.some(
-                  (m) => m.name.startsWith(fr.name) && m.role !== 'guest'
+                const inActiveRoom = activeTrip.members.some((m) =>
+                  m.name.startsWith(fr.name)
                 );
                 const isRoomPickerOpen = openRoomMenuForId === fr.id;
 
@@ -474,8 +486,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         {isRoomPickerOpen && (
                           <div className="absolute right-0 mt-1.5 w-64 rounded-[10px] bg-pureWhite border border-[#dfd7c9] shadow-lg z-40 p-1.5 space-y-0.5">
                             {trips.map((trip) => {
-                              const already = trip.members.some(
-                                (m) => m.name.startsWith(fr.name) && m.role !== 'guest'
+                              const already = trip.members.some((m) =>
+                                m.name.startsWith(fr.name)
                               );
                               return (
                                 <button

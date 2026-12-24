@@ -16,8 +16,7 @@ import type {
 export function mapEventRoleToMemberRole(role?: EventRole | string): MemberRole {
   const upper = (role || '').toUpperCase();
   if (upper === 'HOST' || upper === 'OWNER') return 'host';
-  if (upper === 'MEMBER') return 'member';
-  return 'guest';
+  return 'member';
 }
 
 export function mapUserDtoToProfile(dto: UserResponse, fallback: UserProfile): UserProfile {
@@ -25,10 +24,13 @@ export function mapUserDtoToProfile(dto: UserResponse, fallback: UserProfile): U
   const cleanedName = fullName.replace(/\([^)]*\)/g, '').trim();
   const shortName =
     cleanedName.split(/\s+/).filter(Boolean).slice(-1)[0] || fallback.shortName;
-  const dietaryRaw = dto.dietary_preferences?.tags;
+  const prefs = dto.dietary_preferences || {};
+  const dietaryRaw = prefs.tags;
   const dietaryTags = Array.isArray(dietaryRaw)
     ? dietaryRaw.map(String)
     : fallback.dietaryTags;
+  const interestsRaw = dto.interests ?? prefs.interests;
+  const photosRaw = dto.photos ?? prefs.photos;
 
   return {
     ...fallback,
@@ -36,6 +38,11 @@ export function mapUserDtoToProfile(dto: UserResponse, fallback: UserProfile): U
     shortName,
     email: dto.email || fallback.email,
     avatar: dto.avatar_url || fallback.avatar,
+    coverUrl: (dto.cover_url ?? (prefs.cover_url as string | undefined)) || fallback.coverUrl,
+    bio: (dto.bio ?? (prefs.bio as string | undefined)) || '',
+    quote: (dto.quote ?? (prefs.quote as string | undefined)) || '',
+    interests: Array.isArray(interestsRaw) ? interestsRaw.map(String) : [],
+    photos: Array.isArray(photosRaw) ? photosRaw.map(String) : [],
     dietaryTags,
   };
 }
@@ -59,16 +66,28 @@ function formatTimeRange(start?: string | null, end?: string | null): string {
 
 export function mapChatDtoToMessage(dto: ChatMessageResponse): ChatMessage {
   const isAi = dto.role === 'AI' || dto.role === 'SYSTEM';
+  const meta = dto.metadata || {};
   return {
     id: stableHashId(dto.id),
     remoteId: dto.id,
     clientMsgId:
-      typeof dto.metadata?.client_msg_id === 'string' ? dto.metadata.client_msg_id : undefined,
+      typeof meta.client_msg_id === 'string' ? meta.client_msg_id : undefined,
     sender: isAi ? 'concierge' : 'user',
-    name: isAi ? '@TripMate' : String(dto.metadata?.author_name || dto.user_id || 'Thành viên'),
+    name: isAi ? '@TripMate' : String(meta.author_name || dto.user_id || 'Thành viên'),
     time: dto.created_at ? dto.created_at.slice(11, 16) : 'Vừa xong',
     text: dto.content,
-    isSystemEvent: dto.role === 'SYSTEM' || dto.message_type === 'SYSTEM',
+    isSystemEvent: dto.role === 'SYSTEM' || dto.message_type === 'SYSTEM' || Boolean(meta.isSystemEvent),
+    agentTrace: Array.isArray(meta.agentTrace) ? (meta.agentTrace as string[]) : undefined,
+    flightOptions: Array.isArray(meta.flightOptions)
+      ? (meta.flightOptions as ChatMessage['flightOptions'])
+      : undefined,
+    hotelOptions: Array.isArray(meta.hotelOptions)
+      ? (meta.hotelOptions as ChatMessage['hotelOptions'])
+      : undefined,
+    actionType:
+      typeof meta.actionType === 'string'
+        ? (meta.actionType as ChatMessage['actionType'])
+        : undefined,
   };
 }
 
@@ -138,9 +157,11 @@ export function mapEventDtoToTripEvent(raw: EventResponse | TripEvent): TripEven
   const start = dto.start_date ? dto.start_date.slice(0, 10) : '';
   const end = dto.end_date ? dto.end_date.slice(0, 10) : '';
   const mappedPolicy =
-    dto.invite_policy === 'INSTANT' || dto.invite_policy === 'OPEN_FRIENDS'
-      ? 'OPEN_FRIENDS'
-      : 'APPROVAL_REQUIRED';
+    dto.invite_policy === 'FRIENDS_AUTO'
+      ? 'FRIENDS_AUTO'
+      : dto.invite_policy === 'INSTANT' || dto.invite_policy === 'OPEN_FRIENDS'
+        ? 'OPEN_FRIENDS'
+        : 'APPROVAL_REQUIRED';
 
   return {
     id: dto.id,
@@ -154,7 +175,6 @@ export function mapEventDtoToTripEvent(raw: EventResponse | TripEvent): TripEven
     coverImage: '/assets/img/trip-default-cover.jpg',
     status: dto.final_locked ? 'FINALIZED' : 'PLANNING',
     invitePolicy: mappedPolicy,
-    allowGuestPreview: dto.allow_guest_preview ?? true,
     members: [],
     joinRequests: [],
     planStage: dto.final_locked ? 'finalized' : dto.macro_locked ? 'detailed' : 'empty',

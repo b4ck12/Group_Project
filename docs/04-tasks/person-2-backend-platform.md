@@ -126,10 +126,10 @@
 - [x] **`TASK-216`** **Friends Network & Join Requests API (`friendships`, `event_join_requests`)** *(Branch: `feature/TASK-216-416-friends-join-memories` - 21/12/2026)*
   - **Feature**: #43
   - **Target Files**: `backend/app/models/friendship.py`, `backend/app/api/v1/friends.py`, `backend/app/api/v1/events.py`
-  - **Acceptance Criteria**: CRUD bạn bè (`/friends`), lời mời kết bạn, tham gia phòng qua mã mời (`/events/join-by-code`), duyệt/từ chối `event_join_requests`, và chế độ Khách xem qua (`allow_guest_preview`).
-  - **Docs & Tracking**: Đã tách model/router chuẩn, thêm Alembic migration `d4e5f6a7b8c9`, kiểm tra trùng lời mời 2 chiều & phân quyền `addressee_id`, hỗ trợ `invite_policy` & `GET /events/{id}/preview`, cập nhật `api-design-guide.md`.
+  - **Acceptance Criteria**: CRUD bạn bè (`/friends`, tìm kiếm & bắt buộc xác nhận lời mời), tham gia phòng qua mã mời (`/events/join-by-code` theo 3 chế độ `FRIENDS_AUTO` | `APPROVAL_REQUIRED` | `INSTANT`), mời bạn bè vào phòng (`POST /events/{id}/invite-friend` — thành viên mời vẫn cần Host duyệt), duyệt/từ chối `event_join_requests`.
+  - **Docs & Tracking**: Đã tách model/router chuẩn, thêm Alembic migration `d4e5f6a7b8c9`, kiểm tra trùng lời mời 2 chiều & phân quyền `addressee_id`, hỗ trợ `invite_policy` (đã tắt `guest_preview`), cập nhật `api-design-guide.md`.
 - [x] **`TASK-416`** **Trip Memories & Search API (`trip_memories`, `memory_comments`)** *(Branch: `feature/TASK-216-416-friends-join-memories` - 21/12/2026)*
   - **Feature**: #46
   - **Target Files**: `backend/app/models/memory.py`, `backend/app/api/v1/memories.py`
   - **Acceptance Criteria**: Đăng bài kỷ niệm, đánh giá sao, thích/bình luận và tìm kiếm theo từ khóa/chuyến đi/địa điểm (`/memories?q=&trip_id=&location=`).
-  - **Docs & Tracking**: Đã chuẩn hóa bảng `memory_comments` (hỗ trợ `parent_comment_id`), validate `rating` 1..5, CRUD sửa/xóa bài & bình luận, kiểm tra quyền thành viên/`allow_guest_preview`, cập nhật `api-design-guide.md`.
+  - **Docs & Tracking**: Đã chuẩn hóa bảng `memory_comments` (hỗ trợ `parent_comment_id`), validate `rating` 1..5, CRUD sửa/xóa bài & bình luận, kiểm tra quyền thành viên phòng (bắt buộc là thành viên, đã bỏ `allow_guest_preview`), cập nhật `api-design-guide.md`.

@@ -47,6 +47,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 }) => {
   const { t, locale } = useTranslation();
   const [isSignUp, setIsSignUp] = useState(initialMode === 'signup');
+  const [isForgotMode, setIsForgotMode] = useState(false);
+  const [devResetUrl, setDevResetUrl] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -265,24 +267,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }, 400);
   };
 
-  const handleForgotPassword = async () => {
+  const handleForgotPassword = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     setErrorMsg('');
     setInfoMsg('');
+    setDevResetUrl('');
     if (!email.trim()) {
-      setInfoMsg(
+      setErrorMsg(
         locale === 'en'
-          ? 'Enter your email above, then click again to receive a recovery link.'
-          : 'Nhập email của bạn ở trên rồi bấm lại để nhận liên kết khôi phục.'
+          ? 'Please enter your email address.'
+          : 'Vui lòng nhập email của bạn.'
       );
       return;
     }
+    setIsSubmitting(true);
     try {
-      await tripApi.forgotPassword({ email: email.trim() });
+      const res = await tripApi.forgotPassword({ email: email.trim() });
       setInfoMsg(
-        locale === 'en'
-          ? `Recovery instructions sent to ${email.trim()} if registered.`
-          : `Nếu ${email.trim()} đã đăng ký, hướng dẫn đặt lại mật khẩu đã được gửi.`
+        res?.message ||
+          (locale === 'en'
+            ? `Recovery instructions sent to ${email.trim()} if registered.`
+            : `Nếu ${email.trim()} đã đăng ký, hướng dẫn đặt lại mật khẩu đã được gửi.`)
       );
+      if (res?.dev_reset_token) {
+        setDevResetUrl(`/reset-password?token=${encodeURIComponent(res.dev_reset_token)}`);
+      }
     } catch (err) {
       setErrorMsg(
         err instanceof ApiError
@@ -291,6 +300,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           ? `Cannot reach backend right now to send recovery link to ${email.trim()}.`
           : `Chưa kết nối được backend để gửi email khôi phục tới ${email.trim()}.`
       );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -309,10 +320,93 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         <div className="flex flex-col items-center mb-6">
           <TripMateLogo size={26} />
           <h3 className="text-[24px] font-semibold text-[#182230] tracking-tight text-center mt-2.5">
-            {isSignUp ? t('auth.signupTitle') : t('auth.loginTitle')}
+            {isForgotMode
+              ? locale === 'en'
+                ? 'Reset Password'
+                : 'Quên mật khẩu'
+              : isSignUp
+                ? t('auth.signupTitle')
+                : t('auth.loginTitle')}
           </h3>
+          {isForgotMode && (
+            <p className="text-[12.5px] text-[#52606d] text-center mt-1.5">
+              {locale === 'en'
+                ? 'Enter your registered email to receive a one-time reset link.'
+                : 'Nhập email đã đăng ký để nhận liên kết đặt lại mật khẩu.'}
+            </p>
+          )}
         </div>
 
+        {isForgotMode ? (
+          <form onSubmit={handleForgotPassword} className="space-y-3">
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder={t('auth.email').toUpperCase()}
+              className="w-full h-11 px-4 rounded-[8px] bg-[#ffffff] border border-[#dfd7c9] hover:border-[#12305c]/40 focus:border-[#12305c] text-[13px] font-medium text-[#182230] placeholder:text-[11px] placeholder:font-semibold placeholder:tracking-wider placeholder:text-[#6b7a88] focus:outline-none transition-colors"
+            />
+
+            {errorMsg && (
+              <p className="text-[12px] text-[#c45a3c] bg-[#c45a3c]/8 px-3 py-2 rounded-[8px]">
+                {errorMsg}
+              </p>
+            )}
+            {infoMsg && (
+              <div className="text-[12px] text-[#182230] bg-[#ebe3d5]/60 px-3 py-2.5 rounded-[8px] space-y-2">
+                <p>{infoMsg}</p>
+                {devResetUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.history.pushState({}, '', devResetUrl);
+                      window.dispatchEvent(new PopStateEvent('popstate'));
+                      onClose();
+                    }}
+                    className="w-full h-9 rounded-[7px] bg-navy text-canvas text-[12.5px] font-semibold hover:bg-navy/90 transition-colors"
+                  >
+                    {locale === 'en' ? 'Reset password now' : 'Đặt lại mật khẩu ngay'}
+                  </button>
+                )}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={isSubmitting || !email.trim()}
+              className={`w-full h-11 rounded-[8px] text-[13.5px] font-semibold flex items-center justify-center transition-colors ${
+                isSubmitting
+                  ? 'bg-navy/80 text-canvas cursor-wait'
+                  : email.trim()
+                    ? 'bg-navy text-canvas hover:bg-navy/90'
+                    : 'bg-[#ebe3d5] text-[#6b7a88]'
+              }`}
+            >
+              {isSubmitting
+                ? t('auth.submitting')
+                : locale === 'en'
+                  ? 'Send recovery link'
+                  : 'Gửi liên kết khôi phục'}
+            </button>
+
+            <div className="pt-2 flex justify-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsForgotMode(false);
+                  setErrorMsg('');
+                  setInfoMsg('');
+                  setDevResetUrl('');
+                }}
+                className="tm-menu-item px-2 py-1 rounded-[6px] text-[11px] font-semibold tracking-wider uppercase text-[#6b7a88] hover:text-ink"
+              >
+                {locale === 'en' ? 'Back to Sign in' : 'Quay lại Đăng nhập'}
+              </button>
+            </div>
+          </form>
+        ) : (
+        <>
         <form onSubmit={handleSubmit} className="space-y-3">
           {isSignUp && (
             <input
@@ -430,7 +524,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           {!isSignUp && (
             <button
               type="button"
-              onClick={handleForgotPassword}
+              onClick={() => {
+                setErrorMsg('');
+                setInfoMsg('');
+                setDevResetUrl('');
+                setIsForgotMode(true);
+              }}
               className="tm-menu-item px-2 py-1 rounded-[6px] text-[11px] font-semibold tracking-wider uppercase text-[#6b7a88] hover:text-ink"
             >
               {t('auth.cantSignIn')}
@@ -448,6 +547,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             {isSignUp ? t('auth.switchLogin') : t('auth.switchSignup')}
           </button>
         </div>
+        </>
+        )}
       </div>
     </div>
   );

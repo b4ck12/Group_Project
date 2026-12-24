@@ -14,16 +14,28 @@ interface CreateRoomLobbyProps {
     startDate: string;
     endDate: string;
     duration: string;
+    budget?: string;
     scope: TripScope;
     vibe?: string;
     invitePolicy?: InvitePolicy;
-    allowGuestPreview?: boolean;
   }) => Promise<void> | void;
   onJoinByCode: (code: string, note?: string) => Promise<void> | void;
 }
 
-const VIBES_VI = ['Linh hoạt · Chưa chốt', 'Di sản & Ẩm thực', 'Thiên nhiên & Nghỉ dưỡng', 'Biển đảo năng động', 'Khám phá địa phương'];
-const VIBES_EN = ['Flexible · Undecided', 'Heritage & Food', 'Nature & Wellness', 'Beach & Island', 'Local Exploration'];
+const VIBES_VI = [
+  'Linh hoạt · Chưa chốt',
+  'Di sản & Ẩm thực',
+  'Biển & Làng nghề',
+  'Nghỉ dưỡng nhẹ nhàng',
+  'Khám phá tự do',
+];
+const VIBES_EN = [
+  'Flexible · Undecided',
+  'Heritage & Food',
+  'Beach & Craft Villages',
+  'Relaxed Resort',
+  'Free Exploration',
+];
 
 const DURATION_CHIPS_VI = ['Cuối tuần', '2 ngày 1 đêm', '3 ngày 2 đêm', 'Chưa chốt'];
 const DURATION_CHIPS_EN = ['Weekend', '2 days 1 night', '3 days 2 nights', 'Flexible'];
@@ -55,9 +67,9 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [duration, setDuration] = useState('');
+  const [budget, setBudget] = useState('');
   const [vibe, setVibe] = useState('');
   const [invitePolicy, setInvitePolicy] = useState<InvitePolicy>('APPROVAL_REQUIRED');
-  const [allowGuestPreview, setAllowGuestPreview] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
   const [joinCode, setJoinCode] = useState('');
@@ -104,10 +116,10 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
         startDate,
         endDate,
         duration: resolvedDuration,
+        budget: budget.trim() || undefined,
         scope,
         vibe: vibe || undefined,
         invitePolicy,
-        allowGuestPreview,
       });
     } finally {
       setSubmitting(false);
@@ -133,12 +145,12 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
   const durationChips = isEn ? DURATION_CHIPS_EN : DURATION_CHIPS_VI;
   const policyOptions = [
     {
-      value: 'APPROVAL_REQUIRED',
-      label: isEn ? 'Private · Host approval required' : 'Phòng kín · Cần Trưởng nhóm duyệt',
+      value: 'CLOSED',
+      label: isEn ? 'Closed Room · Approval required' : 'Phòng kín · Cần duyệt khi vào',
     },
     {
       value: 'OPEN_FRIENDS',
-      label: isEn ? 'Open · Friends join directly with code' : 'Phòng mở · Bạn bè vào thẳng bằng mã',
+      label: isEn ? 'Open Room · Public code/link' : 'Phòng mở · Vào ngay bằng mã / link',
     },
   ];
 
@@ -245,7 +257,7 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
 
               <div>
                 <label className="block text-[12px] font-medium text-ink mb-1">
-                  {isEn ? 'Destination (optional)' : 'Điểm đến (tuỳ chọn)'}
+                  {isEn ? 'Destination' : 'Điểm đến'}
                 </label>
                 <input
                   type="text"
@@ -263,7 +275,7 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[12px] font-medium text-ink mb-1">
-                  {isEn ? 'Start date (optional)' : 'Ngày đi (tuỳ chọn)'}
+                  {isEn ? 'Start date' : 'Ngày đi'}
                 </label>
                 <CustomDatePicker
                   mode="date"
@@ -277,7 +289,7 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
               </div>
               <div>
                 <label className="block text-[12px] font-medium text-ink mb-1">
-                  {isEn ? 'End date (optional)' : 'Ngày về (tuỳ chọn)'}
+                  {isEn ? 'End date' : 'Ngày về'}
                 </label>
                 <CustomDatePicker
                   mode="date"
@@ -293,40 +305,58 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="block text-[12px] font-medium text-ink">
-                {isEn ? 'Duration (optional)' : 'Thời lượng dự kiến (tuỳ chọn)'}
-              </label>
-              <input
-                type="text"
-                value={duration}
-                onChange={(e) => setDuration(e.target.value)}
-                placeholder={
-                  isEn
-                    ? 'Flexible · e.g., 3 days 2 nights, weekend, 1 week...'
-                    : 'Chưa chốt · VD: 3 ngày 2 đêm, cuối tuần, 1 tuần...'
-                }
-                className="w-full h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
-              />
-              <div className="flex flex-wrap gap-1.5 pt-0.5">
-                {durationChips.map((chip) => {
-                  const active = duration === chip;
-                  return (
-                    <button
-                      key={chip}
-                      type="button"
-                      onClick={() => setDuration(active ? '' : chip)}
-                      className={`px-2.5 py-1 rounded-[7px] text-[11.5px] font-medium border transition-colors ${
-                        active
-                          ? 'bg-navy text-canvas border-navy'
-                          : 'bg-canvas border-[#dfd7c9] text-muted hover:text-ink hover:bg-surface'
-                      }`}
-                    >
-                      {chip}
-                    </button>
-                  );
-                })}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="block text-[12px] font-medium text-ink">
+                  {isEn ? 'Duration' : 'Thời lượng dự kiến'}
+                </label>
+                <input
+                  type="text"
+                  value={duration}
+                  onChange={(e) => setDuration(e.target.value)}
+                  placeholder={
+                    isEn
+                      ? 'Flexible · e.g., 3 days 2 nights...'
+                      : 'Chưa chốt · VD: 3 ngày 2 đêm...'
+                  }
+                  className="w-full h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
+                />
               </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-[12px] font-medium text-ink">
+                  {isEn ? 'Estimated Budget' : 'Ngân sách dự kiến'}
+                </label>
+                <input
+                  type="text"
+                  value={budget}
+                  onChange={(e) => setBudget(e.target.value)}
+                  placeholder={
+                    isEn ? 'e.g., ~$180/person or Flexible' : 'VD: ~4.5tr/ng hoặc Linh hoạt'
+                  }
+                  className="w-full h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 -mt-1">
+              {durationChips.map((chip) => {
+                const active = duration === chip;
+                return (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => setDuration(active ? '' : chip)}
+                    className={`px-2.5 py-1 rounded-[7px] text-[11.5px] font-medium border transition-colors ${
+                      active
+                        ? 'bg-navy text-canvas border-navy'
+                        : 'bg-canvas border-[#dfd7c9] text-muted hover:text-ink hover:bg-surface'
+                    }`}
+                  >
+                    {chip}
+                  </button>
+                );
+              })}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -347,27 +377,51 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
                   {isEn ? 'Room Access Policy' : 'Chế độ vào phòng'}
                 </label>
                 <CustomSelect
-                  value={invitePolicy}
-                  onChange={(val) => setInvitePolicy(val as InvitePolicy)}
+                  value={invitePolicy === 'OPEN_FRIENDS' ? 'OPEN_FRIENDS' : 'CLOSED'}
+                  onChange={(val) =>
+                    setInvitePolicy(
+                      val === 'OPEN_FRIENDS'
+                        ? 'OPEN_FRIENDS'
+                        : invitePolicy === 'FRIENDS_AUTO'
+                          ? 'FRIENDS_AUTO'
+                          : 'APPROVAL_REQUIRED'
+                    )
+                  }
                   options={policyOptions}
                   ariaLabel={isEn ? 'Room Access Policy' : 'Chế độ vào phòng'}
                 />
               </div>
             </div>
 
-            <label className="flex items-center gap-2.5 text-[13px] text-muted cursor-pointer select-none pt-0.5">
-              <input
-                type="checkbox"
-                checked={allowGuestPreview}
-                onChange={(e) => setAllowGuestPreview(e.target.checked)}
-                className="w-4 h-4 rounded-[4px] accent-[#12305c]"
-              />
-              <span>
-                {isEn
-                  ? 'Allow guests to preview itinerary while waiting for approval'
-                  : 'Cho người xin vào xem qua lịch trình trong lúc chờ duyệt'}
-              </span>
-            </label>
+            {invitePolicy !== 'OPEN_FRIENDS' && (
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <span className="text-[13px] text-ink">
+                  {isEn
+                    ? 'Allow friends in group to join freely'
+                    : 'Bạn bè trong nhóm tự vào không cần xin phép'}
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={invitePolicy === 'FRIENDS_AUTO'}
+                  aria-label={isEn ? 'Allow friends in group to join freely' : 'Bạn bè trong nhóm tự vào'}
+                  onClick={() =>
+                    setInvitePolicy(
+                      invitePolicy === 'FRIENDS_AUTO' ? 'APPROVAL_REQUIRED' : 'FRIENDS_AUTO'
+                    )
+                  }
+                  className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                    invitePolicy === 'FRIENDS_AUTO' ? 'bg-navy' : 'bg-[#d6cfc2]'
+                  }`}
+                >
+                  <span
+                    className={`block w-5 h-5 rounded-full bg-pureWhite transition-transform ${
+                      invitePolicy === 'FRIENDS_AUTO' ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            )}
 
             {errorMsg && <p className="text-[12px] text-terracotta font-medium">{errorMsg}</p>}
 
@@ -405,7 +459,7 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
 
             <div>
               <label className="block text-[12px] font-medium text-ink mb-1">
-                {isEn ? 'Message to host (optional)' : 'Lời nhắn cho Trưởng nhóm (tuỳ chọn)'}
+                {isEn ? 'Message to host' : 'Lời nhắn cho Trưởng nhóm'}
               </label>
               <input
                 type="text"

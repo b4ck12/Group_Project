@@ -1,9 +1,12 @@
 import hashlib
+import logging
 import secrets
-from typing import Optional
+from typing import Any, Dict, Optional
 
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
 
 from app.models.user import User
 from app.models.enums import AuthProvider, SystemRole
@@ -66,23 +69,33 @@ class AuthService:
             )
         return user
 
-    async def request_password_reset(self, email: str) -> str:
+    async def request_password_reset(self, email: str) -> Dict[str, Any]:
         generic_msg = "Nếu email tồn tại trong hệ thống, liên kết đã được gửi."
         normalized_email = _normalize_email(email)
         user = await self.user_repo.get_by_email(normalized_email)
         if not user or user.provider != AuthProvider.LOCAL:
-            return generic_msg
+            return {"message": generic_msg}
 
         raw_token = secrets.token_urlsafe(32)
         cache_key = f"{PASSWORD_RESET_KEY_PREFIX}:{_hash_reset_token(raw_token)}"
         saved = await self.cache.set(cache_key, user.id, ttl=PASSWORD_RESET_TTL_SECONDS)
         if not saved:
             raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Dịch vụ đặt lại mật khẩu tạm thời không khả dụng, vui lòng thử lại sau.",
-        )
-        await self.email_service.send_password_reset_email(user.email, raw_token)
-        return generic_msg
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Dịch vụ đặt lại mật khẩu tạm thời không khả dụng, vui lòng thử lại sau.",
+            )
+        email_sent = await self.email_service.send_password_reset_email(user.email, raw_token)
+        if not email_sent and settings.ENVIRONMENT != "production":
+            reset_url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?token={raw_token}"
+            logging.getLogger(__name__).info(
+                "[DEV PASSWORD RESET] %s -> %s", user.email, reset_url
+            )
+            return {
+                "message": "Máy chủ chưa cấu hình SMTP — bạn có thể đặt lại mật khẩu trực tiếp qua liên kết bên dưới.",
+                "dev_reset_token": raw_token,
+                "dev_reset_url": reset_url,
+            }
+        return {"message": generic_msg}
 
     async def reset_password(self, payload: ResetPasswordRequest) -> None:
         cache_key = f"{PASSWORD_RESET_KEY_PREFIX}:{_hash_reset_token(payload.token)}"
@@ -109,6 +122,32 @@ class AuthService:
 
         new_hash = get_password_hash(payload.new_password)
         await self.user_repo.update(user, {"password_hash": new_hash})
+
+    async def change_password(
+        self, user_id: str, current_password: str, new_password: str
+    ) -> None:
+        user = await self.user_repo.get_by_id(user_id)
+        if not user:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Không tìm thấy tài khoản.",
+            )
+        if user.provider != AuthProvider.LOCAL or not user.password_hash:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Tài khoản đăng nhập qua Google/Facebook không sử dụng mật khẩu cục bộ.",
+            )
+        if not verify_password(current_password, user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Mật khẩu hiện tại không đúng.",
+            )
+        if current_password == new_password:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Mật khẩu mới không được trùng với mật khẩu hiện tại.",
+            )
+        await self.user_repo.update(user, {"password_hash": get_password_hash(new_password)})
 
     async def authenticate_oauth(self, oauth_info: OAuthUserInfo) -> User:
         normalized_email = _normalize_email(oauth_info.email)

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status, Response, 
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1.dependencies import get_current_user_id
 from app.core.oauth import exchange_facebook_code, verify_facebook_oauth, verify_google_oauth
 from app.core.config import settings
 from app.core.database import get_db
@@ -12,6 +13,7 @@ from app.core.rate_limit import auth_rate_limit
 from app.core.security import create_access_token, create_refresh_token, decode_token
 from app.models.user import User
 from app.schemas.user import (
+    ChangePasswordRequest,
     LoginRequest,
     TokenResponse,
     UserCreate,
@@ -118,8 +120,7 @@ async def forgot_password(
     payload: ForgotPasswordRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    message = await AuthService(db).request_password_reset(payload.email)
-    return {"message": message}
+    return await AuthService(db).request_password_reset(payload.email)
 
 
 @router.post("/reset-password", summary="Đặt lại mật khẩu mới bằng token 1 lần")
@@ -129,6 +130,20 @@ async def reset_password(
 ):
     await AuthService(db).reset_password(payload)
     return {"message": "Đặt lại mật khẩu thành công"}
+
+
+@router.post("/change-password", summary="Đổi mật khẩu cho người dùng đang đăng nhập")
+async def change_password(
+    payload: ChangePasswordRequest,
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+):
+    await AuthService(db).change_password(
+        user_id=user_id,
+        current_password=payload.current_password,
+        new_password=payload.new_password,
+    )
+    return {"message": "Đã cập nhật mật khẩu mới thành công."}
 
 
 @router.post("/login/google", response_model=TokenResponse)

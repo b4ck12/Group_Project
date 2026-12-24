@@ -12,6 +12,7 @@ export interface ParsedRoute {
   roomId?: string;
   joinCode?: string;
   inviteToken?: string;
+  addFriendCode?: string;
   resetToken?: string;
 }
 
@@ -48,6 +49,11 @@ export function parseRouteFromLocation(): ParsedRoute {
     return { tab: 'trips', inviteToken: decodeURIComponent(inviteMatch[1]) };
   }
 
+  const addFriendMatch = path.match(/^\/add-friend\/([^/]+)$/);
+  if (addFriendMatch) {
+    return { tab: 'friends', addFriendCode: decodeURIComponent(addFriendMatch[1]) };
+  }
+
   return { tab: 'landing' };
 }
 
@@ -71,6 +77,7 @@ interface AppStoreState {
   activeTripId: string;
   pendingJoinCode: string;
   pendingInviteToken: string;
+  pendingAddFriendCode: string;
   resetPasswordToken: string;
   mobileRoomPane: 'chat' | 'timeline' | 'map';
   workspaceLayout: WorkspaceLayoutState;
@@ -103,6 +110,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   activeTripId: initialRoute.roomId || '',
   pendingJoinCode: initialRoute.joinCode || '',
   pendingInviteToken: initialRoute.inviteToken || '',
+  pendingAddFriendCode: initialRoute.addFriendCode || '',
   resetPasswordToken: initialRoute.resetToken || '',
   mobileRoomPane: 'timeline',
   workspaceLayout: createDefaultWorkspaceLayout(),
@@ -132,7 +140,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     }
   },
 
-  clearPendingJoin: () => set({ pendingJoinCode: '', pendingInviteToken: '' }),
+  clearPendingJoin: () => set({ pendingJoinCode: '', pendingInviteToken: '', pendingAddFriendCode: '' }),
 
   setMobileRoomPane: (pane) => set({ mobileRoomPane: pane }),
 
@@ -171,6 +179,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       activeTripId: parsed.roomId || state.activeTripId,
       pendingJoinCode: parsed.joinCode || state.pendingJoinCode,
       pendingInviteToken: parsed.inviteToken || state.pendingInviteToken,
+      pendingAddFriendCode: parsed.addFriendCode || state.pendingAddFriendCode,
       resetPasswordToken: parsed.resetToken ?? state.resetPasswordToken,
     }));
   },
