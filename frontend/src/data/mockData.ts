@@ -34,7 +34,6 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   weatherRainAlert: true,
   joinRequestAlert: true,
   defaultInvitePolicy: 'APPROVAL_REQUIRED',
-  defaultAllowGuestPreview: true,
   friendRequestPolicy: 'MANUAL_CONFIRM',
   currencyLabel: 'VND (đ)',
   distanceUnit: 'km & phút đi bộ',

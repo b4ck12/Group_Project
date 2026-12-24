@@ -87,7 +87,7 @@ async def _ensure_event_read_access(db: AsyncSession, event_id: str, user_id: st
             detail="Không tìm thấy phòng chuyến đi.",
         )
     member = await _get_event_membership(db, event_id, user_id)
-    if not member and not event.allow_guest_preview:
+    if not member:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Bạn không có quyền xem nhật ký của phòng này.",
@@ -138,7 +138,7 @@ async def list_and_search_memories(
         if not event:
             return []
         member = await _get_event_membership(db, target_trip_id, user_id)
-        if not member and not event.allow_guest_preview:
+        if not member:
             return []
         stmt = stmt.where(TripMemory.event_id == target_trip_id)
     else:

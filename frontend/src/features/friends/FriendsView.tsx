@@ -3,6 +3,7 @@ import { Check, ChevronDown, Copy, Link2, Search, UserMinus, UserPlus, Users } f
 import { FriendContact, TripEvent } from '../../types';
 import { tripApi } from '../../lib/apiClient';
 import { useTranslation } from '../../i18n/context.ts';
+import { UserProfileModal } from './UserProfileModal';
 
 interface FriendsViewProps {
   currentUserId?: string;
@@ -37,10 +38,28 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
       full_name: string;
       email: string;
       avatar_url?: string | null;
+      bio?: string | null;
+      quote?: string | null;
+      interests?: string[];
       friendship_status: 'none' | 'accepted' | 'pending_in' | 'pending_out';
     }[]
   >([]);
+  const [viewingUserId, setViewingUserId] = useState<string | null>(null);
   const [isSearchingDirectory, setIsSearchingDirectory] = useState(false);
+  const [submittedSearchQuery, setSubmittedSearchQuery] = useState<string | null>(null);
+  const [submittedSearchResults, setSubmittedSearchResults] = useState<
+    {
+      id: string;
+      friend_code: string;
+      full_name: string;
+      email: string;
+      avatar_url?: string | null;
+      bio?: string | null;
+      quote?: string | null;
+      interests?: string[];
+      friendship_status: 'none' | 'accepted' | 'pending_in' | 'pending_out';
+    }[]
+  >([]);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [showMyCodePopover, setShowMyCodePopover] = useState(false);
@@ -192,13 +211,27 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
           )}
 
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
-              if (!newFriendName.trim()) return;
-              onAddFriend(newFriendName.trim());
-              setNewFriendName('');
+              const q = newFriendName.trim();
+              if (!q) return;
+              if (/\/add-friend\/|^tmu-/i.test(q)) {
+                onAddFriend(q);
+                setNewFriendName('');
+                setDirectoryResults([]);
+                return;
+              }
               setDirectoryResults([]);
-              setSubTab('all');
+              setSubmittedSearchQuery(q);
+              setIsSearchingDirectory(true);
+              try {
+                const res = await tripApi.searchFriends(q);
+                setSubmittedSearchResults(res);
+              } catch {
+                setSubmittedSearchResults([]);
+              } finally {
+                setIsSearchingDirectory(false);
+              }
             }}
             className="flex items-center gap-2"
           >
@@ -208,79 +241,212 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
               onChange={(e) => setNewFriendName(e.target.value)}
               placeholder={
                 isEn
-                  ? 'Search name, email or link...'
-                  : 'Tìm tên, email hoặc dán link...'
+                  ? 'Search people or paste link...'
+                  : 'Tìm mọi người hoặc dán link...'
               }
               className="h-10 w-52 sm:w-64 px-3.5 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[13.5px] text-ink focus:outline-none focus:border-navy"
             />
             <button
               type="submit"
+              aria-label={isEn ? 'Search' : 'Tìm kiếm'}
               className="h-10 px-4 rounded-[8px] bg-navy hover:bg-navyLight text-canvas text-[13.5px] font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors"
             >
-              <UserPlus className="w-4 h-4" />
-              <span>{t('friends.addBtn')}</span>
+              <Search className="w-4 h-4" />
+              <span>{isEn ? 'Search' : 'Tìm'}</span>
             </button>
           </form>
 
-          {(isSearchingDirectory || directoryResults.length > 0) && newFriendName.trim().length >= 2 && (
-            <div className="absolute right-0 top-full mt-1.5 w-80 rounded-[12px] bg-pureWhite border border-[#dfd7c9] shadow-lg p-1.5 z-40 max-h-64 overflow-y-auto tm-scroll">
-              {isSearchingDirectory ? (
-                <p className="px-3 py-2 text-[12.5px] text-muted">
-                  {isEn ? 'Searching...' : 'Đang tìm...'}
-                </p>
-              ) : (
-                directoryResults.slice(0, 6).map((u) => (
-                  <div
-                    key={u.id}
-                    className="px-2.5 py-2 rounded-[8px] hover:bg-canvas flex items-center justify-between gap-2.5"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-8 h-8 rounded-full bg-surface text-navy text-[11px] font-semibold flex items-center justify-center shrink-0">
-                        {u.full_name.slice(0, 2).toUpperCase()}
-                      </span>
-                      <p className="text-[13.5px] font-medium text-ink truncate">
-                        {u.full_name}
-                      </p>
-                    </div>
-                    {u.friendship_status === 'accepted' ? (
-                      <span className="text-[11.5px] font-medium text-moss shrink-0">
-                        {isEn ? 'Friends' : 'Bạn bè'}
-                      </span>
-                    ) : u.friendship_status === 'pending_out' ? (
-                      <span className="text-[11.5px] font-medium text-muted shrink-0">
-                        {isEn ? 'Sent' : 'Đã gửi'}
-                      </span>
-                    ) : (
+          {(isSearchingDirectory || directoryResults.length > 0) &&
+            newFriendName.trim().length >= 2 &&
+            submittedSearchQuery !== newFriendName.trim() && (
+              <div className="absolute right-0 top-full mt-1.5 w-72 sm:w-80 rounded-[12px] bg-pureWhite border border-[#dfd7c9] shadow-lg p-1.5 z-40 max-h-64 overflow-y-auto tm-scroll">
+                {isSearchingDirectory ? (
+                  <p className="px-3 py-2 text-[12.5px] text-muted">
+                    {isEn ? 'Searching...' : 'Đang tìm...'}
+                  </p>
+                ) : (
+                  directoryResults.slice(0, 6).map((u) => (
+                    <div
+                      key={u.id}
+                      className="px-2.5 py-2 rounded-[8px] hover:bg-canvas flex items-center justify-between gap-2"
+                    >
                       <button
                         type="button"
-                        onClick={() => {
-                          onAddFriend(u.email || u.friend_code);
-                          setSentRequestBanner(
-                            isEn
-                              ? `Friend request sent to ${u.full_name}.`
-                              : `Đã gửi lời mời kết bạn tới ${u.full_name}.`
-                          );
-                          setDirectoryResults((prev) =>
-                            prev.map((item) =>
-                              item.id === u.id ? { ...item, friendship_status: 'pending_out' } : item
-                            )
-                          );
-                        }}
-                        className="h-7 px-3 rounded-[7px] bg-navy text-canvas text-[12px] font-medium hover:bg-navy/90 shrink-0"
+                        onClick={() => setViewingUserId(u.id)}
+                        className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
                       >
-                        {isEn ? 'Add' : 'Kết bạn'}
+                        <span className="w-8 h-8 rounded-full bg-surface text-navy text-[11px] font-semibold flex items-center justify-center shrink-0 overflow-hidden">
+                          {u.avatar_url ? (
+                            <img src={u.avatar_url} alt={u.full_name} className="w-full h-full object-cover" />
+                          ) : (
+                            u.full_name.slice(0, 2).toUpperCase()
+                          )}
+                        </span>
+                        <span className="text-[13.5px] font-medium text-ink truncate">
+                          {u.full_name}
+                        </span>
                       </button>
-                    )}
-                  </div>
-                ))
-              )}
-            </div>
-          )}
+                      {u.friendship_status === 'accepted' ? (
+                        <span className="text-[11.5px] font-medium text-moss shrink-0">
+                          {isEn ? 'Friends' : 'Bạn bè'}
+                        </span>
+                      ) : u.friendship_status === 'pending_out' ? (
+                        <span className="text-[11.5px] font-medium text-muted shrink-0">
+                          {isEn ? 'Sent' : 'Đã gửi'}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onAddFriend(u.email || u.friend_code);
+                            setSentRequestBanner(
+                              isEn
+                                ? `Friend request sent to ${u.full_name}.`
+                                : `Đã gửi lời mời kết bạn tới ${u.full_name}.`
+                            );
+                            setDirectoryResults((prev) =>
+                              prev.map((item) =>
+                                item.id === u.id ? { ...item, friendship_status: 'pending_out' } : item
+                              )
+                            );
+                          }}
+                          className="h-7 px-3 rounded-[7px] bg-navy text-canvas text-[12px] font-medium hover:bg-navy/90 shrink-0"
+                        >
+                          {isEn ? 'Add' : 'Kết bạn'}
+                        </button>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
         </div>
       </div>
 
       {/* Single Outer Card Frame holding clean Navigation Tabs + Flat List */}
       <div className="bg-pureWhite border border-[#dfd7c9] rounded-[12px] p-6 space-y-6">
+        {submittedSearchQuery !== null && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-3 pb-3 border-b border-ash">
+              <div>
+                <h2 className="text-[16px] font-semibold text-ink">
+                  {isEn
+                    ? `Search results for "${submittedSearchQuery}"`
+                    : `Kết quả tìm kiếm cho "${submittedSearchQuery}"`}
+                </h2>
+                <p className="text-[12.5px] text-muted">
+                  {isEn
+                    ? `${submittedSearchResults.length} people found · Click a person to view their profile`
+                    : `Tìm thấy ${submittedSearchResults.length} người · Bấm vào tên để xem hồ sơ chi tiết`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSubmittedSearchQuery(null);
+                  setSubmittedSearchResults([]);
+                }}
+                className="h-8 px-3 rounded-[7px] border border-[#dfd7c9] hover:bg-canvas text-[12.5px] font-medium text-ink"
+              >
+                {isEn ? 'Back' : 'Quay lại'}
+              </button>
+            </div>
+
+            {submittedSearchResults.length === 0 ? (
+              <p className="text-[14px] text-muted py-8 text-center">
+                {isEn ? 'No matching users found.' : 'Không tìm thấy người dùng phù hợp.'}
+              </p>
+            ) : (
+              <div className="divide-y divide-ash">
+                {submittedSearchResults.map((u) => {
+                  const detailLine = u.quote ? `“${u.quote}”` : u.bio || '';
+                  return (
+                    <div
+                      key={u.id}
+                      className="py-3.5 flex items-center justify-between gap-4 hover:bg-canvas/50 px-2 -mx-2 rounded-[10px] transition-colors"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setViewingUserId(u.id)}
+                        className="flex items-start gap-3.5 min-w-0 flex-1 text-left"
+                      >
+                        <div className="w-12 h-12 rounded-full bg-surface text-navy text-[14px] font-semibold flex items-center justify-center shrink-0 overflow-hidden">
+                          {u.avatar_url ? (
+                            <img
+                              src={u.avatar_url}
+                              alt={u.full_name}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            u.full_name.slice(0, 2).toUpperCase()
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[15px] font-semibold text-ink hover:text-navy truncate">
+                            {u.full_name}
+                          </p>
+                          {detailLine && (
+                            <p className="text-[13px] text-muted line-clamp-2 mt-0.5">
+                              {detailLine}
+                            </p>
+                          )}
+                          {u.interests && u.interests.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 mt-1.5">
+                              {u.interests.slice(0, 4).map((tag) => (
+                                <span
+                                  key={tag}
+                                  className="px-2 py-0.5 rounded-[6px] bg-surface text-[11.5px] text-graphite"
+                                >
+                                  {tag}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </button>
+
+                      <div className="shrink-0">
+                        {u.friendship_status === 'accepted' ? (
+                          <span className="h-9 px-3.5 rounded-[8px] bg-surface text-moss text-[12.5px] font-medium inline-flex items-center">
+                            {isEn ? 'Friends' : 'Bạn bè'}
+                          </span>
+                        ) : u.friendship_status === 'pending_out' ? (
+                          <span className="h-9 px-3.5 rounded-[8px] bg-surface text-muted text-[12.5px] font-medium inline-flex items-center">
+                            {isEn ? 'Sent' : 'Đã gửi'}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onAddFriend(u.email || u.friend_code);
+                              setSentRequestBanner(
+                                isEn
+                                  ? `Friend request sent to ${u.full_name}.`
+                                  : `Đã gửi lời mời kết bạn tới ${u.full_name}.`
+                              );
+                              setSubmittedSearchResults((prev) =>
+                                prev.map((item) =>
+                                  item.id === u.id
+                                    ? { ...item, friendship_status: 'pending_out' }
+                                    : item
+                                )
+                              );
+                            }}
+                            className="h-9 px-4 rounded-[8px] bg-navy text-canvas text-[13px] font-medium hover:bg-navy/90 inline-flex items-center gap-1.5"
+                          >
+                            <UserPlus className="w-3.5 h-3.5" />
+                            <span>{isEn ? 'Add Friend' : 'Kết bạn'}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
         {sentRequestBanner && (
           <div
             role="status"
@@ -368,7 +534,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                 {filteredAccepted.map((fr) => {
                   const isPopoverOpen = openInviteForFriendId === fr.id;
                   const joinedRoomsCount = trips.filter((t) =>
-                    t.members.some((m) => m.name.startsWith(fr.name) && m.role !== 'guest')
+                    t.members.some((m) => m.name.startsWith(fr.name))
                   ).length;
 
                   return (
@@ -429,8 +595,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                                 Chọn chuyến đi để mời {fr.name}
                               </p>
                               {trips.map((trip) => {
-                                const alreadyInRoom = trip.members.some(
-                                  (m) => m.name.startsWith(fr.name) && m.role !== 'guest'
+                                const alreadyInRoom = trip.members.some((m) =>
+                                  m.name.startsWith(fr.name)
                                 );
                                 return (
                                   <button
@@ -608,6 +774,15 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
           </div>
         )}
       </div>
+
+      {viewingUserId && (
+        <UserProfileModal
+          targetUserId={viewingUserId}
+          currentUserId={currentUserId}
+          onAddFriend={onAddFriend}
+          onClose={() => setViewingUserId(null)}
+        />
+      )}
     </div>
   );
 };

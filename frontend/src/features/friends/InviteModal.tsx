@@ -21,11 +21,9 @@ interface InviteModalProps {
   members: RoomMember[];
   joinRequests: JoinRequest[];
   invitePolicy: InvitePolicy;
-  allowGuestPreview: boolean;
   activeRole: MemberRole;
   friends: FriendContact[];
   onChangeInvitePolicy: (next: InvitePolicy) => void;
-  onToggleGuestPreview: (next: boolean) => void;
   onSimulateJoinRequest: (name?: string, note?: string) => void;
   onApproveRequest: (reqId: string) => void;
   onRejectRequest: (reqId: string) => void;
@@ -43,7 +41,6 @@ interface InviteModalProps {
 const ROLE_LABEL: Record<MemberRole, string> = {
   host: 'Trưởng nhóm',
   member: 'Thành viên',
-  guest: 'Đang xem qua',
 };
 
 export const InviteModal: React.FC<InviteModalProps> = ({
@@ -55,11 +52,9 @@ export const InviteModal: React.FC<InviteModalProps> = ({
   members,
   joinRequests,
   invitePolicy,
-  allowGuestPreview: _allowGuestPreview,
   activeRole,
   friends,
   onChangeInvitePolicy,
-  onToggleGuestPreview: _onToggleGuestPreview,
   onSimulateJoinRequest: _onSimulateJoinRequest,
   onApproveRequest,
   onRejectRequest,
@@ -82,7 +77,6 @@ export const InviteModal: React.FC<InviteModalProps> = ({
   const roleLabels: Record<MemberRole, string> = {
     host: isEn ? 'Host' : ROLE_LABEL.host,
     member: isEn ? 'Member' : ROLE_LABEL.member,
-    guest: isEn ? 'Guest' : ROLE_LABEL.guest,
   };
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://tripmate.app';
@@ -369,7 +363,7 @@ export const InviteModal: React.FC<InviteModalProps> = ({
                 </div>
               </div>
 
-              {(onLeaveRoom || (isHost && onDeleteRoom)) && activeRole !== 'guest' && (
+              {(onLeaveRoom || (isHost && onDeleteRoom)) && (
                 <div className="pt-2 space-y-2.5">
                   <div className="flex flex-wrap items-center gap-2">
                     {onLeaveRoom && !confirmingLeave && !confirmingDelete && (
@@ -560,9 +554,7 @@ export const InviteModal: React.FC<InviteModalProps> = ({
 
               <div className="space-y-1">
                 {acceptedFriends.map((fr) => {
-                  const inRoom = members.some(
-                    (m) => m.name.startsWith(fr.name) && m.role !== 'guest'
-                  );
+                  const inRoom = members.some((m) => m.name.startsWith(fr.name));
                   const pendingInvite = joinRequests.some(
                     (r) => r.status === 'pending' && r.name.startsWith(fr.name)
                   );

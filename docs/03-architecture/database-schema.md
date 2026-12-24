@@ -140,6 +140,11 @@ CREATE TABLE core.users (
     password_hash VARCHAR(255),
     full_name VARCHAR(255) NOT NULL,
     avatar_url TEXT,
+    cover_url TEXT,
+    bio TEXT,
+    quote VARCHAR(300),
+    interests JSONB,           -- Sở thích cá nhân tùy chỉnh
+    photos JSONB,              -- Bộ sưu tập ảnh cá nhân
     dietary_preferences JSONB, -- Sở thích ăn uống: chay, dị ứng, kiêng cay...
     app_settings JSONB,        -- Cài đặt cá nhân: show_all_plan_details (default false), show_agent_trace, weather_rain_alert...
     role VARCHAR(50) DEFAULT 'USER', -- USER, ADMIN
@@ -349,6 +354,17 @@ CREATE TABLE core.friendships (
     status VARCHAR(30) NOT NULL DEFAULT 'PENDING', -- PENDING, ACCEPTED
     created_at TIMESTAMPTZ DEFAULT NOW(),
     CONSTRAINT uq_friendship UNIQUE (requester_id, addressee_id)
+);
+
+-- Bài viết cá nhân trên tường hồ sơ người dùng (ProfileSettingsView & UserProfileModal)
+CREATE TABLE core.user_posts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES core.users(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    image_url TEXT,
+    location VARCHAR(200),
+    likes_json JSONB DEFAULT '[]',
+    created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 -- Nhật ký chuyến đi (MemoriesView) & Bình luận

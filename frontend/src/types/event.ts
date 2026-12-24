@@ -34,7 +34,6 @@ export interface EventCreateRequest {
   start_date: string; // ISO 8601
   end_date: string;
   invite_policy?: 'FRIENDS_AUTO' | 'INSTANT' | 'APPROVAL_REQUIRED';
-  allow_guest_preview?: boolean;
 }
 
 export interface EventUpdateRequest {
@@ -76,7 +75,6 @@ export interface EventResponse {
   end_date: string;
   invite_code?: string | null;
   invite_policy?: 'FRIENDS_AUTO' | 'INSTANT' | 'APPROVAL_REQUIRED' | 'OPEN_FRIENDS' | null;
-  allow_guest_preview?: boolean;
   macro_locked: boolean;
   final_locked: boolean;
   created_by?: string | null;

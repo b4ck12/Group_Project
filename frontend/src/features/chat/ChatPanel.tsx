@@ -89,7 +89,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onlineUserIds = [],
   typingUsers = [],
   onTyping,
-  onRequestJoin,
+  onRequestJoin: _onRequestJoin,
   onTriggerRainAdaptation,
   prepState,
   onSubmitTripPrep,
@@ -409,23 +409,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       <div className="bg-pureWhite border-t border-ash shrink-0">
 
         {/* Emoji & Sticker Popover + Input Composer */}
-        {activeRole === 'guest' ? (
-          <div className="p-3 bg-canvas border-t border-ash flex items-center justify-between gap-2">
-            <span className="text-[12px] text-muted">
-              Đang <strong>xem qua</strong> · Xin vào nhóm để thảo luận &amp; bình chọn
-            </span>
-            {onRequestJoin && (
-              <button
-                type="button"
-                onClick={onRequestJoin}
-                className="h-8 px-3 rounded-lg bg-navy text-pureWhite text-[12px] font-medium shrink-0"
-              >
-                Xin tham gia
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="relative">
+        <div className="relative">
             {showPrepForm && onSubmitTripPrep && (
               <form
                 onSubmit={(e) => {
@@ -660,7 +644,6 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               </div>
             </form>
           </div>
-        )}
       </div>
     </div>
   );

@@ -10,10 +10,12 @@ import type {
   GoogleLoginRequest,
   LoginRequest,
   PlanResponse,
+  PublicUserProfileDto,
   RegisterRequest,
   ResetPasswordRequest,
   SystemRole,
   TokenResponse,
+  UserPostDto,
   UserResponse,
   UserUpdateRequest,
 } from '../types/index';
@@ -333,7 +335,6 @@ export interface MyJoinRequestDto {
   event_name: string;
   destination: string;
   invite_code?: string | null;
-  allow_guest_preview: boolean;
   message?: string | null;
   status: 'pending' | 'approved' | 'rejected';
   created_at: string;
@@ -363,7 +364,6 @@ export interface RoomLiveStateDto {
   invite_code: string;
   invite_link: string;
   invite_policy: 'FRIENDS_AUTO' | 'OPEN_FRIENDS' | 'APPROVAL_REQUIRED';
-  allow_guest_preview: boolean;
   ready_members: Record<string, boolean>;
   prep_state: Record<string, string>;
   proposals: Record<string, unknown>[];
@@ -446,6 +446,33 @@ export const tripApi = {
     return apiRequest<UserResponse>('/users/me', {
       method: 'PATCH',
       body: JSON.stringify(payload),
+    });
+  },
+
+  async getPublicUserProfile(targetUserId: string): Promise<PublicUserProfileDto> {
+    return apiRequest<PublicUserProfileDto>(`/users/${encodeURIComponent(targetUserId)}/profile`);
+  },
+
+  async createUserPost(payload: {
+    content: string;
+    image_url?: string | null;
+    location?: string | null;
+  }): Promise<UserPostDto> {
+    return apiRequest<UserPostDto>('/users/me/posts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async deleteUserPost(postId: string): Promise<void> {
+    await apiRequest(`/users/me/posts/${encodeURIComponent(postId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async toggleLikeUserPost(postId: string): Promise<UserPostDto> {
+    return apiRequest<UserPostDto>(`/users/posts/${encodeURIComponent(postId)}/like`, {
+      method: 'POST',
     });
   },
 
@@ -537,7 +564,6 @@ export const tripApi = {
     eventId: string,
     payload: {
       invite_policy?: 'FRIENDS_AUTO' | 'OPEN_FRIENDS' | 'APPROVAL_REQUIRED';
-      allow_guest_preview?: boolean;
       prep_state?: Record<string, string>;
       proposals?: Record<string, unknown>[];
       plan_stage?: string;
@@ -735,6 +761,9 @@ export const tripApi = {
       full_name: string;
       email: string;
       avatar_url?: string | null;
+      bio?: string | null;
+      quote?: string | null;
+      interests?: string[];
       friendship_status: 'none' | 'accepted' | 'pending_in' | 'pending_out';
     }[]
   > {

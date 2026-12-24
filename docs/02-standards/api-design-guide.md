@@ -52,11 +52,14 @@
   POST   /auth/change-password                       # Đổi mật khẩu cho user đang đăng nhập (chặn tài khoản Google/Facebook)
 
 /api/v1/users
-  GET    /users/me                                   # Thông tin profile, avatar & app settings của user hiện tại
-  PATCH  /users/me                                   # Cập nhật họ tên, avatar URL/upload, dietary_tags (preset & tùy chỉnh), app_settings
+  GET    /users/me                                   # Thông tin profile (bio, quote, cover, interests, photos), avatar & app settings của user hiện tại
+  PATCH  /users/me                                   # Cập nhật họ tên, bio, quote, cover_url, avatar_url, interests, photos, dietary_preferences, app_settings
+  GET    /users/{userId}/profile                     # Hồ sơ công khai của người dùng khác kèm bài viết cá nhân & trạng thái kết bạn
+  POST   /users/me/posts                             # Đăng bài viết cá nhân lên tường hồ sơ (content, image_url, location)
+  DELETE /users/me/posts/{postId}                    # Xóa bài viết cá nhân của chính mình
 
 /api/v1/friends (Social & Friend Requests — đồng bộ FriendsView, TASK-216)
-  GET    /friends/search?q=                          # Tìm kiếm người dùng theo tên, email hoặc mã TMU-XXXXXX
+  GET    /friends/search?q=                          # Tìm kiếm người dùng theo tên, email hoặc mã TMU-XXXXXX (trả kèm bio, quote, cover, interests, friendship_status)
   GET    /friends?q=&status=                         # Danh sách bạn bè & lời mời kết bạn đến/đi (lọc theo tên/email & trạng thái)
   POST   /friends/requests                           # Gửi lời mời kết bạn (luôn ở trạng thái pending chờ người nhận xác nhận như Facebook)
   POST   /friends/requests/{reqId}/accept            # Chấp nhận lời mời kết bạn (chỉ người nhận; push WS user:friends_updated)

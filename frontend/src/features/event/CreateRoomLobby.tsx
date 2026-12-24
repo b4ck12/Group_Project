@@ -18,7 +18,6 @@ interface CreateRoomLobbyProps {
     scope: TripScope;
     vibe?: string;
     invitePolicy?: InvitePolicy;
-    allowGuestPreview?: boolean;
   }) => Promise<void> | void;
   onJoinByCode: (code: string, note?: string) => Promise<void> | void;
 }
@@ -71,7 +70,6 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
   const [budget, setBudget] = useState('');
   const [vibe, setVibe] = useState('');
   const [invitePolicy, setInvitePolicy] = useState<InvitePolicy>('APPROVAL_REQUIRED');
-  const allowGuestPreview = false;
   const [submitting, setSubmitting] = useState(false);
 
   const [joinCode, setJoinCode] = useState('');
@@ -122,7 +120,6 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
         scope,
         vibe: vibe || undefined,
         invitePolicy,
-        allowGuestPreview,
       });
     } finally {
       setSubmitting(false);
@@ -260,7 +257,7 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
 
               <div>
                 <label className="block text-[12px] font-medium text-ink mb-1">
-                  {isEn ? 'Destination (optional)' : 'Điểm đến (tuỳ chọn)'}
+                  {isEn ? 'Destination' : 'Điểm đến'}
                 </label>
                 <input
                   type="text"
@@ -278,7 +275,7 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[12px] font-medium text-ink mb-1">
-                  {isEn ? 'Start date (optional)' : 'Ngày đi (tuỳ chọn)'}
+                  {isEn ? 'Start date' : 'Ngày đi'}
                 </label>
                 <CustomDatePicker
                   mode="date"
@@ -292,7 +289,7 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
               </div>
               <div>
                 <label className="block text-[12px] font-medium text-ink mb-1">
-                  {isEn ? 'End date (optional)' : 'Ngày về (tuỳ chọn)'}
+                  {isEn ? 'End date' : 'Ngày về'}
                 </label>
                 <CustomDatePicker
                   mode="date"
@@ -311,7 +308,7 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <label className="block text-[12px] font-medium text-ink">
-                  {isEn ? 'Duration (optional)' : 'Thời lượng dự kiến (tuỳ chọn)'}
+                  {isEn ? 'Duration' : 'Thời lượng dự kiến'}
                 </label>
                 <input
                   type="text"
@@ -328,7 +325,7 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
 
               <div className="space-y-1.5">
                 <label className="block text-[12px] font-medium text-ink">
-                  {isEn ? 'Estimated Budget (optional)' : 'Ngân sách dự kiến (tuỳ chọn)'}
+                  {isEn ? 'Estimated Budget' : 'Ngân sách dự kiến'}
                 </label>
                 <input
                   type="text"
@@ -400,8 +397,8 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
               <div className="flex items-center justify-between gap-3 pt-1">
                 <span className="text-[13px] text-ink">
                   {isEn
-                    ? 'Allow friends in group to join freely (no approval needed)'
-                    : 'Bạn bè trong nhóm tự vào (không cần xin phép)'}
+                    ? 'Allow friends in group to join freely'
+                    : 'Bạn bè trong nhóm tự vào không cần xin phép'}
                 </span>
                 <button
                   type="button"
@@ -462,7 +459,7 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
 
             <div>
               <label className="block text-[12px] font-medium text-ink mb-1">
-                {isEn ? 'Message to host (optional)' : 'Lời nhắn cho Trưởng nhóm (tuỳ chọn)'}
+                {isEn ? 'Message to host' : 'Lời nhắn cho Trưởng nhóm'}
               </label>
               <input
                 type="text"
