@@ -127,11 +127,13 @@ class InMemoryCache(BaseCache):
 class RedisCache(BaseCache):
     """
     Lớp cache sử dụng Redis (Docker local hoặc Upstash Cloud TLS).
-    Triển khai cơ chế Graceful Degradation: Bắt mọi ngoại lệ để không làm sập ứng dụng.
+    Triển khai cơ chế Graceful Degradation: tự fallback sang InMemoryCache
+    khi Redis chưa chạy hoặc mất kết nối để không làm gián đoạn luồng auth/token.
     """
 
     def __init__(self, redis_client: Optional[Any] = None) -> None:
         self._custom_client = redis_client
+        self._fallback = InMemoryCache()
 
     def _get_client(self) -> Optional[Any]:
         if self._custom_client is not None:
@@ -141,64 +143,64 @@ class RedisCache(BaseCache):
     async def get(self, key: str) -> Optional[Any]:
         client = self._get_client()
         if client is None:
-            return None
+            return await self._fallback.get(key)
         try:
             raw_data = await client.get(key)
             if raw_data is None:
-                return None
+                return await self._fallback.get(key)
             return json.loads(raw_data)
         except Exception as exc:
             logger.warning(f"⚠️ [Cache Error] Không thể đọc key '{key}' từ Redis: {exc}")
-            return None
+            return await self._fallback.get(key)
 
     async def set(self, key: str, value: Any, ttl: Optional[int] = None) -> bool:
         client = self._get_client()
-        if client is None:
-            return False
         effective_ttl = ttl if ttl is not None else settings.CACHE_DEFAULT_TTL
+        if client is None:
+            return await self._fallback.set(key, value, ttl=effective_ttl)
         try:
             serialized_data = json.dumps(value, default=_custom_json_serializer)
             await client.set(key, serialized_data, ex=effective_ttl)
             return True
         except Exception as exc:
             logger.warning(f"⚠️ [Cache Error] Không thể ghi key '{key}' vào Redis: {exc}")
-            return False
+            return await self._fallback.set(key, value, ttl=effective_ttl)
 
     async def delete(self, key: str) -> bool:
         client = self._get_client()
         if client is None:
-            return False
+            return await self._fallback.delete(key)
         try:
             result = await client.delete(key)
-            return bool(result)
+            fallback_deleted = await self._fallback.delete(key)
+            return bool(result) or fallback_deleted
         except Exception as exc:
             logger.warning(f"⚠️ [Cache Error] Không thể xóa key '{key}' khỏi Redis: {exc}")
-            return False
+            return await self._fallback.delete(key)
 
     async def exists(self, key: str) -> bool:
         client = self._get_client()
         if client is None:
-            return False
+            return await self._fallback.exists(key)
         try:
             res = await client.exists(key)
-            return bool(res)
+            return bool(res) or await self._fallback.exists(key)
         except Exception as exc:
             logger.warning(f"⚠️ [Cache Error] Lỗi kiểm tra exists key '{key}': {exc}")
-            return False
+            return await self._fallback.exists(key)
 
     async def clear_prefix(self, prefix: str) -> int:
         client = self._get_client()
         if client is None:
-            return 0
+            return await self._fallback.clear_prefix(prefix)
         try:
             pattern = f"{prefix.rstrip(':')}*"
             keys = await client.keys(pattern)
-            if keys:
-                return await client.delete(*keys)
-            return 0
+            deleted = await client.delete(*keys) if keys else 0
+            return deleted + await self._fallback.clear_prefix(prefix)
         except Exception as exc:
             logger.warning(f"⚠️ [Cache Error] Lỗi xóa prefix '{prefix}': {exc}")
-            return 0
+            return await self._fallback.clear_prefix(prefix)
 
 
 _default_cache_instance: Optional[BaseCache] = None

@@ -66,13 +66,17 @@ def _default_invite_code(event_id: str) -> str:
 
 
 def _event_policy_to_ui(policy: Optional[InvitePolicy]) -> str:
+    if policy == InvitePolicy.FRIENDS_AUTO:
+        return "FRIENDS_AUTO"
     if policy == InvitePolicy.INSTANT:
         return "OPEN_FRIENDS"
     return "APPROVAL_REQUIRED"
 
 
 def _ui_policy_to_event(policy: str) -> InvitePolicy:
-    if policy == "OPEN_FRIENDS":
+    if policy == "FRIENDS_AUTO":
+        return InvitePolicy.FRIENDS_AUTO
+    if policy in {"OPEN_FRIENDS", "INSTANT"}:
         return InvitePolicy.INSTANT
     return InvitePolicy.APPROVAL_REQUIRED
 
@@ -209,7 +213,7 @@ async def update_room_state(
     if payload.invite_policy is not None or payload.allow_guest_preview is not None:
         if member.role != EventRole.HOST:
             raise HTTPException(status_code=403, detail="Chỉ Trưởng nhóm mới được đổi cài đặt phòng.")
-        if payload.invite_policy in {"OPEN_FRIENDS", "APPROVAL_REQUIRED"}:
+        if payload.invite_policy in {"FRIENDS_AUTO", "OPEN_FRIENDS", "APPROVAL_REQUIRED", "INSTANT"}:
             state.invite_policy = payload.invite_policy
             if event:
                 event.invite_policy = _ui_policy_to_event(payload.invite_policy)

@@ -83,6 +83,13 @@ class UserProfileUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+    model_config = ConfigDict(extra="forbid")
+
 class UserResponse(BaseModel):
     id: str
     email: EmailStr

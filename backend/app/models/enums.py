@@ -96,6 +96,7 @@ class InvitationStatus(str, enum.Enum):
     EXPIRED = "EXPIRED"
 
 class InvitePolicy(str, enum.Enum):
+    FRIENDS_AUTO = "FRIENDS_AUTO"
     INSTANT = "INSTANT"
     APPROVAL_REQUIRED = "APPROVAL_REQUIRED"
 
