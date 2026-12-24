@@ -104,6 +104,119 @@ import {
   TripMemoryPost,
   TripSatisfactionVote,
 } from './types';
+import type { BudgetTier, PlanResponse, PlanStopResponse } from './types/index';
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function selectActivePlan(plans: PlanResponse[]): PlanResponse | undefined {
+  if (!plans.length) return undefined;
+  const activePlans = plans.filter((p) => p.is_active);
+  return activePlans[activePlans.length - 1] ?? plans[plans.length - 1];
+}
+
+function partitionStopsByDay(stops: PlanStopResponse[]): {
+  day1: Stop[];
+  day2: Stop[];
+  day3: Stop[];
+} {
+  const day1: Stop[] = [];
+  const day2: Stop[] = [];
+  const day3: Stop[] = [];
+  for (const dto of stops) {
+    const mapped = mapStopDtoToStop(dto);
+    if (dto.day_number === 2) {
+      day2.push(mapped);
+    } else if (dto.day_number >= 3) {
+      day3.push(mapped);
+    } else {
+      day1.push(mapped);
+    }
+  }
+  return { day1, day2, day3 };
+}
+
+function buildMacroProposalFromRoadmap(
+  plan: PlanResponse,
+  destination: string,
+  budgetLabel: string
+): ProposalOption | null {
+  const roadmap = Array.isArray(plan.macro_roadmap) ? plan.macro_roadmap : [];
+  if (roadmap.length === 0) return null;
+  const highlights = roadmap.map((item) => {
+    const raw = item as unknown as Record<string, unknown>;
+    const dayNum = typeof raw.day === 'number' ? raw.day : typeof raw.day_number === 'number' ? raw.day_number : 1;
+    const themeText = String(raw.theme || raw.title || '').trim();
+    const descText = typeof raw.description === 'string' && raw.description.trim() ? ` — ${raw.description.trim()}` : '';
+    return `Ngày ${dayNum}: ${themeText}${descText}`;
+  });
+  const totalBudget = plan.total_budget ? `${Number(plan.total_budget).toLocaleString('vi-VN')}đ` : budgetLabel;
+  return {
+    key: 'A',
+    title: plan.title || `${destination} · Lộ trình đề xuất bởi @TripMate AI`,
+    tag: 'TripMate AI · Macro Plan',
+    estCost: totalBudget || '~4.5 triệu / người',
+    vibe: `${roadmap.length} ngày · Đã kiểm duyệt ngân sách & nhịp độ`,
+    stopsCount: Math.max(roadmap.length * 3, 3),
+    highlights,
+    votes: [],
+    dislikes: [],
+  };
+}
+
+function formatIsoDate(d: Date): string {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function resolveGeneratePlanDates(
+  startDate?: string,
+  endDate?: string,
+  durationText?: string
+): { start_date: string; end_date: string } {
+  const cleanStart = (startDate || '').trim().slice(0, 10);
+  const cleanEnd = (endDate || '').trim().slice(0, 10);
+  if (ISO_DATE_RE.test(cleanStart) && ISO_DATE_RE.test(cleanEnd) && cleanEnd >= cleanStart) {
+    return { start_date: cleanStart, end_date: cleanEnd };
+  }
+
+  const daysMatch = (durationText || '').match(/(\d+)\s*(?:ngày|ngay|n|days?)/i);
+  const totalDays = Math.max(1, Math.min(14, daysMatch ? Number(daysMatch[1]) : 3));
+
+  const base = ISO_DATE_RE.test(cleanStart)
+    ? new Date(`${cleanStart}T00:00:00`)
+    : (() => {
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        return tomorrow;
+      })();
+  const finish = new Date(base);
+  finish.setDate(finish.getDate() + (totalDays - 1));
+  return {
+    start_date: formatIsoDate(base),
+    end_date: formatIsoDate(finish),
+  };
+}
+
+function inferBudgetTier(budgetText?: string): BudgetTier {
+  const lower = (budgetText || '').toLowerCase();
+  if (lower.includes('tiết kiệm') || lower.includes('budget') || lower.includes('rẻ')) {
+    return 'BUDGET';
+  }
+  if (lower.includes('cao cấp') || lower.includes('luxury') || lower.includes('sang')) {
+    return 'LUXURY';
+  }
+  const numMatch = lower.match(/(\d+(?:[.,]\d+)?)\s*(?:tr|triệu)/i);
+  if (numMatch) {
+    const millions = Number(numMatch[1].replace(',', '.'));
+    if (!Number.isNaN(millions)) {
+      if (millions < 2.5) return 'BUDGET';
+      if (millions >= 8) return 'LUXURY';
+    }
+  }
+  return 'MODERATE';
+}
 
 export function App() {
   const { t } = useTranslation();
@@ -488,8 +601,9 @@ export function App() {
         done: Boolean(item.is_checked),
       }));
 
-      const latestPlan = planDtos[0];
-      const stops = (latestPlan?.stops || []).map(mapStopDtoToStop);
+      const latestPlan = selectActivePlan(planDtos);
+      const partitioned = partitionStopsByDay(latestPlan?.stops || []);
+      const stops = partitioned.day1;
       if (latestPlan?.id) setActivePlanId(latestPlan.id);
 
       const isHostUser = mappedMembers.some(
@@ -528,7 +642,19 @@ export function App() {
 
       setMessages(mappedMessages);
       setChecklistItems(mappedChecklist);
-      if (stops.length > 0) setDay1Stops(stops);
+      if (partitioned.day1.length > 0) setDay1Stops(partitioned.day1);
+      if (partitioned.day2.length > 0) setDay2Stops(partitioned.day2);
+      if (partitioned.day3.length > 0) setDay3Stops(partitioned.day3);
+      if (latestPlan) {
+        const aiProposal = buildMacroProposalFromRoadmap(
+          latestPlan,
+          roomStateDto?.prep_state?.dest || '',
+          roomStateDto?.prep_state?.budget || ''
+        );
+        if (aiProposal && (!roomStateDto?.proposals || roomStateDto.proposals.length === 0)) {
+          setProposals([aiProposal]);
+        }
+      }
       if (roomStateDto) {
         setReadyMembers(roomStateDto.ready_members || {});
         if (roomStateDto.online_users) setOnlineUserIds(roomStateDto.online_users);
@@ -678,11 +804,21 @@ export function App() {
             ? agentResult.answer
             : '';
         if (!resolvedText) return;
-        const remoteId = typeof payload.id === 'string' ? payload.id : undefined;
+        const remoteId =
+          typeof payload.id === 'string'
+            ? payload.id
+            : typeof agentResult?.message_id === 'string'
+            ? agentResult.message_id
+            : undefined;
         const clientMsgId = typeof payload.client_msg_id === 'string' ? payload.client_msg_id : undefined;
         const typerName = String(payload.name || '');
         if (typerName) {
           setTypingUsers((prev) => prev.filter((n) => n !== typerName));
+        }
+        const isAiReply = payload.sender === 'concierge' || Boolean(agentResult);
+        if (isAiReply) {
+          setIsConciergeTyping(false);
+          setAgentLiveStatus('');
         }
 
         setMessages((prev) => {
@@ -698,8 +834,7 @@ export function App() {
               id: Date.now() + Math.floor(Math.random() * 10000),
               remoteId,
               clientMsgId,
-              sender:
-                payload.sender === 'concierge' || Boolean(agentResult) ? 'concierge' : 'user',
+              sender: isAiReply ? 'concierge' : 'user',
               name: String(payload.name || (agentResult ? '@TripMate' : 'Thành viên')),
               time: String(payload.time || 'Vừa xong'),
               text: resolvedText,
@@ -792,13 +927,54 @@ export function App() {
       }
 
       if (evt.type === 'plan:updated') {
+        setIsConciergeTyping(false);
+        setAgentLiveStatus('');
+        const payload = evt.payload || {};
+        const agentResult =
+          payload.agent_result && typeof payload.agent_result === 'object'
+            ? (payload.agent_result as Record<string, unknown>)
+            : null;
+        if (typeof agentResult?.summary === 'string' && agentResult.summary.trim()) {
+          const summaryText = agentResult.summary.trim();
+          const entryId = typeof payload.entry_id === 'string' ? `plan-upd-${payload.entry_id}` : undefined;
+          setMessages((prev) => {
+            if (entryId && prev.some((m) => m.remoteId === entryId)) return prev;
+            return [
+              ...prev,
+              {
+                id: Date.now() + Math.floor(Math.random() * 10000),
+                remoteId: entryId,
+                sender: 'concierge',
+                name: '@TripMate',
+                time: 'Vừa xong',
+                text: summaryText,
+              },
+            ];
+          });
+        }
         tripApi
           .listPlans(activeTripId)
           .then((plans) => {
-            const latest = plans[0];
-            if (latest?.id) setActivePlanId(latest.id);
-            if (latest?.stops?.length) {
-              setDay1Stops(latest.stops.map(mapStopDtoToStop));
+            const latest = selectActivePlan(plans);
+            if (!latest) return;
+            if (latest.id) setActivePlanId(latest.id);
+            const aiProposal = buildMacroProposalFromRoadmap(latest, latest.title, '');
+            if (aiProposal) {
+              setProposals((prev) => [aiProposal, ...prev.filter((p) => p.key !== 'A')]);
+              if (!latest.stops?.length) {
+                setPlanStage((prev) => (prev === 'empty' ? 'proposals' : prev));
+              }
+            }
+            if (latest.stops?.length) {
+              const partitioned = partitionStopsByDay(latest.stops);
+              if (partitioned.day1.length > 0) setDay1Stops(partitioned.day1);
+              if (partitioned.day2.length > 0) setDay2Stops(partitioned.day2);
+              if (partitioned.day3.length > 0) setDay3Stops(partitioned.day3);
+              if (latest.status === 'FINALIZED' || latest.status === 'ONGOING') {
+                setPlanStage('finalized');
+              } else {
+                setPlanStage('detailed');
+              }
             }
           })
           .catch(() => {});
@@ -1696,6 +1872,14 @@ export function App() {
           ];
 
     if (isLoggedIn && activeTripId && !activeTripId.startsWith('trip-') && activeTripId !== 'empty-room') {
+      const { start_date, end_date } = resolveGeneratePlanDates(
+        activeTrip.startDate,
+        activeTrip.endDate,
+        durName
+      );
+      const budgetTier = inferBudgetTier(budgetName);
+      setIsConciergeTyping(true);
+      setAgentLiveStatus('@TripMate AI đang soạn khung lịch trình...');
       tripApi
         .updateRoomState(activeTripId, {
           plan_stage: 'proposals',
@@ -1711,12 +1895,25 @@ export function App() {
         .catch(() => {});
       tripApi
         .generatePlan(activeTripId, {
+          destination: destName,
+          start_date,
+          end_date,
           prompt: `Lập lịch ${destName} (${durName}, ngân sách ${budgetName}, phong cách ${themeName})`,
+          budget_tier: budgetTier,
         })
         .then((plan) => {
           if (plan?.id) setActivePlanId(plan.id);
         })
-        .catch(() => {});
+        .catch((err) => {
+          setIsConciergeTyping(false);
+          setAgentLiveStatus('');
+          showNotice(
+            err instanceof ApiError
+              ? `Không thể kích hoạt AI lập lịch: ${err.message}`
+              : 'Không thể gửi yêu cầu lập lịch tới máy chủ AI.',
+            'error'
+          );
+        });
     }
 
     const cleanTitle = `${destName} · ${durName}`;
@@ -2516,7 +2713,22 @@ export function App() {
     lastTypingSentRef.current = 0;
     const clientMsgId = `cmsg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const displaySender = userProfile.fullName || currentUser;
-    if (isLoggedIn && activeTripId && !activeTripId.startsWith('trip-') && activeTripId !== 'empty-room') {
+    const lower = text.toLowerCase();
+    const mentionsAgent = lower.includes('@tripmate') || lower.includes('@agent');
+    const isLiveRoom = Boolean(
+      isLoggedIn && activeTripId && !activeTripId.startsWith('trip-') && activeTripId !== 'empty-room'
+    );
+
+    if (isLiveRoom) {
+      setMessages((prev) => [
+        ...prev,
+        { id: Date.now(), clientMsgId, sender: 'user', name: displaySender, time: 'Vừa xong', text },
+      ]);
+      if (mentionsAgent) {
+        setIsConciergeTyping(true);
+        setAgentLiveStatus('Đang kết nối @TripMate AI...');
+      }
+
       tripApi
         .sendChatMessage(activeTripId, {
           content: text,
@@ -2524,15 +2736,95 @@ export function App() {
           message_type: 'CHAT',
           metadata: { author_name: displaySender, client_msg_id: clientMsgId },
         })
+        .then((savedMsg) => {
+          if (!mentionsAgent) return;
+          const inputFilter = (savedMsg.metadata?.input_filter ?? null) as Record<string, unknown> | null;
+          const decision = typeof inputFilter?.decision === 'string' ? inputFilter.decision : '';
+          const aiEnqueued = Boolean(inputFilter?.ai_enqueued);
+          const taskType = typeof inputFilter?.task_type === 'string' ? inputFilter.task_type : '';
+
+          if (decision === 'NEEDS_CLARIFICATION') {
+            setIsConciergeTyping(false);
+            setAgentLiveStatus('');
+            return;
+          }
+
+          if (aiEnqueued) {
+            setAgentLiveStatus(
+              taskType === 'GENERATE_PLAN'
+                ? '@TripMate AI đang lập lịch trình cho nhóm...'
+                : '@TripMate AI đang soạn câu trả lời...'
+            );
+            return;
+          }
+
+          // Fallback to real SSE streaming when GatewayInputFilter did not enqueue a worker task
+          const cleanPrompt = text.replace(/@tripmate|@agent/gi, '').trim() || text.trim();
+          const streamMsgId = Date.now() + 1;
+          let accumulated = '';
+          setAgentLiveStatus('@TripMate AI đang phản hồi trực tiếp...');
+          tripApi
+            .streamAiChat(
+              {
+                prompt: cleanPrompt,
+                eventId: activeTripId,
+                destination: prepState.dest.trim() || activeTrip.destination || undefined,
+              },
+              {
+                onToken: (token) => {
+                  accumulated += token;
+                  setIsConciergeTyping(false);
+                  setMessages((prev) => {
+                    const exists = prev.some((m) => m.id === streamMsgId);
+                    if (exists) {
+                      return prev.map((m) => (m.id === streamMsgId ? { ...m, text: accumulated } : m));
+                    }
+                    return [
+                      ...prev,
+                      {
+                        id: streamMsgId,
+                        sender: 'concierge',
+                        name: '@TripMate',
+                        time: 'Vừa xong',
+                        text: accumulated,
+                      },
+                    ];
+                  });
+                },
+                onDone: () => {
+                  setIsConciergeTyping(false);
+                  setAgentLiveStatus('');
+                },
+                onError: (detail) => {
+                  setIsConciergeTyping(false);
+                  setAgentLiveStatus('');
+                  showNotice(`@TripMate AI gặp lỗi: ${detail}`, 'error');
+                },
+              }
+            )
+            .catch((err) => {
+              setIsConciergeTyping(false);
+              setAgentLiveStatus('');
+              showNotice(
+                err instanceof ApiError
+                  ? `@TripMate AI gặp lỗi: ${err.message}`
+                  : 'Không thể kết nối luồng phản hồi @TripMate AI.',
+                'error'
+              );
+            });
+        })
         .catch((err) => {
+          if (mentionsAgent) {
+            setIsConciergeTyping(false);
+            setAgentLiveStatus('');
+          }
           showNotice(
             err instanceof ApiError ? `Gửi tin nhắn thất bại: ${err.message}` : 'Không thể đồng bộ tin nhắn.',
             'error'
           );
         });
+      return;
     }
-    const lower = text.toLowerCase();
-    const mentionsAgent = lower.includes('@tripmate') || lower.includes('@agent');
 
     if (mentionsAgent && lower.includes('mưa') && lower.includes('15:30')) {
       setMessages((prev) => [

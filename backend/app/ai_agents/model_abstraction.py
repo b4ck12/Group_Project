@@ -272,6 +272,19 @@ class LLMModelAbstraction:
             else settings.AI_MAX_TOKENS_PER_REQUEST
         )
 
+    @classmethod
+    def from_settings(
+        cls,
+        client_factory: Optional[Callable[[LLMProviderConfig], AsyncOpenAI]] = None,
+        default_max_tokens: Optional[int] = None,
+    ) -> LLMModelAbstraction:
+        """Instantiate the abstraction layer from application Settings."""
+        return cls(
+            providers=cls._build_default_providers(),
+            client_factory=client_factory,
+            default_max_tokens=default_max_tokens,
+        )
+
     @staticmethod
     def _build_default_providers() -> List[LLMProviderConfig]:
         """Build ordered primary -> fallback provider chain from Settings."""

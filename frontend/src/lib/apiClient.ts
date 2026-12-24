@@ -9,6 +9,7 @@ import type {
   ForgotPasswordRequest,
   GoogleLoginRequest,
   LoginRequest,
+  PlanGenerateRequest,
   PlanResponse,
   RegisterRequest,
   ResetPasswordRequest,
@@ -555,11 +556,97 @@ export const tripApi = {
     return apiRequest<PlanResponse[]>(`/events/${eventId}/plans`);
   },
 
-  async generatePlan(eventId: string, payload: { prompt?: string; preferences?: Record<string, unknown> } = {}) {
+  async generatePlan(eventId: string, payload: PlanGenerateRequest) {
     return apiRequest<PlanResponse>(`/events/${eventId}/plans/generate`, {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  },
+
+  async streamAiChat(
+    params: { prompt: string; eventId?: string; destination?: string },
+    callbacks: {
+      onToken: (token: string) => void;
+      onDone?: (meta: Record<string, unknown>) => void;
+      onError?: (detail: string) => void;
+      signal?: AbortSignal;
+    }
+  ): Promise<void> {
+    const query = new URLSearchParams({ prompt: params.prompt });
+    if (params.eventId) query.set('event_id', params.eventId);
+    if (params.destination) query.set('destination', params.destination);
+
+    const headers: Record<string, string> = { Accept: 'text/event-stream' };
+    const token = getAuthToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    const res = await fetch(`${API_BASE}/ai/chat/stream?${query.toString()}`, {
+      method: 'GET',
+      headers,
+      credentials: 'include',
+      signal: callbacks.signal,
+    });
+    if (!res.ok) {
+      let body: unknown = null;
+      try {
+        body = await res.json();
+      } catch {
+        // Non-JSON error body
+      }
+      throw new ApiError(res.status, formatErrorMessage(body, res.status));
+    }
+    if (!res.body) {
+      throw new ApiError(500, 'Streaming response body unavailable');
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    const handleFrame = (frame: string) => {
+      let eventName = 'message';
+      const dataLines: string[] = [];
+      for (const rawLine of frame.split(/\r?\n/)) {
+        if (rawLine.startsWith('event:')) {
+          eventName = rawLine.slice(6).trim();
+        } else if (rawLine.startsWith('data:')) {
+          dataLines.push(rawLine.slice(5).trim());
+        }
+      }
+      if (dataLines.length === 0) return;
+      const rawData = dataLines.join('\n');
+      let parsed: Record<string, unknown> = {};
+      try {
+        parsed = JSON.parse(rawData) as Record<string, unknown>;
+      } catch {
+        parsed = { token: rawData };
+      }
+      if (eventName === 'token' && typeof parsed.token === 'string') {
+        callbacks.onToken(parsed.token);
+      } else if (eventName === 'done') {
+        callbacks.onDone?.(parsed);
+      } else if (eventName === 'error') {
+        callbacks.onError?.(
+          typeof parsed.detail === 'string' ? parsed.detail : 'AI stream error'
+        );
+      }
+    };
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split(/\r?\n\r?\n/);
+        buffer = frames.pop() ?? '';
+        for (const frame of frames) {
+          if (frame.trim()) handleFrame(frame);
+        }
+      }
+      if (buffer.trim()) handleFrame(buffer);
+    } finally {
+      reader.releaseLock();
+    }
   },
 
   async voteStop(eventId: string, planId: string, stopId: string, candidateId: string, comment?: string) {

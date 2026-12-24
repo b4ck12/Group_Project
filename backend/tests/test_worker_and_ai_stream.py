@@ -371,3 +371,18 @@ async def test_ai_chat_stream_sse_tokens_and_prompt_injection_rejection():
             assert bad_resp.status_code == 400
     finally:
         app.dependency_overrides.pop(get_llm_model, None)
+
+
+def test_from_settings_factories_initialize_without_error():
+    model = LLMModelAbstraction.from_settings()
+    assert isinstance(model, LLMModelAbstraction)
+    assert [p.name for p in model.providers] == ["deepseek", "openai", "gemini"]
+
+    dep_model = get_llm_model()
+    assert isinstance(dep_model, LLMModelAbstraction)
+
+    runtime = AgentWorkerRuntime.from_default_settings()
+    assert isinstance(runtime, AgentWorkerRuntime)
+    assert isinstance(runtime.model, LLMModelAbstraction)
+    assert runtime.checkpoint_dal is not None
+    assert runtime.plan_persistence is not None
