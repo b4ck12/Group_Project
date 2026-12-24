@@ -34,7 +34,8 @@ export function parseRouteFromLocation(): ParsedRoute {
 
   const roomMatch = path.match(/^\/(?:rooms|trips|events)\/([^/]+)$/);
   if (roomMatch) {
-    return { tab: 'room', roomId: decodeURIComponent(roomMatch[1]) };
+    const rawId = decodeURIComponent(roomMatch[1]);
+    return { tab: 'room', roomId: rawId === 'new' ? '' : rawId };
   }
 
   const joinMatch = path.match(/^\/join\/([^/]+)$/);

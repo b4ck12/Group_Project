@@ -110,6 +110,20 @@ export function mapStopDtoToStop(dto: PlanStopResponse): Stop {
       price: d.estimated_price || '',
       note: d.tags?.join(' · ') || '',
     })),
+    candidates: dto.candidate_options?.map((c) => ({
+      id: c.candidate_id,
+      name: c.place_name,
+      categoryTag: c.category || category,
+      categoryColor: 'bg-navy text-pureWhite',
+      address: c.address || dto.address || '',
+      cost: c.estimated_cost ? `${c.estimated_cost}đ` : 'Miễn phí',
+      image: c.image_url || photoUrl,
+      desc: c.description || '',
+      lat: c.lat ?? dto.lat ?? 15.8801,
+      lng: c.lng ?? dto.lng ?? 108.338,
+      votes: [],
+      hearts: 0,
+    })),
   };
 }
 

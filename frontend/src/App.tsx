@@ -76,8 +76,6 @@ import {
   CURATED_DESTINATIONS,
   DEFAULT_USER_PROFILE,
   DEFAULT_APP_SETTINGS,
-  SAMPLE_FLIGHT_OPTIONS,
-  SAMPLE_HOTEL_OPTIONS,
   DEFAULT_HOIAN_HOTEL,
   INITIAL_FRIENDS,
   getDestinationSamplePreset,
@@ -304,8 +302,6 @@ export function App() {
   const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
   const [friends, setFriends] = useState<FriendContact[]>(INITIAL_FRIENDS);
 
-  const consumeAgentTokens = (_used: number) => {};
-
   // Flight, Hotel & "Not sure where to go" state
   const [flightInfo, setFlightInfo] = useState<FlightSelection>({
     fromCity: 'Hà Nội (HAN)',
@@ -528,7 +524,14 @@ export function App() {
       tripApi
         .acceptInvitation(tok)
         .then(async (res) => {
-          await refetchEvents();
+          const refetched = await refetchEvents();
+          if (refetched.data?.length) {
+            setTrips((prev) => {
+              const byId = new Map(prev.map((t) => [t.id, t]));
+              return refetched.data!.map((ev) => byId.get(ev.id) ?? ev);
+            });
+          }
+          setIsCreatingNewRoom(false);
           setActiveTripId(res.event_id);
           setHasSelectedRoom(true);
           setCurrentTab('room');
@@ -551,10 +554,18 @@ export function App() {
         .then(async (res) => {
           if (res.status === 'pending_approval') {
             await refetchMyJoinRequests();
+            setIsCreatingNewRoom(false);
             setCurrentTab('trips');
             showNotice(`Đã gửi yêu cầu tham gia "${res.event_name}". Chờ Trưởng nhóm duyệt.`, 'info');
           } else {
-            await Promise.all([refetchEvents(), refetchMyJoinRequests()]);
+            const [refetched] = await Promise.all([refetchEvents(), refetchMyJoinRequests()]);
+            if (refetched.data?.length) {
+              setTrips((prev) => {
+                const byId = new Map(prev.map((t) => [t.id, t]));
+                return refetched.data!.map((ev) => byId.get(ev.id) ?? ev);
+              });
+            }
+            setIsCreatingNewRoom(false);
             setActiveTripId(res.event_id);
             setHasSelectedRoom(true);
             setCurrentTab('room');
@@ -1092,7 +1103,14 @@ export function App() {
     try {
       if (parsed.kind === 'invite_token') {
         const res = await tripApi.acceptInvitation(cleanCode);
-        await Promise.all([refetchEvents(), refetchMyJoinRequests()]);
+        const [refetched] = await Promise.all([refetchEvents(), refetchMyJoinRequests()]);
+        if (refetched.data?.length) {
+          setTrips((prev) => {
+            const byId = new Map(prev.map((t) => [t.id, t]));
+            return refetched.data!.map((ev) => byId.get(ev.id) ?? ev);
+          });
+        }
+        setIsCreatingNewRoom(false);
         setActiveTripId(res.event_id);
         setHasSelectedRoom(true);
         setCurrentTab('room');
@@ -1102,11 +1120,19 @@ export function App() {
       const res = await tripApi.joinByCode(cleanCode, parsed.mode, message);
       if (res.status === 'pending_approval') {
         await refetchMyJoinRequests();
+        setIsCreatingNewRoom(false);
         setCurrentTab('trips');
         showNotice(`Đã gửi yêu cầu tham gia "${res.event_name}". Chờ Trưởng nhóm duyệt.`, 'info');
         return true;
       }
-      await Promise.all([refetchEvents(), refetchMyJoinRequests()]);
+      const [refetched] = await Promise.all([refetchEvents(), refetchMyJoinRequests()]);
+      if (refetched.data?.length) {
+        setTrips((prev) => {
+          const byId = new Map(prev.map((t) => [t.id, t]));
+          return refetched.data!.map((ev) => byId.get(ev.id) ?? ev);
+        });
+      }
+      setIsCreatingNewRoom(false);
       setActiveTripId(res.event_id);
       setHasSelectedRoom(true);
       setCurrentTab('room');
@@ -1177,8 +1203,11 @@ export function App() {
         setMessages(nextTrip.messages);
         setChecklistItems(nextTrip.checklist);
         setWeatherAlert(null);
+      } else {
+        setActiveTripId(targetTripId);
       }
     }
+    setIsCreatingNewRoom(false);
     if (targetTab === 'room') {
       setHasSelectedRoom(true);
     }
@@ -1321,6 +1350,7 @@ export function App() {
       budget: '',
       theme: input.vibe || '',
     });
+    setIsCreatingNewRoom(false);
     setHasSelectedRoom(true);
     setCurrentTab('room');
     if (isLoggedIn) {
@@ -1765,6 +1795,7 @@ export function App() {
   };
 
   const handleTestMissingFilter = () => {
+    setIsCreatingNewRoom(false);
     setHasSelectedRoom(true);
     setCurrentTab('room');
     setMobileRoomPane('chat');
@@ -1871,19 +1902,23 @@ export function App() {
             },
           ];
 
-    if (isLoggedIn && activeTripId && !activeTripId.startsWith('trip-') && activeTripId !== 'empty-room') {
+    const isLiveRoom = Boolean(
+      isLoggedIn && activeTripId && !activeTripId.startsWith('trip-') && activeTripId !== 'empty-room'
+    );
+    const cleanTitle = `${destName} · ${durName}`;
+
+    if (isLiveRoom) {
       const { start_date, end_date } = resolveGeneratePlanDates(
         activeTrip.startDate,
         activeTrip.endDate,
         durName
       );
       const budgetTier = inferBudgetTier(budgetName);
+      setTripTitle(cleanTitle);
       setIsConciergeTyping(true);
       setAgentLiveStatus('@TripMate AI đang soạn khung lịch trình...');
       tripApi
         .updateRoomState(activeTripId, {
-          plan_stage: 'proposals',
-          proposals: dynamicProposals as unknown as Record<string, unknown>[],
           prep_state: {
             dest: destName,
             days: durName,
@@ -1903,6 +1938,7 @@ export function App() {
         })
         .then((plan) => {
           if (plan?.id) setActivePlanId(plan.id);
+          showNotice('Đã gửi yêu cầu lập lịch tới @TripMate AI. Kết quả sẽ cập nhật trực tiếp khi hoàn tất.', 'info');
         })
         .catch((err) => {
           setIsConciergeTyping(false);
@@ -1914,9 +1950,9 @@ export function App() {
             'error'
           );
         });
+      return;
     }
 
-    const cleanTitle = `${destName} · ${durName}`;
     setTripTitle(cleanTitle);
     setPlanStage('proposals');
     setProposals(dynamicProposals);
@@ -1952,6 +1988,43 @@ export function App() {
   ) => {
     const rawFeedback = candInput.name.trim();
     if (!rawFeedback) return;
+    const isLiveRoom = Boolean(
+      isLoggedIn && activeTripId && !activeTripId.startsWith('trip-') && activeTripId !== 'empty-room'
+    );
+
+    if (isLiveRoom) {
+      if (activePlanId) {
+        tripApi
+          .suggestStopCandidate(activeTripId, activePlanId, stopId, {
+            place_name: rawFeedback,
+            reason: candInput.desc.trim() || undefined,
+          })
+          .then((res) => {
+            showNotice(res.message || 'Đã gửi gợi ý địa điểm tới máy chủ.', 'info');
+            return tripApi.listPlans(activeTripId);
+          })
+          .then((plans) => {
+            const latest = selectActivePlan(plans);
+            if (!latest?.stops?.length) return;
+            const partitioned = partitionStopsByDay(latest.stops);
+            if (partitioned.day1.length > 0) setDay1Stops(partitioned.day1);
+            if (partitioned.day2.length > 0) setDay2Stops(partitioned.day2);
+            if (partitioned.day3.length > 0) setDay3Stops(partitioned.day3);
+          })
+          .catch((err) => {
+            showNotice(
+              err instanceof ApiError
+                ? `Không thể thêm địa điểm gợi ý: ${err.message}`
+                : 'Không thể gửi gợi ý địa điểm tới máy chủ.',
+              'error'
+            );
+          });
+      } else {
+        handleSendPrompt(`@TripMate Gợi ý thêm địa điểm "${rawFeedback}"`);
+      }
+      return;
+    }
+
     const isPreferenceOnly =
       rawFeedback.toLowerCase().includes('muốn') ||
       rawFeedback.toLowerCase().includes('gần') ||
@@ -2826,308 +2899,7 @@ export function App() {
       return;
     }
 
-    if (mentionsAgent && lower.includes('mưa') && lower.includes('15:30')) {
-      setMessages((prev) => [
-        ...prev,
-        { id: Date.now(), clientMsgId, sender: 'user', name: displaySender, time: '15:24', text },
-        {
-          id: Date.now() + 1,
-          sender: 'concierge',
-          name: '@TripMate',
-          time: '15:25',
-          text: 'Phát hiện chặng Faifo Coffee Sân Thượng (14:45–16:45) là không gian mở. Hệ thống gợi ý đổi sang Nhà Cổ Tấn Ký & Trà Đạo (Indoor, cách 300m) theo luồng nhân bản v2 → v3.',
-          actionType: 'rain-swap',
-        },
-      ]);
-      return;
-    }
-
-    setMessages((prev) => [
-      ...prev,
-      { id: Date.now(), clientMsgId, sender: 'user', name: displaySender, time: 'Vừa xong', text },
-    ]);
-
-    if (mentionsAgent) {
-      consumeAgentTokens(900);
-      const readyCount = Object.values(readyMembers).filter(Boolean).length;
-      const totalReady = Object.keys(readyMembers).length;
-      const allReady = readyCount === totalReady;
-      const forceReadyFromChat =
-        lower.includes('chốt luôn') || lower.includes('ready luôn') || lower.includes('bắt đầu luôn');
-
-      // Read recent chat messages + middle panel state together
-      const recentUserText = messages
-        .filter((m) => m.sender === 'user')
-        .slice(-6)
-        .map((m) => m.text)
-        .join(' ')
-        .toLowerCase();
-
-      const knownPlaces = [
-        { key: 'hội an', label: 'Phố Cổ Hội An' },
-        { key: 'đà lạt', label: 'Đà Lạt' },
-        { key: 'nha trang', label: 'Nha Trang' },
-        { key: 'phú quốc', label: 'Phú Quốc' },
-        { key: 'đà nẵng', label: 'Đà Nẵng' },
-        { key: 'vịnh hạ long', label: 'Vịnh Hạ Long' },
-        { key: 'tràng an', label: 'Tràng An Ninh Bình' },
-        { key: 'kyoto', label: 'Kyoto' },
-        { key: 'singapore', label: 'Singapore' },
-      ];
-      const detectedChatPlace = !lower.includes('chưa biết đi đâu')
-        ? knownPlaces.find((p) => lower.includes(p.key) || recentUserText.includes(p.key))?.label || ''
-        : '';
-      const effectiveDest = prepState.dest.trim() || detectedChatPlace;
-      const effectiveDays =
-        prepState.days.trim() ||
-        (recentUserText.includes('2n1đ') || recentUserText.includes('2 ngày')
-          ? '2 ngày 1 đêm'
-          : recentUserText.includes('3n2đ') || recentUserText.includes('3 ngày')
-          ? '3 ngày 2 đêm'
-          : '');
-      const effectiveBudget =
-        prepState.budget.trim() ||
-        (recentUserText.match(/(\d+(?:[.,]\d+)?\s*(?:tr|triệu))/i)?.[1]
-          ? `~${recentUserText.match(/(\d+(?:[.,]\d+)?\s*(?:tr|triệu))/i)?.[1]} / người`
-          : '');
-
-      if (detectedChatPlace && !prepState.dest.trim()) {
-        setPrepState((p) => ({
-          ...p,
-          dest: detectedChatPlace,
-          days: p.days || effectiveDays,
-          budget: p.budget || effectiveBudget,
-        }));
-      }
-
-      const isGeneralIntentAsk =
-        lower.includes('bắt đầu') ||
-        lower.includes('tiếp theo') ||
-        lower.includes('làm gì') ||
-        lower.includes('bước nào') ||
-        lower.includes('trạm nào') ||
-        lower.includes('đến đâu') ||
-        lower.includes('xem giúp') ||
-        lower.includes('tìm lịch') ||
-        lower.includes('lên lịch') ||
-        lower.includes('gợi ý') ||
-        forceReadyFromChat;
-
-      // Stage 1: Preparation ('empty')
-      if (planStage === 'empty' && (isGeneralIntentAsk || lower.includes('đi đâu'))) {
-        if (!allReady && !forceReadyFromChat && !lower.includes('đi đâu')) {
-          setIsConciergeTyping(true);
-          setTimeout(() => {
-            setIsConciergeTyping(false);
-            setMessages((prev) => [
-              ...prev,
-              {
-                id: Date.now() + 1,
-                sender: 'concierge',
-                name: '@TripMate',
-                time: 'Vừa xong',
-                text: `Đang ở Bước Chuẩn bị (${readyCount}/${totalReady} đã sẵn sàng${effectiveDest ? ` · Điểm đến: ${effectiveDest}` : ' · Chưa chốt điểm đến'}). Hãy bấm "Xác nhận sẵn sàng" ở bảng giữa hoặc nhắn "@TripMate chốt luôn và bắt đầu tìm" để mình chạy bước tạo hướng đi / gợi ý nơi đến nhé!`,
-              },
-            ]);
-          }, 400);
-          return;
-        }
-
-        if (forceReadyFromChat) {
-          setReadyMembers({ An: true, Minh: true, 'Huyền': true });
-        }
-
-        setIsConciergeTyping(true);
-        setTimeout(() => {
-          setIsConciergeTyping(false);
-          if (!effectiveDest) {
-            const top3 = CURATED_DESTINATIONS.slice(0, 3);
-            const scheduleCalc = computeSuggestedSchedule(effectiveDays, prepState.availableWindow);
-            setSuggestedDestinations(top3);
-            setMessages((prev) => [
-              ...prev,
-              {
-                id: Date.now() + 1,
-                sender: 'concierge',
-                name: '@TripMate',
-                time: 'Vừa xong',
-                text: `Đang ở Bước Chuẩn bị: mình đọc cả bảng giữa và đoạn chat thấy nhóm chưa chốt điểm đến. ${scheduleCalc} Mình đã đưa 3 điểm gợi ý (${top3.map((d) => d.name).join(', ')}) lên bảng ở giữa để cả nhóm chọn!`,
-              },
-            ]);
-          } else {
-            handleCreateMacroProposals({
-              destination: effectiveDest,
-              duration: effectiveDays || '3 ngày 2 đêm',
-              availableWindow: prepState.availableWindow.trim(),
-              budget: effectiveBudget || '~4.5 triệu / người',
-              theme: prepState.theme.trim() || 'Linh hoạt',
-            });
-          }
-        }, 450);
-        return;
-      }
-
-      // Stage 2: Macro Plan ('proposals')
-      if (planStage === 'proposals' && (isGeneralIntentAsk || lower.includes('chốt'))) {
-        const leading = proposals.reduce(
-          (best, cur) => ((cur.votes?.length || 0) > (best.votes?.length || 0) ? cur : best),
-          proposals[0]
-        );
-        if (leading && (lower.includes('chốt') || lower.includes('xác nhận')) && activeRole === 'host') {
-          handleConfirmProposal(leading);
-          return;
-        }
-        setIsConciergeTyping(true);
-        setTimeout(() => {
-          setIsConciergeTyping(false);
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: Date.now() + 1,
-              sender: 'concierge',
-              name: '@TripMate',
-              time: 'Vừa xong',
-              text: `Đang ở Bước Chọn hướng đi lớn (Macro Plan). Hướng đang dẫn đầu là "${leading?.title}" (${leading?.votes?.length || 0}/3 phiếu). Nhấn "Chọn hướng đi này" trên bảng giữa hoặc nhắn "@TripMate chốt hướng này" để mở lịch chi tiết từng trạm.`,
-            },
-          ]);
-        }, 400);
-        return;
-      }
-
-      // Stage 3: Detailed Stops ('detailed') — modify active stop or report exact stop/day context
-      if (
-        planStage === 'detailed' &&
-        (lower.includes('đổi quán') ||
-          lower.includes('thêm quán') ||
-          lower.includes('thay điểm') ||
-          lower.includes('thoáng hơn') ||
-          lower.includes('gần sông'))
-      ) {
-        const cleanReq = text.replace(/@tripmate|@agent/gi, '').trim();
-        handleAddCustomCandidate(activeStopId, { name: cleanReq, desc: '', cost: '' });
-        return;
-      }
-
-      if (planStage === 'detailed' && isGeneralIntentAsk) {
-        const activeList =
-          activeDayTab === 'day2' ? day2Stops : activeDayTab === 'day3' ? day3Stops : day1Stops;
-        const currentStop = activeList.find((s) => s.id === activeStopId) || activeList[0];
-        const confirmedCount = activeList.filter((s) => s.isSlotConfirmed).length;
-        const dayLabel =
-          activeDayTab === 'day1'
-            ? 'Ngày 1'
-            : activeDayTab === 'day2'
-            ? 'Ngày 2'
-            : activeDayTab === 'day3'
-            ? 'Ngày 3'
-            : 'Tổng Quan';
-        setIsConciergeTyping(true);
-        setTimeout(() => {
-          setIsConciergeTyping(false);
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: Date.now() + 1,
-              sender: 'concierge',
-              name: '@TripMate',
-              time: 'Vừa xong',
-              text: `Đang ở Bước Chọn từng trạm (${dayLabel} · ${confirmedCount}/${activeList.length} trạm đã chốt). Trạm đang xem: ${currentStop?.time || ''} · "${currentStop?.name || ''}". Bạn có thể bấm Thích/Không thích hoặc góp ý ở bảng giữa, hoặc nhắn "@TripMate đổi quán..." ngay tại đây.`,
-            },
-          ]);
-        }, 400);
-        return;
-      }
-
-      if (planStage === 'finalized' && isGeneralIntentAsk) {
-        setIsConciergeTyping(true);
-        setTimeout(() => {
-          setIsConciergeTyping(false);
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: Date.now() + 1,
-              sender: 'concierge',
-              name: '@TripMate',
-              time: 'Vừa xong',
-              text: `Đang ở Bước Đã khóa lịch trình (${planVersionLabel}). Cả nhóm có thể tải PDF hoặc tệp .ics ở tab Tổng Quan, hoặc nhắn "@TripMate mưa lúc 15:30 đổi quán" khi thời tiết thay đổi.`,
-            },
-          ]);
-        }, 400);
-        return;
-      }
-
-      setAgentLiveStatus('Đang tra chuyến bay, khách sạn & ngữ cảnh nhóm...');
-      setIsConciergeTyping(true);
-      setTimeout(() => {
-        setIsConciergeTyping(false);
-
-        if (lower.includes('vé') || lower.includes('bay') || lower.includes('chuyến bay')) {
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: Date.now() + 1,
-              sender: 'concierge',
-              name: '@TripMate',
-              time: 'Vừa xong',
-              text: `Mình đã lọc 3 cặp vé khứ hồi (${flightInfo.fromCity} → ${flightInfo.toAirport}, ${flightInfo.departDate} – ${flightInfo.returnDate}) khớp giờ xe đón cả nhóm:`,
-              agentTrace: [
-                `Quét lịch bay xuất phát từ ${userProfile.homeCity} khớp khung giờ đến Đà Nẵng`,
-                'Kiểm tra giá vé khứ hồi và điều kiện hành lý ký gửi cho 3 người',
-              ],
-              flightOptions: SAMPLE_FLIGHT_OPTIONS,
-            },
-          ]);
-          return;
-        }
-
-        if (lower.includes('khách sạn') || lower.includes('phòng') || lower.includes('lưu trú') || lower.includes('nhà nghỉ')) {
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: Date.now() + 1,
-              sender: 'concierge',
-              name: '@TripMate',
-              time: 'Vừa xong',
-              text: 'Mình đã tìm 3 khách sạn và nơi nghỉ cách trục đi bộ Phố Cổ dưới 600m, cho gửi đồ sớm và có bữa sáng món chay riêng:',
-              agentTrace: [
-                'Lọc chỗ ở bán kính ≤ 600m quanh Phố Cổ Hội An',
-                'Kiểm tra đánh giá sạch sẽ và thực đơn ăn sáng chay không cay',
-              ],
-              hotelOptions: SAMPLE_HOTEL_OPTIONS,
-            },
-          ]);
-          return;
-        }
-
-        const reply =
-          lower.includes('ngày') || lower.includes('lịch rảnh') || lower.includes('sắp xếp')
-            ? 'Dựa theo thời gian rảnh của cả nhóm, khung ngày giờ tối ưu nhất là Thứ Sáu 12/12 (bay sáng 06:30) – Chủ Nhật 14/12 (về 16:15), vừa đủ 3 ngày 2 đêm và tránh kẹt giờ cao điểm.'
-            : lower.includes('lưu ý') || lower.includes('chay') || lower.includes('ớt') || lower.includes('cay') || lower.includes('dị ứng')
-            ? 'Đã ghi nhận lưu ý ăn uống & sức khỏe của nhóm vào hồ sơ chuyến đi! Khi gợi ý quán ăn, @TripMate sẽ ưu tiên địa điểm phục vụ được cho mọi thành viên (ví dụ tách riêng gia vị cay hoặc có thực đơn riêng).'
-            : lower.includes('2.5km') || lower.includes('bán kính') || lower.includes('đi bộ') || lower.includes('xa') || lower.includes('khoảng cách')
-            ? 'Toàn bộ các điểm ăn sáng, tham quan, ăn trưa và thưởng trà trong trung tâm Phố Cổ đều nằm trong bán kính ≤ 0.8km (di chuyển 5–10 phút, tối ưu quãng đường).'
-            : lower.includes('ngân sách') || lower.includes('giá') || lower.includes('tiền')
-            ? 'Chi phí ăn uống & vé tham quan dự kiến ~3.200.000đ/người (tách riêng khỏi vé máy bay và phòng nghỉ).'
-            : lower.includes('giờ') || lower.includes('dự phòng') || lower.includes('nắng')
-            ? 'Mỗi chặng ngoài trời buổi chiều đều gắn sẵn rổ 3 điểm thay thế có mái che (Nhà Cổ Tấn Ký, Xưởng Gốm Trà Lụa, Bảo tàng Trần Phú) cách chỉ 300–350m.'
-            : 'Đã ghi nhận yêu cầu của nhóm! Bạn có thể hỏi @TripMate về tìm vé máy bay, tìm khách sạn gần trung tâm, tính ngày giờ phù hợp hoặc ghi chú ăn uống.';
-
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: Date.now() + 1,
-            sender: 'concierge',
-            name: '@TripMate',
-            time: 'Vừa xong',
-            text: reply,
-            agentTrace: [
-              'Đọc ngữ cảnh 6 tin nhắn gần nhất & hồ sơ sở thích thành viên',
-              'Đối chiếu dữ liệu điểm dừng, quãng đường và ràng buộc đã lưu',
-            ],
-          },
-        ]);
-      }, 500);
-    }
+    showNotice('Vui lòng đăng nhập và mở một phòng chuyến đi để trò chuyện với @TripMate AI.', 'info');
   };
 
   const handleTogglePaneVisibility = (paneId: PaneId) => {
@@ -3415,7 +3187,7 @@ export function App() {
         currentTab={currentTab}
         setCurrentTab={(tab) => {
           if (tab === 'memories') setBlogTripFilter('ALL');
-          if (tab === 'room') setIsCreatingNewRoom(false);
+          setIsCreatingNewRoom(false);
           setCurrentTab(tab);
         }}
         isLoggedIn={isLoggedIn}

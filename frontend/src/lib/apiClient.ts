@@ -687,6 +687,32 @@ export const tripApi = {
     });
   },
 
+  async suggestStopCandidate(
+    eventId: string,
+    planId: string,
+    stopId: string,
+    payload: {
+      place_name: string;
+      place_ref_id?: string;
+      category?: string;
+      address?: string;
+      reason?: string;
+    }
+  ) {
+    return apiRequest<{
+      event_id: string;
+      plan_id: string;
+      target_type: string;
+      status: string;
+      message: string;
+      added_candidate_id?: string | null;
+      created_at: string;
+    }>(`/events/${eventId}/plans/${planId}/stops/${stopId}/candidates/suggest`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   // --- Checklist ---
   async listChecklist(eventId: string): Promise<BackendChecklistItemDto[]> {
     return apiRequest<BackendChecklistItemDto[]>(`/events/${eventId}/checklist`);

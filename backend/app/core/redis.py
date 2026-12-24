@@ -12,7 +12,7 @@ _redis_pool: Optional[ConnectionPool] = None
 _redis_client: Optional[Redis] = None
 
 
-async def init_redis_pool() -> None:
+async def init_redis_pool(*, socket_timeout: Optional[float] = 2.0) -> None:
     """Khởi tạo Redis Connection Pool và client toàn cục."""
     global _redis_pool, _redis_client
     if _redis_pool is None:
@@ -20,14 +20,14 @@ async def init_redis_pool() -> None:
         is_tls = url.startswith("rediss://")
         # Strip credentials before '@' so secrets are never written to logs
         logger.info(
-            f"Khởi tạo Redis pool (TLS={is_tls}) tới {url.split('@')[-1] if '@' in url else url}"
+            f"Khởi tạo Redis pool (TLS={is_tls}, socket_timeout={socket_timeout}) tới {url.split('@')[-1] if '@' in url else url}"
         )
         _redis_pool = ConnectionPool.from_url(
             url,
             decode_responses=True,  # Return Python str instead of raw bytes
             max_connections=20,
             socket_connect_timeout=0.4,
-            socket_timeout=2.0,
+            socket_timeout=socket_timeout,
         )
         _redis_client = Redis(connection_pool=_redis_pool)
 

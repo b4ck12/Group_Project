@@ -54,6 +54,8 @@ WORKER_CONSUMER_NAME = os.getenv(
 )
 READ_BLOCK_MS = 5000
 READ_BATCH_COUNT = 5
+# Must exceed READ_BLOCK_MS so idle XREADGROUP BLOCK calls return [] cleanly instead of timing out.
+WORKER_REDIS_SOCKET_TIMEOUT = (READ_BLOCK_MS / 1000.0) + 5.0
 
 DEFAULT_QA_INSTRUCTIONS = (
     "You are TripMate AI, a concise Vietnam & ASEAN group travel assistant. "
@@ -580,7 +582,7 @@ async def run_worker_loop(
 ) -> None:
     """Vòng lặp đọc và xử lý Redis Streams cho đến khi nhận tín hiệu dừng."""
     setup_telemetry(service_name="tripmate-ai-worker")
-    await init_redis_pool()
+    await init_redis_pool(socket_timeout=WORKER_REDIS_SOCKET_TIMEOUT)
     await init_http_client()
     client = get_redis_client()
     if client is None:
