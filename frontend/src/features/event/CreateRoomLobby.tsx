@@ -14,6 +14,7 @@ interface CreateRoomLobbyProps {
     startDate: string;
     endDate: string;
     duration: string;
+    budget?: string;
     scope: TripScope;
     vibe?: string;
     invitePolicy?: InvitePolicy;
@@ -22,8 +23,20 @@ interface CreateRoomLobbyProps {
   onJoinByCode: (code: string, note?: string) => Promise<void> | void;
 }
 
-const VIBES_VI = ['Linh hoạt · Chưa chốt', 'Di sản & Ẩm thực', 'Thiên nhiên & Nghỉ dưỡng', 'Biển đảo năng động', 'Khám phá địa phương'];
-const VIBES_EN = ['Flexible · Undecided', 'Heritage & Food', 'Nature & Wellness', 'Beach & Island', 'Local Exploration'];
+const VIBES_VI = [
+  'Linh hoạt · Chưa chốt',
+  'Di sản & Ẩm thực',
+  'Biển & Làng nghề',
+  'Nghỉ dưỡng nhẹ nhàng',
+  'Khám phá tự do',
+];
+const VIBES_EN = [
+  'Flexible · Undecided',
+  'Heritage & Food',
+  'Beach & Craft Villages',
+  'Relaxed Resort',
+  'Free Exploration',
+];
 
 const DURATION_CHIPS_VI = ['Cuối tuần', '2 ngày 1 đêm', '3 ngày 2 đêm', 'Chưa chốt'];
 const DURATION_CHIPS_EN = ['Weekend', '2 days 1 night', '3 days 2 nights', 'Flexible'];
@@ -55,6 +68,7 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [duration, setDuration] = useState('');
+  const [budget, setBudget] = useState('');
   const [vibe, setVibe] = useState('');
   const [invitePolicy, setInvitePolicy] = useState<InvitePolicy>('APPROVAL_REQUIRED');
   const [allowGuestPreview, setAllowGuestPreview] = useState(true);
@@ -104,6 +118,7 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
         startDate,
         endDate,
         duration: resolvedDuration,
+        budget: budget.trim() || undefined,
         scope,
         vibe: vibe || undefined,
         invitePolicy,
@@ -293,40 +308,58 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="block text-[12px] font-medium text-ink">
-                {isEn ? 'Duration (optional)' : 'Thời lượng dự kiến (tuỳ chọn)'}
-              </label>
-              <input
-                type="text"
-                value={duration}
-                onChange={(e) => setDuration(e.target.value)}
-                placeholder={
-                  isEn
-                    ? 'Flexible · e.g., 3 days 2 nights, weekend, 1 week...'
-                    : 'Chưa chốt · VD: 3 ngày 2 đêm, cuối tuần, 1 tuần...'
-                }
-                className="w-full h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
-              />
-              <div className="flex flex-wrap gap-1.5 pt-0.5">
-                {durationChips.map((chip) => {
-                  const active = duration === chip;
-                  return (
-                    <button
-                      key={chip}
-                      type="button"
-                      onClick={() => setDuration(active ? '' : chip)}
-                      className={`px-2.5 py-1 rounded-[7px] text-[11.5px] font-medium border transition-colors ${
-                        active
-                          ? 'bg-navy text-canvas border-navy'
-                          : 'bg-canvas border-[#dfd7c9] text-muted hover:text-ink hover:bg-surface'
-                      }`}
-                    >
-                      {chip}
-                    </button>
-                  );
-                })}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="block text-[12px] font-medium text-ink">
+                  {isEn ? 'Duration (optional)' : 'Thời lượng dự kiến (tuỳ chọn)'}
+                </label>
+                <input
+                  type="text"
+                  value={duration}
+                  onChange={(e) => setDuration(e.target.value)}
+                  placeholder={
+                    isEn
+                      ? 'Flexible · e.g., 3 days 2 nights...'
+                      : 'Chưa chốt · VD: 3 ngày 2 đêm...'
+                  }
+                  className="w-full h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
+                />
               </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-[12px] font-medium text-ink">
+                  {isEn ? 'Estimated Budget (optional)' : 'Ngân sách dự kiến (tuỳ chọn)'}
+                </label>
+                <input
+                  type="text"
+                  value={budget}
+                  onChange={(e) => setBudget(e.target.value)}
+                  placeholder={
+                    isEn ? 'e.g., ~$180/person or Flexible' : 'VD: ~4.5tr/ng hoặc Linh hoạt'
+                  }
+                  className="w-full h-10 px-3 rounded-[8px] bg-canvas border border-[#dfd7c9] text-[13px] text-ink focus:outline-none focus:border-navy"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 -mt-1">
+              {durationChips.map((chip) => {
+                const active = duration === chip;
+                return (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => setDuration(active ? '' : chip)}
+                    className={`px-2.5 py-1 rounded-[7px] text-[11.5px] font-medium border transition-colors ${
+                      active
+                        ? 'bg-navy text-canvas border-navy'
+                        : 'bg-canvas border-[#dfd7c9] text-muted hover:text-ink hover:bg-surface'
+                    }`}
+                  >
+                    {chip}
+                  </button>
+                );
+              })}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
