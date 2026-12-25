@@ -217,3 +217,18 @@ class FeedbackSuggestResponse(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class CurateNextStopRequest(BaseModel):
+    target_day: Optional[int] = Field(default=None, ge=1, le=30)
+    note: Optional[str] = Field(default=None, max_length=500)
+
+
+class CurateNextStopResponse(BaseModel):
+    event_id: str
+    plan_id: str
+    status: str = "QUEUED"
+    message: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)

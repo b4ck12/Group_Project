@@ -30,6 +30,8 @@ from app.ai_agents.grounding.geo_clustering import (
     DEFAULT_MAX_RADIUS_KM,
     GeoClusteringService,
     build_geo_cluster_tool,
+    estimate_hop_metrics,
+    get_half_day_bucket,
 )
 from app.ai_agents.grounding.map_verifier import (
     MapVerifierService,
@@ -46,6 +48,7 @@ from app.ai_agents.persistence import (
 from app.ai_agents.schemas import (
     MacroDraftOutput,
     MicroCurationOutput,
+    NextStopCurationOutput,
     SingleStopAdaptationOutput,
     build_budget_breakdown,
     classify_budget_tier,
@@ -53,7 +56,7 @@ from app.ai_agents.schemas import (
 from app.ai_agents.state import AgentMessageDTO, AgentState, PlaceStopDTO, TransitInfoDTO
 from app.ai_agents.state_machine import build_ask_user_tool, get_vietnam_now_context
 from app.ai_agents.tools import BaseTool, FunctionTool, format_tool_definition, tool
-from app.models.enums import EventScope, StopStatus, TimeSlot
+from app.models.enums import EventScope, StopCategory, StopStatus, TimeSlot
 from app.services.currency_service import CurrencyService
 from app.services.external_travel_service import ExternalTravelService
 from app.services.places_service import GooglePlacesService
@@ -816,6 +819,7 @@ def build_read_only_travel_tools(
         ),
     )
     async def search_places(
+        state: AgentState,
         query: str,
         category: Optional[str] = None,
         lat: Optional[float] = None,
@@ -842,6 +846,40 @@ def build_read_only_travel_tools(
             if meta.get("indoor") is not None:
                 compact["indoor"] = bool(meta["indoor"])
             items.append(compact)
+
+        # Issue 55 & 56: Persist compact real POI results in AgentState.user_desires["cached_poi_pool"]
+        # so subsequent progressive stops & retries reuse real venues without repeating identical searches.
+        if items:
+            desires = dict(state.user_desires or {})
+            raw_pool = desires.get("cached_poi_pool")
+            pool_list: List[Dict[str, Any]] = (
+                [dict(p) for p in raw_pool if isinstance(p, dict) and p.get("place_id")]
+                if isinstance(raw_pool, list)
+                else []
+            )
+            by_pid = {str(p["place_id"]): p for p in pool_list}
+            for item in items:
+                pid = str(item.get("place_id") or "").strip()
+                if not pid:
+                    continue
+                cached_entry: Dict[str, Any] = {
+                    "place_id": pid,
+                    "name": item.get("name"),
+                    "address": item.get("address"),
+                    "lat": item.get("lat"),
+                    "lng": item.get("lng"),
+                    "rating": item.get("rating"),
+                    "price_level": item.get("price_level"),
+                }
+                if item.get("live_price_vnd"):
+                    cached_entry["live_price_vnd"] = item["live_price_vnd"]
+                if category:
+                    cached_entry["search_category"] = category
+                by_pid[pid] = cached_entry
+            # Keep most recent 40 unique real venues to keep checkpoint payload compact
+            desires["cached_poi_pool"] = list(by_pid.values())[-40:]
+            state.user_desires = desires
+
         return {
             "provider": resp.provider,
             "total": len(items),
@@ -875,7 +913,7 @@ def build_read_only_travel_tools(
         description="Fetch real user review snippets for a `place_id` (dishes, service, ambiance).",
     )
     async def get_place_reviews(place_id: str, limit: int = 5) -> Dict[str, Any]:
-        resp = await geo.get_place_reviews(place_id=place_id, limit=max(1, min(10, limit)))
+        resp = await geo.get_place_reviews(place_id, max_pages=1)
         return {
             "place_id": resp.place_id,
             "count": resp.count,
@@ -1052,8 +1090,75 @@ def _parse_iso_dt_for_order(raw: Any) -> tuple[int, float]:
     return (1, 0.0)
 
 
+def _normalize_enum_str(raw: Any) -> Any:
+    """Normalize harmless whitespace/lowercase casing on enum strings without guessing invalid values (Issue 56)."""
+    if isinstance(raw, str):
+        cleaned = raw.strip().upper().replace(" ", "_")
+        return cleaned if cleaned else raw
+    return raw
+
+
+def _normalize_single_stop_dict(item: Any) -> Any:
+    """Sanitize Decimal quirks and enum casing on one stop dict + its nested dishes/candidates/backups."""
+    if not isinstance(item, dict):
+        return item
+    stop_copy = dict(item)
+    for enum_key in ("category", "time_slot", "transport_mode", "stop_status"):
+        if enum_key in stop_copy:
+            stop_copy[enum_key] = _normalize_enum_str(stop_copy.get(enum_key))
+    for cost_key in ("estimated_cost", "cost_per_person", "transit_cost"):
+        if cost_key in stop_copy:
+            stop_copy[cost_key] = _sanitize_decimal_field(stop_copy.get(cost_key))
+
+    # Issue 50: sanitize nested recommended_dishes[*].estimated_price
+    raw_dishes = stop_copy.get("recommended_dishes")
+    if isinstance(raw_dishes, list):
+        cleaned_dishes: List[Any] = []
+        for dish in raw_dishes:
+            if isinstance(dish, dict):
+                dish_copy = dict(dish)
+                if "estimated_price" in dish_copy:
+                    dish_copy["estimated_price"] = _sanitize_decimal_field(
+                        dish_copy.get("estimated_price")
+                    )
+                cleaned_dishes.append(dish_copy)
+            else:
+                cleaned_dishes.append(dish)
+        stop_copy["recommended_dishes"] = cleaned_dishes
+
+    # Sanitize nested candidate_options and backup_options cost + category casing
+    for pool_key in ("candidate_options", "backup_options"):
+        raw_pool = stop_copy.get(pool_key)
+        if isinstance(raw_pool, list):
+            cleaned_pool: List[Any] = []
+            for entry in raw_pool:
+                if isinstance(entry, dict):
+                    entry_copy = dict(entry)
+                    if "category" in entry_copy:
+                        entry_copy["category"] = _normalize_enum_str(entry_copy.get("category"))
+                    if "estimated_cost" in entry_copy:
+                        entry_copy["estimated_cost"] = _sanitize_decimal_field(
+                            entry_copy.get("estimated_cost")
+                        )
+                    cleaned_pool.append(entry_copy)
+                else:
+                    cleaned_pool.append(entry)
+            stop_copy[pool_key] = cleaned_pool
+    return stop_copy
+
+
+def _normalize_next_stop_output_payload(output: Any) -> Any:
+    """Normalize a single-stop `NextStopCurationOutput` payload before strict Pydantic validation (Issues 55, 56)."""
+    if not isinstance(output, dict):
+        return output
+    normalized = dict(output)
+    if "stop" in normalized:
+        normalized["stop"] = _normalize_single_stop_dict(normalized.get("stop"))
+    return normalized
+
+
 def _normalize_micro_output_payload(output: Any) -> Any:
-    """Normalize LLM order_index numbering & harmless Decimal quirks before MicroCurationOutput validation (Issues 46, 50)."""
+    """Normalize LLM order_index numbering, enum casing & harmless Decimal quirks before MicroCurationOutput validation (Issues 46, 50, 56)."""
     if not isinstance(output, dict):
         return output
     normalized = dict(output)
@@ -1069,41 +1174,7 @@ def _normalize_micro_output_payload(output: Any) -> Any:
             if not isinstance(item, dict):
                 cleaned_stops.append(item)
                 continue
-            stop_copy = dict(item)
-            for cost_key in ("estimated_cost", "cost_per_person", "transit_cost"):
-                if cost_key in stop_copy:
-                    stop_copy[cost_key] = _sanitize_decimal_field(stop_copy.get(cost_key))
-            # Issue 50: sanitize nested recommended_dishes[*].estimated_price
-            raw_dishes = stop_copy.get("recommended_dishes")
-            if isinstance(raw_dishes, list):
-                cleaned_dishes: List[Any] = []
-                for dish in raw_dishes:
-                    if isinstance(dish, dict):
-                        dish_copy = dict(dish)
-                        if "estimated_price" in dish_copy:
-                            dish_copy["estimated_price"] = _sanitize_decimal_field(
-                                dish_copy.get("estimated_price")
-                            )
-                        cleaned_dishes.append(dish_copy)
-                    else:
-                        cleaned_dishes.append(dish)
-                stop_copy["recommended_dishes"] = cleaned_dishes
-            # Sanitize nested candidate_options[*].estimated_cost and backup_options[*].estimated_cost
-            for pool_key in ("candidate_options", "backup_options"):
-                raw_pool = stop_copy.get(pool_key)
-                if isinstance(raw_pool, list):
-                    cleaned_pool: List[Any] = []
-                    for entry in raw_pool:
-                        if isinstance(entry, dict):
-                            entry_copy = dict(entry)
-                            if "estimated_cost" in entry_copy:
-                                entry_copy["estimated_cost"] = _sanitize_decimal_field(
-                                    entry_copy.get("estimated_cost")
-                                )
-                            cleaned_pool.append(entry_copy)
-                        else:
-                            cleaned_pool.append(entry)
-                    stop_copy[pool_key] = cleaned_pool
+            stop_copy = _normalize_single_stop_dict(item)
             stop_copy["_orig_idx"] = idx
             cleaned_stops.append(stop_copy)
 
@@ -1133,6 +1204,186 @@ def _normalize_micro_output_payload(output: Any) -> Any:
         normalized["stops"] = cleaned_stops
 
     return normalized
+
+
+def build_commit_next_stop_tool(
+    *,
+    map_verifier: Optional[MapVerifierService] = None,
+    geo_clustering: Optional[GeoClusteringService] = None,
+) -> FunctionTool:
+    """Validating single-stop commit gate for Progressive Phase 2 Curation (Issues 55 & 56)."""
+    verifier = map_verifier or MapVerifierService(require_verified_hours=False)
+    clustering = geo_clustering or GeoClusteringService()
+    valid_categories = ", ".join(c.value for c in StopCategory)
+    valid_slots = ", ".join(s.value for s in TimeSlot)
+    description = (
+        "Validate and commit EXACTLY ONE next chronological `PlanStop` (`NextStopCurationOutput`) "
+        "onto AgentState without modifying already-confirmed stops. "
+        f"Strict StopCategory enum: [{valid_categories}]. "
+        f"Strict TimeSlot enum: [{valid_slots}]. "
+        "Runs Tier-1 strict validation, Tier-2 live map check on THIS stop only, Tier-3 <=2.5km "
+        "Distance Guard ONLY against already-confirmed stops in the same (day_number, half_day), "
+        "running-budget check, and pre-populates 2-3 real nearby `candidate_options`."
+    )
+    tool_def = _build_schema_tool_definition(
+        name="commit_next_stop",
+        description=description,
+        model_cls=NextStopCurationOutput,
+    )
+
+    async def _commit_next_stop(state: AgentState, output: Dict[str, Any]) -> Dict[str, Any]:
+        if not state.macro_locked:
+            raise ValueError("Progressive stop curation requires macro_locked=True.")
+        if state.final_locked:
+            raise ValueError("Cannot curate new stops because the itinerary is already final-locked.")
+
+        normalized_output = _normalize_next_stop_output_payload(output)
+        try:
+            draft = NextStopCurationOutput.model_validate(normalized_output)
+        except ValidationError as exc:
+            concise_errors = [
+                f"{'.'.join(str(p) for p in err.get('loc', ()))}: {err.get('msg')}"
+                for err in exc.errors()[:6]
+            ]
+            raise ValueError(
+                "Schema validation failed for `commit_next_stop`. "
+                f"Allowed StopCategory: [{valid_categories}]; Allowed TimeSlot: [{valid_slots}]. "
+                "Fix these exact fields and retry: " + "; ".join(concise_errors)
+            ) from exc
+
+        active_existing = [
+            s for s in state.plan_stops if s.stop_status not in _INACTIVE_STOP_STATUSES
+        ]
+        same_day_active = [
+            s for s in active_existing if s.day_number == draft.stop.day_number
+        ]
+        if any(s.place_ref_id == draft.stop.place_ref_id for s in same_day_active):
+            raise ValueError(
+                f"Venue '{draft.stop.place_name}' ({draft.stop.place_ref_id}) is already in Day "
+                f"{draft.stop.day_number}. Pick a different real venue for the next slot."
+            )
+
+        next_order_idx = max((s.order_index for s in same_day_active), default=0) + 1
+        candidate_stop = draft.stop.model_copy(
+            update={
+                "order_index": next_order_idx,
+                "stop_status": StopStatus.VOTING_OPEN,
+                "is_initial_stop": True,
+                "is_finalized_stop": False,
+            }
+        )
+
+        # Tier-2 live map & opening-hours check on THAT 1 stop only
+        ver = await verifier.verify_stop(candidate_stop, destination=state.destination)
+        if not ver.is_verified:
+            reasons = "; ".join(ver.rejection_reasons) or ver.status.value
+            raise ValueError(
+                f"Tier-2 map/opening-hours verification rejected '{candidate_stop.place_name}' "
+                f"({candidate_stop.place_ref_id}) [{ver.status.value}]: {reasons}. "
+                "Choose another real venue from search_places or cached_poi_pool and retry."
+            )
+        grounded_stop = ver.apply_to_stop(candidate_stop)
+
+        # Tier-3 Distance Guard ONLY against already-confirmed/active stops in the same (day_number, half_day)
+        target_bucket = get_half_day_bucket(grounded_stop.time_slot)
+        same_half_day_stops = [
+            s for s in same_day_active if get_half_day_bucket(s.time_slot) == target_bucket
+        ]
+        if same_half_day_stops:
+            report = await clustering.enforce_distance_guard_async(
+                [*same_half_day_stops, grounded_stop]
+            )
+            if not report.passed or report.rejected_stops:
+                anchors_str = ", ".join(
+                    f"'{s.place_name}' ({s.lat:.4f}, {s.lng:.4f})" for s in same_half_day_stops
+                )
+                violations_text = "; ".join(report.violations)
+                raise ValueError(
+                    f"Tier-3 Distance Guard failed for '{grounded_stop.place_name}' in Day "
+                    f"{grounded_stop.day_number} ({target_bucket}). Existing anchor(s): {anchors_str}. "
+                    f"Violations: {violations_text}. Pick a real venue within <= 2.5 km of the anchor "
+                    "or move to the next half-day/day slot."
+                )
+
+        # Derive transit hop metrics from immediately preceding active stop on the same day
+        if same_day_active:
+            prev_stop = max(same_day_active, key=lambda s: s.order_index)
+            hop = estimate_hop_metrics(prev_stop, grounded_stop)
+            grounded_stop = grounded_stop.model_copy(
+                update={
+                    "transport_mode": hop.transport_mode,
+                    "transit_duration_minutes": hop.duration_minutes,
+                    "transit_distance_km": hop.road_distance_km,
+                    "transit_cost": hop.transit_cost,
+                }
+            )
+
+        # Pre-populate 2-3 real nearby (<= 2.5 km) votable candidate_options
+        ensured_candidates = ensure_real_candidate_options(grounded_stop)
+        grounded_stop = grounded_stop.model_copy(
+            update={"candidate_options": ensured_candidates}
+        )
+
+        # Running-budget check across already-committed stops + this new stop
+        transit_cost = (
+            state.transit_info.total_transit_cost
+            if state.transit_info and not state.transit_info.is_prebooked
+            else Decimal("0")
+        )
+        already_committed_cost = transit_cost + sum(
+            (s.estimated_cost + s.transit_cost for s in active_existing),
+            Decimal("0"),
+        )
+        new_running_cost = (
+            already_committed_cost + grounded_stop.estimated_cost + grounded_stop.transit_cost
+        )
+        budget_limit = state.effective_total_budget()
+        if (
+            budget_limit is not None
+            and budget_limit > Decimal("0")
+            and new_running_cost > (budget_limit * Decimal("1.05"))
+            and not draft.over_budget_warning
+        ):
+            overrun = new_running_cost - budget_limit
+            raise ValueError(
+                f"Adding '{grounded_stop.place_name}' brings running total to "
+                f"{int(new_running_cost):,} VND, exceeding user budget ({int(budget_limit):,} VND) "
+                f"by {int(overrun):,} VND (>5%). Pick a cheaper real venue or set over_budget_warning."
+            )
+
+        # Append this 1 stop cleanly without touching existing confirmed stops
+        state.plan_stops = [*state.plan_stops, grounded_stop]
+        state.running_cost = new_running_cost
+        state.pending_questions = []
+        state.missing_fields = []
+        state.suggested_options = []
+        state.user_desires = {
+            **(state.user_desires or {}),
+            "last_curated_stop": grounded_stop.model_dump(mode="json"),
+            "is_day_complete": bool(draft.is_day_complete),
+            "is_itinerary_complete": bool(draft.is_itinerary_complete),
+        }
+        state.messages.append(AgentMessageDTO(role="assistant", content=draft.summary))
+        return {
+            "status": "committed",
+            "day_number": grounded_stop.day_number,
+            "order_index": grounded_stop.order_index,
+            "place_name": grounded_stop.place_name,
+            "place_ref_id": grounded_stop.place_ref_id,
+            "candidates_count": len(ensured_candidates),
+            "running_cost": str(new_running_cost),
+            "is_day_complete": bool(draft.is_day_complete),
+            "is_itinerary_complete": bool(draft.is_itinerary_complete),
+            "over_budget_warning": draft.over_budget_warning,
+            "summary": draft.summary,
+        }
+
+    return FunctionTool(
+        func=_commit_next_stop,
+        name="commit_next_stop",
+        description=description,
+        tool_definition=tool_def,
+    )
 
 
 def build_commit_micro_plan_tool(
@@ -1483,6 +1734,7 @@ def build_upsert_macro_proposal_tool(
             "room:state_updated",
             {
                 "event_id": state.event_id,
+                "plan_id": res.get("plan_id"),
                 "proposals": res["proposals"],
                 "plan_stage": res["plan_stage"],
             },
@@ -1501,6 +1753,7 @@ def build_upsert_macro_proposal_tool(
             "action": res["action"],
             "proposal_key": res["proposal_key"],
             "proposals_count": res["proposals_count"],
+            "plan_id": res.get("plan_id"),
         }
 
     return FunctionTool(
@@ -1514,12 +1767,15 @@ def build_upsert_macro_proposal_tool(
 def build_upsert_day_theme_option_tool(
     session_factory: Optional[Callable[[], Any]] = None,
 ) -> FunctionTool:
-    """Guarded tool to append/update a votable day theme option in Phần 2 · Chủ đề từng ngày (Issue 45)."""
+    """Guarded tool to append/update a votable day theme option in Phần 2 · Chủ đề từng ngày (Issues 45, 57)."""
     description = (
-        "Append a new votable day theme option (opt2, opt3, ...) or edit an existing option "
-        "under 'Phần 2 · Chủ đề từng ngày' for a specific day BEFORE Host macro lock "
-        "(`macro_locked == False`). By default preserves existing options so members can vote "
-        "between them. Never locks the plan."
+        "Append a genuinely DISTINCT alternative day theme option (opt2, opt3, ...) or edit an "
+        "existing option under 'Phần 2 · Chủ đề từng ngày' for a specific day BEFORE Host macro lock "
+        "(`macro_locked == False`). Option #1 on every day is ALREADY seeded when "
+        "`upsert_macro_proposal` or `commit_macro_plan` ran — so when the user asks to add themes "
+        "for each day ('thêm chủ đề cho từng ngày'), you MUST propose a fresh, different alternative "
+        "angle/title for group voting rather than repeating Option #1 (duplicate titles are rejected). "
+        "By default preserves existing options so members can vote between them. Never locks the plan."
     )
     tool_def = format_tool_definition(
         name="upsert_day_theme_option",
@@ -1533,7 +1789,11 @@ def build_upsert_day_theme_option_tool(
                 },
                 "theme_title": {
                     "type": "string",
-                    "description": "Concise theme title for that day (e.g. 'Về với biển').",
+                    "description": (
+                        "Concise, DISTINCT alternative theme title for that day (e.g. 'Về với biển' "
+                        "or 'Săn mây & Cafe view núi'). Must NOT repeat Option #1's existing title "
+                        "unless `replace_option_id` is explicitly provided."
+                    ),
                 },
                 "main_mission": {
                     "type": "string",
@@ -1581,6 +1841,7 @@ def build_upsert_day_theme_option_tool(
             "room:state_updated",
             {
                 "event_id": state.event_id,
+                "plan_id": res.get("plan_id"),
                 "proposals": res["proposals"],
                 "plan_stage": res["plan_stage"],
             },
@@ -1603,6 +1864,7 @@ def build_upsert_day_theme_option_tool(
             "day_number": res["day_number"],
             "option_id": res["option_id"],
             "theme_title": res["theme_title"],
+            "plan_id": res.get("plan_id"),
         }
 
     return FunctionTool(
@@ -1633,7 +1895,16 @@ def build_add_stop_candidate_option_tool(
                 "place_ref_id": {"type": "string", "description": "Exact real place_id from search_places."},
                 "category": {
                     "type": "string",
-                    "enum": ["RESTAURANT", "ATTRACTION", "HOTEL", "CAFE", "ACTIVITY", "TRANSPORT", "OTHER"],
+                    "enum": [
+                        "ATTRACTION",
+                        "RESTAURANT",
+                        "CAFE",
+                        "HOTEL",
+                        "ENTERTAINMENT",
+                        "TRANSPORT",
+                        "SHOPPING",
+                        "OTHER",
+                    ],
                     "description": "Venue category.",
                 },
                 "address": {"type": "string", "description": "Real venue address from search_places."},
@@ -1747,7 +2018,16 @@ def build_adapt_finalized_stop_tool(
                 "estimated_cost": {"type": "number", "description": "Estimated cost in VND (>= 0)."},
                 "category": {
                     "type": "string",
-                    "enum": ["RESTAURANT", "ATTRACTION", "HOTEL", "CAFE", "ACTIVITY", "TRANSPORT", "OTHER"],
+                    "enum": [
+                        "ATTRACTION",
+                        "RESTAURANT",
+                        "CAFE",
+                        "HOTEL",
+                        "ENTERTAINMENT",
+                        "TRANSPORT",
+                        "SHOPPING",
+                        "OTHER",
+                    ],
                     "description": "Replacement venue category.",
                 },
                 "note": {"type": "string", "description": "Short helpful note about the replacement stop."},
@@ -1895,7 +2175,7 @@ def build_micro_toolkit(
     map_verifier: Optional[MapVerifierService] = None,
     geo_clustering: Optional[GeoClusteringService] = None,
 ) -> List[BaseTool]:
-    """Phase 2 toolkit: live travel grounding + Tier-2/3 tools + validating commit."""
+    """Phase 2 toolkit: live travel grounding + Tier-2/3 tools + validating commit (`commit_next_stop` & `commit_micro_plan`)."""
     places = places_service or GooglePlacesService()
     verifier = map_verifier or MapVerifierService(
         places_service=places,
@@ -1916,7 +2196,43 @@ def build_micro_toolkit(
         build_geo_cluster_tool(clustering),
         build_add_stop_candidate_option_tool(session_factory),
         build_ask_user_tool(),
+        build_commit_next_stop_tool(map_verifier=verifier, geo_clustering=clustering),
         build_commit_micro_plan_tool(map_verifier=verifier, geo_clustering=clustering),
+    ]
+
+
+def build_next_stop_toolkit(
+    *,
+    session_factory: Optional[Callable[[], Any]] = None,
+    places_service: Optional[GooglePlacesService] = None,
+    travel_service: Optional[ExternalTravelService] = None,
+    geo_service: Optional[GeoMasterService] = None,
+    weather_service: Optional[WeatherService] = None,
+    currency_service: Optional[CurrencyService] = None,
+    map_verifier: Optional[MapVerifierService] = None,
+    geo_clustering: Optional[GeoClusteringService] = None,
+) -> List[BaseTool]:
+    """Focused Phase 2 progressive toolkit exposing ONLY `commit_next_stop` (Issue 55)."""
+    places = places_service or GooglePlacesService()
+    verifier = map_verifier or MapVerifierService(
+        places_service=places,
+        require_verified_hours=False,
+    )
+    clustering = geo_clustering or GeoClusteringService()
+    return [
+        build_get_current_time_tool(),
+        build_get_room_context_tool(session_factory),
+        *build_read_only_travel_tools(
+            places_service=places,
+            travel_service=travel_service,
+            geo_service=geo_service,
+            weather_service=weather_service,
+            currency_service=currency_service,
+        ),
+        build_verify_place_tool(verifier),
+        build_geo_cluster_tool(clustering),
+        build_ask_user_tool(),
+        build_commit_next_stop_tool(map_verifier=verifier, geo_clustering=clustering),
     ]
 
 

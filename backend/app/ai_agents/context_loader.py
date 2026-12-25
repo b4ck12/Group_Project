@@ -7,7 +7,7 @@ active `core.plans` / `core.plan_stops` / `core.plan_votes`, and recent
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import logging
 import re
@@ -21,11 +21,19 @@ from app.ai_agents.state import (
     AgentPhase,
     AgentState,
     DailyThemeDTO,
+    PlaceStopDTO,
     TransitInfoDTO,
 )
 from app.core.sanitization import clean_optional_text
 from app.models.chat_message import ChatMessage
-from app.models.enums import BudgetTier, EventScope
+from app.models.enums import (
+    BudgetTier,
+    EventScope,
+    StopCategory,
+    StopStatus,
+    TimeSlot,
+    TransportMode,
+)
 from app.models.event import Event, EventMember
 from app.models.plan import Plan
 from app.models.room_state import RoomLiveState
@@ -388,18 +396,30 @@ class AgentContextLoader:
                         {
                             "id": s.id,
                             "day_number": s.day_number,
+                            "stop_date": s.stop_date.isoformat() if s.stop_date else None,
                             "order_index": s.order_index,
                             "time_slot": s.time_slot.value if s.time_slot else None,
+                            "start_time": s.start_time.isoformat() if s.start_time else None,
+                            "end_time": s.end_time.isoformat() if s.end_time else None,
+                            "duration_minutes": s.duration_minutes,
                             "place_name": s.place_name,
                             "place_ref_id": s.place_ref_id,
                             "category": s.category.value if s.category else None,
                             "address": s.address,
-                            "lat": s.lat,
-                            "lng": s.lng,
+                            "lat": float(s.lat) if s.lat is not None else None,
+                            "lng": float(s.lng) if s.lng is not None else None,
                             "estimated_cost": str(s.estimated_cost)
                             if s.estimated_cost is not None
                             else None,
+                            "transport_mode": s.transport_mode.value
+                            if hasattr(s.transport_mode, "value")
+                            else s.transport_mode,
+                            "transit_cost": str(s.transit_cost)
+                            if s.transit_cost is not None
+                            else None,
                             "stop_status": s.stop_status.value if s.stop_status else None,
+                            "selected_candidate_id": s.selected_candidate_id,
+                            "note": s.note,
                             "up_votes": s.up_votes,
                             "down_votes": s.down_votes,
                         }
@@ -617,13 +637,21 @@ class AgentContextLoader:
                 {
                     "id": s.get("id"),
                     "day_number": s.get("day_number"),
+                    "stop_date": s.get("stop_date"),
                     "order_index": s.get("order_index"),
+                    "time_slot": s.get("time_slot"),
+                    "start_time": s.get("start_time"),
+                    "end_time": s.get("end_time"),
+                    "duration_minutes": s.get("duration_minutes"),
                     "place_name": s.get("place_name"),
                     "place_ref_id": s.get("place_ref_id"),
                     "category": s.get("category"),
+                    "address": s.get("address"),
                     "lat": s.get("lat"),
                     "lng": s.get("lng"),
+                    "estimated_cost": s.get("estimated_cost"),
                     "stop_status": s.get("stop_status"),
+                    "selected_candidate_id": s.get("selected_candidate_id"),
                 }
                 for s in snapshot.active_plan.stops
                 if s.get("stop_status") not in ("REJECTED_IN_VOTE", "SKIPPED_ON_TRIP")
@@ -636,6 +664,88 @@ class AgentContextLoader:
                 "stops": active_stops_compact,
                 "votes_summary": snapshot.active_plan.votes_summary,
             }
+            # Issue 55: Keep AgentState.plan_stops synchronized with authoritative DB PlanStops
+            # (especially winning candidate GPS/cost/status after Host locks a stop!)
+            if active_stops_compact:
+                synced_dtos: List[PlaceStopDTO] = []
+                base_date = snapshot.start_date or state.start_date or date.today()
+                for row in active_stops_compact:
+                    try:
+                        day_n = max(1, int(row.get("day_number") or 1))
+                        order_i = max(1, int(row.get("order_index") or 1))
+                        stop_d = _to_date(row.get("stop_date")) or (base_date + timedelta(days=day_n - 1))
+                        raw_start = row.get("start_time")
+                        raw_end = row.get("end_time")
+                        start_dt = (
+                            datetime.fromisoformat(str(raw_start).replace("Z", "+00:00"))
+                            if raw_start
+                            else datetime.combine(stop_d, time(9, 0), tzinfo=timezone.utc)
+                        )
+                        dur_min = int(row.get("duration_minutes") or 60)
+                        if dur_min <= 0:
+                            dur_min = 60
+                        end_dt = (
+                            datetime.fromisoformat(str(raw_end).replace("Z", "+00:00"))
+                            if raw_end
+                            else start_dt + timedelta(minutes=dur_min)
+                        )
+                        if end_dt <= start_dt:
+                            end_dt = start_dt + timedelta(minutes=dur_min)
+                        slot_val = str(row.get("time_slot") or "MORNING").upper()
+                        slot_enum = (
+                            TimeSlot(slot_val)
+                            if slot_val in TimeSlot._value2member_map_
+                            else TimeSlot.MORNING
+                        )
+                        cat_val = str(row.get("category") or "OTHER").upper()
+                        cat_enum = (
+                            StopCategory(cat_val)
+                            if cat_val in StopCategory._value2member_map_
+                            else StopCategory.OTHER
+                        )
+                        status_val = str(row.get("stop_status") or "VOTING_OPEN").upper()
+                        status_enum = (
+                            StopStatus(status_val)
+                            if status_val in StopStatus._value2member_map_
+                            else StopStatus.VOTING_OPEN
+                        )
+                        tmode_val = str(row.get("transport_mode") or "TAXI_GRAB").upper()
+                        tmode_enum = (
+                            TransportMode(tmode_val)
+                            if tmode_val in TransportMode._value2member_map_
+                            else TransportMode.TAXI_GRAB
+                        )
+                        lat_v = float(row["lat"]) if row.get("lat") is not None else 0.0
+                        lng_v = float(row["lng"]) if row.get("lng") is not None else 0.0
+                        est_cost = _to_decimal(row.get("estimated_cost")) or Decimal("0")
+                        t_cost = _to_decimal(row.get("transit_cost")) or Decimal("0")
+                        synced_dtos.append(
+                            PlaceStopDTO(
+                                day_number=day_n,
+                                stop_date=stop_d,
+                                time_slot=slot_enum,
+                                order_index=order_i,
+                                start_time=start_dt,
+                                end_time=end_dt,
+                                duration_minutes=dur_min,
+                                place_name=str(row.get("place_name") or "Điểm dừng")[:255],
+                                place_ref_id=str(row.get("place_ref_id") or row.get("id") or f"stop-{day_n}-{order_i}")[:255],
+                                address=str(row.get("address") or snapshot.destination or "Việt Nam")[:500],
+                                category=cat_enum,
+                                lat=lat_v,
+                                lng=lng_v,
+                                estimated_cost=est_cost,
+                                transport_mode=tmode_enum,
+                                transit_cost=t_cost,
+                                stop_status=status_enum,
+                                selected_candidate_id=row.get("selected_candidate_id"),
+                                note=row.get("note"),
+                            )
+                        )
+                    except Exception as exc:
+                        logger.debug("Skipping DB PlanStop DTO hydration for row %s: %s", row.get("id"), exc)
+                if synced_dtos:
+                    updates["plan_stops"] = synced_dtos
             if not state.daily_themes and snapshot.active_plan.macro_roadmap:
                 hydrated_themes: List[DailyThemeDTO] = []
                 for idx, item in enumerate(snapshot.active_plan.macro_roadmap, start=1):

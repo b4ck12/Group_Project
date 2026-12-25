@@ -103,6 +103,8 @@ interface TimelinePanelProps {
   transitSummary?: { modeLabel: string; routeLabel: string; prebooked?: boolean };
   isCuratingStops?: boolean;
   curatingError?: string | null;
+  isItineraryComplete?: boolean;
+  onCurateNextStop?: () => void;
   onRetryMicroCuration?: () => void;
   isLiveRoom?: boolean;
   totalDay1?: number;
@@ -171,6 +173,8 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   transitSummary,
   isCuratingStops = false,
   curatingError = null,
+  isItineraryComplete = false,
+  onCurateNextStop,
   onRetryMicroCuration,
   isLiveRoom = false,
   totalDay1: _totalDay1 = 0,
@@ -739,9 +743,13 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         })();
 
   const totalAllStops = resolvedDaySummaries.reduce((acc, item) => acc + item.stopsCount, 0);
-  const showCuratingError = isLiveRoom && totalAllStops === 0 && Boolean(curatingError);
+  const triggerCurateNext = onCurateNextStop || onRetryMicroCuration;
+  const showCuratingError = isLiveRoom && !isFinalLocked && Boolean(curatingError);
   const showCuratingPlaceholder =
-    isLiveRoom && totalAllStops === 0 && !showCuratingError && (isCuratingStops || planStage === 'detailed');
+    isLiveRoom && !isFinalLocked && !showCuratingError && isCuratingStops;
+  const hasOpenVotingOnCurrentDay = stops.some(
+    (s) => !s.isSlotConfirmed && s.status !== 'SKIPPED_ON_TRIP' && s.status !== 'ADAPTED_ON_TRIP'
+  );
 
   const dayTabsInline = (
     <div className="flex items-center gap-3.5 h-full overflow-x-auto no-scrollbar">
@@ -890,25 +898,21 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               <div className="space-y-2.5 min-w-0 flex-1">
                 <div className="space-y-1">
                   <p className="text-[13px] font-semibold text-ink">
-                    Không thể hoàn tất tìm kiếm địa điểm cho lịch trình
+                    Không thể hoàn tất tìm kiếm Điểm #{totalAllStops + 1}
                   </p>
                   <p className="text-[12px] text-graphite leading-relaxed">
                     {curatingError}
                   </p>
                 </div>
-                {activeRole === 'host' && onRetryMicroCuration ? (
+                {triggerCurateNext && (
                   <button
                     type="button"
-                    onClick={onRetryMicroCuration}
+                    onClick={triggerCurateNext}
                     className="h-8 px-3.5 rounded-[8px] bg-navy text-pureWhite text-[12px] font-medium hover:bg-navy/90 inline-flex items-center gap-1.5"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Thử tìm lại địa điểm</span>
+                    <span>Thử tìm lại điểm này</span>
                   </button>
-                ) : (
-                  <p className="text-[11.5px] text-muted">
-                    Chỉ Trưởng nhóm mới có thể kích hoạt tìm lại địa điểm.
-                  </p>
                 )}
               </div>
             </div>
@@ -919,10 +923,12 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               <div className="w-4 h-4 mt-0.5 rounded-full border-2 border-navy border-t-transparent animate-spin shrink-0" />
               <div className="space-y-1 min-w-0">
                 <p className="text-[13px] font-semibold text-ink">
-                  @TripMate AI đang tìm &amp; kiểm chứng địa điểm thật theo từng ngày...
+                  @TripMate AI đang tìm &amp; kiểm chứng Điểm #{totalAllStops + 1}...
                 </p>
                 <p className="text-[12px] text-muted leading-relaxed">
-                  Hệ thống đang lọc tọa độ GPS, khoảng cách cụm ≤ 2.5km và ngân sách của nhóm. Lịch chi tiết sẽ tự động xuất hiện ngay khi hoàn tất.
+                  {totalAllStops === 0
+                    ? 'Đang lọc tọa độ GPS, khoảng cách cụm ≤ 2.5km và ngân sách cho điểm dừng đầu tiên.'
+                    : 'Đang bám sát tọa độ điểm vừa chốt (≤ 2.5km) và ngân sách còn lại của nhóm.'}
                 </p>
               </div>
             </div>
@@ -1025,22 +1031,21 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       ) : (
         /* DETAILED DAY STOPS LIST — Calm collapsed rows, click to expand details & menu/backup */
         <div className="flex-1 min-h-0 overflow-y-auto tm-scroll px-3.5 py-3 space-y-2 bg-surface">
-          {stops.length === 0 && showCuratingPlaceholder && (
-            <div className="rounded-[12px] bg-pureWhite border border-navy/25 px-4 py-5 flex items-start gap-3">
-              <div className="w-4 h-4 mt-0.5 rounded-full border-2 border-navy border-t-transparent animate-spin shrink-0" />
-              <div className="space-y-1 min-w-0">
-                <p className="text-[13px] font-semibold text-ink">
-                  @TripMate AI đang lập lịch chi tiết cho ngày này...
-                </p>
-                <p className="text-[12px] text-muted">
-                  Các điểm dừng thật đã kiểm chứng bản đồ sẽ tự động hiển thị tại đây.
-                </p>
-              </div>
-            </div>
-          )}
-          {stops.length === 0 && !showCuratingPlaceholder && (
-            <div className="rounded-[12px] bg-pureWhite border border-dashed border-[#dfd7c9] px-4 py-6 text-center text-[13px] text-muted">
-              Chưa có điểm dừng nào cho ngày này. Nhắn @TripMate ở khung chat để bổ sung nhé.
+          {stops.length === 0 && !showCuratingPlaceholder && !showCuratingError && (
+            <div className="rounded-[12px] bg-pureWhite border border-dashed border-[#dfd7c9] px-4 py-5 text-center space-y-2.5">
+              <p className="text-[13px] text-muted">
+                Chưa có điểm dừng nào cho ngày này. Nhấn nút bên dưới hoặc nhắn @TripMate để tìm điểm dừng thật nhé.
+              </p>
+              {isLiveRoom && !isFinalLocked && triggerCurateNext && (
+                <button
+                  type="button"
+                  onClick={triggerCurateNext}
+                  className="h-8 px-3.5 rounded-[8px] bg-navy text-pureWhite text-[12px] font-medium hover:bg-navy/90 inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Tìm điểm tiếp theo</span>
+                </button>
+              )}
             </div>
           )}
           {onToggleShowAllDetails && (
@@ -1402,6 +1407,93 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               </div>
             );
           })}
+
+          {/* Progressive Per-Stop Curation Status / Error / Next-Stop Footer (Issues 55 & 56) */}
+          {showCuratingPlaceholder && (
+            <div className="rounded-[12px] bg-pureWhite border border-navy/25 px-3.5 py-3.5 flex items-start gap-3">
+              <div className="w-4 h-4 mt-0.5 rounded-full border-2 border-navy border-t-transparent animate-spin shrink-0" />
+              <div className="space-y-0.5 min-w-0">
+                <p className="text-[13px] font-semibold text-ink">
+                  {totalAllStops === 0
+                    ? '@TripMate AI đang tìm & kiểm chứng Điểm #1...'
+                    : `@TripMate AI đang tìm Điểm #${totalAllStops + 1} (bám sát tọa độ điểm vừa chốt)...`}
+                </p>
+                <p className="text-[12px] text-muted leading-relaxed">
+                  Xác thực bản đồ thật, khoảng cách cụm ≤ 2.5km và chuẩn bị 2–3 lựa chọn để nhóm bình chọn.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {showCuratingError && (
+            <div className="rounded-[12px] bg-pureWhite border border-terracotta/40 px-3.5 py-3.5 flex items-start gap-3">
+              <AlertCircle className="w-4 h-4 mt-0.5 text-terracotta shrink-0" />
+              <div className="space-y-2 min-w-0 flex-1">
+                <p className="text-[12.5px] font-semibold text-ink">
+                  Chưa tìm được Điểm #{totalAllStops + 1}
+                </p>
+                <p className="text-[12px] text-graphite leading-relaxed">{curatingError}</p>
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  {triggerCurateNext && (
+                    <button
+                      type="button"
+                      onClick={triggerCurateNext}
+                      className="h-8 px-3 rounded-[8px] bg-navy text-pureWhite text-[12px] font-medium hover:bg-navy/90 inline-flex items-center gap-1.5"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Thử tìm lại điểm này</span>
+                    </button>
+                  )}
+                  {activeRole === 'host' && onFinalLock && totalAllStops > 0 && (
+                    <button
+                      type="button"
+                      onClick={onFinalLock}
+                      className="h-8 px-3 rounded-[8px] bg-moss text-pureWhite text-[12px] font-medium hover:bg-moss/90 inline-flex items-center gap-1.5"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Khóa lịch</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {isLiveRoom &&
+            !isFinalLocked &&
+            !showCuratingPlaceholder &&
+            !showCuratingError &&
+            stops.length > 0 &&
+            !hasOpenVotingOnCurrentDay &&
+            triggerCurateNext && (
+              <div className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[12px] text-graphite">
+                  {isItineraryComplete
+                    ? 'Lịch trình đã đủ các chặng chính. Bạn có thể thêm điểm dừng hoặc khóa lịch.'
+                    : 'Đã chốt các điểm hiện tại. Tìm tiếp điểm dừng kế tiếp hoặc khóa lịch khi đủ ý.'}
+                </p>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={triggerCurateNext}
+                    className="h-8 px-3 rounded-[8px] bg-navy text-pureWhite text-[12px] font-medium hover:bg-navy/90 inline-flex items-center gap-1.5"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Tìm điểm tiếp theo</span>
+                  </button>
+                  {activeRole === 'host' && onFinalLock && totalAllStops > 0 && (
+                    <button
+                      type="button"
+                      onClick={onFinalLock}
+                      className="h-8 px-3 rounded-[8px] bg-moss text-pureWhite text-[12px] font-medium hover:bg-moss/90 inline-flex items-center gap-1.5"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Khóa lịch</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
         </div>
       )}
     </div>

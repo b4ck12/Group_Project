@@ -30,6 +30,39 @@ _TIME_SLOT_RANK = {
 }
 
 
+def _normalize_theme_title(title: Any) -> str:
+    return " ".join(str(title or "").lower().split())
+
+
+def _serialize_days_overview_to_roadmap(
+    days_overview: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    roadmap_sync: List[Dict[str, Any]] = []
+    for d in days_overview:
+        if not isinstance(d, dict):
+            continue
+        opts = [o for o in (d.get("themeOptions") or []) if isinstance(o, dict)]
+        first_opt = opts[0] if opts else {}
+        roadmap_sync.append(
+            {
+                "day": int(d.get("day") or len(roadmap_sync) + 1),
+                "theme": first_opt.get("themeTitle") or d.get("title") or f"Ngày {len(roadmap_sync) + 1}",
+                "summary": first_opt.get("mainMission") or d.get("desc") or "",
+                "theme_options": [
+                    {
+                        "id": o.get("id"),
+                        "theme_title": o.get("themeTitle"),
+                        "main_mission": o.get("mainMission"),
+                        "votes": list(o.get("votes") or []),
+                        "dislikes": list(o.get("dislikes") or []),
+                    }
+                    for o in opts
+                ],
+            }
+        )
+    return roadmap_sync
+
+
 def _chronological_stop_key(stop: Any) -> Tuple[int, Tuple[int, float], int, int]:
     start_dt = getattr(stop, "start_time", None)
     if isinstance(start_dt, datetime):
@@ -487,29 +520,28 @@ class AgentPlanPersistenceService:
             proposals.append(new_entry)
             action = "added"
 
-        # Keep plan.macro_roadmap synchronized when updating Option A with daily_themes
-        if clean_key == "A" and plan is not None and daily_themes:
-            roadmap_sync: List[Dict[str, Any]] = []
-            for d in days_overview:
-                opts = d.get("themeOptions") or []
-                first_opt = opts[0] if opts else {}
-                roadmap_sync.append(
-                    {
-                        "day": d["day"],
-                        "theme": first_opt.get("themeTitle") or d["title"],
-                        "summary": first_opt.get("mainMission") or d["desc"],
-                        "theme_options": [
-                            {
-                                "id": o.get("id"),
-                                "theme_title": o.get("themeTitle"),
-                                "main_mission": o.get("mainMission"),
-                                "votes": list(o.get("votes") or []),
-                                "dislikes": list(o.get("dislikes") or []),
-                            }
-                            for o in opts
-                        ],
-                    }
-                )
+        roadmap_sync = _serialize_days_overview_to_roadmap(days_overview)
+
+        # Issue 58: Automatically create an active draft Plan (v1 INITIAL) when upsert_macro_proposal
+        # runs from chat on a room that has no Plan record yet, so Host Macro Lock always has a real plan_id.
+        if plan is None:
+            plan = Plan(
+                id=str(uuid.uuid4()),
+                event_id=event_id,
+                version_number=1,
+                title=new_entry["title"],
+                status=PlanStatus.INITIAL,
+                is_ai_generated=True,
+                is_active=True,
+                total_budget=(
+                    float(event.total_budget) if event.total_budget is not None else None
+                ),
+                macro_roadmap=roadmap_sync or None,
+                created_at=datetime.now(timezone.utc),
+            )
+            db.add(plan)
+            await db.flush()
+        elif clean_key == "A" and roadmap_sync and (daily_themes or not plan.macro_roadmap):
             plan.macro_roadmap = roadmap_sync
 
         rls.proposals_json = list(proposals)
@@ -522,7 +554,7 @@ class AgentPlanPersistenceService:
             "proposal_key": clean_key,
             "proposals": proposals,
             "proposals_count": len(proposals),
-            "plan_id": plan.id if plan is not None else None,
+            "plan_id": plan.id,
             "plan_stage": rls.plan_stage,
         }
 
@@ -659,6 +691,24 @@ class AgentPlanPersistenceService:
                 option_id = str(opts[rep_idx]["id"])
                 action = "updated"
             else:
+                # Issue 57: Prevent appending exact duplicate day theme titles (normalized) on the same day.
+                normalized_new = _normalize_theme_title(clean_title)
+                duplicate_opt = next(
+                    (
+                        o
+                        for o in opts
+                        if _normalize_theme_title(o.get("themeTitle") or o.get("theme_title"))
+                        == normalized_new
+                    ),
+                    None,
+                )
+                if duplicate_opt is not None:
+                    dup_id = str(duplicate_opt.get("id") or "")
+                    raise ValueError(
+                        f"Theme option '{clean_title}' already exists on Day {day_number} "
+                        f"(option_id='{dup_id}'). Propose a genuinely distinct alternative theme "
+                        f"for group voting, or pass replace_option_id='{dup_id}' to update it."
+                    )
                 existing_ids = {str(o.get("id")) for o in opts}
                 seq = len(opts) + 1
                 option_id = f"{resolved_key.lower()}-d{day_number}-opt{seq}"
@@ -684,8 +734,25 @@ class AgentPlanPersistenceService:
         prop["daysOverview"] = days_overview
         proposals[prop_idx] = prop
 
-        # Synchronize theme_options into active Plan.macro_roadmap when editing Option A
-        if resolved_key == "A" and plan is not None:
+        # Issue 58 safeguard: If a legacy proposal existed without a Plan row yet, create one cleanly.
+        if plan is None:
+            plan = Plan(
+                id=str(uuid.uuid4()),
+                event_id=event_id,
+                version_number=1,
+                title=str(prop.get("title") or event.name or "AI Itinerary Draft")[:255],
+                status=PlanStatus.INITIAL,
+                is_ai_generated=True,
+                is_active=True,
+                total_budget=(
+                    float(event.total_budget) if event.total_budget is not None else None
+                ),
+                macro_roadmap=_serialize_days_overview_to_roadmap(days_overview) or None,
+                created_at=datetime.now(timezone.utc),
+            )
+            db.add(plan)
+            await db.flush()
+        elif resolved_key == "A":
             roadmap = [dict(r) for r in (plan.macro_roadmap or []) if isinstance(r, dict)]
             target_day_obj = next(
                 (d for d in days_overview if int(d.get("day") or 0) == day_number),
@@ -979,6 +1046,92 @@ class AgentPlanPersistenceService:
             pass
         await db.commit()
         return plan, len(inserted_stops)
+
+    @staticmethod
+    async def append_curated_stop_to_plan(
+        db: AsyncSession,
+        event_id: str,
+        state: AgentState,
+        new_stop_dto: PlaceStopDTO,
+        *,
+        plan_id: Optional[str] = None,
+    ) -> Tuple[Plan, PlanStop]:
+        """Append ONLY one newly curated stop (`VOTING_OPEN`) without touching existing stops (Issue 55)."""
+        plan = await AgentPlanPersistenceService._resolve_or_create_plan(
+            db, event_id, state, plan_id=plan_id
+        )
+        if plan.status in (PlanStatus.FINALIZED, PlanStatus.ONGOING):
+            raise ValueError("Cannot append stops to a finalized or ongoing plan.")
+
+        existing_day_res = await db.execute(
+            select(PlanStop)
+            .where(
+                PlanStop.plan_id == plan.id,
+                PlanStop.day_number == int(new_stop_dto.day_number or 1),
+                PlanStop.stop_status.not_in(_INACTIVE_STOP_STATUSES),
+            )
+            .order_by(PlanStop.order_index.asc())
+        )
+        existing_day_stops = list(existing_day_res.scalars().all())
+        next_order_idx = max((int(s.order_index or 0) for s in existing_day_stops), default=0) + 1
+
+        create_dto = new_stop_dto.to_plan_stop_create()
+        day_num = int(create_dto.day_number or 1)
+        ensured_candidates = ensure_real_candidate_options(
+            new_stop_dto.model_copy(update={"order_index": next_order_idx})
+        )
+        db_stop = PlanStop(
+            id=str(uuid.uuid4()),
+            plan_id=plan.id,
+            day_number=day_num,
+            stop_date=create_dto.stop_date,
+            time_slot=create_dto.time_slot,
+            order_index=next_order_idx,
+            place_name=create_dto.place_name,
+            place_ref_id=create_dto.place_ref_id,
+            address=create_dto.address,
+            lat=create_dto.lat,
+            lng=create_dto.lng,
+            category=create_dto.category,
+            start_time=create_dto.start_time,
+            end_time=create_dto.end_time,
+            duration_minutes=create_dto.duration_minutes,
+            estimated_cost=create_dto.estimated_cost,
+            transport_mode=create_dto.transport_mode,
+            transit_duration_minutes=create_dto.transit_duration_minutes,
+            transit_distance_km=create_dto.transit_distance_km,
+            transit_cost=create_dto.transit_cost,
+            stop_status=StopStatus.VOTING_OPEN,
+            is_initial_stop=True,
+            is_finalized_stop=False,
+            recommended_dishes=[
+                d.model_dump(mode="json") for d in new_stop_dto.recommended_dishes
+            ],
+            candidate_options=[
+                c.model_dump(mode="json") for c in ensured_candidates
+            ],
+            selected_candidate_id=new_stop_dto.selected_candidate_id,
+            backup_options=[b.model_dump(mode="json") for b in new_stop_dto.backup_options],
+            note=create_dto.note,
+            metadata_=create_dto.metadata_,
+        )
+        db.add(db_stop)
+
+        if state.daily_themes and not plan.macro_roadmap:
+            plan.macro_roadmap = [t.model_dump(mode="json") for t in state.daily_themes]
+        plan.is_ai_generated = True
+        try:
+            rls_res = await db.execute(
+                select(RoomLiveState).where(RoomLiveState.event_id == event_id)
+            )
+            rls = rls_res.scalar_one_or_none()
+            if rls is not None and rls.plan_stage in (None, "", "empty", "proposals"):
+                rls.plan_stage = "detailed"
+                rls.updated_at = datetime.now(timezone.utc)
+        except Exception:
+            pass
+        await db.commit()
+        return plan, db_stop
 
     @staticmethod
     async def sync_single_stop_adaptation_to_plan(

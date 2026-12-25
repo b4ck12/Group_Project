@@ -857,6 +857,23 @@ export const tripApi = {
     });
   },
 
+  async curateNextStop(
+    eventId: string,
+    planId: string,
+    payload: { target_day?: number; note?: string } = {}
+  ) {
+    return apiRequest<{
+      event_id: string;
+      plan_id: string;
+      status: string;
+      message: string;
+      created_at: string;
+    }>(`/events/${eventId}/plans/${planId}/curate-next-stop`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   async finalLockPlan(eventId: string, planId: string, payload: Record<string, unknown> = {}) {
     return apiRequest<PlanResponse>(`/events/${eventId}/plans/${planId}/final-lock`, {
       method: 'POST',

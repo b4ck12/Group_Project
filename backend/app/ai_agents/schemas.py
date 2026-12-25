@@ -200,6 +200,18 @@ class MicroCurationOutput(BaseModel):
         return self
 
 
+class NextStopCurationOutput(BaseModel):
+    """Tier-1 strict Pydantic schema for progressive per-PlanStop curation (Issue 55)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    summary: str = Field(..., min_length=1, max_length=1000)
+    stop: PlaceStopDTO
+    is_day_complete: bool = False
+    is_itinerary_complete: bool = False
+    over_budget_warning: Optional[str] = None
+
+
 class SingleStopAdaptationOutput(BaseModel):
     """Tier-1 strict Pydantic schema for urgent single-stop on-trip adaptation (TASK-310)."""
 

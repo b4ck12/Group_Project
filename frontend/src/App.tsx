@@ -462,6 +462,7 @@ export function App() {
   const [activePlanRoadmap, setActivePlanRoadmap] = useState<Record<string, unknown>[]>([]);
   const [isPhase2Curating, setIsPhase2Curating] = useState<boolean>(false);
   const [phase2Error, setPhase2Error] = useState<string | null>(null);
+  const [isItineraryComplete, setIsItineraryComplete] = useState<boolean>(false);
 
   const [planVersionLabel, setPlanVersionLabel] = useState<string>('Đang chuẩn bị');
   const [isFinalLocked, setIsFinalLocked] = useState<boolean>(false);
@@ -933,6 +934,7 @@ export function App() {
 
         setIsFinalLocked(isPlanFinalized);
         setPhase2Error(null);
+        setIsItineraryComplete(isPlanFinalized);
         if (isPlanFinalized) {
           setPlanStage('finalized');
           setPlanVersionLabel(
@@ -1199,12 +1201,13 @@ export function App() {
             agentResult &&
             agentResult.phase === 'MICRO_CURATION' &&
             (agentResult.execution_status === 'max_steps_reached' ||
-              agentResult.execution_status === 'error')
+              agentResult.execution_status === 'error' ||
+              agentResult.execution_status === 'awaiting_user_input')
           ) {
             setIsPhase2Curating(false);
             setPhase2Error(
               resolvedText ||
-                'Không thể hoàn tất tìm kiếm địa điểm trong lượt vừa rồi. Trưởng nhóm có thể nhấn thử lại.'
+                'Không thể hoàn tất tìm kiếm địa điểm trong lượt vừa rồi. Bạn có thể nhấn "Thử tìm lại điểm này".'
             );
           }
         }
@@ -1258,6 +1261,9 @@ export function App() {
 
       if (evt.type === 'room:state_updated') {
         const p = evt.payload || {};
+        if (typeof p.plan_id === 'string' && p.plan_id) {
+          setActivePlanId(p.plan_id);
+        }
         if (p.prep_state && typeof p.prep_state === 'object' && evt.user_id !== userId) {
           const ps = p.prep_state as Record<string, unknown>;
           setPrepState((prev) => ({
@@ -1356,47 +1362,101 @@ export function App() {
 
       if (evt.type === 'plan:updated') {
         const payload = evt.payload || {};
-        const action = typeof payload.action === 'string' ? payload.action : '';
-        const execStatus = typeof payload.execution_status === 'string' ? payload.execution_status : '';
-        const phaseVal = typeof payload.phase === 'string' ? payload.phase : '';
+        const agentResult =
+          payload.agent_result && typeof payload.agent_result === 'object'
+            ? (payload.agent_result as Record<string, unknown>)
+            : null;
+        const incomingPlanId =
+          typeof payload.plan_id === 'string' && payload.plan_id
+            ? payload.plan_id
+            : typeof agentResult?.plan_id === 'string' && agentResult.plan_id
+            ? agentResult.plan_id
+            : null;
+        if (incomingPlanId) {
+          setActivePlanId(incomingPlanId);
+        }
+        const action =
+          typeof payload.action === 'string'
+            ? payload.action
+            : typeof agentResult?.action === 'string'
+            ? agentResult.action
+            : '';
+        const execStatus =
+          typeof payload.execution_status === 'string'
+            ? payload.execution_status
+            : typeof agentResult?.execution_status === 'string'
+            ? agentResult.execution_status
+            : '';
+        const phaseVal =
+          typeof payload.phase === 'string'
+            ? payload.phase
+            : typeof agentResult?.phase === 'string'
+            ? agentResult.phase
+            : '';
 
         if (
+          action === 'curate_stop_failed' ||
           action === 'micro_curation_failed' ||
           (phaseVal === 'MICRO_CURATION' &&
-            (execStatus === 'max_steps_reached' || execStatus === 'error'))
+            (execStatus === 'max_steps_reached' ||
+              execStatus === 'error' ||
+              execStatus === 'awaiting_user_input'))
         ) {
           setIsPhase2Curating(false);
           setIsConciergeTyping(false);
           setAgentLiveStatus('');
-          setPhase2Error(
+          const errMsg =
             typeof payload.error_message === 'string' && payload.error_message.trim()
               ? payload.error_message.trim()
-              : 'Quá trình tìm & kiểm chứng địa điểm bị gián đoạn. Trưởng nhóm vui lòng nhấn "Thử tìm lại địa điểm".'
+              : typeof agentResult?.error_message === 'string' && agentResult.error_message.trim()
+              ? agentResult.error_message.trim()
+              : 'Quá trình tìm & kiểm chứng điểm dừng tiếp theo bị gián đoạn. Nhấn "Thử tìm lại điểm này" để tiếp tục.';
+          setPhase2Error(errMsg);
+          return;
+        }
+
+        if (action === 'curating_next_stop') {
+          setPhase2Error(null);
+          setIsPhase2Curating(true);
+          setIsConciergeTyping(true);
+          setAgentLiveStatus(
+            '@TripMate AI đang tìm & kiểm chứng điểm tiếp theo (bám sát tọa độ điểm vừa chốt)...'
           );
           return;
         }
 
         if (action === 'macro_locked' || payload.macro_locked === true) {
           setPlanStage('detailed');
+          setActiveDayTab('day1');
+          setIsItineraryComplete(false);
           setPhase2Error(null);
           setIsPhase2Curating(true);
           setIsConciergeTyping(true);
-          setAgentLiveStatus('@TripMate AI đang tìm & kiểm chứng địa điểm thật theo từng ngày...');
+          setAgentLiveStatus('@TripMate AI đang tìm & kiểm chứng Điểm #1 (Ngày 1)...');
         } else {
           setIsConciergeTyping(false);
           setAgentLiveStatus('');
         }
         if (action === 'final_locked' || payload.final_locked === true) {
           setIsFinalLocked(true);
+          setIsItineraryComplete(true);
           setPlanStage('finalized');
           setPlanVersionLabel('Bản 2 · Đã khóa');
           setIsPhase2Curating(false);
           setPhase2Error(null);
         }
-        const agentResult =
-          payload.agent_result && typeof payload.agent_result === 'object'
-            ? (payload.agent_result as Record<string, unknown>)
-            : null;
+        if (action === 'stop_curated') {
+          const completeFlag = Boolean(
+            agentResult?.is_itinerary_complete ?? payload.is_itinerary_complete ?? false
+          );
+          setIsItineraryComplete(completeFlag);
+          setIsPhase2Curating(false);
+          setPhase2Error(null);
+          const curatedDay = Number(agentResult?.day_number ?? payload.day_number ?? 0);
+          if (curatedDay >= 1) {
+            setActiveDayTab(`day${curatedDay}`);
+          }
+        }
         if (typeof agentResult?.summary === 'string' && agentResult.summary.trim()) {
           const summaryText = agentResult.summary.trim();
           const persistedMsgId =
@@ -3034,18 +3094,32 @@ export function App() {
     });
   };
 
-  const handleConfirmProposal = (opt: ProposalOption) => {
+  const handleConfirmProposal = async (opt: ProposalOption) => {
     if (activeRole !== 'host') return;
     const isLive = Boolean(isLoggedIn && isLiveRoomId(activeTripId));
 
     if (isLive) {
-      if (!activePlanId) {
+      let targetPlanId = activePlanId;
+      if (!targetPlanId) {
+        try {
+          const plans = await tripApi.listPlans(activeTripId);
+          const latest = selectActivePlan(plans);
+          if (latest?.id) {
+            targetPlanId = latest.id;
+            setActivePlanId(latest.id);
+          }
+        } catch {
+          // Fall through to missing-plan error below
+        }
+      }
+      if (!targetPlanId) {
         showNotice('Chưa tìm thấy mã lịch trình đang hoạt động để khóa khung chính.', 'error');
         return;
       }
       setSelectedProposalKey(opt.key);
       setPlanStage('detailed');
-      setActiveDayTab('overview');
+      setActiveDayTab('day1');
+      setIsItineraryComplete(false);
       setDay1Stops([]);
       setDay2Stops([]);
       setDay3Stops([]);
@@ -3054,11 +3128,11 @@ export function App() {
       setPhase2Error(null);
       setIsPhase2Curating(true);
       setIsConciergeTyping(true);
-      setAgentLiveStatus('@TripMate AI đang tìm & kiểm chứng địa điểm thật theo từng ngày...');
+      setAgentLiveStatus('@TripMate AI đang tìm & kiểm chứng Điểm #1 (Ngày 1)...');
       setPlanVersionLabel('v1 VOTING');
 
       tripApi
-        .lockMacroPlan(activeTripId, activePlanId, { macro_locked: true })
+        .lockMacroPlan(activeTripId, targetPlanId, { macro_locked: true })
         .then(() => {
           syncLiveRoomState({ plan_stage: 'detailed' });
         })
@@ -3334,10 +3408,23 @@ export function App() {
           const latest = selectActivePlan(plans);
           if (!latest?.stops) return;
           const partitioned = partitionStopsByDay(latest.stops);
+          const allActive = Object.values(partitioned.byDay).flat();
           setDay1Stops(partitioned.day1);
           setDay2Stops(partitioned.day2);
           setDay3Stops(partitioned.day3);
           setStopsByDay(partitioned.byDay);
+          setHotelInfo(deriveHotelFromStops(allActive));
+          const hasOtherOpenStop = allActive.some(
+            (s) => !s.isSlotConfirmed && s.status !== 'SKIPPED_ON_TRIP' && s.status !== 'ADAPTED_ON_TRIP'
+          );
+          if (!hasOtherOpenStop && !isItineraryComplete && !isFinalLocked) {
+            setPhase2Error(null);
+            setIsPhase2Curating(true);
+            setIsConciergeTyping(true);
+            setAgentLiveStatus(
+              '@TripMate AI đang tìm Điểm tiếp theo (bám sát tọa độ điểm vừa chốt)...'
+            );
+          }
           showNotice('Đã chốt điểm dừng và đồng bộ tới cả nhóm.', 'info');
         })
         .catch((err) => {
@@ -3386,12 +3473,25 @@ export function App() {
     const isLive = Boolean(isLoggedIn && isLiveRoomId(activeTripId));
 
     if (isLive) {
-      if (!activePlanId) {
+      let targetPlanId = activePlanId;
+      if (!targetPlanId) {
+        try {
+          const plans = await tripApi.listPlans(activeTripId);
+          const latest = selectActivePlan(plans);
+          if (latest?.id) {
+            targetPlanId = latest.id;
+            setActivePlanId(latest.id);
+          }
+        } catch {
+          // Fall through to missing-plan error below
+        }
+      }
+      if (!targetPlanId) {
         showNotice('Chưa tìm thấy mã lịch trình đang hoạt động để khóa chốt.', 'error');
         return;
       }
       try {
-        const finalizedPlan = await tripApi.finalLockPlan(activeTripId, activePlanId, {
+        const finalizedPlan = await tripApi.finalLockPlan(activeTripId, targetPlanId, {
           final_locked: true,
         });
         if (finalizedPlan?.id) setActivePlanId(finalizedPlan.id);
@@ -4319,14 +4419,36 @@ export function App() {
           transitSummary={transitSummary}
           isCuratingStops={isPhase2Curating}
           curatingError={phase2Error}
-          onRetryMicroCuration={() => {
-            if (activeRole !== 'host' || !isLiveRoomId(activeTripId) || !activePlanId) return;
+          isItineraryComplete={isItineraryComplete}
+          onCurateNextStop={() => {
+            if (!isLiveRoomId(activeTripId) || !activePlanId || isFinalLocked) return;
             setPhase2Error(null);
             setIsPhase2Curating(true);
             setIsConciergeTyping(true);
-            setAgentLiveStatus('@TripMate AI đang thử tìm & kiểm chứng lại địa điểm...');
+            setAgentLiveStatus(
+              '@TripMate AI đang tìm & kiểm chứng điểm dừng tiếp theo (bám sát tọa độ đã chốt)...'
+            );
             tripApi
-              .lockMacroPlan(activeTripId, activePlanId, { macro_locked: true })
+              .curateNextStop(activeTripId, activePlanId)
+              .catch((err) => {
+                setIsPhase2Curating(false);
+                setIsConciergeTyping(false);
+                setAgentLiveStatus('');
+                setPhase2Error(
+                  err instanceof ApiError
+                    ? err.message
+                    : 'Không thể khởi chạy tìm kiếm điểm tiếp theo.'
+                );
+              });
+          }}
+          onRetryMicroCuration={() => {
+            if (!isLiveRoomId(activeTripId) || !activePlanId || isFinalLocked) return;
+            setPhase2Error(null);
+            setIsPhase2Curating(true);
+            setIsConciergeTyping(true);
+            setAgentLiveStatus('@TripMate AI đang thử tìm & kiểm chứng lại điểm dừng này...');
+            tripApi
+              .curateNextStop(activeTripId, activePlanId)
               .catch((err) => {
                 setIsPhase2Curating(false);
                 setIsConciergeTyping(false);

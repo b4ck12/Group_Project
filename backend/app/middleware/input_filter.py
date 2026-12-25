@@ -39,6 +39,8 @@ def build_event_filter_context(event: Optional[Event]) -> Optional[EventFilterCo
         start_date=start_dt,
         end_date=end_dt,
         budget_tier=event.budget_tier,
+        macro_locked=bool(getattr(event, "macro_locked", False)),
+        final_locked=bool(getattr(event, "final_locked", False)),
     )
 
 def build_ai_task_payload(

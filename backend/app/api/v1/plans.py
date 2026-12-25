@@ -30,6 +30,8 @@ from app.schemas.plan import (
 )
 from app.schemas.consensus import (
     BackupOption,
+    CurateNextStopRequest,
+    CurateNextStopResponse,
     DayThemeSuggestRequest,
     FeedbackSuggestResponse,
     FetchMoreBackupsRequest,
@@ -351,7 +353,7 @@ async def macro_lock_plan(
 
     await enqueue_ai_task(
         event_id=event.id,
-        task_type="MICRO_CURATION",
+        task_type="CURATE_NEXT_STOP",
         payload={
             "event_id": event.id,
             "plan_id": plan.id,
@@ -397,6 +399,83 @@ async def macro_lock_plan(
         macro_locked=event.macro_locked,
         locked_at=plan.locked_at or now,
         roadmap_themes=roadmap_themes,
+    )
+
+
+@router.post(
+    "/events/{event_id}/plans/{plan_id}/curate-next-stop",
+    response_model=CurateNextStopResponse,
+)
+async def curate_next_stop(
+    event_id: str,
+    plan_id: str,
+    request: Optional[CurateNextStopRequest] = None,
+    member: EventMember = Depends(require_member),
+    db: AsyncSession = Depends(get_db),
+):
+    """Manually advance or retry single-stop Phase 2 curation without wiping confirmed stops (Issues 55, 56)."""
+    event_res = await db.execute(select(Event).where(Event.id == event_id))
+    event = event_res.scalar_one_or_none()
+    if not event:
+        raise HTTPException(status_code=404, detail="Event room not found")
+
+    plan_res = await db.execute(
+        select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
+    )
+    plan = plan_res.scalar_one_or_none()
+    if not plan:
+        raise HTTPException(status_code=404, detail="Plan not found for this event")
+
+    if not event.macro_locked:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot curate next stop before the macro roadmap is locked by the Host",
+        )
+    if event.final_locked or plan.status in (PlanStatus.FINALIZED, PlanStatus.ONGOING):
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot curate next stop because the itinerary is already final-locked",
+        )
+
+    task_payload: Dict[str, Any] = {
+        "event_id": event.id,
+        "plan_id": plan.id,
+        "user_id": member.user_id,
+        "destination": event.destination or event.name,
+        "macro_locked": True,
+        "final_locked": False,
+    }
+    if request is not None:
+        if request.target_day is not None:
+            task_payload["target_day"] = request.target_day
+        if request.note and request.note.strip():
+            task_payload["content"] = request.note.strip()
+
+    await enqueue_ai_task(
+        event_id=event.id,
+        task_type="CURATE_NEXT_STOP",
+        payload=task_payload,
+    )
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event.id,
+            event_type="plan:updated",
+            user_id="ai_agent",
+            payload={
+                "action": "curating_next_stop",
+                "plan_id": plan.id,
+                "target_day": request.target_day if request else None,
+            },
+        )
+    except Exception:
+        pass
+
+    return CurateNextStopResponse(
+        event_id=event.id,
+        plan_id=plan.id,
+        status="QUEUED",
+        message="Queued progressive next-stop curation for @TripMate.",
+        created_at=datetime.now(timezone.utc),
     )
 
 

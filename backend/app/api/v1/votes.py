@@ -1,10 +1,15 @@
 from typing import List, Optional
 from fastapi import APIRouter, Depends, BackgroundTasks
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.dependencies import get_event_membership, require_host, require_member
 from app.core.database import get_db
-from app.models.event import EventMember
+from app.core.redis_events import enqueue_ai_task
+from app.models.checkpoint import AgentCheckpoint
+from app.models.enums import StopStatus
+from app.models.event import Event, EventMember
+from app.models.stop import PlanStop
 from app.schemas.consensus import (
     AutoLockPlanStopsResponse,
     StopLockRequest,
@@ -17,6 +22,76 @@ from app.services.notification_service import NotificationService
 from app.services.room_socket_manager import room_socket_manager
 
 router = APIRouter(tags=["votes"])
+
+
+async def _maybe_enqueue_next_stop_curation(
+    db: AsyncSession,
+    *,
+    event_id: str,
+    plan_id: str,
+    actor_user_id: str,
+    previous_stop_id: str,
+) -> bool:
+    """Enqueue progressive `CURATE_NEXT_STOP` after confirming a stop when no pending stops remain (Issue 55)."""
+    try:
+        ev_res = await db.execute(select(Event).where(Event.id == event_id))
+        event = ev_res.scalar_one_or_none()
+        if not isinstance(event, Event) or not event.macro_locked or event.final_locked:
+            return False
+
+        open_res = await db.execute(
+            select(PlanStop.id)
+            .where(
+                PlanStop.plan_id == plan_id,
+                PlanStop.stop_status.in_(
+                    [StopStatus.VOTING_OPEN, StopStatus.INITIAL_PROPOSED]
+                ),
+            )
+            .limit(1)
+        )
+        if open_res.scalar_one_or_none() is not None:
+            return False
+
+        ckpt_res = await db.execute(
+            select(AgentCheckpoint.state_payload)
+            .where(
+                AgentCheckpoint.event_id == event_id,
+                AgentCheckpoint.is_latest.is_(True),
+            )
+            .limit(1)
+        )
+        ckpt_payload = ckpt_res.scalar_one_or_none()
+        if isinstance(ckpt_payload, dict):
+            desires = ckpt_payload.get("user_desires")
+            if isinstance(desires, dict) and desires.get("is_itinerary_complete") is True:
+                return False
+
+        await enqueue_ai_task(
+            event_id=event_id,
+            task_type="CURATE_NEXT_STOP",
+            payload={
+                "event_id": event_id,
+                "plan_id": plan_id,
+                "user_id": actor_user_id,
+                "destination": event.destination or event.name,
+                "macro_locked": True,
+                "final_locked": False,
+                "previous_locked_stop_id": previous_stop_id,
+            },
+        )
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id="ai_agent",
+            payload={
+                "action": "curating_next_stop",
+                "plan_id": plan_id,
+                "previous_stop_id": previous_stop_id,
+            },
+        )
+        return True
+    except Exception:
+        return False
 
 
 @router.post(
@@ -54,6 +129,17 @@ async def vote_stop_candidate(
         )
     except Exception:
         pass
+    if (
+        result.stop_status == StopStatus.SELECTED_AFTER_VOTE
+        and result.next_unlocked_stop_id is None
+    ):
+        await _maybe_enqueue_next_stop_curation(
+            db,
+            event_id=event_id,
+            plan_id=plan_id,
+            actor_user_id=member.user_id,
+            previous_stop_id=stop_id,
+        )
     return result
 
 
@@ -100,6 +186,14 @@ async def lock_stop_selection(
             plan_id=plan_id,
             stop_id=result.next_unlocked_stop_id,
             exclude_user_id=_host.user_id,
+        )
+    else:
+        await _maybe_enqueue_next_stop_curation(
+            db,
+            event_id=event_id,
+            plan_id=plan_id,
+            actor_user_id=_host.user_id,
+            previous_stop_id=stop_id,
         )
     return result
 
