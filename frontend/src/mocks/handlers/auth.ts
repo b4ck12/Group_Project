@@ -125,12 +125,54 @@ export const authHandlers = [
     );
   }),
 
+  // POST /api/v1/auth/verify-email
+  http.post('/api/v1/auth/verify-email', () => {
+    mockUser = { ...mockUser, is_email_verified: true };
+    return HttpResponse.json(
+      {
+        success: true,
+        data: {
+          access_token: `mock-jwt-verified-${encodeURIComponent(mockUser.email)}`,
+          token_type: 'bearer',
+          refresh_token: 'mock-refresh-token-verified',
+        },
+      },
+      { status: 200 },
+    );
+  }),
+
+  // POST /api/v1/auth/resend-verification
+  http.post('/api/v1/auth/resend-verification', () => {
+    return HttpResponse.json(
+      {
+        success: true,
+        data: { message: 'Đã gửi lại mã xác minh 6 chữ số tới email của bạn.' },
+      },
+      { status: 200 },
+    );
+  }),
+
   // POST /api/v1/auth/forgot-password
   http.post('/api/v1/auth/forgot-password', () => {
     return HttpResponse.json(
       {
         success: true,
-        data: { message: 'Password reset link sent to email' },
+        data: { message: 'Password reset link and 6-digit code sent to email' },
+      },
+      { status: 200 },
+    );
+  }),
+
+  // POST /api/v1/auth/verify-reset-otp
+  http.post('/api/v1/auth/verify-reset-otp', () => {
+    return HttpResponse.json(
+      {
+        success: true,
+        data: {
+          valid: true,
+          reset_token: 'mock-verified-reset-token',
+          message: 'Xác minh mã thành công. Vui lòng nhập mật khẩu mới.',
+        },
       },
       { status: 200 },
     );

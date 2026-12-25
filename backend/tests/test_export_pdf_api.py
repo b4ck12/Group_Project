@@ -388,3 +388,135 @@ async def test_api_export_pdf_returns_binary_stream_and_enforces_membership():
             assert forbidden.status_code == 403
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_fpdf2_fallback_generates_real_vietnamese_pdf_bytes():
+    """When WeasyPrint is unavailable, generate_event_pdf falls back to real fpdf2 A4 PDF."""
+    event = _sample_event()
+    plan = _sample_plan()
+    stops = _sample_stops()
+    db_ok = _make_mock_db(
+        [
+            _make_scalar_result(event),
+            _make_scalars_all_result([plan]),
+            _make_scalars_all_result(stops),
+            _make_rows_all_result([("Phạm Đình Ánh Dương", "duong@example.com")]),
+        ]
+    )
+
+    with patch.dict(sys.modules, {"weasyprint": None}):
+        pdf_bytes, filename = await ExportService.generate_event_pdf(db=db_ok, event_id="evt_312")
+
+    assert filename == "TripMate-Pho-Co-Hoi-An-3N2D-v2.pdf"
+    assert pdf_bytes.startswith(b"%PDF-")
+    assert len(pdf_bytes) > 5000
+
+
+@pytest.mark.asyncio
+async def test_get_export_pdf_require_stops_returns_404_when_plan_empty():
+    """With require_stops=true, an empty DB plan returns 404 so FE can send UI snapshot."""
+    event = _sample_event()
+    plan = _sample_plan()
+    db_empty_stops = _make_mock_db(
+        [
+            _make_scalar_result(event),
+            _make_scalars_all_result([plan]),
+            _make_scalars_all_result([]),
+        ]
+    )
+    with pytest.raises(HTTPException) as exc_404:
+        await ExportService.generate_event_pdf(
+            db=db_empty_stops, event_id="evt_312", require_stops=True
+        )
+    assert exc_404.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_api_export_pdf_from_snapshot_endpoint_and_rbac():
+    """Verify POST /events/{id}/export/pdf renders real PDF from UI snapshot and enforces 403."""
+    viewer_member = EventMember(
+        id="mem_1", event_id="evt_312", user_id="usr_viewer", role=EventRole.MEMBER
+    )
+    event = _sample_event()
+    db_ok = _make_mock_db(
+        [
+            _make_scalar_result(event),
+            _make_rows_all_result([("Anh Dương", "duong@example.com")]),
+        ]
+    )
+
+    try:
+        app.dependency_overrides[get_db] = lambda: db_ok
+        app.dependency_overrides[get_event_membership] = lambda: viewer_member
+
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            resp = await client.post(
+                "/api/v1/events/evt_312/export/pdf",
+                json={
+                    "title": "Phố Cổ Hội An · 3 ngày 2 đêm",
+                    "destination": "Hội An",
+                    "duration": "3 ngày 2 đêm",
+                    "version_label": "Bản 2 · Đã khóa",
+                    "target_budget": "~4.500.000đ / người",
+                    "member_names": ["Anh Dương", "Minh Đức"],
+                    "day_themes": [{"day": 1, "theme": "Phố cổ & Đèn lồng"}],
+                    "stops": [
+                        {
+                            "day_number": 1,
+                            "order_index": 1,
+                            "time_range": "08:30 - 10:00",
+                            "place_name": "Bánh Mì Phượng",
+                            "address": "2B Phan Chu Trinh, Hội An",
+                            "category": "ẨM THỰC",
+                            "cost_text": "80.000đ",
+                            "lat": 15.8781,
+                            "lng": 108.3324,
+                            "dishes": ["Bánh mì thập cẩm không cay"],
+                        },
+                        {
+                            "day_number": 1,
+                            "order_index": 2,
+                            "time_range": "10:15 - 12:00",
+                            "place_name": "Chùa Cầu Hội An",
+                            "address": "Nguyễn Thị Minh Khai, Hội An",
+                            "category": "THAM QUAN",
+                            "cost_text": "120.000đ",
+                            "transit_mode": "Đi bộ",
+                            "transit_distance_km": 0.7,
+                            "transit_duration_minutes": 9,
+                            "lat": 15.8770,
+                            "lng": 108.3260,
+                        },
+                        {
+                            "day_number": 1,
+                            "order_index": 3,
+                            "place_name": "Điểm đã bỏ qua",
+                            "status": "SKIPPED_ON_TRIP",
+                            "cost_text": "500.000đ",
+                        },
+                    ],
+                },
+            )
+            assert resp.status_code == 200
+            assert resp.headers["content-type"] == "application/pdf"
+            assert resp.content.startswith(b"%PDF-")
+            assert len(resp.content) > 5000
+
+        # Stranger must get 403
+        app.dependency_overrides.pop(get_event_membership, None)
+        app.dependency_overrides[get_current_user_id] = lambda: "usr_stranger"
+        app.dependency_overrides[get_db] = lambda: _make_mock_db([_make_scalar_result(None)])
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            forbidden = await client.post(
+                "/api/v1/events/evt_312/export/pdf",
+                json={"title": "Test", "stops": []},
+            )
+            assert forbidden.status_code == 403
+    finally:
+        app.dependency_overrides.clear()
+

@@ -1,7 +1,7 @@
-"""Make core.events start_date/end_date nullable and add core.user_posts table
+"""Make core.events start_date/end_date nullable (idempotent guard for core.user_posts)
 
 Revision ID: f7a8b9c0d1e2
-Revises: e5f6a7b8c9d0
+Revises: f6a7b8c9d0e1
 Create Date: 2026-12-25
 """
 
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "f7a8b9c0d1e2"
-down_revision: Union[str, None] = "e5f6a7b8c9d0"
+down_revision: Union[str, None] = "f6a7b8c9d0e1"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -63,16 +63,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    bind = op.get_bind()
-    inspector = sa.inspect(bind)
-    if inspector.has_table("user_posts", schema="core"):
-        op.drop_index(
-            op.f("ix_core_user_posts_user_id"),
-            table_name="user_posts",
-            schema="core",
-        )
-        op.drop_table("user_posts", schema="core")
-
     op.execute(
         sa.text(
             "UPDATE core.events SET start_date = CURRENT_TIMESTAMP WHERE start_date IS NULL"

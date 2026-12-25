@@ -295,3 +295,173 @@ async def test_email_service_builds_valid_reset_link_and_sends_smtp():
     sent_msg = mock_smtp_instance.send_message.call_args.args[0]
     html_part = sent_msg.get_body(preferencelist=("html",)).get_content()
     assert '<a href="http://localhost:5173/reset-password?token=tok-abc">' in html_part
+
+
+@pytest.mark.asyncio
+async def test_email_service_renders_6_digit_otp_and_strips_gmail_app_password_spaces():
+    service = EmailService()
+    mock_smtp_instance = MagicMock()
+    mock_smtp_cls = MagicMock()
+    mock_smtp_cls.return_value.__enter__.return_value = mock_smtp_instance
+
+    with (
+        patch.object(email_settings, "SMTP_HOST", "smtp.gmail.com"),
+        patch.object(email_settings, "SMTP_PORT", 587),
+        patch.object(email_settings, "SMTP_USER", "duong@gmail.com"),
+        patch.object(email_settings, "SMTP_PASSWORD", "abcd efgh ijkl mnop"),
+        patch.object(email_settings, "FRONTEND_URL", "http://localhost:5173"),
+        patch("app.services.email_service.smtplib.SMTP", mock_smtp_cls),
+    ):
+        sent_verify = await service.send_email_verification_code(
+            "guest@tripmate.ai", "Anh Duong", "482910"
+        )
+        sent_reset = await service.send_password_reset_email(
+            "guest@tripmate.ai", "tok-xyz", otp_code="918273"
+        )
+
+    assert sent_verify is True
+    assert sent_reset is True
+    mock_smtp_instance.login.assert_called_with("duong@gmail.com", "abcdefghijklmnop")
+    verify_msg = mock_smtp_instance.send_message.call_args_list[0].args[0]
+    reset_msg = mock_smtp_instance.send_message.call_args_list[1].args[0]
+    assert "482910" in verify_msg.get_body(preferencelist=("html",)).get_content()
+    assert "918273" in reset_msg.get_body(preferencelist=("html",)).get_content()
+
+
+@pytest.mark.asyncio
+async def test_password_reset_via_6_digit_otp_and_brute_force_limit():
+    user = _make_user()
+    cache = InMemoryCache()
+    mock_email = MagicMock()
+    mock_email.send_password_reset_email = AsyncMock(return_value=True)
+    mock_repo = MagicMock()
+    mock_repo.get_by_email = AsyncMock(return_value=user)
+    mock_repo.get_by_id = AsyncMock(return_value=user)
+
+    async def _fake_update(u: User, updates: dict) -> User:
+        for k, v in updates.items():
+            setattr(u, k, v)
+        return u
+
+    mock_repo.update = AsyncMock(side_effect=_fake_update)
+
+    with patch("app.services.auth_service.UserRepository", return_value=mock_repo):
+        service = AuthService(db=MagicMock(), cache=cache, email_service=mock_email)
+        await service.request_password_reset("duong@tripmate.ai")
+
+        call_kwargs = mock_email.send_password_reset_email.call_args.kwargs
+        raw_link_token = mock_email.send_password_reset_email.call_args.args[1]
+        otp_code = call_kwargs["otp_code"]
+        assert len(otp_code) == 6 and otp_code.isdigit()
+
+        # Wrong OTP attempt decrements remaining tries
+        wrong_otp = "000000" if otp_code != "000000" else "111111"
+        with pytest.raises(HTTPException) as wrong_exc:
+            await service.verify_password_reset_otp("duong@tripmate.ai", wrong_otp)
+        assert wrong_exc.value.status_code == 400
+        assert "còn 4 lần thử" in wrong_exc.value.detail
+
+        # Valid OTP issues verified one-time reset_token and revokes the email link token
+        verified_token = await service.verify_password_reset_otp("duong@tripmate.ai", otp_code)
+        assert verified_token and verified_token != raw_link_token
+
+        with pytest.raises(HTTPException):
+            await service.reset_password(
+                ResetPasswordRequest(token=raw_link_token, new_password="OldLinkBlocked123")
+            )
+
+        await service.reset_password(
+            ResetPasswordRequest(token=verified_token, new_password="OtpResetSuccess123!")
+        )
+        assert verify_password("OtpResetSuccess123!", user.password_hash)
+
+
+@pytest.mark.asyncio
+async def test_signup_email_verification_otp_login_gate_and_resend_cooldown():
+    from app.core.security import get_password_hash
+
+    cache = InMemoryCache()
+    stored_users: dict[str, User] = {}
+
+    mock_repo = MagicMock()
+    mock_repo.get_by_email = AsyncMock(side_effect=lambda e: stored_users.get(e))
+    mock_repo.get_by_id = AsyncMock(
+        side_effect=lambda uid: next((u for u in stored_users.values() if u.id == uid), None)
+    )
+
+    async def _create_user(u: User) -> User:
+        now = datetime.now(timezone.utc)
+        u.id = "usr_otp_new"
+        u.created_at = now
+        u.updated_at = now
+        stored_users[u.email] = u
+        return u
+
+    async def _update_user(u: User, updates: dict) -> User:
+        for k, v in updates.items():
+            setattr(u, k, v)
+        return u
+
+    mock_repo.create = AsyncMock(side_effect=_create_user)
+    mock_repo.update = AsyncMock(side_effect=_update_user)
+
+    mock_email = MagicMock()
+    mock_email.send_email_verification_code = AsyncMock(return_value=True)
+
+    app.dependency_overrides[get_db] = lambda: MagicMock()
+    try:
+        with (
+            patch("app.services.auth_service.UserRepository", return_value=mock_repo),
+            patch("app.services.auth_service.get_default_cache", return_value=cache),
+            patch("app.services.auth_service.EmailService", return_value=mock_email),
+        ):
+            transport = ASGITransport(app=app)
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                # 1. Register creates user with is_email_verified=False and emails 6-digit OTP
+                reg_resp = await client.post(
+                    "/api/v1/auth/register",
+                    json={
+                        "email": "newmember@tripmate.ai",
+                        "password": "StrongPassword123!",
+                        "full_name": "New Member",
+                    },
+                )
+                assert reg_resp.status_code == 201
+                assert reg_resp.json()["is_email_verified"] is False
+                otp_code = mock_email.send_email_verification_code.call_args.kwargs["otp_code"]
+                assert len(otp_code) == 6 and otp_code.isdigit()
+
+                # 2. Login before verifying email is blocked with 403
+                blocked_login = await client.post(
+                    "/api/v1/auth/login",
+                    json={"email": "newmember@tripmate.ai", "password": "StrongPassword123!"},
+                )
+                assert blocked_login.status_code == 403
+
+                # 3. Immediate resend within 60s cooldown returns 429
+                cooldown_resp = await client.post(
+                    "/api/v1/auth/resend-verification",
+                    json={"email": "newmember@tripmate.ai"},
+                )
+                assert cooldown_resp.status_code == 429
+
+                # 4. Verify with valid 6-digit OTP -> sets is_email_verified=True and issues JWT
+                verify_resp = await client.post(
+                    "/api/v1/auth/verify-email",
+                    json={"email": "newmember@tripmate.ai", "otp_code": otp_code},
+                )
+                assert verify_resp.status_code == 200
+                assert verify_resp.json()["access_token"]
+                assert "refresh_token" in verify_resp.cookies
+                assert stored_users["newmember@tripmate.ai"].is_email_verified is True
+
+                # 5. Subsequent login now succeeds with 200
+                ok_login = await client.post(
+                    "/api/v1/auth/login",
+                    json={"email": "newmember@tripmate.ai", "password": "StrongPassword123!"},
+                )
+                assert ok_login.status_code == 200
+                assert get_password_hash("x") != "x"
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
