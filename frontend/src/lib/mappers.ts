@@ -55,13 +55,56 @@ function stableHashId(raw: string): number {
   return Math.abs(hash) || Date.now();
 }
 
+export function formatIsoToLocalHHMM(raw?: string | null): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (!trimmed.includes('T') && /^\d{1,2}:\d{2}/.test(trimmed)) {
+    return trimmed.slice(0, 5);
+  }
+  const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+  const normalized = trimmed.includes('T') && !hasTz ? `${trimmed}Z` : trimmed;
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) {
+    return trimmed.includes('T') ? trimmed.slice(11, 16) : trimmed.slice(0, 5);
+  }
+  return parsed.toLocaleTimeString('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+}
+
 function formatTimeRange(start?: string | null, end?: string | null): string {
-  const fmt = (val?: string | null) => {
-    if (!val) return '';
-    if (val.includes('T')) return val.slice(11, 16);
-    return val.slice(0, 5);
-  };
-  return [fmt(start), fmt(end)].filter(Boolean).join(' - ') || '09:00';
+  const s = formatIsoToLocalHHMM(start);
+  const e = formatIsoToLocalHHMM(end);
+  return [s, e].filter(Boolean).join(' - ') || 'Chưa ấn định';
+}
+
+export function formatCostVnd(raw?: string | number | null): string {
+  if (raw === null || raw === undefined || raw === '') return 'Miễn phí';
+  const num = typeof raw === 'number' ? raw : Number(String(raw).replace(/,/g, '').trim());
+  if (!Number.isFinite(num) || num <= 0) return 'Miễn phí';
+  return `${Math.round(num).toLocaleString('vi-VN')}đ`;
+}
+
+const TRANSPORT_MODE_LABELS_VI: Record<string, string> = {
+  WALKING: 'Đi bộ',
+  MOTORBIKE: 'Xe máy',
+  TAXI_GRAB: 'Taxi / Grab',
+  BUS: 'Xe buýt',
+  TRAIN: 'Tàu hỏa',
+  FLIGHT: 'Máy bay',
+  CAR: 'Ô tô',
+  INTERCITY_BUS: 'Xe khách',
+  NONE: 'Tự túc',
+  OTHER: 'Di chuyển',
+};
+
+export function formatTransportMode(mode?: string | null): string {
+  if (!mode) return 'Đi bộ';
+  const upper = mode.trim().toUpperCase();
+  return TRANSPORT_MODE_LABELS_VI[upper] || mode;
 }
 
 export function mapChatDtoToMessage(dto: ChatMessageResponse): ChatMessage {
@@ -87,7 +130,7 @@ export function mapChatDtoToMessage(dto: ChatMessageResponse): ChatMessage {
       typeof meta.client_msg_id === 'string' ? meta.client_msg_id : undefined,
     sender: isAi ? 'concierge' : 'user',
     name: isAi ? '@TripMate' : String(meta.author_name || dto.user_id || 'Thành viên'),
-    time: dto.created_at ? dto.created_at.slice(11, 16) : 'Vừa xong',
+    time: dto.created_at ? formatIsoToLocalHHMM(dto.created_at) || 'Vừa xong' : 'Vừa xong',
     text: dto.content,
     replyTo,
     isSystemEvent: dto.role === 'SYSTEM' || dto.message_type === 'SYSTEM' || Boolean(meta.isSystemEvent),
@@ -110,6 +153,13 @@ export function mapStopDtoToStop(dto: PlanStopResponse): Stop {
   const photoUrl =
     typeof dto.metadata?.photo_url === 'string' ? dto.metadata.photo_url : undefined;
   const distKm = dto.transit_distance_km ?? 0;
+  const status = (dto.stop_status as Stop['status']) || 'VOTING_OPEN';
+  const isConfirmed =
+    status === 'SELECTED_AFTER_VOTE' ||
+    status === 'FINALIZED_LOCKED' ||
+    status === 'ONGOING_ACTIVE' ||
+    status === 'ADAPTED_ON_TRIP' ||
+    Boolean(dto.is_finalized_stop);
 
   return {
     id: dto.id,
@@ -119,11 +169,13 @@ export function mapStopDtoToStop(dto: PlanStopResponse): Stop {
     categoryTag: category,
     categoryColor: 'bg-navy text-pureWhite',
     address: dto.address || '',
-    lat: dto.lat ?? 15.8801,
-    lng: dto.lng ?? 108.338,
-    cost: dto.estimated_cost ? `${dto.estimated_cost}đ` : 'Miễn phí',
+    lat: typeof dto.lat === 'number' && Number.isFinite(dto.lat) ? dto.lat : 0,
+    lng: typeof dto.lng === 'number' && Number.isFinite(dto.lng) ? dto.lng : 0,
+    cost: formatCostVnd(dto.estimated_cost),
     desc: dto.note || dto.change_reason || '',
-    status: (dto.stop_status as Stop['status']) || 'VOTING_OPEN',
+    status,
+    isSlotConfirmed: isConfirmed,
+    selectedCandidateId: dto.selected_candidate_id || undefined,
     votesUp: dto.up_votes || 0,
     votesDown: dto.down_votes || 0,
     hearts: 0,
@@ -131,16 +183,16 @@ export function mapStopDtoToStop(dto: PlanStopResponse): Stop {
     transitFromPrev:
       distKm > 0
         ? {
-            distance: `${distKm} km`,
+            distance: `${Number(distKm.toFixed(2))} km`,
             duration: `${dto.transit_duration_minutes || Math.round(distKm * 12)} phút`,
-            mode: dto.transport_mode || 'WALKING',
+            mode: formatTransportMode(dto.transport_mode),
             haversineOk: distKm <= 2.5,
           }
         : null,
     image: photoUrl,
     dishes: dto.recommended_dishes?.map((d) => ({
       name: d.dish_name,
-      price: d.estimated_price || '',
+      price: formatCostVnd(d.estimated_price),
       note: d.tags?.join(' · ') || '',
     })),
     candidates: dto.candidate_options?.map((c) => ({
@@ -149,13 +201,31 @@ export function mapStopDtoToStop(dto: PlanStopResponse): Stop {
       categoryTag: c.category || category,
       categoryColor: 'bg-navy text-pureWhite',
       address: c.address || dto.address || '',
-      cost: c.estimated_cost ? `${c.estimated_cost}đ` : 'Miễn phí',
+      cost: formatCostVnd(c.estimated_cost),
       image: c.image_url || photoUrl,
       desc: c.description || '',
-      lat: c.lat ?? dto.lat ?? 15.8801,
-      lng: c.lng ?? dto.lng ?? 108.338,
-      votes: [],
-      hearts: 0,
+      lat:
+        typeof c.lat === 'number' && Number.isFinite(c.lat)
+          ? c.lat
+          : typeof dto.lat === 'number' && Number.isFinite(dto.lat)
+            ? dto.lat
+            : 0,
+      lng:
+        typeof c.lng === 'number' && Number.isFinite(c.lng)
+          ? c.lng
+          : typeof dto.lng === 'number' && Number.isFinite(dto.lng)
+            ? dto.lng
+            : 0,
+      votes: Array.isArray(c.votes) ? c.votes.map(String) : [],
+      hearts: Array.isArray(c.votes) ? c.votes.length : 0,
+    })),
+    backupPool: dto.backup_options?.map((b) => ({
+      name: b.place_name,
+      address: b.place_ref_id ? `Cách điểm gốc ~${b.distance_km} km` : '',
+      reason: `Phương án dự phòng trong bán kính ${b.distance_km} km`,
+      lat: typeof dto.lat === 'number' && Number.isFinite(dto.lat) ? dto.lat : 0,
+      lng: typeof dto.lng === 'number' && Number.isFinite(dto.lng) ? dto.lng : 0,
+      cost: formatCostVnd(b.estimated_cost),
     })),
   };
 }

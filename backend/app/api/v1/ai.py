@@ -53,6 +53,8 @@ DEFAULT_STREAM_INSTRUCTIONS = (
     "- Treat `event_name` as the room title, never as a conflicting destination when `destination` "
     "or `prep_state.dest` is already set.\n"
     "- Stay consistent with any facts or questions already confirmed in the Agent Checkpoint State.\n"
+    "- Pay close attention to `[SpeakerName]:` prefixes in recent group chat so you never confuse who said what.\n"
+    "- You have read-only tools only: NEVER claim that you saved, updated, or persisted any trip facts or form fields.\n"
     "- Never fabricate prices, places, or trip details that the group did not provide."
 )
 
@@ -144,7 +146,12 @@ async def chat_stream(
         for msg in snapshot.recent_messages[-10:]:
             if msg.content:
                 role_str = "assistant" if msg.role.upper() == "AI" else "user"
-                contents.append(Message(role=role_str, content=msg.content))
+                msg_text = msg.content
+                if role_str == "user" and msg.author_name:
+                    author = msg.author_name.strip()
+                    if author and author.upper() not in ("USER", "AI", "SYSTEM"):
+                        msg_text = f"[{author}]: {msg_text}"
+                contents.append(Message(role=role_str, content=msg_text))
     else:
         clean_dest = clean_optional_text(destination)
         if clean_dest or event_id:

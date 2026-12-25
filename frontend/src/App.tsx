@@ -18,6 +18,9 @@ import { InviteModal } from './features/friends/InviteModal';
 import { useAppStore } from './store/useAppStore';
 import { ApiError, getAuthToken, tripApi } from './lib/apiClient';
 import {
+  formatCostVnd,
+  formatIsoToLocalHHMM,
+  formatTransportMode,
   mapChatDtoToMessage,
   mapEventRoleToMemberRole,
   mapStopDtoToStop,
@@ -69,14 +72,10 @@ import {
   ALL_DAY_2_STOPS,
   ALL_DAY_3_STOPS,
   PROPOSALS,
-  INITIAL_CHAT_MESSAGES,
-  INITIAL_VERSION_HISTORY,
-  INITIAL_CHECKLIST,
   INITIAL_TRIP_EVENTS,
   CURATED_DESTINATIONS,
   DEFAULT_USER_PROFILE,
   DEFAULT_APP_SETTINGS,
-  DEFAULT_HOIAN_HOTEL,
   INITIAL_FRIENDS,
   getDestinationSamplePreset,
 } from './data/mockData';
@@ -108,58 +107,146 @@ import type { BudgetTier, PlanResponse, PlanStopResponse } from './types/index';
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+function isLiveRoomId(id?: string | null): boolean {
+  return Boolean(id && !id.startsWith('trip-') && id !== 'empty-room');
+}
+
 function selectActivePlan(plans: PlanResponse[]): PlanResponse | undefined {
   if (!plans.length) return undefined;
   const activePlans = plans.filter((p) => p.is_active);
   return activePlans[activePlans.length - 1] ?? plans[plans.length - 1];
 }
 
+function parseSortableTimeMs(iso?: string | null): number {
+  if (!iso) return Number.MAX_SAFE_INTEGER;
+  const trimmed = iso.trim();
+  const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+  const normalized = trimmed.includes('T') && !hasTz ? `${trimmed}Z` : trimmed;
+  const ms = Date.parse(normalized);
+  return Number.isNaN(ms) ? Number.MAX_SAFE_INTEGER : ms;
+}
+
 function partitionStopsByDay(stops: PlanStopResponse[]): {
   day1: Stop[];
   day2: Stop[];
   day3: Stop[];
+  byDay: Record<number, Stop[]>;
 } {
-  const day1: Stop[] = [];
-  const day2: Stop[] = [];
-  const day3: Stop[] = [];
-  for (const dto of stops) {
-    const mapped = mapStopDtoToStop(dto);
-    if (dto.day_number === 2) {
-      day2.push(mapped);
-    } else if (dto.day_number >= 3) {
-      day3.push(mapped);
-    } else {
-      day1.push(mapped);
-    }
+  const sortedDtos = [...stops].sort((a, b) => {
+    const dayDiff = (a.day_number || 1) - (b.day_number || 1);
+    if (dayDiff !== 0) return dayDiff;
+    const tA = parseSortableTimeMs(a.start_time);
+    const tB = parseSortableTimeMs(b.start_time);
+    if (tA !== tB) return tA - tB;
+    return (a.order_index ?? a.order ?? 0) - (b.order_index ?? b.order ?? 0);
+  });
+
+  const byDay: Record<number, Stop[]> = {};
+  for (const dto of sortedDtos) {
+    const dayNum = Math.max(1, dto.day_number || 1);
+    if (!byDay[dayNum]) byDay[dayNum] = [];
+    byDay[dayNum].push(mapStopDtoToStop(dto));
   }
-  return { day1, day2, day3 };
+  return {
+    day1: byDay[1] || [],
+    day2: byDay[2] || [],
+    day3: byDay[3] || [],
+    byDay,
+  };
+}
+
+function deriveHotelFromStops(stops: Stop[]): HotelSelection | undefined {
+  const hotelStop = stops.find((s) => (s.category || '').toUpperCase() === 'HOTEL');
+  if (!hotelStop) return undefined;
+  return {
+    name: hotelStop.name,
+    area: hotelStop.address || '',
+    distanceToCenter: '',
+    checkIn: '',
+    checkOut: '',
+    pricePerNight: hotelStop.cost || '',
+    perPersonEst: hotelStop.cost || '',
+    amenities: [],
+  };
 }
 
 function buildMacroProposalFromRoadmap(
   plan: PlanResponse,
   destination: string,
-  budgetLabel: string
+  budgetLabel: string,
+  existingProposal?: ProposalOption | null
 ): ProposalOption | null {
   const roadmap = Array.isArray(plan.macro_roadmap) ? plan.macro_roadmap : [];
   if (roadmap.length === 0) return null;
-  const highlights = roadmap.map((item) => {
+
+  const daysOverview = roadmap.map((item, idx) => {
     const raw = item as unknown as Record<string, unknown>;
-    const dayNum = typeof raw.day === 'number' ? raw.day : typeof raw.day_number === 'number' ? raw.day_number : 1;
-    const themeText = String(raw.theme || raw.title || '').trim();
-    const descText = typeof raw.description === 'string' && raw.description.trim() ? ` — ${raw.description.trim()}` : '';
-    return `Ngày ${dayNum}: ${themeText}${descText}`;
+    const dayNum =
+      typeof raw.day === 'number'
+        ? raw.day
+        : typeof raw.day_number === 'number'
+        ? raw.day_number
+        : idx + 1;
+    const themeText = String(raw.theme || raw.title || `Chủ đề Ngày ${dayNum}`).trim();
+    const descText = String(
+      raw.summary || raw.description || raw.main_mission || `Lịch trình trọng tâm cho Ngày ${dayNum}.`
+    ).trim();
+
+    const prevDay = existingProposal?.daysOverview?.find((d) => d.day === dayNum);
+    const rawOptions = Array.isArray(raw.theme_options)
+      ? (raw.theme_options as Record<string, unknown>[])
+      : [];
+
+    const themeOptions: MacroDayThemeOption[] =
+      rawOptions.length > 0
+        ? rawOptions.map((opt, optIdx) => {
+            const optId = String(opt.id || `ai-d${dayNum}-opt${optIdx + 1}`);
+            const prevOpt = prevDay?.themeOptions?.find((p) => p.id === optId);
+            return {
+              id: optId,
+              themeTitle: String(opt.theme_title || opt.themeTitle || opt.theme || themeText),
+              mainMission: String(opt.main_mission || opt.mainMission || opt.summary || descText),
+              votes: prevOpt?.votes || [],
+              dislikes: prevOpt?.dislikes || [],
+            };
+          })
+        : [
+            {
+              id: `ai-d${dayNum}-opt1`,
+              themeTitle: themeText,
+              mainMission: descText,
+              votes: prevDay?.themeOptions?.[0]?.votes || [],
+              dislikes: prevDay?.themeOptions?.[0]?.dislikes || [],
+            },
+          ];
+
+    return {
+      day: dayNum,
+      title: `Ngày ${dayNum} · ${themeText}`,
+      desc: descText,
+      selectedThemeId: prevDay?.selectedThemeId || themeOptions[0]?.id,
+      themeOptions,
+    };
   });
-  const totalBudget = plan.total_budget ? `${Number(plan.total_budget).toLocaleString('vi-VN')}đ` : budgetLabel;
+
+  const highlights = daysOverview.map((d) => `${d.title}${d.desc ? ` — ${d.desc}` : ''}`);
+  const numericBudget = plan.total_budget ? Number(plan.total_budget) : 0;
+  const totalBudget =
+    Number.isFinite(numericBudget) && numericBudget > 0
+      ? `${Math.round(numericBudget).toLocaleString('vi-VN')}đ`
+      : budgetLabel;
+
   return {
     key: 'A',
-    title: plan.title || `${destination} · Lộ trình đề xuất bởi @TripMate AI`,
+    title: plan.title || (destination ? `${destination} · Lộ trình đề xuất bởi @TripMate AI` : 'Lộ trình đề xuất bởi @TripMate AI'),
     tag: 'TripMate AI · Macro Plan',
-    estCost: totalBudget || '~4.5 triệu / người',
+    estCost: totalBudget || 'Theo ngân sách nhóm',
     vibe: `${roadmap.length} ngày · Đã kiểm duyệt ngân sách & nhịp độ`,
     stopsCount: Math.max(roadmap.length * 3, 3),
     highlights,
-    votes: [],
-    dislikes: [],
+    daysOverview,
+    votes: existingProposal?.votes || [],
+    dislikes: existingProposal?.dislikes || [],
   };
 }
 
@@ -336,7 +423,7 @@ export function App() {
   const [isCreatingNewRoom, setIsCreatingNewRoom] = useState<boolean>(false);
   const [blogTripFilter, setBlogTripFilter] = useState<string>('ALL');
   const [tripTitle, setTripTitle] = useState('Chuyến đi mới');
-  const [checklistItems, setChecklistItems] = useState<ChecklistItem[]>(INITIAL_CHECKLIST);
+  const [checklistItems, setChecklistItems] = useState<ChecklistItem[]>([]);
 
   // Modals
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
@@ -348,26 +435,28 @@ export function App() {
   const [inviteModalInitialTab, setInviteModalInitialTab] = useState<'room' | 'requests' | 'friends'>('room');
   const [backupModalStop, setBackupModalStop] = useState<Stop | null>(null);
 
-  // Room Planning State
-  const [planStage, setPlanStage] = useState<'empty' | 'proposals' | 'detailed' | 'finalized'>(
-    Object.values(PROPOSALS).length > 0 ? 'proposals' : 'empty'
-  );
-  const [proposals, setProposals] = useState<ProposalOption[]>(Object.values(PROPOSALS));
+  // Room Planning State (zero mock defaults — populated strictly from active room / backend)
+  const [planStage, setPlanStage] = useState<'empty' | 'proposals' | 'detailed' | 'finalized'>('empty');
+  const [proposals, setProposals] = useState<ProposalOption[]>([]);
   const [selectedProposalKey, setSelectedProposalKey] = useState<string>('A');
-  const [activeDayTab, setActiveDayTab] = useState<'overview' | 'day1' | 'day2' | 'day3'>('overview');
+  const [activeDayTab, setActiveDayTab] = useState<string>('overview');
 
-  const [day1Stops, setDay1Stops] = useState<Stop[]>(INITIAL_REVEALED_STOPS);
-  const [day2Stops, setDay2Stops] = useState<Stop[]>(ALL_DAY_2_STOPS.slice(0, 1));
-  const [day3Stops, setDay3Stops] = useState<Stop[]>(ALL_DAY_3_STOPS.slice(0, 1));
-  const [activeStopId, setActiveStopId] = useState<string>('stop-1');
+  const [day1Stops, setDay1Stops] = useState<Stop[]>([]);
+  const [day2Stops, setDay2Stops] = useState<Stop[]>([]);
+  const [day3Stops, setDay3Stops] = useState<Stop[]>([]);
+  const [stopsByDay, setStopsByDay] = useState<Record<number, Stop[]>>({});
+  const [activeStopId, setActiveStopId] = useState<string>('');
+  const [activePlanBudgetVnd, setActivePlanBudgetVnd] = useState<number | null>(null);
+  const [activePlanRoadmap, setActivePlanRoadmap] = useState<Record<string, unknown>[]>([]);
+  const [isPhase2Curating, setIsPhase2Curating] = useState<boolean>(false);
 
-  const [planVersionLabel, setPlanVersionLabel] = useState<string>('Bản 1 · Đang bình chọn');
+  const [planVersionLabel, setPlanVersionLabel] = useState<string>('Đang chuẩn bị');
   const [isFinalLocked, setIsFinalLocked] = useState<boolean>(false);
   const [weatherAlert, setWeatherAlert] = useState<string | null>(null);
-  const [versionHistory, setVersionHistory] = useState<PlanVersionSnapshot[]>(INITIAL_VERSION_HISTORY);
+  const [versionHistory, setVersionHistory] = useState<PlanVersionSnapshot[]>([]);
 
   // Chat & Scenario state
-  const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_CHAT_MESSAGES);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputMsg, setInputMsg] = useState('');
   const [isConciergeTyping, setIsConciergeTyping] = useState(false);
   const [agentLiveStatus, setAgentLiveStatus] = useState('Đang đọc nhu cầu nhóm & kiểm tra phương án...');
@@ -377,17 +466,9 @@ export function App() {
   const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
   const [friends, setFriends] = useState<FriendContact[]>(INITIAL_FRIENDS);
 
-  // Flight, Hotel & "Not sure where to go" state
-  const [flightInfo, setFlightInfo] = useState<FlightSelection>({
-    fromCity: 'Hà Nội (HAN)',
-    toAirport: 'Đà Nẵng (DAD)',
-    departDate: '2026-12-12',
-    returnDate: '2026-12-14',
-    departFlight: 'VN163 · 06:30 - 07:50',
-    returnFlight: 'VN174 · 16:15 - 17:40',
-    estPrice: '1.850.000đ khứ hồi / ng',
-  });
-  const [hotelInfo, setHotelInfo] = useState<HotelSelection>(DEFAULT_HOIAN_HOTEL);
+  // Flight, Hotel & "Not sure where to go" state (undefined on live rooms until backed by real plan data)
+  const [flightInfo, setFlightInfo] = useState<FlightSelection | undefined>(undefined);
+  const [hotelInfo, setHotelInfo] = useState<HotelSelection | undefined>(undefined);
   const [suggestedDestinations, setSuggestedDestinations] = useState<Destination[]>([]);
   const [replyingTo, setReplyingTo] = useState<ChatReplyRef | null>(null);
   const [prepState, setPrepState] = useState<PrepState>({
@@ -709,8 +790,20 @@ export function App() {
 
       const latestPlan = selectActivePlan(planDtos);
       const partitioned = partitionStopsByDay(latestPlan?.stops || []);
-      const stops = partitioned.day1;
-      if (latestPlan?.id) setActivePlanId(latestPlan.id);
+      const allRealStops = Object.values(partitioned.byDay).flat();
+      setActivePlanId(latestPlan?.id || '');
+      setActivePlanBudgetVnd(
+        latestPlan?.total_budget && Number(latestPlan.total_budget) > 0
+          ? Number(latestPlan.total_budget)
+          : null
+      );
+      setActivePlanRoadmap(
+        Array.isArray(latestPlan?.macro_roadmap)
+          ? (latestPlan.macro_roadmap as unknown as Record<string, unknown>[])
+          : []
+      );
+      setFlightInfo(undefined);
+      setHotelInfo(deriveHotelFromStops(allRealStops));
 
       const isHostUser = mappedMembers.some(
         (m) => (userId && m.userId === userId && m.role === 'host') || (m.name.includes(currentUser) && m.role === 'host')
@@ -723,7 +816,7 @@ export function App() {
         id: r.id,
         name: r.user_name,
         note: r.message || r.user_email || '',
-        requestedAt: new Date(r.created_at).toLocaleTimeString().slice(0, 5),
+        requestedAt: formatIsoToLocalHHMM(r.created_at) || 'Vừa xong',
         status: r.status,
       }));
 
@@ -739,26 +832,51 @@ export function App() {
             joinRequests: mappedRequests,
             messages: mappedMessages.length > 0 ? mappedMessages : tr.messages,
             checklist: mappedChecklist,
-            day1Stops: stops.length > 0 ? stops : tr.day1Stops,
+            day1Stops: partitioned.day1,
+            day2Stops: partitioned.day2,
+            day3Stops: partitioned.day3,
           };
         })
       );
 
       setMessages(mappedMessages);
       setChecklistItems(mappedChecklist);
-      if (partitioned.day1.length > 0) setDay1Stops(partitioned.day1);
-      if (partitioned.day2.length > 0) setDay2Stops(partitioned.day2);
-      if (partitioned.day3.length > 0) setDay3Stops(partitioned.day3);
+      setDay1Stops(partitioned.day1);
+      setDay2Stops(partitioned.day2);
+      setDay3Stops(partitioned.day3);
+      setStopsByDay(partitioned.byDay);
+      if (partitioned.day1[0]) {
+        setActiveStopId((cur) =>
+          allRealStops.some((s) => s.id === cur) ? cur : partitioned.day1[0].id
+        );
+      }
+
+      const rawSavedProposals = Array.isArray(roomStateDto?.proposals)
+        ? (roomStateDto.proposals as unknown as ProposalOption[])
+        : [];
+      const mockProposalTitles = new Set(Object.values(PROPOSALS).map((p) => p.title));
+      const cleanSavedProposals = rawSavedProposals.filter(
+        (p) => p && typeof p.title === 'string' && !mockProposalTitles.has(p.title)
+      );
+
       if (latestPlan) {
+        const existingA = cleanSavedProposals.find((p) => p.key === 'A') || null;
         const aiProposal = buildMacroProposalFromRoadmap(
           latestPlan,
           typeof roomStateDto?.prep_state?.dest === 'string' ? roomStateDto.prep_state.dest : '',
-          typeof roomStateDto?.prep_state?.budget === 'string' ? roomStateDto.prep_state.budget : ''
+          typeof roomStateDto?.prep_state?.budget === 'string' ? roomStateDto.prep_state.budget : '',
+          existingA
         );
-        if (aiProposal && (!roomStateDto?.proposals || roomStateDto.proposals.length === 0)) {
-          setProposals([aiProposal]);
+        if (aiProposal) {
+          const otherLive = cleanSavedProposals.filter((p) => p.key !== 'A');
+          setProposals([aiProposal, ...otherLive]);
+        } else {
+          setProposals(cleanSavedProposals);
         }
+      } else {
+        setProposals(cleanSavedProposals);
       }
+
       if (roomStateDto) {
         setReadyMembers(roomStateDto.ready_members || {});
         if (roomStateDto.online_users) setOnlineUserIds(roomStateDto.online_users);
@@ -791,27 +909,40 @@ export function App() {
             theme: typeof ps.theme === 'string' ? ps.theme : prev.theme,
           }));
         }
-        if (Array.isArray(roomStateDto.proposals) && roomStateDto.proposals.length > 0) {
-          setProposals(roomStateDto.proposals as unknown as ProposalOption[]);
-        }
-        const hasStops = Boolean(latestPlan?.stops && latestPlan.stops.length > 0);
+        const hasStops = allRealStops.length > 0;
         const hasMacroRoadmap = Boolean(
           latestPlan?.macro_roadmap && latestPlan.macro_roadmap.length > 0
         );
-        if (latestPlan?.status === 'FINALIZED' || latestPlan?.status === 'ONGOING') {
+        const isPlanFinalized =
+          latestPlan?.status === 'FINALIZED' ||
+          latestPlan?.status === 'ONGOING' ||
+          roomStateDto.plan_stage === 'finalized';
+
+        setIsFinalLocked(isPlanFinalized);
+        if (isPlanFinalized) {
           setPlanStage('finalized');
+          setPlanVersionLabel(
+            latestPlan?.status === 'ONGOING'
+              ? `Bản ${latestPlan.version_number} · Đang thích ứng`
+              : `Bản ${latestPlan?.version_number || 2} · Đã khóa`
+          );
+          setIsPhase2Curating(false);
         } else if (hasStops) {
           setPlanStage('detailed');
-        } else if (
-          roomStateDto.plan_stage === 'proposals' ||
-          roomStateDto.plan_stage === 'detailed' ||
-          roomStateDto.plan_stage === 'finalized'
-        ) {
-          setPlanStage(roomStateDto.plan_stage);
-        } else if (hasMacroRoadmap) {
+          setPlanVersionLabel(`Bản ${latestPlan?.version_number || 1} · Đang bình chọn`);
+          setIsPhase2Curating(false);
+        } else if (roomStateDto.plan_stage === 'detailed') {
+          setPlanStage('detailed');
+          setPlanVersionLabel('v1 VOTING');
+          setIsPhase2Curating(true);
+        } else if (roomStateDto.plan_stage === 'proposals' || hasMacroRoadmap) {
           setPlanStage('proposals');
-        } else if (roomStateDto.plan_stage === 'empty') {
+          setPlanVersionLabel('Đang chọn hướng đi');
+          setIsPhase2Curating(false);
+        } else {
           setPlanStage('empty');
+          setPlanVersionLabel('Đang chuẩn bị');
+          setIsPhase2Curating(false);
         }
       }
     } catch {
@@ -1067,7 +1198,10 @@ export function App() {
               clientMsgId,
               sender: isAiReply ? 'concierge' : 'user',
               name: String(payload.name || (agentResult ? '@TripMate' : 'Thành viên')),
-              time: String(payload.time || 'Vừa xong'),
+              time:
+                typeof payload.created_at === 'string' && payload.created_at
+                  ? formatIsoToLocalHHMM(payload.created_at) || 'Vừa xong'
+                  : formatIsoToLocalHHMM(new Date().toISOString()) || 'Vừa xong',
               text: resolvedText,
               replyTo,
               isSystemEvent: Boolean(payload.isSystemEvent),
@@ -1128,7 +1262,11 @@ export function App() {
           }));
         }
         if (Array.isArray(p.proposals) && p.proposals.length > 0) {
-          setProposals(p.proposals as unknown as ProposalOption[]);
+          const mockTitles = new Set(Object.values(PROPOSALS).map((pr) => pr.title));
+          const liveProps = (p.proposals as unknown as ProposalOption[]).filter(
+            (pr) => pr && typeof pr.title === 'string' && !mockTitles.has(pr.title)
+          );
+          if (liveProps.length > 0) setProposals(liveProps);
         }
         if (
           p.plan_stage === 'empty' ||
@@ -1137,6 +1275,13 @@ export function App() {
           p.plan_stage === 'finalized'
         ) {
           setPlanStage(p.plan_stage);
+          if (p.plan_stage === 'finalized') {
+            setIsFinalLocked(true);
+            setPlanVersionLabel('Bản 2 · Đã khóa');
+            setIsPhase2Curating(false);
+          } else if (p.plan_stage === 'detailed') {
+            setIsFinalLocked(false);
+          }
         }
         if (typeof p.invite_policy === 'string') {
           setTrips((prev) =>
@@ -1184,9 +1329,23 @@ export function App() {
       }
 
       if (evt.type === 'plan:updated') {
-        setIsConciergeTyping(false);
-        setAgentLiveStatus('');
         const payload = evt.payload || {};
+        const action = typeof payload.action === 'string' ? payload.action : '';
+        if (action === 'macro_locked' || payload.macro_locked === true) {
+          setPlanStage('detailed');
+          setIsPhase2Curating(true);
+          setIsConciergeTyping(true);
+          setAgentLiveStatus('@TripMate AI đang tìm & kiểm chứng địa điểm thật theo từng ngày...');
+        } else {
+          setIsConciergeTyping(false);
+          setAgentLiveStatus('');
+        }
+        if (action === 'final_locked' || payload.final_locked === true) {
+          setIsFinalLocked(true);
+          setPlanStage('finalized');
+          setPlanVersionLabel('Bản 2 · Đã khóa');
+          setIsPhase2Curating(false);
+        }
         const agentResult =
           payload.agent_result && typeof payload.agent_result === 'object'
             ? (payload.agent_result as Record<string, unknown>)
@@ -1213,7 +1372,7 @@ export function App() {
                 remoteId: persistedMsgId,
                 sender: 'concierge',
                 name: '@TripMate',
-                time: 'Vừa xong',
+                time: formatIsoToLocalHHMM(new Date().toISOString()) || 'Vừa xong',
                 text: summaryText,
                 agentTrace: trace,
               },
@@ -1226,22 +1385,53 @@ export function App() {
             const latest = selectActivePlan(plans);
             if (!latest) return;
             if (latest.id) setActivePlanId(latest.id);
-            const aiProposal = buildMacroProposalFromRoadmap(latest, latest.title, '');
-            if (aiProposal) {
-              setProposals((prev) => [aiProposal, ...prev.filter((p) => p.key !== 'A')]);
-              if (!latest.stops?.length) {
-                setPlanStage((prev) => (prev === 'empty' ? 'proposals' : prev));
-              }
+            setActivePlanBudgetVnd(
+              latest.total_budget && Number(latest.total_budget) > 0
+                ? Number(latest.total_budget)
+                : null
+            );
+            setActivePlanRoadmap(
+              Array.isArray(latest.macro_roadmap)
+                ? (latest.macro_roadmap as unknown as Record<string, unknown>[])
+                : []
+            );
+            const mockTitles = new Set(Object.values(PROPOSALS).map((pr) => pr.title));
+            setProposals((prev) => {
+              const livePrev = prev.filter((p) => !mockTitles.has(p.title));
+              const existingA = livePrev.find((p) => p.key === 'A') || null;
+              const aiProposal = buildMacroProposalFromRoadmap(
+                latest,
+                prepStateLatestRef.current.dest || latest.title,
+                prepStateLatestRef.current.budget || '',
+                existingA
+              );
+              if (!aiProposal) return livePrev;
+              return [aiProposal, ...livePrev.filter((p) => p.key !== 'A')];
+            });
+            if (latest.macro_roadmap?.length && !latest.stops?.length) {
+              setPlanStage((prev) => (prev === 'empty' ? 'proposals' : prev));
             }
             if (latest.stops?.length) {
               const partitioned = partitionStopsByDay(latest.stops);
-              if (partitioned.day1.length > 0) setDay1Stops(partitioned.day1);
-              if (partitioned.day2.length > 0) setDay2Stops(partitioned.day2);
-              if (partitioned.day3.length > 0) setDay3Stops(partitioned.day3);
+              const allStops = Object.values(partitioned.byDay).flat();
+              setDay1Stops(partitioned.day1);
+              setDay2Stops(partitioned.day2);
+              setDay3Stops(partitioned.day3);
+              setStopsByDay(partitioned.byDay);
+              setHotelInfo(deriveHotelFromStops(allStops));
+              setIsPhase2Curating(false);
               if (latest.status === 'FINALIZED' || latest.status === 'ONGOING') {
+                setIsFinalLocked(true);
                 setPlanStage('finalized');
+                setPlanVersionLabel(
+                  latest.status === 'ONGOING'
+                    ? `Bản ${latest.version_number} · Đang thích ứng`
+                    : `Bản ${latest.version_number} · Đã khóa`
+                );
               } else {
+                setIsFinalLocked(false);
                 setPlanStage('detailed');
+                setPlanVersionLabel(`Bản ${latest.version_number} · Đang bình chọn`);
               }
             }
           })
@@ -1450,12 +1640,22 @@ export function App() {
         setSelectedProposalKey(nextTrip.selectedProposalKey);
         setPlanVersionLabel(nextTrip.planVersionLabel);
         setIsFinalLocked(nextTrip.isFinalLocked);
-        if (nextTrip.hotelInfo) setHotelInfo(nextTrip.hotelInfo);
-        if (nextTrip.flightInfo) setFlightInfo(nextTrip.flightInfo);
+        setFlightInfo(isLiveRoomId(nextTrip.id) ? undefined : nextTrip.flightInfo);
+        setHotelInfo(isLiveRoomId(nextTrip.id) ? undefined : nextTrip.hotelInfo);
+        setProposals([]);
+        setVersionHistory([]);
+        setActivePlanBudgetVnd(null);
+        setActivePlanRoadmap([]);
+        setIsPhase2Curating(false);
         setDay1Stops(nextTrip.day1Stops);
         setDay2Stops(nextTrip.day2Stops);
         setDay3Stops(nextTrip.day3Stops);
-        setActiveStopId(nextTrip.day1Stops[0]?.id || 'stop-1');
+        setStopsByDay({
+          1: nextTrip.day1Stops,
+          2: nextTrip.day2Stops,
+          3: nextTrip.day3Stops,
+        });
+        setActiveStopId(nextTrip.day1Stops[0]?.id || '');
         setActiveDayTab('overview');
         setMessages(nextTrip.messages);
         setChecklistItems(nextTrip.checklist);
@@ -1595,11 +1795,22 @@ export function App() {
     setActiveScope(chosenScope);
     setTripTitle(newTrip.title);
     setPlanStage('empty');
+    setProposals([]);
+    setSelectedProposalKey('A');
+    setActiveDayTab('overview');
+    setFlightInfo(undefined);
+    setHotelInfo(undefined);
+    setVersionHistory([]);
+    setActivePlanBudgetVnd(null);
+    setActivePlanRoadmap([]);
+    setIsPhase2Curating(false);
     setPlanVersionLabel(newTrip.planVersionLabel);
     setIsFinalLocked(false);
     setDay1Stops([]);
     setDay2Stops([]);
     setDay3Stops([]);
+    setStopsByDay({});
+    setActiveStopId('');
     setMessages(newTrip.messages);
     setChecklistItems([]);
     setReadyMembers({ [userId || currentUser]: false });
@@ -2123,29 +2334,44 @@ export function App() {
     };
   }, [currentTab]);
 
-  const currentStops =
-    activeDayTab === 'day1'
-      ? day1Stops
-      : activeDayTab === 'day2'
-      ? day2Stops
-      : activeDayTab === 'day3'
-      ? day3Stops
-      : day1Stops;
+  const activeDayNumber = useMemo(() => {
+    const m = /^day(\d+)$/.exec(activeDayTab);
+    return m ? Number(m[1]) : 1;
+  }, [activeDayTab]);
+
+  const currentStops = useMemo(() => {
+    if (activeDayTab === 'overview') {
+      const all = Object.values(stopsByDay).flat();
+      return all.length > 0 ? all : [...day1Stops, ...day2Stops, ...day3Stops];
+    }
+    if (stopsByDay[activeDayNumber]) return stopsByDay[activeDayNumber];
+    if (activeDayNumber === 1) return day1Stops;
+    if (activeDayNumber === 2) return day2Stops;
+    if (activeDayNumber === 3) return day3Stops;
+    return [];
+  }, [activeDayTab, activeDayNumber, stopsByDay, day1Stops, day2Stops, day3Stops]);
 
   const setCurrentStopsForActiveDay = (updater: (prev: Stop[]) => Stop[]) => {
-    if (activeDayTab === 'day1' || activeDayTab === 'overview') {
+    const targetDay = activeDayTab === 'overview' ? 1 : activeDayNumber;
+    setStopsByDay((prev) => {
+      const existing =
+        prev[targetDay] ??
+        (targetDay === 1 ? day1Stops : targetDay === 2 ? day2Stops : targetDay === 3 ? day3Stops : []);
+      return { ...prev, [targetDay]: updater(existing) };
+    });
+    if (targetDay === 1) {
       setDay1Stops(updater);
-    } else if (activeDayTab === 'day2') {
+    } else if (targetDay === 2) {
       setDay2Stops(updater);
-    } else if (activeDayTab === 'day3') {
+    } else if (targetDay === 3) {
       setDay3Stops(updater);
     }
   };
 
   const launchRoomAuthenticated = (payload: PlanningLaunchPayload) => {
-    const start = payload.startDate || new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10);
-    const end = payload.endDate || new Date(Date.now() + 9 * 86400_000).toISOString().slice(0, 10);
-    const title = payload.title?.trim() || `${payload.destination} · ${payload.duration}`;
+    const start = payload.startDate || '';
+    const end = payload.endDate || '';
+    const title = payload.title?.trim() || (payload.destination ? `${payload.destination}${payload.duration ? ` · ${payload.duration}` : ''}` : 'Chuyến đi mới');
     void handleCreateTrip({
       title,
       destination: payload.destination,
@@ -2191,8 +2417,8 @@ export function App() {
       {
         id: Date.now(),
         sender: 'user',
-        name: 'An (Trưởng nhóm)',
-        time: '09:01',
+        name: currentUser,
+        time: formatIsoToLocalHHMM(new Date().toISOString()) || 'Vừa xong',
         text: '@TripMate Cuối tuần này tụi mình muốn đi đâu đó chill nhẹ cùng nhau.',
       },
     ]);
@@ -2416,9 +2642,10 @@ export function App() {
             const latest = selectActivePlan(plans);
             if (!latest?.stops?.length) return;
             const partitioned = partitionStopsByDay(latest.stops);
-            if (partitioned.day1.length > 0) setDay1Stops(partitioned.day1);
-            if (partitioned.day2.length > 0) setDay2Stops(partitioned.day2);
-            if (partitioned.day3.length > 0) setDay3Stops(partitioned.day3);
+            setDay1Stops(partitioned.day1);
+            setDay2Stops(partitioned.day2);
+            setDay3Stops(partitioned.day3);
+            setStopsByDay(partitioned.byDay);
           })
           .catch((err) => {
             showNotice(
@@ -2534,8 +2761,8 @@ export function App() {
     themeId: string,
     reaction: 'like' | 'dislike'
   ) => {
-    setProposals((prev) =>
-      prev.map((p) => {
+    setProposals((prev) => {
+      const next = prev.map((p) => {
         if (p.key !== proposalKey || !p.daysOverview) return p;
         return {
           ...p,
@@ -2548,8 +2775,9 @@ export function App() {
                   : opt;
               }
               if (reaction === 'like') {
-                const nextVotes = opt.votes.includes(currentUser)
-                  ? opt.votes
+                const already = opt.votes.includes(currentUser);
+                const nextVotes = already
+                  ? opt.votes.filter((v) => v !== currentUser)
                   : [...opt.votes, currentUser];
                 return {
                   ...opt,
@@ -2577,13 +2805,41 @@ export function App() {
             };
           }),
         };
-      })
-    );
+      });
+      syncLiveRoomState({ proposals: next });
+      return next;
+    });
   };
 
   const handleSuggestMacroOption = (feedback: string) => {
     const raw = feedback.trim();
     if (!raw) return;
+
+    if (isLoggedIn && isLiveRoomId(activeTripId)) {
+      if (activePlanId) {
+        setIsConciergeTyping(true);
+        setAgentLiveStatus('@TripMate AI đang cập nhật hướng đi theo góp ý của nhóm...');
+        tripApi
+          .suggestMacroOption(activeTripId, activePlanId, { feedback: raw })
+          .then((res) => {
+            showNotice(res.message || 'Đã gửi góp ý hướng đi tới @TripMate AI.', 'info');
+          })
+          .catch((err) => {
+            setIsConciergeTyping(false);
+            setAgentLiveStatus('');
+            showNotice(
+              err instanceof ApiError
+                ? `Không thể gửi góp ý hướng đi: ${err.message}`
+                : 'Không thể gửi góp ý hướng đi tới máy chủ.',
+              'error'
+            );
+          });
+      } else {
+        handleSendPrompt(`@TripMate Góp ý hướng đi: ${raw}`);
+      }
+      return;
+    }
+
     const base =
       proposals.find((p) => p.key === selectedProposalKey) || proposals[0];
     const nextKey = `C${proposals.length + 1}`;
@@ -2630,6 +2886,49 @@ export function App() {
   ) => {
     const raw = feedback.trim();
     if (!raw) return;
+
+    if (isLoggedIn && isLiveRoomId(activeTripId)) {
+      if (activePlanId) {
+        setIsConciergeTyping(true);
+        setAgentLiveStatus(`@TripMate AI đang cập nhật chủ đề Ngày ${dayNum}...`);
+        tripApi
+          .suggestDayTheme(activeTripId, activePlanId, {
+            day_number: dayNum,
+            suggested_theme: raw.slice(0, 255),
+            note: raw,
+          })
+          .then((res) => {
+            showNotice(res.message || `Đã gửi góp ý chủ đề Ngày ${dayNum} tới @TripMate AI.`, 'info');
+            return tripApi.listPlans(activeTripId);
+          })
+          .then((plans) => {
+            const latest = selectActivePlan(plans);
+            if (!latest) return;
+            const existingA = proposals.find((p) => p.key === 'A') || null;
+            const aiProp = buildMacroProposalFromRoadmap(
+              latest,
+              prepStateLatestRef.current.dest || latest.title,
+              prepStateLatestRef.current.budget || '',
+              existingA
+            );
+            if (aiProp) setProposals([aiProp]);
+          })
+          .catch((err) => {
+            setIsConciergeTyping(false);
+            setAgentLiveStatus('');
+            showNotice(
+              err instanceof ApiError
+                ? `Không thể cập nhật chủ đề Ngày ${dayNum}: ${err.message}`
+                : 'Không thể gửi góp ý chủ đề ngày tới máy chủ.',
+              'error'
+            );
+          });
+      } else {
+        handleSendPrompt(`@TripMate Góp ý chủ đề Ngày ${dayNum}: ${raw}`);
+      }
+      return;
+    }
+
     const isModification =
       /sửa|đổi|thêm|giảm|nhẹ|rẻ|biển|chay|nghỉ|muốn|thích|không|ưu tiên/i.test(raw);
     const themeTitle = isModification
@@ -2672,14 +2971,45 @@ export function App() {
 
   const handleConfirmProposal = (opt: ProposalOption) => {
     if (activeRole !== 'host') return;
-    if (isLoggedIn && activeTripId && activePlanId && !activeTripId.startsWith('trip-')) {
-      tripApi.lockMacroPlan(activeTripId, activePlanId, { macro_locked: true }).catch((err) => {
-        showNotice(err instanceof ApiError ? err.message : 'Không thể khóa hướng đi trên máy chủ.', 'error');
-      });
+    const isLive = Boolean(isLoggedIn && isLiveRoomId(activeTripId));
+
+    if (isLive) {
+      if (!activePlanId) {
+        showNotice('Chưa tìm thấy mã lịch trình đang hoạt động để khóa khung chính.', 'error');
+        return;
+      }
+      setSelectedProposalKey(opt.key);
+      setPlanStage('detailed');
+      setActiveDayTab('overview');
+      setDay1Stops([]);
+      setDay2Stops([]);
+      setDay3Stops([]);
+      setStopsByDay({});
+      setHotelInfo(undefined);
+      setIsPhase2Curating(true);
+      setIsConciergeTyping(true);
+      setAgentLiveStatus('@TripMate AI đang tìm & kiểm chứng địa điểm thật theo từng ngày...');
+      setPlanVersionLabel('v1 VOTING');
+
+      tripApi
+        .lockMacroPlan(activeTripId, activePlanId, { macro_locked: true })
+        .then(() => {
+          syncLiveRoomState({ plan_stage: 'detailed' });
+        })
+        .catch((err) => {
+          setIsPhase2Curating(false);
+          setIsConciergeTyping(false);
+          setAgentLiveStatus('');
+          showNotice(
+            err instanceof ApiError ? err.message : 'Không thể khóa hướng đi trên máy chủ.',
+            'error'
+          );
+        });
+      return;
     }
+
     setSelectedProposalKey(opt.key);
     setPlanStage('detailed');
-    syncLiveRoomState({ plan_stage: 'detailed' });
     setActiveDayTab('overview');
     if (day1Stops.length === 0) {
       const preset = getDestinationSamplePreset(
@@ -2733,6 +3063,23 @@ export function App() {
     availableWindow: string;
     budget: string;
   }) => {
+    if (isLoggedIn && isLiveRoomId(activeTripId)) {
+      const details = [
+        prefs.duration?.trim() ? `thời lượng ${prefs.duration.trim()}` : '',
+        prefs.budget?.trim() ? `ngân sách ${prefs.budget.trim()}` : '',
+        prefs.availableWindow?.trim() ? `thời gian rảnh ${prefs.availableWindow.trim()}` : '',
+        prefs.vibe?.trim() ? `phong cách ${prefs.vibe.trim()}` : '',
+      ]
+        .filter(Boolean)
+        .join(', ');
+      handleSendPrompt(
+        details
+          ? `@TripMate Nhóm chưa chốt điểm đến (${details}). Bạn gợi ý giúp vài điểm đến phù hợp nhé!`
+          : '@TripMate Nhóm chưa chốt điểm đến. Bạn gợi ý giúp vài điểm đến phù hợp nhé!'
+      );
+      return;
+    }
+
     const top3 = CURATED_DESTINATIONS.slice(0, 3);
     const durText = prefs.duration?.trim() || '3 ngày 2 đêm';
     const scheduleCalc = computeSuggestedSchedule(durText, prefs.availableWindow);
@@ -2748,12 +3095,64 @@ export function App() {
       destination: dest.name,
       duration: dest.suggestedDuration || '3 ngày 2 đêm',
       availableWindow: '',
-      budget: '~4.5 triệu / người',
+      budget: prepState.budget || '',
       theme: dest.tag,
     });
   };
 
   const handleReactCandidate = (stopId: string, candidateId: string, reaction: 'like' | 'dislike') => {
+    const isLive = Boolean(isLoggedIn && isLiveRoomId(activeTripId));
+
+    if (isLive) {
+      if (reaction !== 'like' || !activePlanId) return;
+      // Issue 37: Optimistically update ONLY candidate votes (NEVER overwrite stop.name before Host confirms)
+      setCurrentStopsForActiveDay((prev) =>
+        prev.map((stop) => {
+          if (stop.id !== stopId || !stop.candidates) return stop;
+          const updatedCands = stop.candidates.map((cand) => {
+            if (cand.id === candidateId) {
+              const nextVotes = cand.votes.includes(currentUser)
+                ? cand.votes
+                : [...cand.votes, currentUser];
+              return { ...cand, votes: nextVotes, hearts: nextVotes.length };
+            }
+            const trimmed = cand.votes.filter((v) => v !== currentUser);
+            return { ...cand, votes: trimmed, hearts: trimmed.length };
+          });
+          return { ...stop, candidates: updatedCands };
+        })
+      );
+      tripApi
+        .voteStop(activeTripId, activePlanId, stopId, candidateId)
+        .then((res) => {
+          if (Array.isArray(res.candidates)) {
+            const votersById = new Map(res.candidates.map((c) => [c.candidate_id, c.voters || []]));
+            setCurrentStopsForActiveDay((prev) =>
+              prev.map((stop) => {
+                if (stop.id !== stopId || !stop.candidates) return stop;
+                return {
+                  ...stop,
+                  candidates: stop.candidates.map((cand) => {
+                    const serverVoters = votersById.get(cand.id);
+                    return serverVoters
+                      ? { ...cand, votes: serverVoters, hearts: serverVoters.length }
+                      : cand;
+                  }),
+                };
+              })
+            );
+          }
+        })
+        .catch((err) => {
+          showNotice(
+            err instanceof ApiError ? `Không thể lưu phiếu chọn: ${err.message}` : 'Không thể lưu phiếu chọn lên máy chủ.',
+            'error'
+          );
+          void hydrateActiveRoom(activeTripId);
+        });
+      return;
+    }
+
     if (reaction === 'like') {
       setCurrentStopsForActiveDay((prev) =>
         prev.map((stop) => {
@@ -2847,6 +3246,40 @@ export function App() {
   };
 
   const confirmStopInList = (stopId: string) => {
+    const isLive = Boolean(isLoggedIn && isLiveRoomId(activeTripId));
+
+    if (isLive) {
+      if (activeRole !== 'host' || !activePlanId) return;
+      const targetStop = currentStops.find((s) => s.id === stopId);
+      let topCandidateId: string | undefined;
+      if (targetStop?.candidates && targetStop.candidates.length > 0) {
+        const sorted = [...targetStop.candidates].sort(
+          (a, b) => (b.votes?.length || 0) - (a.votes?.length || 0)
+        );
+        topCandidateId = sorted[0]?.id;
+      }
+      tripApi
+        .lockStop(activeTripId, activePlanId, stopId, topCandidateId)
+        .then(() => tripApi.listPlans(activeTripId))
+        .then((plans) => {
+          const latest = selectActivePlan(plans);
+          if (!latest?.stops) return;
+          const partitioned = partitionStopsByDay(latest.stops);
+          setDay1Stops(partitioned.day1);
+          setDay2Stops(partitioned.day2);
+          setDay3Stops(partitioned.day3);
+          setStopsByDay(partitioned.byDay);
+          showNotice('Đã chốt điểm dừng và đồng bộ tới cả nhóm.', 'info');
+        })
+        .catch((err) => {
+          showNotice(
+            err instanceof ApiError ? `Không thể chốt điểm dừng: ${err.message}` : 'Không thể chốt điểm dừng trên máy chủ.',
+            'error'
+          );
+        });
+      return;
+    }
+
     setCurrentStopsForActiveDay((prev) => {
       const updated = prev.map((s) =>
         s.id === stopId
@@ -2879,12 +3312,42 @@ export function App() {
     });
   };
 
-  const handleFinalLock = () => {
+  const handleFinalLock = async () => {
     if (activeRole !== 'host' || isFinalLocked) return;
-    if (isLoggedIn && activeTripId && activePlanId && !activeTripId.startsWith('trip-')) {
-      tripApi.finalLockPlan(activeTripId, activePlanId, { final_locked: true }).catch((err) => {
-        showNotice(err instanceof ApiError ? err.message : 'Không thể khóa lịch cuối trên máy chủ.', 'error');
-      });
+    const isLive = Boolean(isLoggedIn && isLiveRoomId(activeTripId));
+
+    if (isLive) {
+      if (!activePlanId) {
+        showNotice('Chưa tìm thấy mã lịch trình đang hoạt động để khóa chốt.', 'error');
+        return;
+      }
+      try {
+        const finalizedPlan = await tripApi.finalLockPlan(activeTripId, activePlanId, {
+          final_locked: true,
+        });
+        if (finalizedPlan?.id) setActivePlanId(finalizedPlan.id);
+        const partitioned = partitionStopsByDay(finalizedPlan?.stops || []);
+        const allStops = Object.values(partitioned.byDay).flat();
+        setDay1Stops(partitioned.day1);
+        setDay2Stops(partitioned.day2);
+        setDay3Stops(partitioned.day3);
+        setStopsByDay(partitioned.byDay);
+        setHotelInfo(deriveHotelFromStops(allStops));
+        if (finalizedPlan?.total_budget && Number(finalizedPlan.total_budget) > 0) {
+          setActivePlanBudgetVnd(Number(finalizedPlan.total_budget));
+        }
+        setPlanStage('finalized');
+        setIsFinalLocked(true);
+        setIsPhase2Curating(false);
+        setPlanVersionLabel(`Bản ${finalizedPlan?.version_number || 2} · Đã khóa`);
+        showNotice('Đã khóa Lịch Trình Cuối và đồng bộ tới tất cả thành viên.', 'info');
+      } catch (err) {
+        showNotice(
+          err instanceof ApiError ? err.message : 'Không thể khóa lịch cuối trên máy chủ.',
+          'error'
+        );
+      }
+      return;
     }
 
     const finalizeList = (list: Stop[]): Stop[] =>
@@ -2905,50 +3368,21 @@ export function App() {
     setIsFinalLocked(true);
     setPlanVersionLabel('Bản 2 · Đã chốt');
 
-    setVersionHistory((prev) => {
-      if (prev.some((v) => v.version === 'v2')) return prev;
-      const resolvedV1 = prev.map((v) =>
-        v.version === 'v1'
-          ? {
-              ...v,
-              day1Summary: fullD1.map((s) => ({
-                name: s.name,
-                time: s.time,
-                status: 'SELECTED_AFTER_VOTE' as const,
-              })),
-              rejectedCandidates: [
-                'Madam Khánh (ít phiếu hơn Bánh Mì Phượng)',
-                'Cao Lầu Bà Bé (Bếp Cuốn được chọn nhờ có thực đơn chay)',
-                'Bãi biển An Bàng chiều N1 (ngoài cụm 2.5km, chuyển sang chiều N2)',
-              ],
-            }
-          : v
-      );
-      return [
-        ...resolvedV1,
-        {
-          version: 'v2',
-          stageLabel: 'Khóa lịch trình cuối trước chuyến đi',
-          status: 'FINALIZED',
-          createdAt: 'Trước giờ đi · Trưởng nhóm An xác nhận',
-          note: 'Đóng băng Bản 1 thành Bản 2 cố định (12 điểm dừng trong 3 ngày), mở khóa xuất tài liệu PDF và tệp lịch .ics.',
-          day1Summary: fullD1.map((s) => ({
-            name: s.name,
-            time: s.time,
-            status: 'FINALIZED_LOCKED',
-          })),
-        },
-      ];
-    });
-
     appendAndSyncConciergeMessage({
-      time: '12:00',
+      time: formatIsoToLocalHHMM(new Date().toISOString()) || 'Vừa xong',
       isSystemEvent: true,
       text: 'Đã chốt Lịch Trình Cuối (Bản 2). Dữ liệu được lưu cố định và mở khóa xuất PDF / tệp lịch .ics.',
     });
   };
 
   const triggerRainAdaptation = () => {
+    if (isLoggedIn && isLiveRoomId(activeTripId)) {
+      handleSendPrompt(
+        '@TripMate Trời đang đổ mưa lớn, hãy kiểm tra thời tiết và đề xuất đổi điểm ngoài trời gần nhất sang điểm trong nhà có mái che (bán kính <= 2.5km).'
+      );
+      return;
+    }
+
     setWeatherAlert('24°C · Mưa dông 15:30');
     setActiveDayTab('day1');
     setPlanStage('finalized');
@@ -3003,34 +3437,43 @@ export function App() {
     });
 
     setActiveStopId('stop-4-adapted');
-
-    setVersionHistory((prev) => {
-      if (prev.some((v) => v.version === 'v3')) return prev;
-      return [
-        ...prev,
-        {
-          version: 'v3',
-          stageLabel: 'Thích ứng thời tiết · Đổi điểm 15:30',
-          status: 'ONGOING',
-          createdAt: '15:25 · Trong chuyến đi',
-          note: 'Nhân bản từ Bản 2: không xóa lịch sử cũ, đánh dấu chặng sân thượng là Bỏ qua và thêm Nhà Cổ Tấn Ký (Đã thay thế).',
-          day1Summary: [
-            { name: 'Ga Đà Nẵng → Hội An', time: '08:00 - 09:15', status: 'FINALIZED_LOCKED' },
-            { name: 'Bánh Mì Phượng (Không cay)', time: '09:30 - 10:30', status: 'FINALIZED_LOCKED' },
-            { name: 'Hội Quán Quảng Đông', time: '10:45 - 12:00', status: 'FINALIZED_LOCKED' },
-            { name: 'Bếp Cuốn Hội An (Mặn & Chay)', time: '12:15 - 14:15', status: 'FINALIZED_LOCKED' },
-            { name: 'Faifo Coffee Sân Thượng (Ngoài trời)', time: '14:45 - 16:45', status: 'SKIPPED_ON_TRIP' },
-            { name: 'Nhà Cổ Tấn Ký & Trà Đạo (Trong nhà · Bản 3)', time: '14:45 - 16:45', status: 'ADAPTED_ON_TRIP' },
-            { name: 'Đêm Hoa Đăng Sông Hoài', time: '18:15 - 20:30', status: 'ONGOING_ACTIVE' },
-          ],
-          skippedNames: ['Faifo Coffee Sân Thượng (14:45–16:45 · Ngoài trời)'],
-          adaptedNames: ['Nhà Cổ Tấn Ký & Thưởng Trà Trong Nhà (cách 300m)'],
-        },
-      ];
-    });
   };
 
   const handleSelectBackupReplacement = (stopId: string, opt: BackupOption) => {
+    if (isLoggedIn && isLiveRoomId(activeTripId) && activePlanId) {
+      const apiCall = isFinalLocked
+        ? tripApi.adaptStop(activeTripId, activePlanId, stopId, {
+            new_place_name: opt.name,
+            new_place_ref_id: opt.name,
+            change_reason: opt.reason || 'Thay bằng điểm dự phòng trong chuyến đi',
+          })
+        : tripApi.swapStop(activeTripId, activePlanId, stopId, {
+            cycle_next: true,
+            change_reason: opt.reason || 'Đổi sang điểm dự phòng',
+          });
+      apiCall
+        .then(() => tripApi.listPlans(activeTripId))
+        .then((plans) => {
+          const latest = selectActivePlan(plans);
+          if (!latest?.stops) return;
+          if (latest.id) setActivePlanId(latest.id);
+          const partitioned = partitionStopsByDay(latest.stops);
+          setDay1Stops(partitioned.day1);
+          setDay2Stops(partitioned.day2);
+          setDay3Stops(partitioned.day3);
+          setStopsByDay(partitioned.byDay);
+          showNotice(`Đã đổi điểm sang "${opt.name}".`, 'info');
+        })
+        .catch((err) => {
+          showNotice(
+            err instanceof ApiError ? `Không thể đổi điểm: ${err.message}` : 'Không thể đổi điểm trên máy chủ.',
+            'error'
+          );
+        });
+      setBackupModalStop(null);
+      return;
+    }
+
     setCurrentStopsForActiveDay((prev) =>
       prev.map((s) =>
         s.id === stopId
@@ -3055,14 +3498,55 @@ export function App() {
   };
 
   const handleFetchMoreOptions = (stopId: string, preferenceNote: string) => {
+    if (isLoggedIn && isLiveRoomId(activeTripId) && activePlanId) {
+      tripApi
+        .fetchMoreBackups(activeTripId, activePlanId, stopId, {
+          clarification_notes: preferenceNote.trim() || undefined,
+        })
+        .then((res) => {
+          if (res.needs_clarification && res.clarification_question) {
+            showNotice(res.clarification_question, 'info');
+            return;
+          }
+          const mapped: BackupOption[] = (res.backup_options || []).map((b) => ({
+            name: b.place_name,
+            address: `Cách điểm gốc ~${b.distance_km} km`,
+            reason: `Phương án dự phòng trong bán kính ${b.distance_km} km`,
+            lat: 0,
+            lng: 0,
+            cost: formatCostVnd(b.estimated_cost),
+          }));
+          if (mapped.length === 0) {
+            showNotice('Chưa tìm thấy thêm điểm dự phòng phù hợp gần vị trí này.', 'info');
+            return;
+          }
+          setCurrentStopsForActiveDay((prev) =>
+            prev.map((s) =>
+              s.id === stopId ? { ...s, backupPool: [...(s.backupPool || []), ...mapped] } : s
+            )
+          );
+          setBackupModalStop((prev) =>
+            prev && prev.id === stopId
+              ? { ...prev, backupPool: [...(prev.backupPool || []), ...mapped] }
+              : prev
+          );
+        })
+        .catch((err) => {
+          showNotice(
+            err instanceof ApiError ? err.message : 'Không thể tìm thêm điểm dự phòng.',
+            'error'
+          );
+        });
+      return;
+    }
+
     const newOption: BackupOption = {
-      name: `Trà Thư Quán Yên Tĩnh (${preferenceNote.slice(0, 28)})`,
-      address: '62 Phan Châu Trinh, Minh An, Hội An',
-      reason: `Gợi ý bổ sung theo yêu cầu mới: "${preferenceNote}", nằm cách trung tâm phố cổ 400m có điều hòa và mái che.`,
-      lat: 15.8788,
-      lng: 108.3320,
-      image: '/assets/img-stops/photo-f196847144.webp',
-      cost: '85.000đ',
+      name: `Gợi ý dự phòng (${preferenceNote.slice(0, 28)})`,
+      address: 'Trong bán kính 1km quanh điểm dừng hiện tại',
+      reason: `Gợi ý bổ sung theo yêu cầu mới: "${preferenceNote}".`,
+      lat: 0,
+      lng: 0,
+      cost: 'Theo thực tế',
       isIndoorBackup: true,
     };
     setCurrentStopsForActiveDay((prev) =>
@@ -3080,6 +3564,47 @@ export function App() {
         ? { ...prev, backupPool: [...(prev.backupPool || []), newOption] }
         : prev
     );
+  };
+
+  const handleOpenPlanHistory = () => {
+    setIsHistoryModalOpen(true);
+    if (isLoggedIn && isLiveRoomId(activeTripId) && activePlanId) {
+      tripApi
+        .getPlanStageHistory(activeTripId, activePlanId)
+        .then((hist) => {
+          const snapshots: PlanVersionSnapshot[] = (hist.version_chain || []).map((v) => ({
+            version: `v${v.version_number}` as 'v1' | 'v2' | 'v3',
+            stageLabel:
+              v.status === 'FINALIZED'
+                ? 'Khóa lịch trình cuối'
+                : v.status === 'ONGOING'
+                ? 'Thích ứng trong chuyến đi'
+                : 'Lịch trình đang bình chọn',
+            status: (v.status === 'FINALIZED' || v.status === 'ONGOING'
+              ? v.status
+              : 'VOTING') as 'VOTING' | 'FINALIZED' | 'ONGOING',
+            createdAt: formatIsoToLocalHHMM(v.created_at) || '',
+            note: v.change_summary || 'Phiên bản lịch trình đã lưu trên hệ thống.',
+            day1Summary: (v.status === 'FINALIZED'
+              ? hist.finalized_stops
+              : v.status === 'ONGOING'
+              ? hist.ongoing_stops
+              : hist.initial_stops
+            ).map((s) => ({
+              name: s.place_name,
+              time: formatIsoToLocalHHMM(s.start_time) || '',
+              status: (s.stop_status || 'VOTING_OPEN') as NonNullable<Stop['status']>,
+            })),
+            skippedNames: hist.rejected_or_skipped_stops.map(
+              (s) => `${s.place_name}${s.change_reason ? ` (${s.change_reason})` : ''}`
+            ),
+          }));
+          setVersionHistory(snapshots);
+        })
+        .catch(() => {
+          setVersionHistory([]);
+        });
+    }
   };
 
   const handleExportIcs = () => {
@@ -3533,6 +4058,91 @@ export function App() {
     }
 
     if (paneId === 'timeline') {
+      const isCurrentLiveRoom = Boolean(isLoggedIn && isLiveRoomId(activeTripId));
+
+      // Derive dynamic day summaries from real macro_roadmap / proposals / stopsByDay
+      const dayNumSet = new Set<number>();
+      Object.keys(stopsByDay).forEach((k) => {
+        const n = Number(k);
+        if (n >= 1 && (stopsByDay[n]?.length || 0) > 0) dayNumSet.add(n);
+      });
+      if (day1Stops.length > 0) dayNumSet.add(1);
+      if (day2Stops.length > 0) dayNumSet.add(2);
+      if (day3Stops.length > 0) dayNumSet.add(3);
+      const activeMacroProp =
+        proposals.find((p) => p.key === selectedProposalKey) || proposals[0];
+      activeMacroProp?.daysOverview?.forEach((d) => {
+        if (d.day >= 1) dayNumSet.add(d.day);
+      });
+      activePlanRoadmap.forEach((r, idx) => {
+        const dNum = typeof r.day === 'number' ? r.day : typeof r.day_number === 'number' ? r.day_number : idx + 1;
+        if (dNum >= 1) dayNumSet.add(dNum);
+      });
+      if (dayNumSet.size === 0) dayNumSet.add(1);
+
+      const dynamicDaySummaries = Array.from(dayNumSet)
+        .sort((a, b) => a - b)
+        .map((dayNum) => {
+          const dayStops =
+            stopsByDay[dayNum] ||
+            (dayNum === 1 ? day1Stops : dayNum === 2 ? day2Stops : dayNum === 3 ? day3Stops : []);
+          const propDay = activeMacroProp?.daysOverview?.find((d) => d.day === dayNum);
+          const roadmapDay = activePlanRoadmap.find(
+            (r, idx) =>
+              (typeof r.day === 'number'
+                ? r.day
+                : typeof r.day_number === 'number'
+                ? r.day_number
+                : idx + 1) === dayNum
+          );
+          const themeText =
+            (propDay?.title && propDay.title.replace(/^Ngày\s*\d+\s*·\s*/i, '').trim()) ||
+            String(roadmapDay?.theme || roadmapDay?.title || '').trim();
+          const subtitleText =
+            propDay?.desc ||
+            String(roadmapDay?.summary || roadmapDay?.description || '').trim() ||
+            (dayStops.length > 0
+              ? dayStops
+                  .slice(0, 3)
+                  .map((s) => s.name)
+                  .join(' → ')
+              : undefined);
+          return {
+            day: dayNum,
+            title: themeText ? `Ngày ${dayNum} · ${themeText}` : `Ngày ${dayNum}`,
+            subtitle: subtitleText,
+            stopsCount: dayStops.length,
+          };
+        });
+
+      const budgetSummaryLabel = (() => {
+        if (activePlanBudgetVnd && activePlanBudgetVnd > 0) {
+          const pax = Math.max(1, activeTrip.members.length);
+          const formatted = `${Math.round(activePlanBudgetVnd).toLocaleString('vi-VN')}đ`;
+          return pax > 1 ? `Dự kiến ${formatted} (${pax} người)` : `Dự kiến ${formatted}`;
+        }
+        if (prepState.budget.trim()) {
+          return prepState.budgetMode === 'total'
+            ? `${prepState.budget.trim()} (Tổng nhóm)`
+            : `${prepState.budget.trim()} / người`;
+        }
+        return undefined;
+      })();
+
+      const transitSummary =
+        !flightInfo && (prepState.transitMode || prepState.originCity)
+          ? {
+              modeLabel: prepState.transitMode
+                ? formatTransportMode(prepState.transitMode)
+                : 'Tự túc',
+              routeLabel:
+                prepState.originCity && (prepState.dest || activeTrip.destination)
+                  ? `${prepState.originCity} → ${prepState.dest || activeTrip.destination}`
+                  : prepState.originCity || '',
+              prebooked: prepState.isTransitPrebooked,
+            }
+          : undefined;
+
       return (
         <TimelinePanel
           planStage={planStage}
@@ -3611,7 +4221,7 @@ export function App() {
           onConfirmStop={confirmStopInList}
           onOpenFoodModal={setSelectedFoodStop}
           onOpenBackupModal={setBackupModalStop}
-          onOpenHistory={() => setIsHistoryModalOpen(true)}
+          onOpenHistory={handleOpenPlanHistory}
           onFinalLock={handleFinalLock}
           onExportIcs={handleExportIcs}
           onExportPdf={handleExportPdf}
@@ -3620,9 +4230,14 @@ export function App() {
           day1Count={day1Stops.length}
           day2Count={day2Stops.length}
           day3Count={day3Stops.length}
-          totalDay1={ALL_DAY_1_STOPS.length}
-          totalDay2={ALL_DAY_2_STOPS.length}
-          totalDay3={ALL_DAY_3_STOPS.length}
+          daySummaries={dynamicDaySummaries}
+          budgetSummaryLabel={budgetSummaryLabel}
+          transitSummary={transitSummary}
+          isCuratingStops={isPhase2Curating}
+          isLiveRoom={isCurrentLiveRoom}
+          totalDay1={day1Stops.length}
+          totalDay2={day2Stops.length}
+          totalDay3={day3Stops.length}
           activeRole={activeRole}
           onRequestJoin={() => {
             handleSimulateJoinRequest(currentUser, 'Xin tham gia thành viên để cùng bình chọn và chốt lịch.');

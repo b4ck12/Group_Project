@@ -93,11 +93,16 @@ interface TimelinePanelProps {
   onFinalLock?: () => void;
   onExportIcs?: () => void;
   onExportPdf?: () => void;
-  activeDayTab: 'overview' | 'day1' | 'day2' | 'day3';
-  setActiveDayTab: (tab: 'overview' | 'day1' | 'day2' | 'day3') => void;
+  activeDayTab: string;
+  setActiveDayTab: (tab: string) => void;
   day1Count: number;
   day2Count: number;
   day3Count: number;
+  daySummaries?: { day: number; title: string; subtitle?: string; stopsCount: number }[];
+  budgetSummaryLabel?: string;
+  transitSummary?: { modeLabel: string; routeLabel: string; prebooked?: boolean };
+  isCuratingStops?: boolean;
+  isLiveRoom?: boolean;
   totalDay1?: number;
   totalDay2?: number;
   totalDay3?: number;
@@ -156,12 +161,17 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   onExportPdf,
   activeDayTab,
   setActiveDayTab,
-  day1Count: _day1Count,
-  day2Count: _day2Count,
-  day3Count: _day3Count,
-  totalDay1: _totalDay1 = 6,
-  totalDay2: _totalDay2 = 3,
-  totalDay3: _totalDay3 = 3,
+  day1Count,
+  day2Count,
+  day3Count,
+  daySummaries,
+  budgetSummaryLabel,
+  transitSummary,
+  isCuratingStops = false,
+  isLiveRoom = false,
+  totalDay1: _totalDay1 = 0,
+  totalDay2: _totalDay2 = 0,
+  totalDay3: _totalDay3 = 0,
   activeRole = 'host',
   onRequestJoin,
   currentUser = 'Thành viên',
@@ -170,7 +180,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   activeScope = 'VACATION',
   planVersionLabel = 'Đang bàn',
   isFinalLocked = false,
-  tripTitle = 'Phố Cổ Hội An · 3 ngày 2 đêm',
+  tripTitle = 'Chuyến đi của nhóm',
   dockHeader,
   className = '',
 }) => {
@@ -180,11 +190,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   const [localPrepAvailableWindow, setLocalPrepAvailableWindow] = useState('');
   const [localPrepBudget, setLocalPrepBudget] = useState('');
   const [localPrepTheme, setLocalPrepTheme] = useState('');
-  const [localReadyMembers, setLocalReadyMembers] = useState<Record<string, boolean>>({
-    An: false,
-    Minh: true,
-    'Huyền': true,
-  });
+  const [localReadyMembers, setLocalReadyMembers] = useState<Record<string, boolean>>({});
 
   const prepDest = prepState ? prepState.dest : localPrepDest;
   const prepDays = prepState ? prepState.days : localPrepDays;
@@ -461,7 +467,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                           <div className="flex flex-wrap items-center gap-2 min-w-0">
                             <span className="text-muted">{prop.tag}</span>
                             <a
-                              href={getGoogleMapsUrl(prepDest || 'Hội An', prop.title)}
+                              href={getGoogleMapsUrl(prepDest || tripTitle, prop.title)}
                               target="_blank"
                               rel="noopener noreferrer"
                               onClick={(e) => e.stopPropagation()}
@@ -710,6 +716,27 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   }
 
   // VIEW 3: DETAILED TIMELINE & FINAL LOCK + ON-TRIP ADAPTATION
+  const resolvedDaySummaries: { day: number; title: string; subtitle?: string; stopsCount: number }[] =
+    daySummaries && daySummaries.length > 0
+      ? daySummaries
+      : activeScope === 'DAY_HANGOUT'
+      ? [{ day: 1, title: 'Ngày 1', stopsCount: day1Count }]
+      : (() => {
+          const fallbackDays: { day: number; title: string; stopsCount: number }[] = [
+            { day: 1, title: 'Ngày 1', stopsCount: day1Count },
+          ];
+          if (day2Count > 0 || !isLiveRoom) {
+            fallbackDays.push({ day: 2, title: 'Ngày 2', stopsCount: day2Count });
+          }
+          if (day3Count > 0 || !isLiveRoom) {
+            fallbackDays.push({ day: 3, title: 'Ngày 3', stopsCount: day3Count });
+          }
+          return fallbackDays;
+        })();
+
+  const totalAllStops = resolvedDaySummaries.reduce((acc, item) => acc + item.stopsCount, 0);
+  const showCuratingPlaceholder = isLiveRoom && totalAllStops === 0 && (isCuratingStops || planStage === 'detailed');
+
   const dayTabsInline = (
     <div className="flex items-center gap-3.5 h-full overflow-x-auto no-scrollbar">
       <button
@@ -725,45 +752,24 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         <span>Tổng Quan</span>
       </button>
 
-      <button
-        type="button"
-        onClick={() => setActiveDayTab('day1')}
-        className={`h-full text-[13px] transition-colors inline-flex items-center gap-1 shrink-0 border-b-2 ${
-          activeDayTab === 'day1'
-            ? 'border-navy text-ink font-semibold'
-            : 'border-transparent text-muted hover:text-ink font-medium'
-        }`}
-      >
-        <Clock className="w-3.5 h-3.5" />
-        <span>Ngày 1</span>
-      </button>
-
-      {activeScope !== 'DAY_HANGOUT' && (
-        <>
+      {resolvedDaySummaries.map((d) => {
+        const tabKey = `day${d.day}`;
+        return (
           <button
+            key={tabKey}
             type="button"
-            onClick={() => setActiveDayTab('day2')}
-            className={`h-full text-[13px] transition-colors shrink-0 border-b-2 inline-flex items-center ${
-              activeDayTab === 'day2'
+            onClick={() => setActiveDayTab(tabKey)}
+            className={`h-full text-[13px] transition-colors inline-flex items-center gap-1 shrink-0 border-b-2 ${
+              activeDayTab === tabKey
                 ? 'border-navy text-ink font-semibold'
                 : 'border-transparent text-muted hover:text-ink font-medium'
             }`}
           >
-            <span>Ngày 2</span>
+            {d.day === 1 && <Clock className="w-3.5 h-3.5" />}
+            <span>Ngày {d.day}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setActiveDayTab('day3')}
-            className={`h-full text-[13px] transition-colors shrink-0 border-b-2 inline-flex items-center ${
-              activeDayTab === 'day3'
-                ? 'border-navy text-ink font-semibold'
-                : 'border-transparent text-muted hover:text-ink font-medium'
-            }`}
-          >
-            <span>Ngày 3</span>
-          </button>
-        </>
-      )}
+        );
+      })}
     </div>
   );
 
@@ -843,17 +849,41 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         </div>
       )}
 
-      {/* OVERVIEW TAB — Clean scannable cards */}
+      {/* OVERVIEW TAB — Clean scannable cards derived strictly from real trip plan data */}
       {activeDayTab === 'overview' ? (
         <div className="flex-1 min-h-0 overflow-y-auto tm-scroll px-3.5 sm:px-5 py-4 space-y-3 bg-surface">
           <div className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] p-3.5 space-y-1">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <h3 className="text-[15px] font-semibold text-ink">{tripTitle}</h3>
-              <span className="text-[12px] font-mono font-medium text-navy shrink-0">~3.2tr ăn chơi / ng</span>
+              {budgetSummaryLabel && (
+                <span className="text-[12px] font-mono font-medium text-navy shrink-0">
+                  {budgetSummaryLabel}
+                </span>
+              )}
             </div>
+            {resolvedDaySummaries.length > 0 && (
+              <p className="text-[12px] text-muted">
+                {resolvedDaySummaries.length} ngày
+                {totalAllStops > 0 ? ` · ${totalAllStops} điểm dừng đã kiểm chứng` : ''}
+              </p>
+            )}
           </div>
 
-          {flightInfo && (
+          {showCuratingPlaceholder && (
+            <div className="rounded-[12px] bg-pureWhite border border-navy/25 px-4 py-4 flex items-start gap-3">
+              <div className="w-4 h-4 mt-0.5 rounded-full border-2 border-navy border-t-transparent animate-spin shrink-0" />
+              <div className="space-y-1 min-w-0">
+                <p className="text-[13px] font-semibold text-ink">
+                  @TripMate AI đang tìm &amp; kiểm chứng địa điểm thật theo từng ngày...
+                </p>
+                <p className="text-[12px] text-muted leading-relaxed">
+                  Hệ thống đang lọc tọa độ GPS, khoảng cách cụm ≤ 2.5km và ngân sách của nhóm. Lịch chi tiết sẽ tự động xuất hiện ngay khi hoàn tất.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {flightInfo ? (
             <div
               onClick={() => setFlightDetailsOpen((v) => !v)}
               className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3 cursor-pointer hover:bg-canvas/70 transition-colors"
@@ -873,7 +903,22 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 </p>
               )}
             </div>
-          )}
+          ) : transitSummary ? (
+            <div className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Navigation className="w-4 h-4 text-navy shrink-0" />
+                  <span className="text-[13px] font-semibold text-ink truncate">
+                    Di chuyển: {transitSummary.modeLabel}
+                    {transitSummary.routeLabel ? ` · ${transitSummary.routeLabel}` : ''}
+                  </span>
+                </div>
+                {transitSummary.prebooked && (
+                  <span className="text-[11.5px] font-medium text-moss shrink-0">Đã đặt trước</span>
+                )}
+              </div>
+            </div>
+          ) : null}
 
           {hotelInfo && (
             <div
@@ -884,49 +929,75 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Building2 className="w-4 h-4 text-moss shrink-0" />
                   <span className="text-[13px] font-semibold text-ink truncate">
-                    Lưu trú: {hotelInfo.name} ({hotelInfo.distanceToCenter})
+                    Lưu trú: {hotelInfo.name}
+                    {hotelInfo.distanceToCenter ? ` (${hotelInfo.distanceToCenter})` : ''}
                   </span>
                 </div>
-                <span className="text-[12px] font-mono font-medium text-navy shrink-0">{hotelInfo.perPersonEst}</span>
+                {hotelInfo.perPersonEst && (
+                  <span className="text-[12px] font-mono font-medium text-navy shrink-0">{hotelInfo.perPersonEst}</span>
+                )}
               </div>
               {hotelDetailsOpen && (
                 <p className="text-[12px] text-muted mt-1.5 pl-6">
-                  {hotelInfo.area} · Nhận {hotelInfo.checkIn} – Trả {hotelInfo.checkOut} · {hotelInfo.amenities.join(', ')}
+                  {[
+                    hotelInfo.area,
+                    hotelInfo.checkIn && hotelInfo.checkOut
+                      ? `Nhận ${hotelInfo.checkIn} – Trả ${hotelInfo.checkOut}`
+                      : '',
+                    hotelInfo.amenities.length > 0 ? hotelInfo.amenities.join(', ') : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </p>
               )}
             </div>
           )}
 
           <div className="space-y-2 pt-1">
-            <div
-              onClick={() => setActiveDayTab('day1')}
-              className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3 hover:bg-canvas/70 cursor-pointer transition-colors"
-            >
-              <span className="text-[13.5px] font-semibold text-ink">Ngày 1 · Di sản &amp; Phố Đèn Lồng</span>
-            </div>
-
-            {activeScope !== 'DAY_HANGOUT' && (
-              <>
-                <div
-                  onClick={() => setActiveDayTab('day2')}
-                  className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3 hover:bg-canvas/70 cursor-pointer transition-colors"
-                >
-                  <span className="text-[13.5px] font-semibold text-ink">Ngày 2 · Rừng Dừa, Trà Quế &amp; Biển An Bàng</span>
+            {resolvedDaySummaries.map((d) => (
+              <div
+                key={d.day}
+                onClick={() => setActiveDayTab(`day${d.day}`)}
+                className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3 hover:bg-canvas/70 cursor-pointer transition-colors space-y-1"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[13.5px] font-semibold text-ink truncate">
+                    {d.title}
+                  </span>
+                  {d.stopsCount > 0 && (
+                    <span className="text-[12px] font-mono text-muted shrink-0">
+                      {d.stopsCount} điểm
+                    </span>
+                  )}
                 </div>
-
-                <div
-                  onClick={() => setActiveDayTab('day3')}
-                  className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3 hover:bg-canvas/70 cursor-pointer transition-colors"
-                >
-                  <span className="text-[13.5px] font-semibold text-ink">Ngày 3 · Làng Gốm Thanh Hà &amp; Trở Về</span>
-                </div>
-              </>
-            )}
+                {d.subtitle && (
+                  <p className="text-[12px] text-muted line-clamp-2">{d.subtitle}</p>
+                )}
+              </div>
+            ))}
           </div>
         </div>
       ) : (
         /* DETAILED DAY STOPS LIST — Calm collapsed rows, click to expand details & menu/backup */
         <div className="flex-1 min-h-0 overflow-y-auto tm-scroll px-3.5 py-3 space-y-2 bg-surface">
+          {stops.length === 0 && showCuratingPlaceholder && (
+            <div className="rounded-[12px] bg-pureWhite border border-navy/25 px-4 py-5 flex items-start gap-3">
+              <div className="w-4 h-4 mt-0.5 rounded-full border-2 border-navy border-t-transparent animate-spin shrink-0" />
+              <div className="space-y-1 min-w-0">
+                <p className="text-[13px] font-semibold text-ink">
+                  @TripMate AI đang lập lịch chi tiết cho ngày này...
+                </p>
+                <p className="text-[12px] text-muted">
+                  Các điểm dừng thật đã kiểm chứng bản đồ sẽ tự động hiển thị tại đây.
+                </p>
+              </div>
+            </div>
+          )}
+          {stops.length === 0 && !showCuratingPlaceholder && (
+            <div className="rounded-[12px] bg-pureWhite border border-dashed border-[#dfd7c9] px-4 py-6 text-center text-[13px] text-muted">
+              Chưa có điểm dừng nào cho ngày này. Nhắn @TripMate ở khung chat để bổ sung nhé.
+            </div>
+          )}
           {onToggleShowAllDetails && (
             <div className="px-1 pb-1 flex items-center justify-end text-[12.5px]">
               <button
@@ -982,7 +1053,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     >
                       {index + 1}
                     </span>
-                    {stop.isSlotConfirmed && (
+                    {stop.time && stop.time !== 'Chưa ấn định' && (
                       <span className="text-[13px] text-muted shrink-0">
                         {stop.time.split(/\s*[—-]\s*/)[0]}
                       </span>
@@ -1004,7 +1075,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                       <span className="text-[12px] text-navy shrink-0">· Đang chọn</span>
                     )}
                   </div>
-                  {stop.isSlotConfirmed && (
+                  {(stop.isSlotConfirmed || !stop.candidates || stop.candidates.length === 0) && stop.cost && (
                     <span className="text-[13px] text-muted shrink-0">{stop.cost}</span>
                   )}
                 </div>
@@ -1182,13 +1253,20 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
 
                             {onAddCustomCandidate && (
                               addingForStopId === stop.id ? (
-                                <div className="pt-2 space-y-2">
+                                <div className="pt-2 space-y-1.5">
                                   <div className="flex items-center gap-2">
                                     <input
                                       type="text"
                                       value={customName}
                                       onChange={(e) => setCustomName(e.target.value)}
-                                      placeholder="Đề xuất quán khác cho @TripMate..."
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter' && customName.trim()) {
+                                          onAddCustomCandidate(stop.id, { name: customName, desc: '', cost: '' });
+                                          setCustomName('');
+                                          setAddingForStopId(null);
+                                        }
+                                      }}
+                                      placeholder="Nhập tên quán / địa điểm khác (vd: Quán Gió)..."
                                       className="flex-1 h-9 px-3 rounded-[8px] bg-pureWhite text-[12.5px] text-ink focus:outline-none focus:ring-1 focus:ring-navy"
                                     />
                                     <button
@@ -1211,6 +1289,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                       Hủy
                                     </button>
                                   </div>
+                                  <p className="text-[11px] text-muted">
+                                    Muốn điều chỉnh lịch theo ý kiến chung (vd: nghỉ trưa, đổi giờ), hãy nhắn @TripMate ở khung chat.
+                                  </p>
                                 </div>
                               ) : (
                                 <div className="flex flex-wrap items-center gap-2 pt-1.5">

@@ -162,7 +162,23 @@ def normalize_transit_mode(raw_value: Any) -> Optional[str]:
         return "TRAIN"
     if low in {"intercity_bus", "xe khách", "xe khach", "bus", "xe giường nằm", "limousine"}:
         return "INTERCITY_BUS"
-    if low in {"none", "tự túc", "tu tuc", "tự lái", "tu lai", "self"}:
+    if low in {
+        "none",
+        "tự túc",
+        "tu tuc",
+        "tự lái",
+        "tu lai",
+        "tự đi",
+        "tu di",
+        "xe máy",
+        "xe may",
+        "xe máy tự lái",
+        "xe may tu lai",
+        "ô tô tự lái",
+        "o to tu lai",
+        "motorbike",
+        "self",
+    }:
         return "NONE"
     return None
 
@@ -433,13 +449,19 @@ class AgentContextLoader:
                     .all()
                 )
                 chat_rows.reverse()
+                member_name_by_id = {
+                    m.user_id: m.full_name for m in members if m.user_id and m.full_name
+                }
                 for msg in chat_rows:
                     meta = msg.metadata_ if isinstance(msg.metadata_, dict) else {}
+                    resolved_author = meta.get("author_name") or (
+                        member_name_by_id.get(msg.user_id) if msg.user_id else None
+                    )
                     recent_messages.append(
                         RoomChatHistoryItem(
                             id=msg.id,
                             role=msg.role.value if hasattr(msg.role, "value") else str(msg.role),
-                            author_name=meta.get("author_name"),
+                            author_name=resolved_author,
                             message_type=msg.message_type.value
                             if hasattr(msg.message_type, "value")
                             else str(msg.message_type),

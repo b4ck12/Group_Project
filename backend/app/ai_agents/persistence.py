@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai_agents.schemas import SingleStopAdaptationOutput
 from app.ai_agents.state import AgentState
 from app.models.chat_message import ChatMessage
-from app.models.enums import ChatMessageType, ChatRole, PlanStatus, StopStatus
+from app.models.enums import ChatMessageType, ChatRole, PlanStatus, StopStatus, TimeSlot
 from app.models.event import Event
 from app.models.plan import Plan
 from app.models.room_state import RoomLiveState
@@ -22,6 +22,27 @@ from app.schemas.consensus import StopAdaptationResponse
 from app.services.plan_service import PlanService
 
 _INACTIVE_STOP_STATUSES = (StopStatus.SKIPPED_ON_TRIP, StopStatus.REJECTED_IN_VOTE)
+_TIME_SLOT_RANK = {
+    TimeSlot.MORNING: 0,
+    TimeSlot.AFTERNOON: 1,
+    TimeSlot.EVENING: 2,
+}
+
+
+def _chronological_stop_key(stop: Any) -> Tuple[int, Tuple[int, float], int, int]:
+    start_dt = getattr(stop, "start_time", None)
+    if isinstance(start_dt, datetime):
+        aware = start_dt if start_dt.tzinfo is not None else start_dt.replace(tzinfo=timezone.utc)
+        time_key = (0, aware.timestamp())
+    else:
+        time_key = (1, 0.0)
+    slot = getattr(stop, "time_slot", None)
+    return (
+        int(getattr(stop, "day_number", 1) or 1),
+        time_key,
+        _TIME_SLOT_RANK.get(slot, 9),
+        int(getattr(stop, "order_index", 0) or 0),
+    )
 
 
 class AgentPlanPersistenceService:
@@ -135,16 +156,21 @@ class AgentPlanPersistenceService:
         target_status = (
             StopStatus.VOTING_OPEN if state.macro_locked else StopStatus.INITIAL_PROPOSED
         )
+        sorted_plan_stops = sorted(state.plan_stops, key=_chronological_stop_key)
+        per_day_order: Dict[int, int] = {}
         inserted_stops: List[PlanStop] = []
-        for stop_dto in state.plan_stops:
+        for stop_dto in sorted_plan_stops:
             create_dto = stop_dto.to_plan_stop_create()
+            day_num = int(create_dto.day_number or 1)
+            monotonic_idx = per_day_order.get(day_num, 1)
+            per_day_order[day_num] = monotonic_idx + 1
             db_stop = PlanStop(
                 id=str(uuid.uuid4()),
                 plan_id=plan.id,
-                day_number=create_dto.day_number,
+                day_number=day_num,
                 stop_date=create_dto.stop_date,
                 time_slot=create_dto.time_slot,
-                order_index=create_dto.order_index,
+                order_index=monotonic_idx,
                 place_name=create_dto.place_name,
                 place_ref_id=create_dto.place_ref_id,
                 address=create_dto.address,

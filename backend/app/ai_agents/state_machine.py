@@ -744,6 +744,7 @@ class TwoPhaseStateMachine:
                 "start_date": state.start_date.isoformat() if state.start_date else None,
                 "end_date": state.end_date.isoformat() if state.end_date else None,
                 "group_size": state.group_size,
+                "members": (state.user_desires or {}).get("members"),
                 "budget_tier": state.budget_tier.value if state.budget_tier else None,
                 "total_budget": str(state.effective_total_budget())
                 if state.effective_total_budget() is not None
@@ -755,6 +756,11 @@ class TwoPhaseStateMachine:
                 "macro_locked": state.macro_locked,
                 "final_locked": state.final_locked,
                 "dietary_preferences": state.dietary_preferences,
+                "recent_chat": [
+                    f"[{item.get('author') or item.get('role')}]: {item.get('content')}"
+                    for item in ((state.user_desires or {}).get("recent_chat") or [])[-8:]
+                    if isinstance(item, dict) and item.get("content")
+                ],
                 "pending_questions": state.pending_questions,
                 "missing_fields": state.missing_fields,
                 "daily_themes_count": len(state.daily_themes),

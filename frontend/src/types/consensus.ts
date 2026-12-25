@@ -38,6 +38,7 @@ export interface CandidateOption {
   description?: string | null;
   matched_desire?: Record<string, string> | null;
   is_indoor_backup?: boolean;
+  votes?: string[];
 }
 
 export interface CandidateVoteSummary {

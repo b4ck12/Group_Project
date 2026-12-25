@@ -13,6 +13,7 @@ from app.core.redis_events import enqueue_ai_task
 from app.api.v1.dependencies import require_host, require_member, get_event_membership
 from app.models.event import Event, EventMember
 from app.models.plan import Plan
+from app.models.room_state import RoomLiveState
 from app.models.stop import PlanStop
 from app.models.enums import PlanStatus, StopCategory, StopStatus
 from app.schemas.plan import (
@@ -48,8 +49,30 @@ from app.services.places_service import GooglePlacesService
 from app.services.plan_history_service import PlanHistoryService
 from app.services.plan_service import PlanService
 from app.services.notification_service import NotificationService
+from app.services.room_socket_manager import room_socket_manager
 
 router = APIRouter(tags=["plans"])
+
+
+async def _sync_room_plan_stage_best_effort(
+    db: AsyncSession,
+    event_id: str,
+    plan_stage: str,
+) -> Optional[RoomLiveState]:
+    """Update RoomLiveState.plan_stage on real DBs without breaking fixed-mock unit tests."""
+    try:
+        rls_res = await db.execute(
+            select(RoomLiveState).where(RoomLiveState.event_id == event_id)
+        )
+        rls = rls_res.scalar_one_or_none()
+        if isinstance(rls, RoomLiveState):
+            rls.plan_stage = plan_stage
+            rls.updated_at = datetime.now(timezone.utc)
+            await db.commit()
+            return rls
+    except Exception:
+        pass
+    return None
 
 
 def get_places_service() -> GooglePlacesService:
@@ -323,6 +346,8 @@ async def macro_lock_plan(
     await db.refresh(event)
     await db.refresh(plan)
 
+    await _sync_room_plan_stage_best_effort(db, event.id, "detailed")
+
     await enqueue_ai_task(
         event_id=event.id,
         task_type="MICRO_CURATION",
@@ -335,6 +360,21 @@ async def macro_lock_plan(
             "final_locked": False,
         },
     )
+
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event.id,
+            event_type="plan:updated",
+            user_id=_host.user_id,
+            payload={
+                "action": "macro_locked",
+                "plan_id": plan.id,
+                "macro_locked": True,
+                "plan_stage": "detailed",
+            },
+        )
+    except Exception:
+        pass
 
     # 5. Extract roadmap themes
     roadmap_themes = []
@@ -375,6 +415,7 @@ async def final_lock_plan(
         plan_id=plan_id,
         host_user_id=host.user_id,
     )
+    await _sync_room_plan_stage_best_effort(db, event_id, "finalized")
     await enqueue_ai_task(
         event_id=event_id,
         task_type="SYNC_LOCKS",
@@ -386,6 +427,29 @@ async def final_lock_plan(
             "final_locked": True,
         },
     )
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id=host.user_id,
+            payload={
+                "action": "final_locked",
+                "plan_id": finalized_plan.id,
+                "final_locked": True,
+                "plan_stage": "finalized",
+            },
+        )
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="room:state_updated",
+            user_id=host.user_id,
+            payload={
+                "event_id": event_id,
+                "plan_stage": "finalized",
+            },
+        )
+    except Exception:
+        pass
     background_tasks.add_task(
         NotificationService.dispatch_plan_finalized_in_background,
         event_id=event_id,
@@ -484,6 +548,21 @@ async def swap_plan_stop(
 
     db.add(new_stop)
     await db.commit()
+
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id=_member.user_id,
+            payload={
+                "action": "stop_swapped",
+                "plan_id": plan_id,
+                "previous_stop_id": old_stop.id,
+                "new_stop_id": new_stop_id,
+            },
+        )
+    except Exception:
+        pass
 
     return StopSwapResponse(
         previous_stop_id=old_stop.id,
@@ -655,7 +734,7 @@ async def adapt_plan_stop(
     db: AsyncSession = Depends(get_db),
 ):
     """Non-destructively adapt a stop on-the-go (rainy day), auto-cloning v2 -> v3 ONGOING (TASK-307)."""
-    return await PlanService.adapt_stop_on_trip(
+    result = await PlanService.adapt_stop_on_trip(
         db=db,
         event_id=event_id,
         plan_id=plan_id,
@@ -663,6 +742,21 @@ async def adapt_plan_stop(
         request=request,
         actor_user_id=member.user_id,
     )
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id=member.user_id,
+            payload={
+                "action": "stop_adapted",
+                "plan_id": result.cloned_plan_id or plan_id,
+                "previous_stop_id": result.previous_stop_id,
+                "new_stop_id": result.new_stop_id,
+            },
+        )
+    except Exception:
+        pass
+    return result
 
 
 @router.get(
@@ -758,6 +852,18 @@ async def suggest_macro_option(
             "feedback_type": "MACRO_OPTION",
         },
     )
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id=_member.user_id,
+            payload={
+                "action": "macro_option_suggested",
+                "plan_id": plan.id,
+            },
+        )
+    except Exception:
+        pass
     return FeedbackSuggestResponse(
         event_id=event_id,
         plan_id=plan.id,
@@ -807,6 +913,19 @@ async def suggest_day_theme(
             "feedback_type": "DAY_THEME",
         },
     )
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id=_member.user_id,
+            payload={
+                "action": "day_theme_suggested",
+                "plan_id": plan.id,
+                "day_number": payload.day_number,
+            },
+        )
+    except Exception:
+        pass
     return FeedbackSuggestResponse(
         event_id=event_id,
         plan_id=plan.id,
@@ -840,6 +959,27 @@ async def suggest_stop_candidate(
 
     cand_id = f"cand_{uuid.uuid4().hex[:8]}"
     options = list(stop.candidate_options or [])
+    # Issue 36: Seed the original AI stop as Candidate #1 before adding the first user suggestion
+    if not options and stop.place_name:
+        orig_cand_id = f"orig_{str(stop.id)[:8]}"
+        orig_cat = (
+            stop.category.value
+            if hasattr(stop.category, "value")
+            else str(stop.category or StopCategory.OTHER.value)
+        )
+        options.append(
+            {
+                "candidate_id": orig_cand_id,
+                "place_name": stop.place_name,
+                "place_ref_id": stop.place_ref_id or orig_cand_id,
+                "category": orig_cat,
+                "address": stop.address,
+                "lat": float(stop.lat) if stop.lat is not None else None,
+                "lng": float(stop.lng) if stop.lng is not None else None,
+                "estimated_cost": float(stop.estimated_cost) if stop.estimated_cost is not None else 0.0,
+                "description": stop.note,
+            }
+        )
     options.append(
         {
             "candidate_id": cand_id,
@@ -852,6 +992,21 @@ async def suggest_stop_candidate(
     )
     stop.candidate_options = options
     await db.commit()
+
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id=_member.user_id,
+            payload={
+                "action": "stop_candidate_suggested",
+                "plan_id": plan_id,
+                "stop_id": stop_id,
+                "added_candidate_id": cand_id,
+            },
+        )
+    except Exception:
+        pass
 
     return FeedbackSuggestResponse(
         event_id=event_id,

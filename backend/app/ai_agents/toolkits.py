@@ -14,7 +14,7 @@ Provides:
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Dict, List, Literal, Optional
 import unicodedata
@@ -45,7 +45,7 @@ from app.ai_agents.schemas import (
 from app.ai_agents.state import AgentMessageDTO, AgentState, PlaceStopDTO, TransitInfoDTO
 from app.ai_agents.state_machine import build_ask_user_tool, get_vietnam_now_context
 from app.ai_agents.tools import BaseTool, FunctionTool, format_tool_definition, tool
-from app.models.enums import EventScope, StopStatus
+from app.models.enums import EventScope, StopStatus, TimeSlot
 from app.services.currency_service import CurrencyService
 from app.services.external_travel_service import ExternalTravelService
 from app.services.places_service import GooglePlacesService
@@ -53,6 +53,40 @@ from app.services.routing_and_reviews_service import GeoMasterService
 from app.services.weather_service import WeatherService
 
 _INACTIVE_STOP_STATUSES = {StopStatus.SKIPPED_ON_TRIP, StopStatus.REJECTED_IN_VOTE}
+_TIME_SLOT_RANK = {
+    TimeSlot.MORNING: 0,
+    TimeSlot.AFTERNOON: 1,
+    TimeSlot.EVENING: 2,
+}
+
+
+def _normalize_sort_dt(dt: Optional[datetime]) -> tuple[int, float]:
+    """Return a comparable chronological sort key for optional aware/naive datetimes."""
+    if dt is None:
+        return (1, 0.0)
+    aware = dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    return (0, aware.timestamp())
+
+
+def _sort_stops_chronologically(stops: List[PlaceStopDTO]) -> List[PlaceStopDTO]:
+    """Sort stops by (day_number, start_time, time_slot, order_index) and assign monotonic order_index per day (Issue 41)."""
+    ordered = sorted(
+        stops,
+        key=lambda s: (
+            s.day_number,
+            _normalize_sort_dt(s.start_time),
+            _TIME_SLOT_RANK.get(s.time_slot, 9),
+            s.order_index,
+        ),
+    )
+    per_day_idx: Dict[int, int] = {}
+    reindexed: List[PlaceStopDTO] = []
+    for stop in ordered:
+        day = stop.day_number
+        idx = per_day_idx.get(day, 1)
+        per_day_idx[day] = idx + 1
+        reindexed.append(stop.model_copy(update={"order_index": idx}))
+    return reindexed
 
 
 def _to_decimal(raw: Any) -> Optional[Decimal]:
@@ -843,7 +877,9 @@ def build_commit_micro_plan_tool(
                 "Search closer venues or call `ask_user`."
             )
 
-        ordered_stops = report.ordered_stops or verified_stops
+        ordered_stops = _sort_stops_chronologically(
+            list(report.ordered_stops or verified_stops)
+        )
 
         # Budget ceiling check (no silent Python swapping)
         transit_cost = (

@@ -114,6 +114,7 @@ async def create_event_chat_message(
             "name": "@TripMate",
             "text": ai_msg.content,
             "time": now.strftime("%H:%M"),
+            "created_at": now.isoformat(),
             "isSystemEvent": bool(merged_metadata.get("isSystemEvent")),
             "message_type": ai_msg.message_type.value,
         }
@@ -233,6 +234,7 @@ async def create_event_chat_message(
         "name": author_name,
         "text": user_msg.content,
         "time": now.strftime("%H:%M"),
+        "created_at": now.isoformat(),
         "message_type": user_msg.message_type.value,
     }
     if isinstance(merged_metadata.get("reply_to"), dict):
@@ -280,6 +282,7 @@ async def create_event_chat_message(
             "name": "@TripMate",
             "text": guidance_msg.content,
             "time": now.strftime("%H:%M"),
+            "created_at": now.isoformat(),
             "message_type": guidance_msg.message_type.value,
             "missing_fields": list(filter_result.missing_fields),
         }

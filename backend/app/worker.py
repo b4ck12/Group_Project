@@ -46,6 +46,7 @@ from app.ai_agents.toolkits import (
     build_finalized_toolkit,
     build_macro_toolkit,
     build_micro_toolkit,
+    build_update_trip_facts_tool,
 )
 from app.core.database import AsyncSessionLocal
 from app.core.http_client import close_http_client, init_http_client
@@ -75,13 +76,20 @@ WORKER_REDIS_SOCKET_TIMEOUT = (READ_BLOCK_MS / 1000.0) + 5.0
 
 DEFAULT_QA_INSTRUCTIONS = (
     "You are TripMate AI, a concise, friendly Vietnam & ASEAN group travel assistant. "
-    "Use the real room context, latest agent checkpoint state, and read-only live tools "
-    "(`get_current_time`, `get_room_context`, `search_places`, `get_place_details`, "
-    "`get_place_reviews`, `get_weather`, `get_exchange_rate`) to answer questions accurately "
-    "without modifying the group's itinerary.\n"
+    "Use the real room context (including the room's `members` list and speaker-attributed "
+    "group chat history `[SpeakerName]: ...`), latest agent checkpoint state, and tools "
+    "(`get_current_time`, `get_room_context`, `update_trip_facts`, `search_places`, "
+    "`get_place_details`, `get_place_reviews`, `get_weather`, `get_exchange_rate`) to answer "
+    "questions accurately without modifying the group's itinerary.\n"
     "RULES:\n"
     "- Answer general or simple questions directly and concisely; do NOT append an unsolicited "
     "room-planning checklist or pitch when the user did not ask to plan.\n"
+    "- Pay close attention to `[SpeakerName]:` prefixes in recent group chat so you NEVER confuse "
+    "which member said what, and use `members` in the room context when asked about room members.\n"
+    "- When the user explicitly asks to update/save trip facts (destination, dates, duration, "
+    "budget, origin city, transit mode, prebooked status), call `update_trip_facts` FIRST. "
+    "NEVER claim that you updated, saved, or persisted any trip facts or form fields unless "
+    "`update_trip_facts` was actually called and returned `status: updated` in this turn.\n"
     "- NEVER print raw internal enum names (VACATION, DAY_HANGOUT, MODERATE, ECONOMY, LUXURY, "
     "FLIGHT, TRAIN, INTERCITY_BUS, NONE) or internal schema/system limits; always use natural "
     "human language matching the user's language.\n"
@@ -242,7 +250,10 @@ class AgentWorkerRuntime:
         self.plan_persistence = plan_persistence or (
             AgentPlanPersistenceService() if session_factory is not None else None
         )
-        self.qa_tools = build_chat_qa_toolkit(session_factory=session_factory)
+        self.qa_tools = [
+            *build_chat_qa_toolkit(session_factory=session_factory),
+            build_update_trip_facts_tool(),
+        ]
 
     @classmethod
     def from_default_settings(cls) -> AgentWorkerRuntime:
@@ -399,14 +410,30 @@ class AgentWorkerRuntime:
                 for item in recent_chat[-10:]:
                     if isinstance(item, dict) and item.get("content"):
                         role_str = "assistant" if str(item.get("role")).upper() == "AI" else "user"
-                        qa_contents.append(Message(role=role_str, content=str(item["content"])))
+                        msg_text = str(item["content"])
+                        if role_str == "user":
+                            author = str(item.get("author") or "").strip()
+                            if author and author.upper() not in ("USER", "AI", "SYSTEM"):
+                                msg_text = f"[{author}]: {msg_text}"
+                        qa_contents.append(Message(role=role_str, content=msg_text))
 
             reply_to = payload.get("reply_to") if isinstance(payload.get("reply_to"), dict) else None
+            speaker_name = str(
+                payload.get("author_name")
+                or (
+                    payload.get("metadata").get("author_name")
+                    if isinstance(payload.get("metadata"), dict)
+                    else ""
+                )
+                or ""
+            ).strip()
             effective_qa_prompt = clean_content
+            if speaker_name and speaker_name.upper() not in ("USER", "AI", "SYSTEM"):
+                effective_qa_prompt = f"[{speaker_name}]: {effective_qa_prompt}"
             if reply_to and reply_to.get("preview"):
                 effective_qa_prompt = (
                     f"[Đang trả lời tin nhắn của {reply_to.get('author_name', '@TripMate')}: "
-                    f"\"{reply_to['preview']}\"]\n{clean_content}"
+                    f"\"{reply_to['preview']}\"]\n{effective_qa_prompt}"
                 )
             qa_contents.append(Message(role="user", content=effective_qa_prompt))
 
@@ -420,6 +447,7 @@ class AgentWorkerRuntime:
                     "end_date": qa_state.end_date.isoformat() if qa_state.end_date else None,
                     "duration_days": (qa_state.user_desires or {}).get("duration_days"),
                     "group_size": qa_state.group_size,
+                    "members": (qa_state.user_desires or {}).get("members"),
                     "total_budget": str(qa_state.effective_total_budget())
                     if qa_state.effective_total_budget() is not None
                     else None,
@@ -533,6 +561,18 @@ class AgentWorkerRuntime:
                     "Xin lỗi, @TripMate AI tạm thời chưa tổng hợp được câu trả lời cho lượt này. "
                     "Bạn thử hỏi lại ngắn gọn hơn giúp mình nhé!"
                 )
+
+            # Issue 32: If AGENT_QA called `update_trip_facts`, persist confirmed facts to DB immediately
+            if (qa_state.user_desires or {}).get("confirmed_facts_updated"):
+                await self._persist_with_session(
+                    event_id,
+                    lambda db: self.plan_persistence.sync_confirmed_facts_to_room(  # type: ignore[union-attr]
+                        db, event_id, qa_state
+                    ),
+                )
+                cleaned_qa_desires = dict(qa_state.user_desires or {})
+                cleaned_qa_desires.pop("confirmed_facts_updated", None)
+                qa_state.user_desires = cleaned_qa_desires
 
             saved_msg = await self._persist_with_session(
                 event_id,

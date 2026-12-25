@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Check, Plus, Trash2 } from 'lucide-react';
 import { ChecklistItem } from '../../types';
-import { INITIAL_CHECKLIST } from '../../data/mockData';
 import { useTranslation } from '../../i18n/context.ts';
 
 interface ChecklistViewProps {
@@ -13,13 +12,13 @@ interface ChecklistViewProps {
 
 export const ChecklistView: React.FC<ChecklistViewProps> = ({
   onGoToRoom,
-  tripTitle = 'Phố Cổ Hội An · 3 ngày 2 đêm',
+  tripTitle = 'Chuyến đi của nhóm',
   items: externalItems,
   onChangeItems,
 }) => {
   const { t, locale } = useTranslation();
   const isEn = locale === 'en';
-  const [localItems, setLocalItems] = useState<ChecklistItem[]>(INITIAL_CHECKLIST);
+  const [localItems, setLocalItems] = useState<ChecklistItem[]>([]);
   const items = externalItems ?? localItems;
   const setItems = (updater: ChecklistItem[] | ((prev: ChecklistItem[]) => ChecklistItem[])) => {
     const next = typeof updater === 'function' ? updater(items) : updater;
@@ -101,6 +100,13 @@ export const ChecklistView: React.FC<ChecklistViewProps> = ({
       </form>
 
       <div className="space-y-1">
+        {items.length === 0 && (
+          <div className="rounded-[10px] border border-dashed border-[#dfd7c9] bg-pureWhite/70 px-4 py-6 text-center text-[13.5px] text-muted">
+            {isEn
+              ? 'No checklist items yet. Add shared packing or booking tasks above.'
+              : 'Chưa có mục chuẩn bị nào cho chuyến đi này. Thêm đồ dùng hoặc đầu việc chung ở ô phía trên nhé!'}
+          </div>
+        )}
         {items.map((item) => (
           <div
             key={item.id}

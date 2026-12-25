@@ -14,6 +14,7 @@ from app.schemas.consensus import (
 from app.schemas.vote import PlanVoteResponse
 from app.services.vote_service import VoteService
 from app.services.notification_service import NotificationService
+from app.services.room_socket_manager import room_socket_manager
 
 router = APIRouter(tags=["votes"])
 
@@ -31,7 +32,7 @@ async def vote_stop_candidate(
     db: AsyncSession = Depends(get_db),
 ):
     """Vote/like a candidate option on a stop without auto-locking (TASK-304)."""
-    return await VoteService.cast_candidate_vote(
+    result = await VoteService.cast_candidate_vote(
         db=db,
         event_id=event_id,
         plan_id=plan_id,
@@ -39,6 +40,21 @@ async def vote_stop_candidate(
         user_id=member.user_id,
         vote_in=vote,
     )
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id=member.user_id,
+            payload={
+                "action": "stop_voted",
+                "plan_id": plan_id,
+                "stop_id": stop_id,
+                "candidates": [c.model_dump(mode="json") for c in result.candidates],
+            },
+        )
+    except Exception:
+        pass
+    return result
 
 
 @router.post(
@@ -62,6 +78,21 @@ async def lock_stop_selection(
         stop_id=stop_id,
         candidate_id=request.candidate_id if request else None,
     )
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id=_host.user_id,
+            payload={
+                "action": "stop_locked",
+                "plan_id": plan_id,
+                "stop_id": stop_id,
+                "selected_candidate_id": result.selected_candidate_id,
+                "stop_status": result.stop_status.value,
+            },
+        )
+    except Exception:
+        pass
     if result.next_unlocked_stop_id:
         background_tasks.add_task(
             NotificationService.dispatch_voting_opened_in_background,
@@ -84,11 +115,25 @@ async def auto_lock_all_stops(
     db: AsyncSession = Depends(get_db),
 ):
     """Host quick-locks all pending stops in a plan at once (editable/swappable afterward) (TASK-305)."""
-    return await VoteService.auto_lock_all_stops(
+    result = await VoteService.auto_lock_all_stops(
         db=db,
         event_id=event_id,
         plan_id=plan_id,
     )
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id=_host.user_id,
+            payload={
+                "action": "stops_auto_locked",
+                "plan_id": plan_id,
+                "locked_stop_ids": list(result.locked_stop_ids),
+            },
+        )
+    except Exception:
+        pass
+    return result
 
 
 @router.get(

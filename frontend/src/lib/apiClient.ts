@@ -729,13 +729,125 @@ export const tripApi = {
   },
 
   async voteStop(eventId: string, planId: string, stopId: string, candidateId: string, comment?: string) {
-    return apiRequest<Record<string, unknown>>(
+    return apiRequest<{
+      stop_id: string;
+      selected_candidate_id: string | null;
+      quorum_reached: boolean;
+      stop_status: string;
+      next_unlocked_stop_id: string | null;
+      candidates: { candidate_id: string; place_name: string; votes_count: number; voters: string[] }[];
+    }>(
       `/events/${eventId}/plans/${planId}/stops/${stopId}/vote`,
       {
         method: 'POST',
         body: JSON.stringify({ candidate_id: candidateId, ...(comment ? { comment } : {}) }),
       }
     );
+  },
+
+  async lockStop(eventId: string, planId: string, stopId: string, candidateId?: string) {
+    return apiRequest<{
+      stop_id: string;
+      selected_candidate_id: string | null;
+      quorum_reached: boolean;
+      stop_status: string;
+      next_unlocked_stop_id: string | null;
+      candidates: { candidate_id: string; place_name: string; votes_count: number; voters: string[] }[];
+    }>(`/events/${eventId}/plans/${planId}/stops/${stopId}/lock`, {
+      method: 'POST',
+      body: JSON.stringify(candidateId ? { candidate_id: candidateId } : {}),
+    });
+  },
+
+  async autoLockAllStops(eventId: string, planId: string) {
+    return apiRequest<{ plan_id: string; locked_stops_count: number; locked_stop_ids: string[] }>(
+      `/events/${eventId}/plans/${planId}/stops/auto-lock`,
+      { method: 'POST', body: JSON.stringify({}) }
+    );
+  },
+
+  async suggestMacroOption(
+    eventId: string,
+    planId: string,
+    payload: { feedback: string; preferred_theme?: string }
+  ) {
+    return apiRequest<{
+      event_id: string;
+      plan_id: string;
+      target_type: string;
+      status: string;
+      message: string;
+      created_at: string;
+    }>(`/events/${eventId}/plans/${planId}/macro-options/suggest`, {
+      method: 'POST',
+      body: JSON.stringify({ ...payload, vote: 'UP' }),
+    });
+  },
+
+  async suggestDayTheme(
+    eventId: string,
+    planId: string,
+    payload: { day_number: number; suggested_theme: string; note?: string }
+  ) {
+    return apiRequest<{
+      event_id: string;
+      plan_id: string;
+      target_type: string;
+      status: string;
+      message: string;
+      created_at: string;
+    }>(`/events/${eventId}/plans/${planId}/day-themes/suggest`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async fetchMoreBackups(
+    eventId: string,
+    planId: string,
+    stopId: string,
+    payload: { clarification_notes?: string; dietary_filter?: string; exclude_place_ref_ids?: string[] }
+  ) {
+    return apiRequest<{
+      stop_id: string;
+      backup_options: {
+        option_index: number;
+        place_name: string;
+        place_ref_id: string;
+        category: string;
+        estimated_cost: number;
+        distance_km: number;
+      }[];
+      needs_clarification: boolean;
+      clarification_question?: string | null;
+    }>(`/events/${eventId}/plans/${planId}/stops/${stopId}/backup-options/fetch-more`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async getPlanStageHistory(eventId: string, planId: string) {
+    return apiRequest<{
+      plan_id: string;
+      event_id: string;
+      version_number: number;
+      current_status: string;
+      version_chain: {
+        id: string;
+        version_number: number;
+        parent_plan_id?: string | null;
+        status: string;
+        is_active: boolean;
+        total_budget?: number | string | null;
+        change_summary?: string | null;
+        locked_at?: string | null;
+        created_at: string;
+      }[];
+      initial_stops: { place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
+      finalized_stops: { place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
+      ongoing_stops: { place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
+      rejected_or_skipped_stops: { place_name: string; change_reason?: string | null; stop_status: string }[];
+    }>(`/events/${eventId}/plans/${planId}/history`);
   },
 
   async lockMacroPlan(eventId: string, planId: string, payload: Record<string, unknown> = {}) {
