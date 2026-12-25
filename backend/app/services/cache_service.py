@@ -147,11 +147,11 @@ class RedisCache(BaseCache):
         try:
             raw_data = await client.get(key)
             if raw_data is None:
-                return await self._fallback.get(key)
+                return None if self._custom_client is not None else await self._fallback.get(key)
             return json.loads(raw_data)
         except Exception as exc:
             logger.warning(f"⚠️ [Cache Error] Không thể đọc key '{key}' từ Redis: {exc}")
-            return await self._fallback.get(key)
+            return None if self._custom_client is not None else await self._fallback.get(key)
 
     async def set(self, key: str, value: Any, ttl: Optional[int] = None) -> bool:
         client = self._get_client()
@@ -164,7 +164,7 @@ class RedisCache(BaseCache):
             return True
         except Exception as exc:
             logger.warning(f"⚠️ [Cache Error] Không thể ghi key '{key}' vào Redis: {exc}")
-            return await self._fallback.set(key, value, ttl=effective_ttl)
+            return False if self._custom_client is not None else await self._fallback.set(key, value, ttl=effective_ttl)
 
     async def delete(self, key: str) -> bool:
         client = self._get_client()
@@ -172,11 +172,13 @@ class RedisCache(BaseCache):
             return await self._fallback.delete(key)
         try:
             result = await client.delete(key)
+            if self._custom_client is not None:
+                return bool(result)
             fallback_deleted = await self._fallback.delete(key)
             return bool(result) or fallback_deleted
         except Exception as exc:
             logger.warning(f"⚠️ [Cache Error] Không thể xóa key '{key}' khỏi Redis: {exc}")
-            return await self._fallback.delete(key)
+            return False if self._custom_client is not None else await self._fallback.delete(key)
 
     async def exists(self, key: str) -> bool:
         client = self._get_client()
@@ -184,10 +186,12 @@ class RedisCache(BaseCache):
             return await self._fallback.exists(key)
         try:
             res = await client.exists(key)
+            if self._custom_client is not None:
+                return bool(res)
             return bool(res) or await self._fallback.exists(key)
         except Exception as exc:
             logger.warning(f"⚠️ [Cache Error] Lỗi kiểm tra exists key '{key}': {exc}")
-            return await self._fallback.exists(key)
+            return False if self._custom_client is not None else await self._fallback.exists(key)
 
     async def clear_prefix(self, prefix: str) -> int:
         client = self._get_client()

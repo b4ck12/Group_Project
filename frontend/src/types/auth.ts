@@ -33,6 +33,26 @@ export interface ForgotPasswordRequest {
   email: string;
 }
 
+export interface VerifyEmailOtpRequest {
+  email: string;
+  otp_code: string;
+}
+
+export interface ResendEmailOtpRequest {
+  email: string;
+}
+
+export interface VerifyResetOtpRequest {
+  email: string;
+  otp_code: string;
+}
+
+export interface VerifyResetOtpResponse {
+  valid: boolean;
+  reset_token: string;
+  message: string;
+}
+
 export interface ResetPasswordRequest {
   token: string;
   new_password: string;
@@ -103,6 +123,7 @@ export interface UserResponse {
   photos?: string[];
   provider: AuthProvider;
   role: SystemRole;
+  is_email_verified?: boolean;
   created_at: string; // ISO 8601
   updated_at?: string; // ISO 8601
 }

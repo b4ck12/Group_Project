@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from typing import Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -128,18 +128,21 @@ async def create_event_chat_message(
             exclude_user_id=member.user_id,
             payload=ai_ws_payload,
         )
-        other_member_ids = [
-            uid
-            for uid in (
-                await db.execute(
-                    select(EventMember.user_id).where(
-                        EventMember.event_id == event_id,
-                        EventMember.user_id != member.user_id,
+        try:
+            other_member_ids = [
+                uid
+                for uid in (
+                    await db.execute(
+                        select(EventMember.user_id).where(
+                            EventMember.event_id == event_id,
+                            EventMember.user_id != member.user_id,
+                        )
                     )
-                )
-            ).scalars().all()
-            if uid
-        ]
+                ).scalars().all()
+                if uid
+            ]
+        except Exception:
+            other_member_ids = []
         if other_member_ids:
             await room_socket_manager.push_to_users(
                 other_member_ids,
@@ -239,18 +242,21 @@ async def create_event_chat_message(
         },
     )
 
-    other_member_ids = [
-        uid
-        for uid in (
-            await db.execute(
-                select(EventMember.user_id).where(
-                    EventMember.event_id == event_id,
-                    EventMember.user_id != member.user_id,
+    try:
+        other_member_ids = [
+            uid
+            for uid in (
+                await db.execute(
+                    select(EventMember.user_id).where(
+                        EventMember.event_id == event_id,
+                        EventMember.user_id != member.user_id,
+                    )
                 )
-            )
-        ).scalars().all()
-        if uid
-    ]
+            ).scalars().all()
+            if uid
+        ]
+    except Exception:
+        other_member_ids = []
     if other_member_ids:
         await room_socket_manager.push_to_users(
             other_member_ids,

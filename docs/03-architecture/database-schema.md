@@ -147,11 +147,24 @@ CREATE TABLE core.users (
     photos JSONB,              -- Bộ sưu tập ảnh cá nhân
     dietary_preferences JSONB, -- Sở thích ăn uống: chay, dị ứng, kiêng cay...
     app_settings JSONB,        -- Cài đặt cá nhân: show_all_plan_details (default false), show_agent_trace, weather_rain_alert...
+    is_email_verified BOOLEAN NOT NULL DEFAULT TRUE, -- Cờ xác minh email qua OTP 6 chữ số (register LOCAL đặt FALSE cho đến khi verify)
     role VARCHAR(50) DEFAULT 'USER', -- USER, ADMIN
     provider VARCHAR(50) DEFAULT 'LOCAL', -- LOCAL, GOOGLE, FACEBOOK
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- user_posts: Bài viết cá nhân trên tường hồ sơ người dùng (migration f6a7b8c9d0e1)
+CREATE TABLE core.user_posts (
+    id VARCHAR PRIMARY KEY,
+    user_id VARCHAR NOT NULL REFERENCES core.users(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    image_url TEXT,
+    location VARCHAR(200),
+    likes_json JSONB DEFAULT '[]'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX ix_core_user_posts_user_id ON core.user_posts (user_id);
 
 -- event_members: Quản lý thành viên phòng và phân quyền Host vs Member
 CREATE TABLE core.event_members (

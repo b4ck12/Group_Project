@@ -15,6 +15,7 @@ from app.models.user import User
 from app.schemas.user import (
     ChangePasswordRequest,
     LoginRequest,
+    ResendEmailOtpRequest,
     TokenResponse,
     UserCreate,
     UserResponse,
@@ -22,6 +23,9 @@ from app.schemas.user import (
     GoogleLoginRequest,
     ResetPasswordRequest,
     FacebookLoginRequest,
+    VerifyEmailOtpRequest,
+    VerifyResetOtpRequest,
+    VerifyResetOtpResponse,
 )
 from app.services.auth_service import AuthService
 from app.repositories.user_repository import UserRepository
@@ -115,12 +119,56 @@ async def refresh_token(
     return _issue_token_response(user, response)
 
 
-@router.post("/forgot-password", summary="Gửi email token đặt lại mật khẩu (tồn tại trong 15 phút)")
+@router.post(
+    "/verify-email",
+    response_model=TokenResponse,
+    summary="Xác minh địa chỉ email bằng mã OTP 6 chữ số và tự động đăng nhập",
+)
+async def verify_email(
+    payload: VerifyEmailOtpRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+):
+    user = await AuthService(db).verify_email_otp(payload.email, payload.otp_code)
+    return _issue_token_response(user, response)
+
+
+@router.post(
+    "/resend-verification",
+    summary="Gửi lại mã xác minh email 6 chữ số (cooldown 60 giây)",
+)
+async def resend_verification(
+    payload: ResendEmailOtpRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    msg = await AuthService(db).resend_verification_otp(payload.email)
+    return {"message": msg}
+
+
+@router.post("/forgot-password", summary="Gửi email mã OTP 6 số và liên kết đặt lại mật khẩu (15 phút)")
 async def forgot_password(
     payload: ForgotPasswordRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    return await AuthService(db).request_password_reset(payload.email)
+    msg = await AuthService(db).request_password_reset(payload.email)
+    return {"message": msg}
+
+
+@router.post(
+    "/verify-reset-otp",
+    response_model=VerifyResetOtpResponse,
+    summary="Kiểm tra mã OTP 6 chữ số khôi phục mật khẩu và nhận reset_token 1 lần",
+)
+async def verify_reset_otp(
+    payload: VerifyResetOtpRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    token = await AuthService(db).verify_password_reset_otp(payload.email, payload.otp_code)
+    return VerifyResetOtpResponse(
+        valid=True,
+        reset_token=token,
+        message="Xác minh mã thành công. Vui lòng nhập mật khẩu mới.",
+    )
 
 
 @router.post("/reset-password", summary="Đặt lại mật khẩu mới bằng token 1 lần")
