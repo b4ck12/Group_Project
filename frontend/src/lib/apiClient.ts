@@ -12,12 +12,16 @@ import type {
   PlanResponse,
   PublicUserProfileDto,
   RegisterRequest,
+  ResendEmailOtpRequest,
   ResetPasswordRequest,
   SystemRole,
   TokenResponse,
   UserPostDto,
   UserResponse,
   UserUpdateRequest,
+  VerifyEmailOtpRequest,
+  VerifyResetOtpRequest,
+  VerifyResetOtpResponse,
 } from '../types/index';
 import { mapEventDtoToTripEvent } from './mappers';
 
@@ -413,12 +417,29 @@ export const tripApi = {
     }, false);
   },
 
+  async verifyEmailOtp(payload: VerifyEmailOtpRequest): Promise<TokenResponse> {
+    return apiRequest<TokenResponse>('/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async resendVerificationOtp(payload: ResendEmailOtpRequest): Promise<{ message: string }> {
+    return apiRequest<{ message: string }>('/auth/resend-verification', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   async forgotPassword(payload: ForgotPasswordRequest) {
-    return apiRequest<{
-      message?: string;
-      dev_reset_token?: string;
-      dev_reset_url?: string;
-    }>('/auth/forgot-password', {
+    return apiRequest<{ message?: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async verifyResetOtp(payload: VerifyResetOtpRequest): Promise<VerifyResetOtpResponse> {
+    return apiRequest<VerifyResetOtpResponse>('/auth/verify-reset-otp', {
       method: 'POST',
       body: JSON.stringify(payload),
     });

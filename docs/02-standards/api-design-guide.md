@@ -41,14 +41,17 @@
   GET    /api/healthz                                # Keep-alive anti-sleep ping (Render Free Tier)
 
 /api/v1/auth
-  POST   /auth/register                              # Đăng ký tài khoản (email, password, full_name)
-  POST   /auth/login                                 # Đăng nhập email & mật khẩu
+  POST   /auth/register                              # Đăng ký tài khoản (is_email_verified=false) và gửi mã OTP 6 chữ số xác minh email
+  POST   /auth/verify-email                          # Xác minh email bằng mã OTP 6 chữ số (tối đa 5 lần thử) & cấp luôn JWT + refresh cookie
+  POST   /auth/resend-verification                   # Gửi lại mã xác minh email 6 chữ số (cooldown 60 giây chống spam)
+  POST   /auth/login                                 # Đăng nhập email & mật khẩu (trả 403 & gửi OTP nếu tài khoản LOCAL chưa xác minh email)
   POST   /auth/login/google                          # Đăng nhập Google OAuth2
   POST    /auth/login/facebook                       # Đăng nhập qua Facebook OAuth2
   POST   /auth/refresh-token                         # Xoay vòng JWT token qua httpOnly cookie
   POST   /auth/logout                                # Đăng xuất và xóa httpOnly refresh_token cookie
-  POST   /auth/forgot-password                       # Gửi email reset password token (15 phút; có InMemoryCache fallback khi không bật Redis)
-  POST   /auth/reset-password                        # Đặt lại mật khẩu mới bằng token 1 lần
+  POST   /auth/forgot-password                       # Gửi email chứa mã OTP 6 chữ số + liên kết đặt lại mật khẩu (TTL 15 phút)
+  POST   /auth/verify-reset-otp                      # Xác thực mã OTP 6 chữ số khôi phục mật khẩu (tối đa 5 lần thử) & nhận reset_token 1 lần
+  POST   /auth/reset-password                        # Đặt lại mật khẩu mới bằng token 1 lần (thu hồi đồng thời cả link token & OTP)
   POST   /auth/change-password                       # Đổi mật khẩu cho user đang đăng nhập (chặn tài khoản Google/Facebook)
 
 /api/v1/users

@@ -1,7 +1,17 @@
+import re
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator, field_validator
 from typing import Any, Dict, List, Optional
 from datetime import datetime
 from app.models.enums import SystemRole, AuthProvider
+
+_OTP_6_DIGIT_RE = re.compile(r"^\d{6}$")
+
+
+def _validate_otp_code(value: str) -> str:
+    cleaned = re.sub(r"\s+", "", value or "")
+    if not _OTP_6_DIGIT_RE.match(cleaned):
+        raise ValueError("Mã xác minh phải gồm đúng 6 chữ số.")
+    return cleaned
 
 class UserBase(BaseModel):
     email: EmailStr
@@ -34,6 +44,43 @@ class ForgotPasswordRequest(BaseModel):
     email: EmailStr
 
     model_config = ConfigDict(extra="forbid")
+
+
+class VerifyEmailOtpRequest(BaseModel):
+    email: EmailStr
+    otp_code: str = Field(..., min_length=6, max_length=12, description="6-digit email verification OTP")
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("otp_code")
+    @classmethod
+    def validate_otp(cls, value: str) -> str:
+        return _validate_otp_code(value)
+
+
+class ResendEmailOtpRequest(BaseModel):
+    email: EmailStr
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class VerifyResetOtpRequest(BaseModel):
+    email: EmailStr
+    otp_code: str = Field(..., min_length=6, max_length=12, description="6-digit password reset OTP")
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("otp_code")
+    @classmethod
+    def validate_otp(cls, value: str) -> str:
+        return _validate_otp_code(value)
+
+
+class VerifyResetOtpResponse(BaseModel):
+    valid: bool = True
+    reset_token: str
+    message: str
+
 
 class ResetPasswordRequest(BaseModel):
     token: str = Field(...,min_length=1, description="One-time password reset token")
@@ -130,6 +177,7 @@ class UserResponse(BaseModel):
     photos: List[str] = Field(default_factory=list)
     role: SystemRole
     provider: AuthProvider = AuthProvider.LOCAL
+    is_email_verified: bool = True
     created_at: datetime
     updated_at: Optional[datetime] = None
 
@@ -140,6 +188,7 @@ class UserResponse(BaseModel):
     def extract_profile_bucket(cls, data: Any) -> Any:
         if hasattr(data, "dietary_preferences"):
             prefs = data.dietary_preferences if isinstance(data.dietary_preferences, dict) else {}
+            raw_verified = getattr(data, "is_email_verified", None)
             return {
                 "id": data.id,
                 "email": data.email,
@@ -154,6 +203,7 @@ class UserResponse(BaseModel):
                 "photos": list(prefs.get("photos") or []),
                 "role": data.role,
                 "provider": data.provider,
+                "is_email_verified": True if raw_verified is None else bool(raw_verified),
                 "created_at": data.created_at,
                 "updated_at": data.updated_at,
             }
