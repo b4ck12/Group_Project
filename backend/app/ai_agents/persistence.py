@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 import uuid
 
 from sqlalchemy import delete, func, select
@@ -14,7 +14,15 @@ from app.ai_agents.grounding.map_verifier import is_valid_place_id
 from app.ai_agents.schemas import SingleStopAdaptationOutput
 from app.ai_agents.state import AgentState, PlaceStopDTO
 from app.models.chat_message import ChatMessage
-from app.models.enums import ChatMessageType, ChatRole, PlanStatus, StopCategory, StopStatus, TimeSlot
+from app.models.enums import (
+    ChatMessageType,
+    ChatRole,
+    PlanStatus,
+    StopCategory,
+    StopStatus,
+    TimeSlot,
+    TransportMode,
+)
 from app.models.event import Event
 from app.models.plan import Plan
 from app.models.room_state import RoomLiveState
@@ -23,11 +31,56 @@ from app.schemas.consensus import CandidateOption, StopAdaptationRequest, StopAd
 from app.services.plan_service import PlanService
 
 _INACTIVE_STOP_STATUSES = (StopStatus.SKIPPED_ON_TRIP, StopStatus.REJECTED_IN_VOTE)
+_VN_TIMEZONE = timezone(timedelta(hours=7))
 _TIME_SLOT_RANK = {
     TimeSlot.MORNING: 0,
     TimeSlot.AFTERNOON: 1,
     TimeSlot.EVENING: 2,
 }
+
+
+def _to_vn_aware(dt: datetime) -> datetime:
+    """Convert aware datetime to Asia/Ho_Chi_Minh (+07:00); interpret naive as +07:00."""
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=_VN_TIMEZONE)
+    return dt.astimezone(_VN_TIMEZONE)
+
+
+def _reindex_day_stops_chronologically(day_stops: List[PlanStop]) -> List[PlanStop]:
+    """Sort active stops on a single day chronologically by start_time and assign order_index 1..N."""
+    sorted_stops = sorted(day_stops, key=_chronological_stop_key)
+    for idx, stop in enumerate(sorted_stops, start=1):
+        stop.order_index = idx
+    return sorted_stops
+
+
+def _check_stop_time_non_overlap(
+    candidate_start: datetime,
+    candidate_end: datetime,
+    other_stops: Sequence[PlanStop],
+    *,
+    day_number: int,
+) -> None:
+    """Reject strict time-window overlaps against neighboring active stops on the same day (Issue 64)."""
+    start_vn = _to_vn_aware(candidate_start)
+    end_vn = _to_vn_aware(candidate_end)
+    if end_vn <= start_vn:
+        raise ValueError("end_time must be strictly after start_time.")
+
+    for other in other_stops:
+        if other.start_time is None or other.end_time is None:
+            continue
+        other_start = _to_vn_aware(other.start_time)
+        other_end = _to_vn_aware(other.end_time)
+        # Touching boundaries (e.g. 15:30 == 15:30) are allowed; strict interior intersection is rejected.
+        if start_vn < other_end and other_start < end_vn:
+            raise ValueError(
+                f"Time overlap on Day {day_number}: requested window "
+                f"{start_vn.strftime('%H:%M')}–{end_vn.strftime('%H:%M')} (+07:00) overlaps with "
+                f"Stop #{other.order_index} '{other.place_name}' "
+                f"({other_start.strftime('%H:%M')}–{other_end.strftime('%H:%M')} +07:00). "
+                "Pick a free non-overlapping gap or shift the open stop first with `update_open_stop`."
+            )
 
 
 def _normalize_theme_title(title: Any) -> str:
@@ -66,7 +119,7 @@ def _serialize_days_overview_to_roadmap(
 def _chronological_stop_key(stop: Any) -> Tuple[int, Tuple[int, float], int, int]:
     start_dt = getattr(stop, "start_time", None)
     if isinstance(start_dt, datetime):
-        aware = start_dt if start_dt.tzinfo is not None else start_dt.replace(tzinfo=timezone.utc)
+        aware = _to_vn_aware(start_dt)
         time_key = (0, aware.timestamp())
     else:
         time_key = (1, 0.0)
@@ -952,14 +1005,469 @@ class AgentPlanPersistenceService:
             }
         )
         target_stop.candidate_options = list(options)
+        # Issue 65: Before final_locked, adding a new candidate to an already-confirmed stop
+        # automatically reopens it to VOTING_OPEN so the UI expands all options for voting & re-confirmation.
+        reopened = False
+        if not event.final_locked and target_stop.stop_status == StopStatus.SELECTED_AFTER_VOTE:
+            target_stop.stop_status = StopStatus.VOTING_OPEN
+            target_stop.locked_at = None
+            reopened = True
         await db.commit()
         return {
             "plan_id": plan.id,
             "stop_id": target_stop.id,
+            "day_number": target_stop.day_number,
+            "order_index": target_stop.order_index,
             "target_place_name": target_stop.place_name,
             "added_candidate_id": cand_id,
             "place_name": place_name.strip()[:255],
             "candidates_count": len(options),
+            "reopened": reopened,
+            "stop_status": (
+                target_stop.stop_status.value
+                if hasattr(target_stop.stop_status, "value")
+                else str(target_stop.stop_status)
+            ),
+        }
+
+    @staticmethod
+    async def insert_plan_stop_in_room(
+        db: AsyncSession,
+        event_id: str,
+        new_stop_dto: PlaceStopDTO,
+        *,
+        plan_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Insert a new VOTING_OPEN PlanStop into a non-overlapping gap and re-index the day chronologically (Issue 64)."""
+        ev_res = await db.execute(select(Event).where(Event.id == event_id))
+        event = ev_res.scalar_one_or_none()
+        if event is None:
+            raise ValueError(f"Event room '{event_id}' not found.")
+        if not event.macro_locked:
+            raise ValueError(
+                "Cannot insert a new stop before the macro plan is locked by the Host."
+            )
+        if event.final_locked:
+            raise ValueError(
+                "Cannot insert a new stop because the itinerary is already final-locked."
+            )
+
+        if plan_id:
+            plan_res = await db.execute(
+                select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
+            )
+        else:
+            plan_res = await db.execute(
+                select(Plan)
+                .where(Plan.event_id == event_id)
+                .order_by(Plan.is_active.desc(), Plan.version_number.desc())
+                .limit(1)
+            )
+        plan = plan_res.scalar_one_or_none()
+        if plan is None:
+            raise ValueError("No active plan found for this event.")
+        if plan.status in (PlanStatus.FINALIZED, PlanStatus.ONGOING):
+            raise ValueError("Cannot insert a stop on a finalized or ongoing plan.")
+
+        all_active_stops = list(
+            (
+                await db.execute(
+                    select(PlanStop)
+                    .where(
+                        PlanStop.plan_id == plan.id,
+                        PlanStop.stop_status.not_in(_INACTIVE_STOP_STATUSES),
+                    )
+                    .order_by(PlanStop.day_number.asc(), PlanStop.order_index.asc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+        # Trip-wide cross-day place_ref_id uniqueness
+        dup = next(
+            (
+                s
+                for s in all_active_stops
+                if s.place_ref_id and s.place_ref_id == new_stop_dto.place_ref_id
+            ),
+            None,
+        )
+        if dup is not None:
+            raise ValueError(
+                f"Venue '{new_stop_dto.place_name}' ({new_stop_dto.place_ref_id}) is already scheduled "
+                f"on Day {dup.day_number} (Stop #{dup.order_index}). Pick a distinct real venue."
+            )
+
+        day_num = int(new_stop_dto.day_number or 1)
+        same_day_stops = [s for s in all_active_stops if int(s.day_number or 1) == day_num]
+        _check_stop_time_non_overlap(
+            new_stop_dto.start_time,
+            new_stop_dto.end_time,
+            same_day_stops,
+            day_number=day_num,
+        )
+
+        used_place_ids = {s.place_ref_id for s in all_active_stops if s.place_ref_id}
+        create_dto = new_stop_dto.to_plan_stop_create()
+        ensured_candidates = ensure_real_candidate_options(
+            new_stop_dto,
+            excluded_place_ref_ids=used_place_ids,
+        )
+        if not ensured_candidates:
+            ensured_candidates = [
+                CandidateOption(
+                    candidate_id=f"cand-d{day_num}-{uuid.uuid4().hex[:6]}-1",
+                    place_name=new_stop_dto.place_name,
+                    place_ref_id=new_stop_dto.place_ref_id,
+                    category=new_stop_dto.category,
+                    address=new_stop_dto.address,
+                    lat=new_stop_dto.lat,
+                    lng=new_stop_dto.lng,
+                    estimated_cost=float(new_stop_dto.estimated_cost or Decimal("0")),
+                    distance_km=0.0,
+                    description=new_stop_dto.note,
+                    votes=[],
+                )
+            ]
+
+        db_stop = PlanStop(
+            id=str(uuid.uuid4()),
+            plan_id=plan.id,
+            day_number=day_num,
+            stop_date=create_dto.stop_date,
+            time_slot=create_dto.time_slot,
+            order_index=len(same_day_stops) + 1,
+            place_name=create_dto.place_name,
+            place_ref_id=create_dto.place_ref_id,
+            address=create_dto.address,
+            lat=create_dto.lat,
+            lng=create_dto.lng,
+            category=create_dto.category,
+            start_time=create_dto.start_time,
+            end_time=create_dto.end_time,
+            duration_minutes=create_dto.duration_minutes,
+            estimated_cost=create_dto.estimated_cost,
+            transport_mode=create_dto.transport_mode,
+            transit_duration_minutes=create_dto.transit_duration_minutes,
+            transit_distance_km=create_dto.transit_distance_km,
+            transit_cost=create_dto.transit_cost,
+            stop_status=StopStatus.VOTING_OPEN,
+            is_initial_stop=True,
+            is_finalized_stop=False,
+            recommended_dishes=[
+                d.model_dump(mode="json") for d in new_stop_dto.recommended_dishes
+            ],
+            candidate_options=[c.model_dump(mode="json") for c in ensured_candidates],
+            selected_candidate_id=None,
+            backup_options=[b.model_dump(mode="json") for b in new_stop_dto.backup_options],
+            note=create_dto.note,
+            metadata_=create_dto.metadata_,
+        )
+        db.add(db_stop)
+
+        sorted_day_stops = _reindex_day_stops_chronologically([*same_day_stops, db_stop])
+
+        try:
+            rls_res = await db.execute(
+                select(RoomLiveState).where(RoomLiveState.event_id == event_id)
+            )
+            rls = rls_res.scalar_one_or_none()
+            if rls is not None and rls.plan_stage in (None, "", "empty", "proposals"):
+                rls.plan_stage = "detailed"
+                rls.updated_at = datetime.now(timezone.utc)
+        except Exception:
+            pass
+
+        await db.commit()
+        return {
+            "plan_id": plan.id,
+            "stop_id": db_stop.id,
+            "day_number": day_num,
+            "order_index": db_stop.order_index,
+            "place_name": db_stop.place_name,
+            "place_ref_id": db_stop.place_ref_id,
+            "start_time": _to_vn_aware(db_stop.start_time).isoformat(timespec="seconds")
+            if db_stop.start_time
+            else None,
+            "end_time": _to_vn_aware(db_stop.end_time).isoformat(timespec="seconds")
+            if db_stop.end_time
+            else None,
+            "stop_status": db_stop.stop_status.value,
+            "candidates_count": len(ensured_candidates),
+            "day_order": [
+                {
+                    "stop_id": s.id,
+                    "order_index": s.order_index,
+                    "place_name": s.place_name,
+                    "start_time": _to_vn_aware(s.start_time).strftime("%H:%M")
+                    if s.start_time
+                    else None,
+                    "end_time": _to_vn_aware(s.end_time).strftime("%H:%M")
+                    if s.end_time
+                    else None,
+                    "stop_status": (
+                        s.stop_status.value if hasattr(s.stop_status, "value") else str(s.stop_status)
+                    ),
+                }
+                for s in sorted_day_stops
+            ],
+        }
+
+    @staticmethod
+    async def update_open_stop_in_room(
+        db: AsyncSession,
+        event_id: str,
+        *,
+        stop_id: Optional[str] = None,
+        target_place_ref_id: Optional[str] = None,
+        target_place_name: Optional[str] = None,
+        day_number: Optional[int] = None,
+        order_index: Optional[int] = None,
+        stop_date: Optional[date] = None,
+        start_time: Optional[datetime] = None,
+        end_time: Optional[datetime] = None,
+        time_slot: Optional[TimeSlot] = None,
+        place_name: Optional[str] = None,
+        place_ref_id: Optional[str] = None,
+        address: Optional[str] = None,
+        category: Optional[StopCategory] = None,
+        lat: Optional[float] = None,
+        lng: Optional[float] = None,
+        estimated_cost: Optional[Decimal] = None,
+        note: Optional[str] = None,
+        candidate_options: Optional[List[Dict[str, Any]]] = None,
+        backup_options: Optional[List[Dict[str, Any]]] = None,
+        transport_mode: Optional[TransportMode] = None,
+        transit_duration_minutes: Optional[int] = None,
+        transit_distance_km: Optional[float] = None,
+        transit_cost: Optional[Decimal] = None,
+        plan_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Reschedule and/or replace an unconfirmed VOTING_OPEN stop without mutating confirmed stops (Issue 64)."""
+        ev_res = await db.execute(select(Event).where(Event.id == event_id))
+        event = ev_res.scalar_one_or_none()
+        if event is None:
+            raise ValueError(f"Event room '{event_id}' not found.")
+        if not event.macro_locked:
+            raise ValueError(
+                "Cannot update stops before the macro plan is locked by the Host."
+            )
+        if event.final_locked:
+            raise ValueError(
+                "Cannot update open stops because the itinerary is already final-locked."
+            )
+
+        if plan_id:
+            plan_res = await db.execute(
+                select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
+            )
+        else:
+            plan_res = await db.execute(
+                select(Plan)
+                .where(Plan.event_id == event_id)
+                .order_by(Plan.is_active.desc(), Plan.version_number.desc())
+                .limit(1)
+            )
+        plan = plan_res.scalar_one_or_none()
+        if plan is None:
+            raise ValueError("No active plan found for this event.")
+        if plan.status in (PlanStatus.FINALIZED, PlanStatus.ONGOING):
+            raise ValueError("Cannot update stops on a finalized or ongoing plan.")
+
+        all_active_stops = list(
+            (
+                await db.execute(
+                    select(PlanStop)
+                    .where(
+                        PlanStop.plan_id == plan.id,
+                        PlanStop.stop_status.not_in(_INACTIVE_STOP_STATUSES),
+                    )
+                    .order_by(PlanStop.day_number.asc(), PlanStop.order_index.asc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if not all_active_stops:
+            raise ValueError("No active stops exist in this plan.")
+
+        target_stop: Optional[PlanStop] = None
+        if stop_id:
+            target_stop = next((s for s in all_active_stops if s.id == stop_id), None)
+        if target_stop is None and target_place_ref_id:
+            target_stop = next(
+                (s for s in all_active_stops if s.place_ref_id == target_place_ref_id), None
+            )
+        if target_stop is None and day_number is not None and order_index is not None:
+            target_stop = next(
+                (
+                    s
+                    for s in all_active_stops
+                    if s.day_number == day_number and s.order_index == order_index
+                ),
+                None,
+            )
+        if target_stop is None and target_place_name:
+            needle = target_place_name.strip().lower()
+            target_stop = next(
+                (s for s in all_active_stops if needle in (s.place_name or "").lower()),
+                None,
+            )
+        if target_stop is None:
+            raise ValueError(
+                "Could not identify the target stop. Specify stop_id, target_place_ref_id, "
+                "target_place_name, or (day_number, order_index)."
+            )
+
+        if target_stop.stop_status != StopStatus.VOTING_OPEN:
+            raise ValueError(
+                f"Stop '{target_stop.place_name}' has status '{target_stop.stop_status.value}' "
+                "and is already confirmed — `update_open_stop` only edits unconfirmed `VOTING_OPEN` stops. "
+                "To propose an alternative for a confirmed stop before final lock, call "
+                "`add_stop_candidate_option` (which adds the option and reopens it for voting) or "
+                "ask the Host to click 'Mở lại chọn' first."
+            )
+
+        other_active = [s for s in all_active_stops if s.id != target_stop.id]
+        if place_ref_id and place_ref_id.strip() != (target_stop.place_ref_id or ""):
+            dup = next(
+                (
+                    s
+                    for s in other_active
+                    if s.place_ref_id and s.place_ref_id == place_ref_id.strip()
+                ),
+                None,
+            )
+            if dup is not None:
+                raise ValueError(
+                    f"Venue '{place_name or place_ref_id}' ({place_ref_id}) is already scheduled "
+                    f"on Day {dup.day_number} (Stop #{dup.order_index}). Pick a distinct real venue."
+                )
+
+        effective_start = start_time or target_stop.start_time
+        effective_end = end_time or target_stop.end_time
+        target_day_num = int(target_stop.day_number or 1)
+        other_same_day = [s for s in other_active if int(s.day_number or 1) == target_day_num]
+        if effective_start is not None and effective_end is not None:
+            _check_stop_time_non_overlap(
+                effective_start,
+                effective_end,
+                other_same_day,
+                day_number=target_day_num,
+            )
+            start_vn = _to_vn_aware(effective_start)
+            end_vn = _to_vn_aware(effective_end)
+            target_stop.start_time = start_vn
+            target_stop.end_time = end_vn
+            target_stop.duration_minutes = max(
+                1, int((end_vn - start_vn).total_seconds() // 60)
+            )
+            if stop_date is not None:
+                target_stop.stop_date = stop_date
+            elif start_time is not None:
+                target_stop.stop_date = start_vn.date()
+        elif stop_date is not None:
+            target_stop.stop_date = stop_date
+
+        if time_slot is not None:
+            target_stop.time_slot = time_slot
+
+        venue_changed = False
+        if place_name is not None and place_name.strip():
+            target_stop.place_name = place_name.strip()[:255]
+            venue_changed = True
+        if place_ref_id is not None and place_ref_id.strip():
+            target_stop.place_ref_id = place_ref_id.strip()[:255]
+            venue_changed = True
+        if address is not None and address.strip():
+            target_stop.address = address.strip()[:500]
+        if category is not None:
+            target_stop.category = category
+        if lat is not None:
+            target_stop.lat = float(lat)
+        if lng is not None:
+            target_stop.lng = float(lng)
+        if estimated_cost is not None:
+            target_stop.estimated_cost = float(estimated_cost)
+        if note is not None:
+            target_stop.note = note.strip()[:500] if note.strip() else None
+        if transport_mode is not None:
+            target_stop.transport_mode = transport_mode
+        if transit_duration_minutes is not None:
+            target_stop.transit_duration_minutes = transit_duration_minutes
+        if transit_distance_km is not None:
+            target_stop.transit_distance_km = transit_distance_km
+        if transit_cost is not None:
+            target_stop.transit_cost = float(transit_cost)
+
+        if candidate_options is not None:
+            target_stop.candidate_options = list(candidate_options)
+            target_stop.selected_candidate_id = None
+        elif venue_changed:
+            target_stop.selected_candidate_id = None
+            target_stop.candidate_options = [
+                {
+                    "candidate_id": f"cand-d{target_day_num}-{uuid.uuid4().hex[:6]}-1",
+                    "place_name": target_stop.place_name,
+                    "place_ref_id": target_stop.place_ref_id,
+                    "category": (
+                        target_stop.category.value
+                        if hasattr(target_stop.category, "value")
+                        else str(target_stop.category or StopCategory.OTHER.value)
+                    ),
+                    "address": target_stop.address,
+                    "lat": float(target_stop.lat) if target_stop.lat is not None else None,
+                    "lng": float(target_stop.lng) if target_stop.lng is not None else None,
+                    "estimated_cost": float(target_stop.estimated_cost or 0.0),
+                    "distance_km": 0.0,
+                    "description": target_stop.note,
+                    "votes": [],
+                }
+            ]
+
+        if backup_options is not None:
+            target_stop.backup_options = list(backup_options)
+
+        sorted_day_stops = _reindex_day_stops_chronologically([*other_same_day, target_stop])
+        await db.commit()
+        return {
+            "plan_id": plan.id,
+            "stop_id": target_stop.id,
+            "day_number": target_day_num,
+            "order_index": target_stop.order_index,
+            "place_name": target_stop.place_name,
+            "place_ref_id": target_stop.place_ref_id,
+            "time_slot": (
+                target_stop.time_slot.value
+                if hasattr(target_stop.time_slot, "value")
+                else str(target_stop.time_slot)
+            ),
+            "start_time": _to_vn_aware(target_stop.start_time).isoformat(timespec="seconds")
+            if target_stop.start_time
+            else None,
+            "end_time": _to_vn_aware(target_stop.end_time).isoformat(timespec="seconds")
+            if target_stop.end_time
+            else None,
+            "stop_status": target_stop.stop_status.value,
+            "candidates_count": len(target_stop.candidate_options or []),
+            "day_order": [
+                {
+                    "stop_id": s.id,
+                    "order_index": s.order_index,
+                    "place_name": s.place_name,
+                    "start_time": _to_vn_aware(s.start_time).strftime("%H:%M")
+                    if s.start_time
+                    else None,
+                    "end_time": _to_vn_aware(s.end_time).strftime("%H:%M")
+                    if s.end_time
+                    else None,
+                    "stop_status": (
+                        s.stop_status.value if hasattr(s.stop_status, "value") else str(s.stop_status)
+                    ),
+                }
+                for s in sorted_day_stops
+            ],
         }
 
     @staticmethod

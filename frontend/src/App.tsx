@@ -1469,6 +1469,28 @@ export function App() {
             setActiveDayTab(`day${curatedDay}`);
           }
         }
+        if (
+          action === 'stop_reopened_with_candidate' ||
+          action === 'stop_reopened' ||
+          action === 'stop_inserted' ||
+          action === 'stop_updated'
+        ) {
+          setIsPhase2Curating(false);
+          setPhase2Error(null);
+          const affectedDay = Number(agentResult?.day_number ?? payload.day_number ?? 0);
+          if (affectedDay >= 1) {
+            setActiveDayTab(`day${affectedDay}`);
+          }
+          const affectedStopId =
+            typeof payload.stop_id === 'string' && payload.stop_id
+              ? payload.stop_id
+              : typeof agentResult?.stop_id === 'string' && agentResult.stop_id
+              ? agentResult.stop_id
+              : null;
+          if (affectedStopId) {
+            setActiveStopId(affectedStopId);
+          }
+        }
         if (typeof agentResult?.summary === 'string' && agentResult.summary.trim()) {
           const summaryText = agentResult.summary.trim();
           const persistedMsgId =
@@ -3429,7 +3451,15 @@ export function App() {
           const hasOtherOpenStop = allActive.some(
             (s) => !s.isSlotConfirmed && s.status !== 'SKIPPED_ON_TRIP' && s.status !== 'ADAPTED_ON_TRIP'
           );
-          if (!hasOtherOpenStop && !isItineraryComplete && !isFinalLocked) {
+          const sortedDayKeys = Object.keys(partitioned.byDay)
+            .map(Number)
+            .filter((n) => Number.isFinite(n) && (partitioned.byDay[n]?.length || 0) > 0)
+            .sort((a, b) => a - b);
+          const tailDayStops =
+            sortedDayKeys.length > 0 ? partitioned.byDay[sortedDayKeys[sortedDayKeys.length - 1]] || [] : [];
+          const tailStopId = tailDayStops.length > 0 ? tailDayStops[tailDayStops.length - 1]?.id : null;
+          const isTailStop = tailStopId === stopId;
+          if (!hasOtherOpenStop && isTailStop && !isItineraryComplete && !isFinalLocked) {
             setPhase2Error(null);
             setIsPhase2Curating(true);
             setIsConciergeTyping(true);
@@ -3478,6 +3508,53 @@ export function App() {
       }
       return updated;
     });
+  };
+
+  const handleReopenStop = async (stopId: string) => {
+    const isLive = Boolean(isLoggedIn && isLiveRoomId(activeTripId));
+    if (!isLive || activeRole !== 'host' || isFinalLocked) return;
+
+    let targetPlanId = activePlanId;
+    if (!targetPlanId) {
+      try {
+        const fetched = await tripApi.listPlans(activeTripId);
+        const latest = selectActivePlan(fetched);
+        if (latest?.id) {
+          targetPlanId = latest.id;
+          setActivePlanId(latest.id);
+        }
+      } catch {
+        // Ignore; handled below
+      }
+    }
+    if (!targetPlanId) {
+      showNotice('Chưa tìm thấy mã lịch trình đang hoạt động để mở lại bình chọn.', 'error');
+      return;
+    }
+
+    try {
+      await tripApi.reopenStop(activeTripId, targetPlanId, stopId);
+      const plans = await tripApi.listPlans(activeTripId);
+      const latest = selectActivePlan(plans);
+      if (latest?.stops) {
+        const partitioned = partitionStopsByDay(latest.stops);
+        const allActive = Object.values(partitioned.byDay).flat();
+        setDay1Stops(partitioned.day1);
+        setDay2Stops(partitioned.day2);
+        setDay3Stops(partitioned.day3);
+        setStopsByDay(partitioned.byDay);
+        setHotelInfo(deriveHotelFromStops(allActive));
+      }
+      setActiveStopId(stopId);
+      showNotice('Đã mở lại bình chọn cho điểm dừng này.', 'info');
+    } catch (err) {
+      showNotice(
+        err instanceof ApiError
+          ? `Không thể mở lại điểm dừng: ${err.message}`
+          : 'Không thể mở lại điểm dừng trên máy chủ.',
+        'error'
+      );
+    }
   };
 
   const handleFinalLock = async () => {
@@ -4415,6 +4492,7 @@ export function App() {
           onVote={handleVote}
           onVoteCandidate={voteCandidateInList}
           onConfirmStop={confirmStopInList}
+          onReopenStop={handleReopenStop}
           onOpenFoodModal={setSelectedFoodStop}
           onOpenBackupModal={setBackupModalStop}
           onOpenHistory={handleOpenPlanHistory}

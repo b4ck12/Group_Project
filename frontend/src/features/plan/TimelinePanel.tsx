@@ -13,6 +13,7 @@ import {
   Download,
   Printer,
   RefreshCw,
+  RotateCcw,
   CloudRain,
   Plus,
   ThumbsUp,
@@ -87,6 +88,7 @@ interface TimelinePanelProps {
   onVote: (stopId: string, type: 'up' | 'down' | 'heart') => void;
   onVoteCandidate?: (stopId: string, candidateId: string) => void;
   onConfirmStop?: (stopId: string) => void;
+  onReopenStop?: (stopId: string) => void;
   onOpenFoodModal: (stop: Stop) => void;
   onOpenBackupModal: (stop: Stop) => void;
   onOpenHistory: () => void;
@@ -157,6 +159,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   onVote: _onVote,
   onVoteCandidate,
   onConfirmStop,
+  onReopenStop,
   onOpenFoodModal,
   onOpenBackupModal,
   onOpenHistory: _onOpenHistory,
@@ -1191,26 +1194,51 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     )}
 
                     {/* Candidates List: Default = ONLY Name + Like/Dislike icons. Click row = Full details (photo, price, address, review)! */}
-                    {((stop.candidates && stop.candidates.length > 0) || onAddCustomCandidate) && !isSkipped && !isAdapted && (
+                    {((stop.candidates && stop.candidates.length > 0) ||
+                      onAddCustomCandidate ||
+                      (stop.isSlotConfirmed && isLiveRoom && !isFinalLocked && activeRole === 'host' && onReopenStop)) &&
+                      !isSkipped &&
+                      !isAdapted && (
                       <div className="space-y-1.5 pt-1">
                         {stop.isSlotConfirmed ? (
-                          <p className="text-[12.5px] text-moss inline-flex items-center gap-1.5 flex-wrap">
-                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                            <span>Đã chốt · {stop.address}</span>
-                            {stop.address && (
-                              <a
-                                href={getGoogleMapsUrl(stop.name, stop.address)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="inline-flex items-center gap-1 text-navy hover:underline font-medium ml-1"
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-[12.5px] text-moss inline-flex items-center gap-1.5 flex-wrap">
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>Đã chốt · {stop.address}</span>
+                              {stop.address && (
+                                <a
+                                  href={getGoogleMapsUrl(stop.name, stop.address)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="inline-flex items-center gap-1 text-navy hover:underline font-medium ml-1"
+                                >
+                                  <MapPin className="w-3 h-3" />
+                                  <span>Google Maps</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+                            </p>
+                            {isLiveRoom && !isFinalLocked && activeRole === 'host' && onReopenStop && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setCollapsedPendingIds((prev) => {
+                                    if (!prev[stop.id]) return prev;
+                                    const next = { ...prev };
+                                    delete next[stop.id];
+                                    return next;
+                                  });
+                                  onReopenStop(stop.id);
+                                }}
+                                className="h-7 px-2.5 rounded-[7px] bg-pureWhite border border-[#dfd7c9] text-[12px] font-medium text-ink hover:bg-surface hover:border-navy/40 inline-flex items-center gap-1 shrink-0 transition-colors"
                               >
-                                <MapPin className="w-3 h-3" />
-                                <span>Google Maps</span>
-                                <ExternalLink className="w-3 h-3" />
-                              </a>
+                                <RotateCcw className="w-3.5 h-3.5 text-navy" />
+                                <span>Mở lại chọn</span>
+                              </button>
                             )}
-                          </p>
+                          </div>
                         ) : (
                           <>
                             {stop.candidates && stop.candidates.length > 0 && (

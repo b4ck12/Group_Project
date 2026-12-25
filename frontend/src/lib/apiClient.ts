@@ -759,6 +759,20 @@ export const tripApi = {
     });
   },
 
+  async reopenStop(eventId: string, planId: string, stopId: string) {
+    return apiRequest<{
+      stop_id: string;
+      selected_candidate_id: string | null;
+      quorum_reached: boolean;
+      stop_status: string;
+      next_unlocked_stop_id: string | null;
+      candidates: { candidate_id: string; place_name: string; votes_count: number; voters: string[] }[];
+    }>(`/events/${eventId}/plans/${planId}/stops/${stopId}/reopen`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  },
+
   async autoLockAllStops(eventId: string, planId: string) {
     return apiRequest<{ plan_id: string; locked_stops_count: number; locked_stop_ids: string[] }>(
       `/events/${eventId}/plans/${planId}/stops/auto-lock`,

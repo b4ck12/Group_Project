@@ -1,4 +1,5 @@
-from typing import List, Optional
+from datetime import datetime, timezone
+from typing import List, Optional, Tuple
 from fastapi import APIRouter, Depends, BackgroundTasks
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +29,20 @@ from app.services.room_socket_manager import room_socket_manager
 router = APIRouter(tags=["votes"])
 
 
+def _active_stop_chronological_key(stop: PlanStop) -> Tuple[int, Tuple[int, float], int]:
+    start_dt = getattr(stop, "start_time", None)
+    if isinstance(start_dt, datetime):
+        aware = start_dt if start_dt.tzinfo is not None else start_dt.replace(tzinfo=timezone.utc)
+        time_key = (0, aware.timestamp())
+    else:
+        time_key = (1, 0.0)
+    return (
+        int(getattr(stop, "day_number", 1) or 1),
+        time_key,
+        int(getattr(stop, "order_index", 0) or 0),
+    )
+
+
 async def _maybe_enqueue_next_stop_curation(
     db: AsyncSession,
     *,
@@ -36,7 +51,7 @@ async def _maybe_enqueue_next_stop_curation(
     actor_user_id: str,
     previous_stop_id: str,
 ) -> bool:
-    """Enqueue progressive `CURATE_NEXT_STOP` after confirming a stop when no pending stops remain (Issue 55)."""
+    """Enqueue progressive `CURATE_NEXT_STOP` after confirming the tail stop when no pending stops remain (Issues 55, 65)."""
     try:
         ev_res = await db.execute(select(Event).where(Event.id == event_id))
         event = ev_res.scalar_one_or_none()
@@ -55,6 +70,22 @@ async def _maybe_enqueue_next_stop_curation(
         )
         if open_res.scalar_one_or_none() is not None:
             return False
+
+        # Issue 65: Tail-only auto-curation guard — do NOT auto-enqueue CURATE_NEXT_STOP when
+        # re-confirming an earlier reopened stop that already has subsequent active stops after it.
+        active_stops_res = await db.execute(
+            select(PlanStop).where(
+                PlanStop.plan_id == plan_id,
+                PlanStop.stop_status.not_in(
+                    [StopStatus.SKIPPED_ON_TRIP, StopStatus.REJECTED_IN_VOTE]
+                ),
+            )
+        )
+        active_stops = list(active_stops_res.scalars().all())
+        if active_stops:
+            latest_stop = max(active_stops, key=_active_stop_chronological_key)
+            if latest_stop.id != previous_stop_id:
+                return False
 
         ckpt_res = await db.execute(
             select(AgentCheckpoint.state_payload)

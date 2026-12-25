@@ -14,13 +14,14 @@ Provides:
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 from decimal import Decimal, InvalidOperation
 import re
 from typing import Any, Callable, Dict, List, Literal, Optional
 import unicodedata
 
 from pydantic import ValidationError
+from sqlalchemy import select
 
 from app.ai_agents.context_loader import (
     AgentContextLoader,
@@ -55,7 +56,10 @@ from app.ai_agents.schemas import (
 from app.ai_agents.state import AgentMessageDTO, AgentState, PlaceStopDTO, TransitInfoDTO
 from app.ai_agents.state_machine import VN_TIMEZONE, build_ask_user_tool, get_vietnam_now_context
 from app.ai_agents.tools import BaseTool, FunctionTool, format_tool_definition, tool
-from app.models.enums import EventScope, StopCategory, StopStatus, TimeSlot
+from app.models.enums import EventScope, StopCategory, StopStatus, TimeSlot, TransportMode
+from app.models.plan import Plan
+from app.models.stop import PlanStop
+from app.schemas.consensus import BackupOption, CandidateOption
 from app.services.currency_service import CurrencyService
 from app.services.external_travel_service import ExternalTravelService
 from app.services.places_service import GooglePlacesService
@@ -2160,11 +2164,15 @@ def build_upsert_day_theme_option_tool(
 def build_add_stop_candidate_option_tool(
     session_factory: Optional[Callable[[], Any]] = None,
 ) -> FunctionTool:
-    """Guarded tool to append a verified real place into a stop's candidate_options before final_locked (Issue 45)."""
+    """Guarded tool to append a verified real place into a stop's candidate_options before final_locked (Issues 45, 65)."""
     description = (
         "Insert a real venue (obtained from `search_places` / `get_place_details`) into a target "
-        "stop's votable `candidate_options` list during detailed voting (`macro_locked == True` "
-        "and `final_locked == False`). Automatically preserves the original AI stop as Candidate #1. "
+        "stop's votable `candidate_options` list for the SAME activity/time slot during detailed "
+        "planning (`macro_locked == True` and `final_locked == False`). Automatically preserves the "
+        "original AI stop as Candidate #1 AND automatically reopens an already-confirmed "
+        "`SELECTED_AFTER_VOTE` stop back to `VOTING_OPEN` so the group can vote and the Host can "
+        "re-confirm. Do NOT use this to insert a brand-new activity into a free gap (use "
+        "`insert_plan_stop`) or to move an open stop's time (use `update_open_stop`). "
         "NEVER fabricate place_ref_id or coordinates — always call `search_places` first."
     )
     tool_def = format_tool_definition(
@@ -2250,24 +2258,988 @@ def build_add_stop_candidate_option_tool(
                 day_number=day_number,
                 order_index=order_index,
             )
+        ws_action = (
+            "stop_reopened_with_candidate"
+            if res.get("reopened")
+            else "stop_candidate_suggested"
+        )
         _queue_room_ui_broadcast(
             state,
             "plan:updated",
             {
-                "action": "stop_candidate_suggested",
+                "action": ws_action,
                 "plan_id": res["plan_id"],
                 "stop_id": res["stop_id"],
+                "day_number": res.get("day_number"),
                 "added_candidate_id": res["added_candidate_id"],
+                "reopened": bool(res.get("reopened")),
             },
         )
         return {
-            "status": "added",
+            "status": "reopened_and_added" if res.get("reopened") else "added",
             **res,
         }
 
     return FunctionTool(
         func=add_stop_candidate_option,
         name="add_stop_candidate_option",
+        description=description,
+        tool_definition=tool_def,
+    )
+
+
+def _parse_vn_iso_datetime(raw: Any, field_name: str) -> datetime:
+    """Parse ISO datetime string (or datetime) into an aware Asia/Ho_Chi_Minh (+07:00) datetime."""
+    if isinstance(raw, datetime):
+        return _to_vn_local(raw)
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError(f"'{field_name}' must be a valid ISO datetime string (YYYY-MM-DDTHH:MM:00+07:00).")
+    text = raw.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError as exc:
+        raise ValueError(
+            f"Invalid '{field_name}' value '{raw}'. Use explicit '+07:00' ISO format "
+            "such as '2026-12-26T15:30:00+07:00'."
+        ) from exc
+    return _to_vn_local(dt)
+
+
+def _db_plan_stop_to_dto(
+    row: PlanStop,
+    *,
+    destination: Optional[str] = None,
+) -> PlaceStopDTO:
+    """Convert an authoritative SQLAlchemy PlanStop row to PlaceStopDTO for Tier-3 & time checks."""
+    day_n = max(1, int(row.day_number or 1))
+    order_i = max(1, int(row.order_index or 1))
+    stop_d = row.stop_date or date.today()
+    start_dt = (
+        _to_vn_local(row.start_time)
+        if isinstance(row.start_time, datetime)
+        else datetime.combine(stop_d, time(9, 0), tzinfo=VN_TIMEZONE)
+    )
+    dur_min = int(row.duration_minutes or 60)
+    if dur_min <= 0:
+        dur_min = 60
+    end_dt = (
+        _to_vn_local(row.end_time)
+        if isinstance(row.end_time, datetime)
+        else datetime.fromtimestamp(start_dt.timestamp() + dur_min * 60, tz=VN_TIMEZONE)
+    )
+    if end_dt <= start_dt:
+        end_dt = datetime.fromtimestamp(start_dt.timestamp() + dur_min * 60, tz=VN_TIMEZONE)
+    slot_enum = (
+        row.time_slot
+        if isinstance(row.time_slot, TimeSlot)
+        else TimeSlot(str(row.time_slot or "MORNING").upper())
+    )
+    cat_enum = (
+        row.category
+        if isinstance(row.category, StopCategory)
+        else StopCategory(str(row.category or "OTHER").upper())
+    )
+    status_enum = (
+        row.stop_status
+        if isinstance(row.stop_status, StopStatus)
+        else StopStatus(str(row.stop_status or "VOTING_OPEN").upper())
+    )
+    tmode_enum = (
+        row.transport_mode
+        if isinstance(row.transport_mode, TransportMode)
+        else TransportMode(str(row.transport_mode or "TAXI_GRAB").upper())
+    )
+    return PlaceStopDTO(
+        day_number=day_n,
+        stop_date=stop_d,
+        time_slot=slot_enum,
+        order_index=order_i,
+        start_time=start_dt,
+        end_time=end_dt,
+        duration_minutes=dur_min,
+        place_name=str(row.place_name or "Điểm dừng")[:255],
+        place_ref_id=str(row.place_ref_id or row.id)[:255],
+        address=str(row.address or destination or "Việt Nam")[:500],
+        category=cat_enum,
+        lat=float(row.lat) if row.lat is not None else 0.0,
+        lng=float(row.lng) if row.lng is not None else 0.0,
+        estimated_cost=_to_decimal(row.estimated_cost) or Decimal("0"),
+        transport_mode=tmode_enum,
+        transit_duration_minutes=int(row.transit_duration_minutes or 0),
+        transit_distance_km=float(row.transit_distance_km or 0.0),
+        transit_cost=_to_decimal(row.transit_cost) or Decimal("0"),
+        stop_status=status_enum,
+        selected_candidate_id=row.selected_candidate_id,
+        note=row.note,
+    )
+
+
+async def _load_active_db_stops(
+    session_factory: Callable[[], Any],
+    event_id: str,
+) -> tuple[Optional[Plan], List[PlanStop]]:
+    async with session_factory() as db_session:
+        plan_res = await db_session.execute(
+            select(Plan)
+            .where(Plan.event_id == event_id)
+            .order_by(Plan.is_active.desc(), Plan.version_number.desc())
+            .limit(1)
+        )
+        plan = plan_res.scalar_one_or_none()
+        if plan is None:
+            return None, []
+        stops_rows = list(
+            (
+                await db_session.execute(
+                    select(PlanStop)
+                    .where(
+                        PlanStop.plan_id == plan.id,
+                        PlanStop.stop_status.not_in(_INACTIVE_STOP_STATUSES),
+                    )
+                    .order_by(PlanStop.day_number.asc(), PlanStop.order_index.asc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return plan, stops_rows
+
+
+def _parse_optional_candidates(
+    raw_candidates: Optional[List[Dict[str, Any]]],
+    *,
+    day_number: int,
+    fallback_category: StopCategory,
+) -> List[CandidateOption]:
+    parsed: List[CandidateOption] = []
+    if not isinstance(raw_candidates, list):
+        return parsed
+    for idx, item in enumerate(raw_candidates, start=1):
+        if not isinstance(item, dict):
+            continue
+        cname = str(item.get("place_name") or "").strip()
+        cref = str(item.get("place_ref_id") or "").strip()
+        if not cname or not cref:
+            continue
+        raw_cat = _normalize_enum_str(item.get("category"))
+        cat_enum = (
+            StopCategory(raw_cat)
+            if isinstance(raw_cat, str) and raw_cat in StopCategory._value2member_map_
+            else fallback_category
+        )
+        est_cost_dec = _to_decimal(_sanitize_decimal_field(item.get("estimated_cost"))) or Decimal("0")
+        dist_val = item.get("distance_km")
+        parsed.append(
+            CandidateOption(
+                candidate_id=str(item.get("candidate_id") or f"cand-d{day_number}-ins-{idx}"),
+                place_name=cname[:255],
+                place_ref_id=cref[:255],
+                category=cat_enum,
+                address=str(item["address"]).strip()[:500]
+                if isinstance(item.get("address"), str) and item["address"].strip()
+                else None,
+                lat=float(item["lat"]) if item.get("lat") is not None else None,
+                lng=float(item["lng"]) if item.get("lng") is not None else None,
+                estimated_cost=float(est_cost_dec),
+                distance_km=float(dist_val) if dist_val is not None and float(dist_val) >= 0 else None,
+                description=str(item["description"]).strip()[:500]
+                if isinstance(item.get("description"), str) and item["description"].strip()
+                else None,
+                votes=[],
+            )
+        )
+    return parsed
+
+
+def _parse_optional_backups(
+    raw_backups: Optional[List[Dict[str, Any]]],
+    *,
+    fallback_category: StopCategory,
+) -> List[BackupOption]:
+    parsed: List[BackupOption] = []
+    if not isinstance(raw_backups, list):
+        return parsed
+    for idx, item in enumerate(raw_backups, start=2):
+        if not isinstance(item, dict):
+            continue
+        bname = str(item.get("place_name") or "").strip()
+        bref = str(item.get("place_ref_id") or "").strip()
+        if not bname or not bref:
+            continue
+        raw_cat = _normalize_enum_str(item.get("category"))
+        cat_enum = (
+            StopCategory(raw_cat)
+            if isinstance(raw_cat, str) and raw_cat in StopCategory._value2member_map_
+            else fallback_category
+        )
+        est_cost_dec = _to_decimal(_sanitize_decimal_field(item.get("estimated_cost"))) or Decimal("0")
+        dist_val = float(item.get("distance_km") or 0.0)
+        parsed.append(
+            BackupOption(
+                option_index=max(2, int(item.get("option_index") or idx)),
+                place_name=bname[:255],
+                place_ref_id=bref[:255],
+                category=cat_enum,
+                estimated_cost=float(est_cost_dec),
+                distance_km=max(0.0, dist_val),
+            )
+        )
+    return parsed
+
+
+def build_insert_plan_stop_tool(
+    session_factory: Optional[Callable[[], Any]] = None,
+    *,
+    map_verifier: Optional[MapVerifierService] = None,
+    geo_clustering: Optional[GeoClusteringService] = None,
+    geo_service: Optional[GeoMasterService] = None,
+) -> FunctionTool:
+    """Guarded tool to insert a brand-new VOTING_OPEN PlanStop into a free non-overlapping gap (Issue 64)."""
+    verifier = map_verifier or MapVerifierService(require_verified_hours=False)
+    clustering = geo_clustering or GeoClusteringService(
+        geo_service=geo_service or GeoMasterService(),
+        category_aware=True,
+    )
+    description = (
+        "Insert a brand-new real `PlanStop` (`stop_status = VOTING_OPEN`, with 2–3 real "
+        "`candidate_options`) into a free, non-overlapping time gap on a target day BEFORE final "
+        "lock (`macro_locked == True` and `final_locked == False`), e.g. inserting an afternoon "
+        "sightseeing stop (`15:30–17:00`) between check-in (`14:00–15:30`) and dinner (`18:00–19:30`). "
+        "ALWAYS call `search_places` first to obtain real `place_ref_id`, coordinates, and 1–2 "
+        "nearby alternative venues to pass in `candidate_options`. Automatically validates "
+        "Asia/Ho_Chi_Minh (+07:00) date/time-slot/pre-dawn guards, non-overlap across the day, "
+        "trip-wide cross-day uniqueness, Tier-2 verification, Tier-3 category-/OSRM-aware Distance "
+        "Guard against same-half-day neighbors, and re-indexes the day `1..N` chronologically."
+    )
+    tool_def = format_tool_definition(
+        name="insert_plan_stop",
+        description=description,
+        parameters={
+            "type": "object",
+            "properties": {
+                "day_number": {"type": "integer", "description": "1-based day number (e.g. 1)."},
+                "stop_date": {
+                    "type": "string",
+                    "description": "Local YYYY-MM-DD date of this day (optional; inferred from start_time if omitted).",
+                },
+                "time_slot": {
+                    "type": "string",
+                    "enum": ["MORNING", "AFTERNOON", "EVENING"],
+                    "description": "Time slot matching start_time in +07:00 (MORNING 05:00-12:00, AFTERNOON 11:30-18:00, EVENING 17:30-23:30).",
+                },
+                "start_time": {
+                    "type": "string",
+                    "description": "Explicit +07:00 ISO start timestamp (e.g. '2026-12-26T15:30:00+07:00').",
+                },
+                "end_time": {
+                    "type": "string",
+                    "description": "Explicit +07:00 ISO end timestamp (e.g. '2026-12-26T17:00:00+07:00').",
+                },
+                "place_name": {"type": "string", "description": "Exact real venue name from search_places."},
+                "place_ref_id": {"type": "string", "description": "Exact real place_id from search_places."},
+                "category": {
+                    "type": "string",
+                    "enum": [
+                        "ATTRACTION",
+                        "RESTAURANT",
+                        "CAFE",
+                        "HOTEL",
+                        "ENTERTAINMENT",
+                        "TRANSPORT",
+                        "SHOPPING",
+                        "OTHER",
+                    ],
+                    "description": "Venue category.",
+                },
+                "address": {"type": "string", "description": "Real venue address from search_places."},
+                "lat": {"type": "number", "description": "Real latitude from search_places."},
+                "lng": {"type": "number", "description": "Real longitude from search_places."},
+                "estimated_cost": {"type": "number", "description": "Estimated total group cost in VND (>= 0)."},
+                "note": {"type": "string", "description": "Short helpful description in Vietnamese."},
+                "candidate_options": {
+                    "type": "array",
+                    "description": "Optional list of 2-3 real nearby votable alternatives from search_places (primary venue is automatically preserved as Candidate #1).",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "place_name": {"type": "string"},
+                            "place_ref_id": {"type": "string"},
+                            "category": {"type": "string"},
+                            "address": {"type": "string"},
+                            "lat": {"type": "number"},
+                            "lng": {"type": "number"},
+                            "estimated_cost": {"type": "number"},
+                            "distance_km": {"type": "number"},
+                            "description": {"type": "string"},
+                        },
+                        "required": ["place_name", "place_ref_id"],
+                    },
+                },
+                "backup_options": {
+                    "type": "array",
+                    "description": "Optional nearby backup venues (<= 2.5 km) from search_places.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "place_name": {"type": "string"},
+                            "place_ref_id": {"type": "string"},
+                            "category": {"type": "string"},
+                            "estimated_cost": {"type": "number"},
+                            "distance_km": {"type": "number"},
+                        },
+                        "required": ["place_name", "place_ref_id"],
+                    },
+                },
+            },
+            "required": [
+                "day_number",
+                "time_slot",
+                "start_time",
+                "end_time",
+                "place_name",
+                "place_ref_id",
+                "category",
+                "address",
+                "lat",
+                "lng",
+            ],
+        },
+    )
+
+    async def insert_plan_stop(
+        state: AgentState,
+        day_number: int,
+        time_slot: str,
+        start_time: str,
+        end_time: str,
+        place_name: str,
+        place_ref_id: str,
+        category: str,
+        address: str,
+        lat: float,
+        lng: float,
+        stop_date: Optional[str] = None,
+        estimated_cost: Optional[Any] = 0,
+        note: Optional[str] = None,
+        candidate_options: Optional[List[Dict[str, Any]]] = None,
+        backup_options: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        if not state.macro_locked:
+            raise ValueError("Cannot insert a new stop before the macro plan is locked by the Host.")
+        if state.final_locked:
+            raise ValueError("Cannot insert a new stop because the itinerary is already final-locked.")
+        if session_factory is None:
+            raise ValueError("Database session_factory is required to insert a PlanStop.")
+
+        clean_ref = (place_ref_id or "").strip()
+        if not is_valid_place_id(clean_ref):
+            raise ValueError(
+                f"Invalid `place_ref_id='{place_ref_id}'`. Call `search_places` first and use its exact real `place_id`."
+            )
+
+        norm_cat = _normalize_enum_str(category)
+        if norm_cat not in StopCategory._value2member_map_:
+            raise ValueError(
+                f"Invalid category '{category}'. Allowed: {[c.value for c in StopCategory]}."
+            )
+        cat_enum = StopCategory(norm_cat)
+
+        norm_slot = _normalize_enum_str(time_slot)
+        if norm_slot not in TimeSlot._value2member_map_:
+            raise ValueError(
+                f"Invalid time_slot '{time_slot}'. Allowed: {[s.value for s in TimeSlot]}."
+            )
+        slot_enum = TimeSlot(norm_slot)
+
+        start_dt = _parse_vn_iso_datetime(start_time, "start_time")
+        end_dt = _parse_vn_iso_datetime(end_time, "end_time")
+        if end_dt <= start_dt:
+            raise ValueError("end_time must be strictly after start_time.")
+        duration_min = max(1, int((end_dt - start_dt).total_seconds() // 60))
+
+        parsed_stop_date = (
+            date.fromisoformat(stop_date.strip()[:10])
+            if isinstance(stop_date, str) and stop_date.strip()
+            else start_dt.date()
+        )
+        cost_dec = _to_decimal(_sanitize_decimal_field(estimated_cost)) or Decimal("0")
+
+        parsed_cands = _parse_optional_candidates(
+            candidate_options, day_number=int(day_number), fallback_category=cat_enum
+        )
+        parsed_backups = _parse_optional_backups(backup_options, fallback_category=cat_enum)
+
+        candidate_dto = PlaceStopDTO(
+            day_number=int(day_number),
+            stop_date=parsed_stop_date,
+            time_slot=slot_enum,
+            order_index=1,
+            start_time=start_dt,
+            end_time=end_dt,
+            duration_minutes=duration_min,
+            place_name=place_name.strip()[:255],
+            place_ref_id=clean_ref[:255],
+            address=address.strip()[:500],
+            category=cat_enum,
+            lat=float(lat),
+            lng=float(lng),
+            estimated_cost=cost_dec,
+            stop_status=StopStatus.VOTING_OPEN,
+            is_initial_stop=True,
+            is_finalized_stop=False,
+            candidate_options=parsed_cands,
+            backup_options=parsed_backups,
+            note=note.strip()[:500] if isinstance(note, str) and note.strip() else None,
+        )
+
+        # Round 8 local +07:00 date, time-slot, and pre-dawn dining guards (mid-day insert: no append-only prev_end)
+        candidate_dto = _validate_stop_local_time_guards(
+            candidate_dto,
+            prev_same_day_stop=None,
+            allow_late_night_dining=_user_requested_late_night_dining(state),
+        )
+
+        _plan, db_active_stops = await _load_active_db_stops(session_factory, state.event_id)
+        existing_dtos = [
+            _db_plan_stop_to_dto(row, destination=state.destination) for row in db_active_stops
+        ]
+
+        # Trip-wide cross-day place_ref_id uniqueness
+        dup = next(
+            (s for s in existing_dtos if s.place_ref_id == candidate_dto.place_ref_id),
+            None,
+        )
+        if dup is not None:
+            raise ValueError(
+                f"Venue '{candidate_dto.place_name}' ({candidate_dto.place_ref_id}) is already scheduled "
+                f"on Day {dup.day_number} (Stop #{dup.order_index}). Pick a distinct real venue."
+            )
+
+        # Non-overlap check against all active stops on target day_number
+        same_day_dtos = [s for s in existing_dtos if s.day_number == candidate_dto.day_number]
+        for other in same_day_dtos:
+            o_start = _to_vn_local(other.start_time)
+            o_end = _to_vn_local(other.end_time)
+            if start_dt < o_end and o_start < end_dt:
+                raise ValueError(
+                    f"Time overlap on Day {candidate_dto.day_number}: requested "
+                    f"{start_dt.strftime('%H:%M')}–{end_dt.strftime('%H:%M')} (+07:00) overlaps with "
+                    f"Stop #{other.order_index} '{other.place_name}' "
+                    f"({o_start.strftime('%H:%M')}–{o_end.strftime('%H:%M')} +07:00). "
+                    "Choose a free gap or call `update_open_stop` to shift the conflicting open stop first."
+                )
+
+        # Tier-2 live map & opening-hours check
+        ver = await verifier.verify_stop(candidate_dto, destination=state.destination)
+        if not ver.is_verified:
+            reasons = "; ".join(ver.rejection_reasons) or ver.status.value
+            raise ValueError(
+                f"Tier-2 verification rejected '{candidate_dto.place_name}' "
+                f"({candidate_dto.place_ref_id}) [{ver.status.value}]: {reasons}. "
+                "Pick another real venue from search_places."
+            )
+        grounded_stop = ver.apply_to_stop(candidate_dto)
+
+        # Tier-3 category-/OSRM-aware Distance Guard against same-(day_number, half_day) neighbors
+        target_bucket = get_half_day_bucket(grounded_stop.time_slot)
+        same_half_day_neighbors = [
+            s for s in same_day_dtos if get_half_day_bucket(s.time_slot) == target_bucket
+        ]
+        if same_half_day_neighbors:
+            ordered_half_day = sorted(
+                [*same_half_day_neighbors, grounded_stop],
+                key=lambda s: _normalize_sort_dt(s.start_time),
+            )
+            report = await clustering.enforce_distance_guard_async(ordered_half_day)
+            if not report.passed or report.rejected_stops:
+                anchors_str = ", ".join(
+                    f"'{s.place_name}' ({s.lat:.4f}, {s.lng:.4f})" for s in same_half_day_neighbors
+                )
+                violations_text = "; ".join(report.violations)
+                raise ValueError(
+                    f"Tier-3 Distance Guard failed for '{grounded_stop.place_name}' "
+                    f"[{grounded_stop.category.value}] in Day {grounded_stop.day_number} ({target_bucket}). "
+                    f"Same half-day neighbor(s): {anchors_str}. Violations: {violations_text}."
+                )
+
+        # Compute transit metrics from immediately preceding chronological stop on the same day
+        preceding = [s for s in same_day_dtos if _to_vn_local(s.end_time) <= start_dt]
+        if preceding:
+            prev_stop = max(preceding, key=lambda s: _to_vn_local(s.end_time))
+            hop = await clustering.estimate_hop_metrics_async(prev_stop, grounded_stop)
+            grounded_stop = grounded_stop.model_copy(
+                update={
+                    "transport_mode": hop.transport_mode,
+                    "transit_duration_minutes": hop.duration_minutes,
+                    "transit_distance_km": hop.road_distance_km,
+                    "transit_cost": hop.transit_cost,
+                }
+            )
+
+        used_place_ids = {s.place_ref_id for s in existing_dtos if s.place_ref_id}
+        filtered_backups = [
+            b for b in (grounded_stop.backup_options or []) if b.place_ref_id not in used_place_ids
+        ]
+        grounded_stop = grounded_stop.model_copy(update={"backup_options": filtered_backups})
+        ensured_cands = ensure_real_candidate_options(
+            grounded_stop, excluded_place_ref_ids=used_place_ids
+        )
+        grounded_stop = grounded_stop.model_copy(update={"candidate_options": ensured_cands})
+
+        async with session_factory() as db_session:
+            res = await AgentPlanPersistenceService.insert_plan_stop_in_room(
+                db_session,
+                state.event_id,
+                grounded_stop,
+            )
+
+        _queue_room_ui_broadcast(
+            state,
+            "plan:updated",
+            {
+                "action": "stop_inserted",
+                "plan_id": res["plan_id"],
+                "stop_id": res["stop_id"],
+                "day_number": res["day_number"],
+                "order_index": res["order_index"],
+            },
+        )
+        return {"status": "inserted", **res}
+
+    return FunctionTool(
+        func=insert_plan_stop,
+        name="insert_plan_stop",
+        description=description,
+        tool_definition=tool_def,
+    )
+
+
+def build_update_open_stop_tool(
+    session_factory: Optional[Callable[[], Any]] = None,
+    *,
+    map_verifier: Optional[MapVerifierService] = None,
+    geo_clustering: Optional[GeoClusteringService] = None,
+    geo_service: Optional[GeoMasterService] = None,
+) -> FunctionTool:
+    """Guarded tool to reschedule and/or replace an unconfirmed VOTING_OPEN stop (Issue 64)."""
+    verifier = map_verifier or MapVerifierService(require_verified_hours=False)
+    clustering = geo_clustering or GeoClusteringService(
+        geo_service=geo_service or GeoMasterService(),
+        category_aware=True,
+    )
+    description = (
+        "Reschedule (`start_time`/`end_time`/`time_slot`) and/or replace the venue/category/cost/"
+        "`candidate_options` of an unconfirmed `VOTING_OPEN` stop BEFORE final lock "
+        "(`macro_locked == True` and `final_locked == False`). STRICTLY refuses to mutate "
+        "already-confirmed (`SELECTED_AFTER_VOTE`) stops — use `add_stop_candidate_option` to "
+        "propose alternatives & reopen a confirmed stop instead. Validates +07:00 time guards, "
+        "non-overlap against neighboring stops on the day, trip-wide uniqueness, Tier-2/Tier-3 "
+        "checks, and re-indexes the day `1..N` chronologically."
+    )
+    tool_def = format_tool_definition(
+        name="update_open_stop",
+        description=description,
+        parameters={
+            "type": "object",
+            "properties": {
+                "stop_id": {"type": "string", "description": "Target PlanStop UUID from active_plan_summary.stops."},
+                "target_place_ref_id": {"type": "string", "description": "Target stop's current place_ref_id."},
+                "target_place_name": {"type": "string", "description": "Target stop's current place name."},
+                "day_number": {"type": "integer", "description": "Target stop day number (1-based)."},
+                "order_index": {"type": "integer", "description": "Target stop order index within the day (1-based)."},
+                "stop_date": {"type": "string", "description": "Optional updated local YYYY-MM-DD date."},
+                "time_slot": {
+                    "type": "string",
+                    "enum": ["MORNING", "AFTERNOON", "EVENING"],
+                    "description": "Optional updated time_slot matching start_time in +07:00.",
+                },
+                "start_time": {
+                    "type": "string",
+                    "description": "Optional updated explicit +07:00 ISO start timestamp (e.g. '2026-12-26T19:00:00+07:00').",
+                },
+                "end_time": {
+                    "type": "string",
+                    "description": "Optional updated explicit +07:00 ISO end timestamp (e.g. '2026-12-26T20:30:00+07:00').",
+                },
+                "place_name": {"type": "string", "description": "Optional new real venue name from search_places."},
+                "place_ref_id": {"type": "string", "description": "Optional new real place_id from search_places."},
+                "category": {
+                    "type": "string",
+                    "enum": [
+                        "ATTRACTION",
+                        "RESTAURANT",
+                        "CAFE",
+                        "HOTEL",
+                        "ENTERTAINMENT",
+                        "TRANSPORT",
+                        "SHOPPING",
+                        "OTHER",
+                    ],
+                    "description": "Optional updated venue category.",
+                },
+                "address": {"type": "string", "description": "Optional updated real address."},
+                "lat": {"type": "number", "description": "Optional updated real latitude."},
+                "lng": {"type": "number", "description": "Optional updated real longitude."},
+                "estimated_cost": {"type": "number", "description": "Optional updated total group cost in VND (>= 0)."},
+                "note": {"type": "string", "description": "Optional updated Vietnamese note."},
+                "candidate_options": {
+                    "type": "array",
+                    "description": "Optional replacement list of 2-3 real nearby votable candidates.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "place_name": {"type": "string"},
+                            "place_ref_id": {"type": "string"},
+                            "category": {"type": "string"},
+                            "address": {"type": "string"},
+                            "lat": {"type": "number"},
+                            "lng": {"type": "number"},
+                            "estimated_cost": {"type": "number"},
+                            "distance_km": {"type": "number"},
+                            "description": {"type": "string"},
+                        },
+                        "required": ["place_name", "place_ref_id"],
+                    },
+                },
+                "backup_options": {
+                    "type": "array",
+                    "description": "Optional updated backup venues.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "place_name": {"type": "string"},
+                            "place_ref_id": {"type": "string"},
+                            "category": {"type": "string"},
+                            "estimated_cost": {"type": "number"},
+                            "distance_km": {"type": "number"},
+                        },
+                        "required": ["place_name", "place_ref_id"],
+                    },
+                },
+            },
+            "required": [],
+        },
+    )
+
+    async def update_open_stop(
+        state: AgentState,
+        stop_id: Optional[str] = None,
+        target_place_ref_id: Optional[str] = None,
+        target_place_name: Optional[str] = None,
+        day_number: Optional[int] = None,
+        order_index: Optional[int] = None,
+        stop_date: Optional[str] = None,
+        time_slot: Optional[str] = None,
+        start_time: Optional[str] = None,
+        end_time: Optional[str] = None,
+        place_name: Optional[str] = None,
+        place_ref_id: Optional[str] = None,
+        category: Optional[str] = None,
+        address: Optional[str] = None,
+        lat: Optional[float] = None,
+        lng: Optional[float] = None,
+        estimated_cost: Optional[Any] = None,
+        note: Optional[str] = None,
+        candidate_options: Optional[List[Dict[str, Any]]] = None,
+        backup_options: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        if not state.macro_locked:
+            raise ValueError("Cannot update stops before the macro plan is locked by the Host.")
+        if state.final_locked:
+            raise ValueError("Cannot update open stops because the itinerary is already final-locked.")
+        if session_factory is None:
+            raise ValueError("Database session_factory is required to update an open PlanStop.")
+
+        _plan, db_active_stops = await _load_active_db_stops(session_factory, state.event_id)
+        if not db_active_stops:
+            raise ValueError("No active stops exist in this plan.")
+
+        target_row: Optional[PlanStop] = None
+        if stop_id:
+            target_row = next((s for s in db_active_stops if s.id == stop_id), None)
+        if target_row is None and target_place_ref_id:
+            target_row = next(
+                (s for s in db_active_stops if s.place_ref_id == target_place_ref_id), None
+            )
+        if target_row is None and day_number is not None and order_index is not None:
+            target_row = next(
+                (
+                    s
+                    for s in db_active_stops
+                    if s.day_number == day_number and s.order_index == order_index
+                ),
+                None,
+            )
+        if target_row is None and target_place_name:
+            needle = target_place_name.strip().lower()
+            target_row = next(
+                (s for s in db_active_stops if needle in (s.place_name or "").lower()),
+                None,
+            )
+        if target_row is None:
+            raise ValueError(
+                "Could not identify the target stop. Specify stop_id, target_place_ref_id, "
+                "target_place_name, or (day_number, order_index)."
+            )
+
+        if target_row.stop_status != StopStatus.VOTING_OPEN:
+            raise ValueError(
+                f"Stop '{target_row.place_name}' is already confirmed ({target_row.stop_status.value}) "
+                "and cannot be modified with `update_open_stop`. Call `add_stop_candidate_option` "
+                "to add a new alternative and reopen it for voting, or ask the Host to click 'Mở lại chọn'."
+            )
+
+        base_dto = _db_plan_stop_to_dto(target_row, destination=state.destination)
+        new_start_dt = (
+            _parse_vn_iso_datetime(start_time, "start_time")
+            if start_time is not None
+            else base_dto.start_time
+        )
+        new_end_dt = (
+            _parse_vn_iso_datetime(end_time, "end_time")
+            if end_time is not None
+            else base_dto.end_time
+        )
+        if new_end_dt <= new_start_dt:
+            raise ValueError("end_time must be strictly after start_time.")
+        new_duration_min = max(1, int((new_end_dt - new_start_dt).total_seconds() // 60))
+
+        new_stop_date = (
+            date.fromisoformat(stop_date.strip()[:10])
+            if isinstance(stop_date, str) and stop_date.strip()
+            else (new_start_dt.date() if start_time is not None else base_dto.stop_date)
+        )
+
+        new_slot_enum = base_dto.time_slot
+        if time_slot is not None:
+            norm_slot = _normalize_enum_str(time_slot)
+            if norm_slot not in TimeSlot._value2member_map_:
+                raise ValueError(
+                    f"Invalid time_slot '{time_slot}'. Allowed: {[s.value for s in TimeSlot]}."
+                )
+            new_slot_enum = TimeSlot(norm_slot)
+
+        new_cat_enum = base_dto.category
+        if category is not None:
+            norm_cat = _normalize_enum_str(category)
+            if norm_cat not in StopCategory._value2member_map_:
+                raise ValueError(
+                    f"Invalid category '{category}'. Allowed: {[c.value for c in StopCategory]}."
+                )
+            new_cat_enum = StopCategory(norm_cat)
+
+        venue_changed = any(
+            val is not None for val in (place_name, place_ref_id, lat, lng, address)
+        )
+        new_ref = (place_ref_id.strip() if isinstance(place_ref_id, str) and place_ref_id.strip() else base_dto.place_ref_id)
+        if place_ref_id is not None and not is_valid_place_id(new_ref):
+            raise ValueError(
+                f"Invalid `place_ref_id='{place_ref_id}'`. Call `search_places` first and use its real `place_id`."
+            )
+
+        new_cost_dec = (
+            _to_decimal(_sanitize_decimal_field(estimated_cost))
+            if estimated_cost is not None
+            else base_dto.estimated_cost
+        ) or Decimal("0")
+
+        parsed_cands = (
+            _parse_optional_candidates(
+                candidate_options,
+                day_number=base_dto.day_number,
+                fallback_category=new_cat_enum,
+            )
+            if candidate_options is not None
+            else None
+        )
+        parsed_backups = (
+            _parse_optional_backups(backup_options, fallback_category=new_cat_enum)
+            if backup_options is not None
+            else None
+        )
+
+        merged_dto = base_dto.model_copy(
+            update={
+                "stop_date": new_stop_date,
+                "time_slot": new_slot_enum,
+                "start_time": new_start_dt,
+                "end_time": new_end_dt,
+                "duration_minutes": new_duration_min,
+                "place_name": (
+                    place_name.strip()[:255]
+                    if isinstance(place_name, str) and place_name.strip()
+                    else base_dto.place_name
+                ),
+                "place_ref_id": new_ref[:255],
+                "address": (
+                    address.strip()[:500]
+                    if isinstance(address, str) and address.strip()
+                    else base_dto.address
+                ),
+                "category": new_cat_enum,
+                "lat": float(lat) if lat is not None else base_dto.lat,
+                "lng": float(lng) if lng is not None else base_dto.lng,
+                "estimated_cost": new_cost_dec,
+                "note": (
+                    note.strip()[:500]
+                    if isinstance(note, str)
+                    else base_dto.note
+                ),
+                "candidate_options": parsed_cands if parsed_cands is not None else base_dto.candidate_options,
+                "backup_options": parsed_backups if parsed_backups is not None else base_dto.backup_options,
+            }
+        )
+
+        # Round 8 local +07:00 date, time-slot, and pre-dawn dining guards
+        merged_dto = _validate_stop_local_time_guards(
+            merged_dto,
+            prev_same_day_stop=None,
+            allow_late_night_dining=_user_requested_late_night_dining(state),
+        )
+
+        other_rows = [s for s in db_active_stops if s.id != target_row.id]
+        other_dtos = [_db_plan_stop_to_dto(row, destination=state.destination) for row in other_rows]
+
+        # Trip-wide cross-day uniqueness if place_ref_id changed
+        if merged_dto.place_ref_id != base_dto.place_ref_id:
+            dup = next(
+                (s for s in other_dtos if s.place_ref_id == merged_dto.place_ref_id),
+                None,
+            )
+            if dup is not None:
+                raise ValueError(
+                    f"Venue '{merged_dto.place_name}' ({merged_dto.place_ref_id}) is already scheduled "
+                    f"on Day {dup.day_number} (Stop #{dup.order_index}). Pick a distinct real venue."
+                )
+
+        # Non-overlap check against all OTHER active stops on the same day
+        other_same_day = [s for s in other_dtos if s.day_number == merged_dto.day_number]
+        for other in other_same_day:
+            o_start = _to_vn_local(other.start_time)
+            o_end = _to_vn_local(other.end_time)
+            if new_start_dt < o_end and o_start < new_end_dt:
+                raise ValueError(
+                    f"Time overlap on Day {merged_dto.day_number}: updated window "
+                    f"{new_start_dt.strftime('%H:%M')}–{new_end_dt.strftime('%H:%M')} (+07:00) "
+                    f"overlaps with Stop #{other.order_index} '{other.place_name}' "
+                    f"({o_start.strftime('%H:%M')}–{o_end.strftime('%H:%M')} +07:00)."
+                )
+
+        grounded_dto = merged_dto
+        if venue_changed:
+            ver = await verifier.verify_stop(merged_dto, destination=state.destination)
+            if not ver.is_verified:
+                reasons = "; ".join(ver.rejection_reasons) or ver.status.value
+                raise ValueError(
+                    f"Tier-2 verification rejected '{merged_dto.place_name}' "
+                    f"({merged_dto.place_ref_id}) [{ver.status.value}]: {reasons}."
+                )
+            grounded_dto = ver.apply_to_stop(merged_dto)
+
+        if venue_changed or time_slot is not None:
+            target_bucket = get_half_day_bucket(grounded_dto.time_slot)
+            same_half_day_neighbors = [
+                s for s in other_same_day if get_half_day_bucket(s.time_slot) == target_bucket
+            ]
+            if same_half_day_neighbors:
+                ordered_half_day = sorted(
+                    [*same_half_day_neighbors, grounded_dto],
+                    key=lambda s: _normalize_sort_dt(s.start_time),
+                )
+                report = await clustering.enforce_distance_guard_async(ordered_half_day)
+                if not report.passed or report.rejected_stops:
+                    anchors_str = ", ".join(
+                        f"'{s.place_name}' ({s.lat:.4f}, {s.lng:.4f})"
+                        for s in same_half_day_neighbors
+                    )
+                    violations_text = "; ".join(report.violations)
+                    raise ValueError(
+                        f"Tier-3 Distance Guard failed for '{grounded_dto.place_name}' "
+                        f"[{grounded_dto.category.value}] in Day {grounded_dto.day_number} ({target_bucket}). "
+                        f"Same half-day neighbor(s): {anchors_str}. Violations: {violations_text}."
+                    )
+
+        # Recompute transit hop metrics from immediately preceding chronological stop if schedule or venue changed
+        updated_tmode: Optional[TransportMode] = None
+        updated_tdur: Optional[int] = None
+        updated_tdist: Optional[float] = None
+        updated_tcost: Optional[Decimal] = None
+        if venue_changed or start_time is not None:
+            preceding = [s for s in other_same_day if _to_vn_local(s.end_time) <= new_start_dt]
+            if preceding:
+                prev_stop = max(preceding, key=lambda s: _to_vn_local(s.end_time))
+                hop = await clustering.estimate_hop_metrics_async(prev_stop, grounded_dto)
+                updated_tmode = hop.transport_mode
+                updated_tdur = hop.duration_minutes
+                updated_tdist = hop.road_distance_km
+                updated_tcost = hop.transit_cost
+
+        serialized_cands: Optional[List[Dict[str, Any]]] = None
+        if parsed_cands is not None:
+            used_other_refs = {s.place_ref_id for s in other_dtos if s.place_ref_id}
+            ensured = ensure_real_candidate_options(
+                grounded_dto.model_copy(update={"candidate_options": parsed_cands}),
+                excluded_place_ref_ids=used_other_refs,
+            )
+            serialized_cands = [c.model_dump(mode="json") for c in ensured]
+        elif venue_changed and parsed_backups:
+            used_other_refs = {s.place_ref_id for s in other_dtos if s.place_ref_id}
+            ensured = ensure_real_candidate_options(
+                grounded_dto.model_copy(update={"candidate_options": [], "backup_options": parsed_backups}),
+                excluded_place_ref_ids=used_other_refs,
+            )
+            if ensured:
+                serialized_cands = [c.model_dump(mode="json") for c in ensured]
+
+        serialized_backups: Optional[List[Dict[str, Any]]] = (
+            [b.model_dump(mode="json") for b in parsed_backups]
+            if parsed_backups is not None
+            else None
+        )
+
+        async with session_factory() as db_session:
+            res = await AgentPlanPersistenceService.update_open_stop_in_room(
+                db_session,
+                state.event_id,
+                stop_id=target_row.id,
+                stop_date=grounded_dto.stop_date,
+                start_time=grounded_dto.start_time,
+                end_time=grounded_dto.end_time,
+                time_slot=grounded_dto.time_slot,
+                place_name=grounded_dto.place_name if venue_changed else None,
+                place_ref_id=grounded_dto.place_ref_id if venue_changed else None,
+                address=grounded_dto.address if venue_changed else None,
+                category=grounded_dto.category if category is not None else None,
+                lat=grounded_dto.lat if venue_changed else None,
+                lng=grounded_dto.lng if venue_changed else None,
+                estimated_cost=grounded_dto.estimated_cost if estimated_cost is not None else None,
+                note=grounded_dto.note if note is not None else None,
+                candidate_options=serialized_cands,
+                backup_options=serialized_backups,
+                transport_mode=updated_tmode,
+                transit_duration_minutes=updated_tdur,
+                transit_distance_km=updated_tdist,
+                transit_cost=updated_tcost,
+            )
+
+        _queue_room_ui_broadcast(
+            state,
+            "plan:updated",
+            {
+                "action": "stop_updated",
+                "plan_id": res["plan_id"],
+                "stop_id": res["stop_id"],
+                "day_number": res["day_number"],
+                "order_index": res["order_index"],
+            },
+        )
+        return {"status": "updated", **res}
+
+    return FunctionTool(
+        func=update_open_stop,
+        name="update_open_stop",
         description=description,
         tool_definition=tool_def,
     )

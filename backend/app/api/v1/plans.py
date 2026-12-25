@@ -50,11 +50,13 @@ from app.schemas.consensus import (
     StopSwapResponse,
     StopAdaptationRequest,
     StopAdaptationResponse,
+    StopVoteResponse,
 )
 from app.services.external_travel_service import estimate_lodging_nightly_vnd, estimate_tour_ticket_vnd
 from app.services.places_service import GooglePlacesService
 from app.services.plan_history_service import PlanHistoryService
 from app.services.plan_service import PlanService
+from app.services.vote_service import VoteService
 from app.services.notification_service import NotificationService
 from app.services.room_socket_manager import room_socket_manager
 
@@ -1139,6 +1141,113 @@ async def suggest_day_theme(
 
 
 @router.post(
+    "/events/{event_id}/plans/{plan_id}/stops/{stop_id}/reopen",
+    response_model=StopVoteResponse,
+)
+async def reopen_plan_stop(
+    event_id: str,
+    plan_id: str,
+    stop_id: str,
+    host: EventMember = Depends(require_host),
+    db: AsyncSession = Depends(get_db),
+):
+    """Host reopens a confirmed stop (`SELECTED_AFTER_VOTE -> VOTING_OPEN`) prior to final lock (Issue 65)."""
+    ev_res = await db.execute(select(Event).where(Event.id == event_id))
+    event = ev_res.scalar_one_or_none()
+    if not event:
+        raise HTTPException(status_code=404, detail="Event room not found")
+    if not event.macro_locked:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot reopen stop before the macro plan is locked.",
+        )
+    if event.final_locked:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot reopen stop because the itinerary is already final-locked.",
+        )
+
+    plan_res = await db.execute(
+        select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
+    )
+    plan = plan_res.scalar_one_or_none()
+    if not plan:
+        raise HTTPException(status_code=404, detail="Plan not found for this event")
+    if plan.status in (PlanStatus.FINALIZED, PlanStatus.ONGOING):
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot reopen stop on a finalized or ongoing plan.",
+        )
+
+    stop_res = await db.execute(
+        select(PlanStop).where(PlanStop.id == stop_id, PlanStop.plan_id == plan_id)
+    )
+    stop = stop_res.scalar_one_or_none()
+    if not stop:
+        raise HTTPException(status_code=404, detail="PlanStop not found in this plan")
+    if stop.stop_status in (StopStatus.SKIPPED_ON_TRIP, StopStatus.REJECTED_IN_VOTE):
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot reopen a skipped or rejected stop.",
+        )
+
+    # Ensure at least Candidate #1 exists so the reopened voting card renders cleanly
+    options = list(stop.candidate_options or [])
+    if not options and stop.place_name:
+        orig_cand_id = f"orig_{str(stop.id)[:8]}"
+        orig_cat = (
+            stop.category.value
+            if hasattr(stop.category, "value")
+            else str(stop.category or StopCategory.OTHER.value)
+        )
+        options.append(
+            {
+                "candidate_id": orig_cand_id,
+                "place_name": stop.place_name,
+                "place_ref_id": stop.place_ref_id or orig_cand_id,
+                "category": orig_cat,
+                "address": stop.address,
+                "lat": float(stop.lat) if stop.lat is not None else None,
+                "lng": float(stop.lng) if stop.lng is not None else None,
+                "estimated_cost": float(stop.estimated_cost) if stop.estimated_cost is not None else 0.0,
+                "description": stop.note,
+            }
+        )
+        stop.candidate_options = options
+
+    if stop.stop_status == StopStatus.SELECTED_AFTER_VOTE:
+        stop.stop_status = StopStatus.VOTING_OPEN
+        stop.locked_at = None
+        await db.commit()
+
+    candidates_summary = await VoteService._tally_stop_votes(db, stop)
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id=host.user_id,
+            payload={
+                "action": "stop_reopened",
+                "plan_id": plan_id,
+                "stop_id": stop_id,
+                "day_number": stop.day_number,
+                "stop_status": stop.stop_status.value,
+            },
+        )
+    except Exception:
+        pass
+
+    return StopVoteResponse(
+        stop_id=stop.id,
+        selected_candidate_id=stop.selected_candidate_id,
+        quorum_reached=False,
+        stop_status=stop.stop_status,
+        next_unlocked_stop_id=None,
+        candidates=candidates_summary,
+    )
+
+
+@router.post(
     "/events/{event_id}/plans/{plan_id}/stops/{stop_id}/candidates/suggest",
     response_model=FeedbackSuggestResponse,
 )
@@ -1150,8 +1259,24 @@ async def suggest_stop_candidate(
     _member: EventMember = Depends(require_member),
     db: AsyncSession = Depends(get_db),
 ):
-    """Đề xuất thêm địa điểm ứng viên mới vào stop.candidate_options để nhóm vote UP (TASK-319)."""
-    await _get_plan_in_event(db, event_id, plan_id)
+    """Đề xuất thêm địa điểm ứng viên mới vào stop.candidate_options để nhóm vote UP (TASK-319, Issue 65)."""
+    ev_res = await db.execute(select(Event).where(Event.id == event_id))
+    event = ev_res.scalar_one_or_none()
+    if not event:
+        raise HTTPException(status_code=404, detail="Event room not found")
+    plan_res = await db.execute(
+        select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
+    )
+    plan = plan_res.scalar_one_or_none()
+    if not plan:
+        raise HTTPException(status_code=404, detail="Plan not found for this event")
+    is_final_locked = bool(getattr(event, "final_locked", False))
+    if is_final_locked or plan.status in (PlanStatus.FINALIZED, PlanStatus.ONGOING):
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot suggest stop candidates on a finalized or ongoing plan.",
+        )
+
     stop_res = await db.execute(
         select(PlanStop).where(PlanStop.id == stop_id, PlanStop.plan_id == plan_id)
     )
@@ -1193,6 +1318,12 @@ async def suggest_stop_candidate(
         }
     )
     stop.candidate_options = options
+    # Issue 65: Auto-reopen confirmed stops prior to final_locked so group can vote & re-confirm
+    reopened = False
+    if not is_final_locked and stop.stop_status == StopStatus.SELECTED_AFTER_VOTE:
+        stop.stop_status = StopStatus.VOTING_OPEN
+        stop.locked_at = None
+        reopened = True
     await db.commit()
 
     try:
@@ -1201,10 +1332,16 @@ async def suggest_stop_candidate(
             event_type="plan:updated",
             user_id=_member.user_id,
             payload={
-                "action": "stop_candidate_suggested",
+                "action": (
+                    "stop_reopened_with_candidate"
+                    if reopened
+                    else "stop_candidate_suggested"
+                ),
                 "plan_id": plan_id,
                 "stop_id": stop_id,
+                "day_number": stop.day_number,
                 "added_candidate_id": cand_id,
+                "reopened": reopened,
             },
         )
     except Exception:
@@ -1214,8 +1351,12 @@ async def suggest_stop_candidate(
         event_id=event_id,
         plan_id=plan_id,
         target_type="STOP_CANDIDATE",
-        status="ADDED",
-        message=f"Added '{payload.place_name}' to stop candidate options.",
+        status="REOPENED_AND_ADDED" if reopened else "ADDED",
+        message=(
+            f"Reopened stop for voting and added '{payload.place_name}' to candidate options."
+            if reopened
+            else f"Added '{payload.place_name}' to stop candidate options."
+        ),
         added_candidate_id=cand_id,
         created_at=datetime.now(timezone.utc),
     )

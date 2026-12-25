@@ -8,7 +8,7 @@ qua Consumer Group, điều phối TwoPhaseStateMachine + Macro/Micro/Adaptive n
 from __future__ import annotations
 
 import asyncio
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 import json
 import logging
@@ -24,6 +24,7 @@ from redis.exceptions import ResponseError
 
 from app.ai_agents.context_loader import AgentContextLoader, clean_optional_text
 from app.ai_agents.dal import AgentCheckpointDAL, CheckpointNotFoundError
+from app.ai_agents.grounding.geo_clustering import GeoClusteringService
 from app.ai_agents.grounding.map_verifier import MapVerifierService
 from app.ai_agents.model_abstraction import (
     LLMModelAbstraction,
@@ -53,13 +54,16 @@ from app.ai_agents.toolkits import (
     build_add_stop_candidate_option_tool,
     build_chat_qa_toolkit,
     build_finalized_toolkit,
+    build_insert_plan_stop_tool,
     build_macro_toolkit,
     build_micro_toolkit,
     build_next_stop_toolkit,
+    build_update_open_stop_tool,
     build_update_trip_facts_tool,
     build_upsert_day_theme_option_tool,
     build_upsert_macro_proposal_tool,
 )
+from app.services.routing_and_reviews_service import GeoMasterService
 from app.core.database import AsyncSessionLocal
 from app.core.http_client import close_http_client, init_http_client
 from app.core.redis import close_redis_pool, get_redis_client, init_redis_pool
@@ -117,9 +121,26 @@ DEFAULT_QA_INSTRUCTIONS = (
     "original option stays available for group voting. IMPORTANT: Option #1 on every day is ALREADY seeded "
     "by `upsert_macro_proposal` / `commit_macro_plan`, so ALWAYS propose a genuinely DISTINCT alternative "
     "theme title & angle rather than duplicating Option #1!\n"
-    "  4. `add_stop_candidate_option` (ONLY when `macro_locked == True` and `final_locked == False`): "
-    "call `search_places` first to get a real verified `place_id` + coordinates, then insert the "
-    "alternative venue into the target stop's votable candidates.\n"
+    "  4. PRE-FINAL-LOCK DETAILED SCHEDULE TOOLS (ONLY when `macro_locked == True` and `final_locked == False`):\n"
+    "     IMPORTANT: Before `final_locked == True`, you CAN directly edit the draft itinerary via the three "
+    "tools below (NEVER give a contradictory 'read-only / mình chỉ đọc không tự lưu được' disclaimer!), "
+    "while the Host ALWAYS remains the sole decision-maker who clicks 'Chốt điểm này' or 'Khóa lịch':\n"
+    "     - `add_stop_candidate_option`: use ONLY when the user wants an alternative venue for the SAME "
+    "activity and SAME time slot (e.g., another breakfast spot or replacing a specific stop's venue). "
+    "Call `search_places` first to get a real verified `place_id` + coordinates. If the target stop was "
+    "already confirmed (`SELECTED_AFTER_VOTE`), this tool AUTOMATICALLY reopens it to `VOTING_OPEN` so "
+    "all candidates, vote buttons, and 'Chốt điểm này' immediately appear on screen for the group!\n"
+    "     - `insert_plan_stop`: use when the user wants to ADD A BRAND-NEW activity/stop into a free, "
+    "non-overlapping time gap on a day (e.g., an afternoon sightseeing outing `15:30–17:00` between "
+    "check-in `14:00–15:30` and dinner `18:00–19:30`). Call `search_places` first, pass explicit `+07:00` "
+    "local timestamps (`YYYY-MM-DDTHH:MM:00+07:00`), and include 2–3 real nearby `candidate_options`. "
+    "The new stop is inserted as `VOTING_OPEN` and the day is re-indexed `1..N` chronologically.\n"
+    "     - `update_open_stop`: use when the user wants to MOVE THE TIME (`start_time`/`end_time`/`time_slot`) "
+    "or CHANGE THE ACTIVITY of an unconfirmed `VOTING_OPEN` stop (e.g., pushing dinner from `18:00–19:30` "
+    "to `19:00–20:30` so an afternoon outing fits cleanly, or switching an open slot's venue/category). "
+    "NEVER stuff an afternoon sightseeing venue into a dinner stop's candidates — instead use "
+    "`insert_plan_stop` (and `update_open_stop` on the dinner stop if you need to shift its time)! "
+    "`update_open_stop` strictly refuses to edit `SELECTED_AFTER_VOTE` stops.\n"
     "  5. `adapt_finalized_stop` (ONLY when `final_locked == True`): Living Itinerary on-trip "
     "adaptation! Finalized plans (`Bản 2`) are IMMUTABLE — there is NO 'unlock' / 'mở khóa lịch trình "
     "cuối' button anywhere in TripMate AI. NEVER invent or tell the user to click an unlock button! "
@@ -293,15 +314,30 @@ class AgentWorkerRuntime:
         self.plan_persistence = plan_persistence or (
             AgentPlanPersistenceService() if session_factory is not None else None
         )
+        qa_map_verifier = MapVerifierService(require_verified_hours=False)
+        qa_geo_clustering = GeoClusteringService(
+            geo_service=GeoMasterService(),
+            category_aware=True,
+        )
         self.qa_tools = [
             *build_chat_qa_toolkit(session_factory=session_factory),
             build_update_trip_facts_tool(),
             build_upsert_macro_proposal_tool(session_factory),
             build_upsert_day_theme_option_tool(session_factory),
             build_add_stop_candidate_option_tool(session_factory),
+            build_insert_plan_stop_tool(
+                session_factory,
+                map_verifier=qa_map_verifier,
+                geo_clustering=qa_geo_clustering,
+            ),
+            build_update_open_stop_tool(
+                session_factory,
+                map_verifier=qa_map_verifier,
+                geo_clustering=qa_geo_clustering,
+            ),
             build_adapt_finalized_stop_tool(
                 session_factory,
-                map_verifier=MapVerifierService(require_verified_hours=False),
+                map_verifier=qa_map_verifier,
             ),
         ]
 
@@ -520,6 +556,28 @@ class AgentWorkerRuntime:
             qa_contents.append(Message(role="user", content=effective_qa_prompt))
 
             active_summary = (qa_state.user_desires or {}).get("active_plan_summary")
+            qa_active_summary = active_summary
+            if isinstance(active_summary, dict) and isinstance(active_summary.get("stops"), list):
+                localized_stops: List[Dict[str, Any]] = []
+                for s in active_summary["stops"]:
+                    if not isinstance(s, dict):
+                        continue
+                    s_copy = dict(s)
+                    for tk in ("start_time", "end_time"):
+                        raw_t = s_copy.get(tk)
+                        if isinstance(raw_t, str) and raw_t.strip():
+                            try:
+                                dt = datetime.fromisoformat(raw_t.strip().replace("Z", "+00:00"))
+                                dt_vn = (
+                                    dt.replace(tzinfo=VN_TIMEZONE)
+                                    if dt.tzinfo is None
+                                    else dt.astimezone(VN_TIMEZONE)
+                                )
+                                s_copy[tk] = dt_vn.isoformat(timespec="seconds")
+                            except ValueError:
+                                pass
+                    localized_stops.append(s_copy)
+                qa_active_summary = {**active_summary, "stops": localized_stops}
             resolved_stops_count = (
                 len(qa_state.plan_stops)
                 if qa_state.plan_stops
@@ -557,7 +615,7 @@ class AgentWorkerRuntime:
                     "missing_fields": qa_state.missing_fields,
                     "dietary_preferences": qa_state.dietary_preferences,
                     "prep_state": (qa_state.user_desires or {}).get("prep_state"),
-                    "active_plan_summary": active_summary,
+                    "active_plan_summary": qa_active_summary,
                 },
                 ensure_ascii=False,
             )
@@ -571,7 +629,7 @@ class AgentWorkerRuntime:
             answer_text = ""
             last_provider: Optional[str] = None
             last_model: Optional[str] = None
-            for _step in range(5):
+            for _step in range(8):
                 llm_response = await self.model.generate(
                     LlmRequest(
                         instructions=[
