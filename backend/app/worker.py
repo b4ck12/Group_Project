@@ -43,10 +43,12 @@ from app.ai_agents.schemas import SingleStopAdaptationOutput
 from app.ai_agents.state import AgentPhase, AgentState, PlaceStopDTO
 from app.ai_agents.state_machine import (
     DEFAULT_NEXT_STOP_INSTRUCTIONS,
+    VN_TIMEZONE,
     TwoPhaseStateMachine,
     get_vietnam_now_context,
 )
 from app.ai_agents.toolkits import (
+    balance_poi_pool_by_category,
     build_adapt_finalized_stop_tool,
     build_add_stop_candidate_option_tool,
     build_chat_qa_toolkit,
@@ -1310,17 +1312,30 @@ class AgentWorkerRuntime:
             else None
         )
         cached_pool = (state.user_desires or {}).get("cached_poi_pool")
-        # Issue 60: Exclude venues already scheduled on earlier days from cached_poi_pool
-        compact_cached_pool = (
+        # Issues 60 & 62: Exclude venues already scheduled on earlier days AND balance by category
+        # so cafe-heavy search results never crowd out ATTRACTION, RESTAURANT, or HOTEL entries.
+        unused_cached_pool = (
             [
                 poi
                 for poi in cached_pool
                 if isinstance(poi, dict)
                 and str(poi.get("place_id") or poi.get("place_ref_id") or "") not in used_place_ids
-            ][-25:]
+            ]
             if isinstance(cached_pool, list)
             else []
         )
+        compact_cached_pool = balance_poi_pool_by_category(
+            unused_cached_pool,
+            max_total=25,
+            max_per_category=6,
+        )
+        day_category_counts: Dict[str, Dict[str, int]] = {}
+        for stop in active_stops:
+            day_key = str(stop.day_number)
+            cat_key = stop.category.value
+            day_bucket = day_category_counts.setdefault(day_key, {})
+            day_bucket[cat_key] = day_bucket.get(cat_key, 0) + 1
+
         curate_context = {
             "destination": state.destination,
             "start_date": state.start_date.isoformat() if state.start_date else None,
@@ -1331,13 +1346,22 @@ class AgentWorkerRuntime:
             "remaining_budget_vnd": str(remaining_vnd) if remaining_vnd is not None else None,
             "dietary_preferences": state.dietary_preferences,
             "daily_themes": [t.model_dump(mode="json") for t in state.daily_themes],
+            "day_category_counts": day_category_counts,
             "existing_active_stops": [
                 {
                     "day_number": s.day_number,
                     "order_index": s.order_index,
                     "time_slot": s.time_slot.value,
-                    "start_time": s.start_time.isoformat(),
-                    "end_time": s.end_time.isoformat(),
+                    "start_time": (
+                        s.start_time.astimezone(VN_TIMEZONE)
+                        if s.start_time.tzinfo is not None
+                        else s.start_time.replace(tzinfo=VN_TIMEZONE)
+                    ).isoformat(timespec="seconds"),
+                    "end_time": (
+                        s.end_time.astimezone(VN_TIMEZONE)
+                        if s.end_time.tzinfo is not None
+                        else s.end_time.replace(tzinfo=VN_TIMEZONE)
+                    ).isoformat(timespec="seconds"),
                     "place_name": s.place_name,
                     "place_ref_id": s.place_ref_id,
                     "category": s.category.value,

@@ -1,6 +1,6 @@
 """Unit tests for Milestone 2: Native ReAct tool-calling loop and zero silent fallbacks."""
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from unittest.mock import AsyncMock
 
@@ -96,8 +96,8 @@ def _sample_stop(
         stop_date=date(2026, 12, 20),
         time_slot=TimeSlot.AFTERNOON,
         order_index=order_index,
-        start_time=datetime(2026, 12, 20, 14, 0, tzinfo=timezone.utc),
-        end_time=datetime(2026, 12, 20, 15, 30, tzinfo=timezone.utc),
+        start_time=datetime(2026, 12, 20, 14, 0, tzinfo=timezone(timedelta(hours=7))),
+        end_time=datetime(2026, 12, 20, 15, 30, tzinfo=timezone(timedelta(hours=7))),
         duration_minutes=90,
         place_name=place_name,
         place_ref_id=place_ref_id,

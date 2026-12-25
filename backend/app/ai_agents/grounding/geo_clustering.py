@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from decimal import Decimal
 import logging
-from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple, TypeVar
+from typing import Any, Dict, List, Literal, Optional, Protocol, Sequence, Tuple, TypeVar, runtime_checkable
 
 import httpx
 import pybreaker
@@ -14,8 +14,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.ai_agents.grounding.map_verifier import haversine_km
 from app.ai_agents.state import PlaceStopDTO
 from app.ai_agents.tools import FunctionTool, tool
-from app.models.enums import TimeSlot, TransportMode
-from app.schemas.place import RouteMatrixRequest
+from app.core.config import settings
+from app.models.enums import StopCategory, TimeSlot, TransportMode
+from app.schemas.place import RouteMatrixRequest, RouteMatrixResponse
 from app.services.places_service import estimate_transit_between_coords
 
 logger = logging.getLogger(__name__)
@@ -25,6 +26,37 @@ T = TypeVar("T")
 DEFAULT_MAX_RADIUS_KM: float = 2.5
 DEFAULT_MAX_TRANSIT_MINUTES: int = 20
 DEFAULT_BACKUP_MAX_RADIUS_KM: float = 1.0
+DEFAULT_ATTRACTION_MAX_RADIUS_KM: float = 12.0
+DEFAULT_ATTRACTION_MAX_TRANSIT_MINUTES: int = 30
+SIGHTSEEING_CATEGORIES = frozenset({StopCategory.ATTRACTION, StopCategory.ENTERTAINMENT})
+LOCAL_DENSE_CATEGORIES = frozenset(
+    {StopCategory.CAFE, StopCategory.RESTAURANT, StopCategory.SHOPPING}
+)
+
+
+@runtime_checkable
+class RouteMatrixProvider(Protocol):
+    """Pluggable road travel-time matrix abstraction (OSRM default; future Google Routes adapter)."""
+
+    async def compute_route_matrix(self, request: RouteMatrixRequest) -> RouteMatrixResponse: ...
+
+
+def resolve_category_guard_limits(
+    category: Optional[StopCategory],
+    *,
+    base_max_radius_km: float = DEFAULT_MAX_RADIUS_KM,
+    base_max_transit_minutes: int = DEFAULT_MAX_TRANSIT_MINUTES,
+    category_aware: bool = False,
+    attraction_max_radius_km: float = DEFAULT_ATTRACTION_MAX_RADIUS_KM,
+    attraction_max_transit_minutes: int = DEFAULT_ATTRACTION_MAX_TRANSIT_MINUTES,
+) -> Tuple[float, int]:
+    """Return effective (max_radius_km, max_transit_minutes) for a stop category (Issue 63)."""
+    if category_aware and category in SIGHTSEEING_CATEGORIES:
+        return (
+            max(base_max_radius_km, attraction_max_radius_km),
+            max(base_max_transit_minutes, attraction_max_transit_minutes),
+        )
+    return (base_max_radius_km, base_max_transit_minutes)
 
 _TIME_SLOT_ORDER: Dict[TimeSlot, int] = {
     TimeSlot.MORNING: 0,
@@ -52,7 +84,7 @@ class TransitHopMetrics(BaseModel):
     duration_minutes: int = Field(..., ge=0)
     transport_mode: TransportMode
     transit_cost: Decimal = Field(default=Decimal("0"), ge=0)
-    source: Literal["haversine", "osrm"] = "haversine"
+    source: Literal["haversine", "osrm", "google_routes"] = "haversine"
     within_guard: bool
 
 
@@ -112,14 +144,15 @@ def estimate_hop_metrics(
     max_transit_minutes: int = DEFAULT_MAX_TRANSIT_MINUTES,
     osrm_distance_km: Optional[float] = None,
     osrm_duration_minutes: Optional[float] = None,
+    route_source: Literal["osrm", "google_routes"] = "osrm",
 ) -> TransitHopMetrics:
-    """Compute hop metrics using Haversine baseline or optional OSRM road metrics."""
+    """Compute hop metrics using Haversine baseline or optional OSRM/Routes road metrics."""
     straight_km = round(haversine_km(stop_a.lat, stop_a.lng, stop_b.lat, stop_b.lng), 3)
 
     if osrm_distance_km is not None and osrm_duration_minutes is not None:
         road_km = max(0.0, round(float(osrm_distance_km), 2))
         mode, dur, cost = _derive_osrm_transit_fields(road_km, osrm_duration_minutes)
-        source: Literal["haversine", "osrm"] = "osrm"
+        source: Literal["haversine", "osrm", "google_routes"] = route_source
     else:
         baseline = estimate_transit_between_coords(stop_a.lat, stop_a.lng, stop_b.lat, stop_b.lng)
         road_km = baseline.transit_distance_km
@@ -325,7 +358,7 @@ def filter_backup_options_within_radius(
 
 
 class GeoClusteringService:
-    """Tier-3 Haversine Geo-Clustering & Distance Guard service."""
+    """Tier-3 Haversine / OSRM Geo-Clustering & Category-Aware Distance Guard service."""
 
     def __init__(
         self,
@@ -333,17 +366,61 @@ class GeoClusteringService:
         max_transit_minutes: int = DEFAULT_MAX_TRANSIT_MINUTES,
         group_by: Literal["half_day", "time_slot"] = "half_day",
         preserve_time_slot_order: bool = True,
-        geo_service: Optional[Any] = None,
+        geo_service: Optional[RouteMatrixProvider] = None,
+        category_aware: bool = False,
+        attraction_max_radius_km: float = DEFAULT_ATTRACTION_MAX_RADIUS_KM,
+        attraction_max_transit_minutes: int = DEFAULT_ATTRACTION_MAX_TRANSIT_MINUTES,
+        osrm_timeout_seconds: Optional[float] = None,
     ) -> None:
         if max_radius_km <= 0:
             raise ValueError("max_radius_km must be positive.")
         if max_transit_minutes <= 0:
             raise ValueError("max_transit_minutes must be positive.")
+        if attraction_max_radius_km <= 0:
+            raise ValueError("attraction_max_radius_km must be positive.")
+        if attraction_max_transit_minutes <= 0:
+            raise ValueError("attraction_max_transit_minutes must be positive.")
         self.max_radius_km = max_radius_km
         self.max_transit_minutes = max_transit_minutes
         self.group_by = group_by
         self.preserve_time_slot_order = preserve_time_slot_order
         self.geo_service = geo_service
+        self.category_aware = category_aware
+        self.attraction_max_radius_km = attraction_max_radius_km
+        self.attraction_max_transit_minutes = attraction_max_transit_minutes
+        self.osrm_timeout_seconds = (
+            float(osrm_timeout_seconds)
+            if osrm_timeout_seconds is not None
+            else float(settings.ROUTE_MATRIX_TIMEOUT)
+        )
+        self._last_matrix_source: Literal["osrm", "google_routes"] = "osrm"
+
+    def _resolve_limits_for_stop(self, stop: PlaceStopDTO) -> Tuple[float, int]:
+        return resolve_category_guard_limits(
+            stop.category,
+            base_max_radius_km=self.max_radius_km,
+            base_max_transit_minutes=self.max_transit_minutes,
+            category_aware=self.category_aware,
+            attraction_max_radius_km=self.attraction_max_radius_km,
+            attraction_max_transit_minutes=self.attraction_max_transit_minutes,
+        )
+
+    def _resolve_limits_for_pair(
+        self,
+        center_idx: int,
+        center: PlaceStopDTO,
+        cand_idx: int,
+        cand: PlaceStopDTO,
+    ) -> Tuple[float, int]:
+        """Resolve directional pair limits based on which stop is the destination of the hop."""
+        if not self.category_aware:
+            return (self.max_radius_km, self.max_transit_minutes)
+        if cand_idx == center_idx:
+            return self._resolve_limits_for_stop(cand)
+        # Treat the chronologically later stop (higher order_index or list index) as the hop target
+        cand_is_later = (cand.order_index, cand_idx) > (center.order_index, center_idx)
+        target_stop = cand if cand_is_later else center
+        return self._resolve_limits_for_stop(target_stop)
 
     def _bucket_key(self, stop: PlaceStopDTO) -> Tuple[int, int, str]:
         if self.group_by == "time_slot":
@@ -369,8 +446,10 @@ class GeoClusteringService:
         self,
         stops: Sequence[PlaceStopDTO],
         anchor: Optional[Tuple[float, float]] = None,
+        *,
+        defer_duration_to_osrm: bool = False,
     ) -> Tuple[List[PlaceStopDTO], List[PlaceStopDTO], Tuple[float, float], float]:
-        """Select the densest valid ball cluster within `max_radius_km` and `max_transit_minutes`."""
+        """Select the densest valid ball cluster within effective radius and transit limits."""
         if not stops:
             return [], [], (0.0, 0.0), 0.0
         if len(stops) == 1:
@@ -384,12 +463,21 @@ class GeoClusteringService:
             members: List[int] = []
             dist_sum = 0.0
             for cand_idx, cand in enumerate(stops):
+                if cand_idx == center_idx:
+                    members.append(cand_idx)
+                    continue
+                eff_radius, eff_minutes = self._resolve_limits_for_pair(
+                    center_idx, center, cand_idx, cand
+                )
                 dist_km = haversine_km(center.lat, center.lng, cand.lat, cand.lng)
-                if dist_km > self.max_radius_km:
+                if dist_km > eff_radius:
                     continue
-                est = estimate_transit_between_coords(center.lat, center.lng, cand.lat, cand.lng)
-                if est.transit_duration_minutes > self.max_transit_minutes:
-                    continue
+                if not defer_duration_to_osrm:
+                    est = estimate_transit_between_coords(
+                        center.lat, center.lng, cand.lat, cand.lng
+                    )
+                    if est.transit_duration_minutes > eff_minutes:
+                        continue
                 members.append(cand_idx)
                 dist_sum += dist_km
 
@@ -450,13 +538,15 @@ class GeoClusteringService:
             if osrm_cells and (idx - 1, idx) in osrm_cells:
                 osrm_dist, osrm_dur = osrm_cells[(idx - 1, idx)]
 
+            eff_radius, eff_minutes = self._resolve_limits_for_stop(stop)
             hop = estimate_hop_metrics(
                 prev_stop,
                 stop,
-                max_radius_km=self.max_radius_km,
-                max_transit_minutes=self.max_transit_minutes,
+                max_radius_km=eff_radius,
+                max_transit_minutes=eff_minutes,
                 osrm_distance_km=osrm_dist,
                 osrm_duration_minutes=osrm_dur,
+                route_source=self._last_matrix_source,
             )
             hops.append(hop)
             total_dist_km = round(total_dist_km + hop.road_distance_km, 2)
@@ -465,8 +555,9 @@ class GeoClusteringService:
             if not hop.within_guard:
                 violations.append(
                     f"Day {day_number} ({bucket}) hop '{prev_stop.place_name}' -> '{stop.place_name}' "
-                    f"violated Distance Guard (haversine={hop.haversine_km:.2f} km, "
-                    f"duration={hop.duration_minutes} min)."
+                    f"[{stop.category.value}] violated Distance Guard "
+                    f"(haversine={hop.haversine_km:.2f} km <= {eff_radius:.1f} km, "
+                    f"duration={hop.duration_minutes} min <= {eff_minutes} min, source={hop.source})."
                 )
 
             updated_stops.append(
@@ -483,9 +574,10 @@ class GeoClusteringService:
 
         for outlier in outliers:
             dist_km = haversine_km(centroid[0], centroid[1], outlier.lat, outlier.lng)
+            eff_radius, _eff_minutes = self._resolve_limits_for_stop(outlier)
             violations.append(
                 f"Day {day_number} ({bucket}) rejected outlier '{outlier.place_name}' "
-                f"({dist_km:.2f} km from cluster centroid > {self.max_radius_km:.2f} km)."
+                f"[{outlier.category.value}] ({dist_km:.2f} km from cluster centroid > {eff_radius:.2f} km)."
             )
 
         passed_guard = len(outliers) == 0 and all(hop.within_guard for hop in hops)
@@ -509,7 +601,7 @@ class GeoClusteringService:
         stops: Sequence[PlaceStopDTO],
         centroid: Tuple[float, float],
     ) -> Dict[Tuple[int, int], Tuple[Optional[float], Optional[float]]]:
-        """Query GeoMasterService.compute_route_matrix with graceful Haversine fallback."""
+        """Query RouteMatrixProvider (OSRM default) with fast timeout and graceful Haversine fallback."""
         if self.geo_service is None or len(stops) < 2:
             return {}
 
@@ -522,20 +614,53 @@ class GeoClusteringService:
             near_lng=centroid[1],
         )
         try:
-            resp = await self.geo_service.compute_route_matrix(req)
+            resp = await asyncio.wait_for(
+                self.geo_service.compute_route_matrix(req),
+                timeout=self.osrm_timeout_seconds,
+            )
         except (
             pybreaker.CircuitBreakerError,
             httpx.HTTPError,
             asyncio.TimeoutError,
             Exception,
         ) as exc:
-            logger.warning("OSRM route matrix failed (%s); falling back to Haversine.", exc)
+            logger.warning("Route matrix lookup failed (%s); falling back to Haversine.", exc)
             return {}
 
+        raw_provider = str(getattr(resp, "provider", "osrm") or "osrm").strip().lower()
+        self._last_matrix_source = (
+            "google_routes" if raw_provider == "google_routes" else "osrm"
+        )
         return {
             (cell.origin_index, cell.destination_index): (cell.distance_km, cell.duration_minutes)
             for cell in resp.cells
         }
+
+    async def estimate_hop_metrics_async(
+        self,
+        stop_a: PlaceStopDTO,
+        stop_b: PlaceStopDTO,
+        *,
+        use_osrm: bool = True,
+    ) -> TransitHopMetrics:
+        """Compute hop metrics between two stops using OSRM/Routes matrix with Haversine fallback."""
+        osrm_dist: Optional[float] = None
+        osrm_dur: Optional[float] = None
+        if use_osrm and self.geo_service is not None:
+            mid = ((stop_a.lat + stop_b.lat) / 2.0, (stop_a.lng + stop_b.lng) / 2.0)
+            cells = await self._fetch_osrm_cells([stop_a, stop_b], mid)
+            if (0, 1) in cells:
+                osrm_dist, osrm_dur = cells[(0, 1)]
+        eff_radius, eff_minutes = self._resolve_limits_for_stop(stop_b)
+        return estimate_hop_metrics(
+            stop_a,
+            stop_b,
+            max_radius_km=eff_radius,
+            max_transit_minutes=eff_minutes,
+            osrm_distance_km=osrm_dist,
+            osrm_duration_minutes=osrm_dur,
+            route_source=self._last_matrix_source,
+        )
 
     def enforce_distance_guard(
         self,
@@ -561,7 +686,8 @@ class GeoClusteringService:
 
         for day_number, bucket, group in self._group_stops(stops):
             kept, outliers, centroid, max_radius = self._select_cluster_members(
-                group, anchor=current_anchor
+                group,
+                anchor=current_anchor,
             )
             optimized_kept = optimize_route_order(
                 kept,
@@ -621,7 +747,11 @@ class GeoClusteringService:
 
         for day_number, bucket, group in self._group_stops(stops):
             kept, outliers, centroid, max_radius = self._select_cluster_members(
-                group, anchor=current_anchor
+                group,
+                anchor=current_anchor,
+                defer_duration_to_osrm=(
+                    use_osrm and self.geo_service is not None and self.category_aware
+                ),
             )
             optimized_kept = optimize_route_order(
                 kept,
@@ -690,18 +820,20 @@ class GeoClusteringService:
 
             for stop in group:
                 dist_centroid = haversine_km(centroid_lat, centroid_lng, stop.lat, stop.lng)
-                if dist_centroid > self.max_radius_km:
+                eff_radius, _eff_minutes = self._resolve_limits_for_stop(stop)
+                if dist_centroid > eff_radius:
                     group_violations.append(
                         f"Day {day_number} ({bucket}) stop '{stop.place_name}' is {dist_centroid:.2f} km "
-                        f"from half-day centroid (> {self.max_radius_km:.2f} km)."
+                        f"from half-day centroid (> {eff_radius:.2f} km)."
                     )
 
             for idx in range(1, len(group)):
+                eff_radius, eff_minutes = self._resolve_limits_for_stop(group[idx])
                 hop = estimate_hop_metrics(
                     group[idx - 1],
                     group[idx],
-                    max_radius_km=self.max_radius_km,
-                    max_transit_minutes=self.max_transit_minutes,
+                    max_radius_km=eff_radius,
+                    max_transit_minutes=eff_minutes,
                 )
                 hops.append(hop)
                 total_dist_km = round(total_dist_km + hop.road_distance_km, 2)
@@ -749,36 +881,99 @@ def build_geo_cluster_tool(service: Optional[GeoClusteringService] = None) -> Fu
     @tool(
         name="evaluate_distance_guard",
         description=(
-            "Check whether a candidate venue lies within the Tier-3 Distance Guard radius "
-            "(<= 2.5 km Haversine and <= 20 min travel) from an anchor coordinate, returning "
-            "distance, estimated duration, transport mode, and estimated VND fare."
+            "Check whether a candidate venue lies within the Tier-3 Distance Guard "
+            "(dining/cafe/shopping <= 2.5 km & <= 20 min; sightseeing ATTRACTION/ENTERTAINMENT "
+            "<= 30 min road time & <= 12 km soft cap when category-aware) from an anchor coordinate, "
+            "returning road distance, estimated/OSRM duration, transport mode, and VND fare."
         ),
     )
-    def evaluate_distance_guard(
+    async def evaluate_distance_guard(
         anchor_lat: float,
         anchor_lng: float,
         target_lat: float,
         target_lng: float,
+        target_category: Optional[str] = None,
         max_radius_km: Optional[float] = None,
         max_transit_minutes: Optional[int] = None,
     ) -> Dict[str, Any]:
-        radius_limit = max_radius_km if max_radius_km is not None else cluster_service.max_radius_km
+        parsed_cat: Optional[StopCategory] = None
+        if isinstance(target_category, str) and target_category.strip():
+            upper = target_category.strip().upper()
+            if upper in StopCategory._value2member_map_:
+                parsed_cat = StopCategory(upper)
+        default_radius, default_minutes = resolve_category_guard_limits(
+            parsed_cat,
+            base_max_radius_km=cluster_service.max_radius_km,
+            base_max_transit_minutes=cluster_service.max_transit_minutes,
+            category_aware=cluster_service.category_aware,
+            attraction_max_radius_km=cluster_service.attraction_max_radius_km,
+            attraction_max_transit_minutes=cluster_service.attraction_max_transit_minutes,
+        )
+        radius_limit = max_radius_km if max_radius_km is not None else default_radius
         duration_limit = (
-            max_transit_minutes
-            if max_transit_minutes is not None
-            else cluster_service.max_transit_minutes
+            max_transit_minutes if max_transit_minutes is not None else default_minutes
         )
         straight_km = round(haversine_km(anchor_lat, anchor_lng, target_lat, target_lng), 3)
-        est = estimate_transit_between_coords(anchor_lat, anchor_lng, target_lat, target_lng)
-        within_guard = (
-            straight_km <= radius_limit and est.transit_duration_minutes <= duration_limit
-        )
+
+        source = "haversine"
+        road_km: float
+        duration_min: int
+        transport_mode: str
+        transit_cost: Decimal
+
+        osrm_used = False
+        if cluster_service.geo_service is not None:
+            coords = [f"{anchor_lat},{anchor_lng}", f"{target_lat},{target_lng}"]
+            req = RouteMatrixRequest(
+                origins=[coords[0]],
+                destinations=[coords[1]],
+                mode="driving",
+                near_lat=(anchor_lat + target_lat) / 2.0,
+                near_lng=(anchor_lng + target_lng) / 2.0,
+            )
+            try:
+                resp = await asyncio.wait_for(
+                    cluster_service.geo_service.compute_route_matrix(req),
+                    timeout=cluster_service.osrm_timeout_seconds,
+                )
+                cell = next(
+                    (
+                        c
+                        for c in resp.cells
+                        if c.origin_index == 0
+                        and c.destination_index == 0
+                        and c.distance_km is not None
+                        and c.duration_minutes is not None
+                    ),
+                    None,
+                )
+                if cell is not None:
+                    road_km = max(0.0, round(float(cell.distance_km), 2))
+                    mode_enum, duration_min, transit_cost = _derive_osrm_transit_fields(
+                        road_km, float(cell.duration_minutes)
+                    )
+                    transport_mode = mode_enum.value
+                    raw_prov = str(getattr(resp, "provider", "osrm") or "osrm").strip().lower()
+                    source = "google_routes" if raw_prov == "google_routes" else "osrm"
+                    osrm_used = True
+            except Exception as exc:
+                logger.warning("evaluate_distance_guard OSRM lookup failed (%s); using Haversine.", exc)
+
+        if not osrm_used:
+            est = estimate_transit_between_coords(anchor_lat, anchor_lng, target_lat, target_lng)
+            road_km = est.transit_distance_km
+            duration_min = est.transit_duration_minutes
+            transport_mode = est.transport_mode.value
+            transit_cost = est.transit_cost
+
+        within_guard = straight_km <= radius_limit and duration_min <= duration_limit
         return {
             "haversine_km": straight_km,
-            "road_distance_km": est.transit_distance_km,
-            "duration_minutes": est.transit_duration_minutes,
-            "transport_mode": est.transport_mode.value,
-            "transit_cost": str(est.transit_cost),
+            "road_distance_km": road_km,
+            "duration_minutes": duration_min,
+            "transport_mode": transport_mode,
+            "transit_cost": str(transit_cost),
+            "source": source,
             "within_guard": within_guard,
             "max_radius_km": radius_limit,
             "max_transit_minutes": duration_limit,

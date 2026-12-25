@@ -68,6 +68,8 @@ class Settings(BaseSettings):
     GMAPS_WEB_GL: str = "vn"
     GMAPS_WEB_TIMEOUT: float = 8.0
     GMAPS_GOOGLE_COOKIES: str = ""
+    ROUTE_MATRIX_PROVIDER: str = "osrm"  # "osrm" (free default) or pluggable "google_routes"
+    ROUTE_MATRIX_TIMEOUT: float = 3.5  # Fast fail-open timeout before Haversine fallback
     ROUTES_CACHE_TTL: int = 1800  # 30 phút cho chỉ đường giao thông thực tế
     REVIEWS_CACHE_TTL: int = 21600  # 6 giờ cho đánh giá địa điểm
     CIRCUIT_BREAKER_FAIL_MAX: int = 3

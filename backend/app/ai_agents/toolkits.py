@@ -30,7 +30,6 @@ from app.ai_agents.grounding.geo_clustering import (
     DEFAULT_MAX_RADIUS_KM,
     GeoClusteringService,
     build_geo_cluster_tool,
-    estimate_hop_metrics,
     get_half_day_bucket,
 )
 from app.ai_agents.grounding.map_verifier import (
@@ -54,7 +53,7 @@ from app.ai_agents.schemas import (
     classify_budget_tier,
 )
 from app.ai_agents.state import AgentMessageDTO, AgentState, PlaceStopDTO, TransitInfoDTO
-from app.ai_agents.state_machine import build_ask_user_tool, get_vietnam_now_context
+from app.ai_agents.state_machine import VN_TIMEZONE, build_ask_user_tool, get_vietnam_now_context
 from app.ai_agents.tools import BaseTool, FunctionTool, format_tool_definition, tool
 from app.models.enums import EventScope, StopCategory, StopStatus, TimeSlot
 from app.services.currency_service import CurrencyService
@@ -69,6 +68,190 @@ _TIME_SLOT_RANK = {
     TimeSlot.AFTERNOON: 1,
     TimeSlot.EVENING: 2,
 }
+_TIME_SLOT_LOCAL_WINDOWS: Dict[TimeSlot, tuple[int, int, str]] = {
+    TimeSlot.MORNING: (5 * 60, 12 * 60, "05:00–12:00"),
+    TimeSlot.AFTERNOON: (11 * 60 + 30, 18 * 60, "11:30–18:00"),
+    TimeSlot.EVENING: (17 * 60 + 30, 23 * 60 + 30, "17:30–23:30"),
+}
+_PRE_DAWN_DINING_END_MINUTES = 5 * 60 + 30  # 05:30 local Asia/Ho_Chi_Minh
+_LATE_NIGHT_DINING_MARKERS = (
+    "ăn đêm",
+    "an dem",
+    "ăn khuya",
+    "an khuya",
+    "xuyên đêm",
+    "xuyen dem",
+    "quán đêm",
+    "quan dem",
+    "late night",
+    "late-night",
+    "midnight",
+    "pre-dawn",
+    "predawn",
+    "24/7",
+    "24h",
+    "rạng sáng",
+    "rang sang",
+)
+
+
+def _to_vn_local(dt: datetime) -> datetime:
+    """Convert an aware datetime to Asia/Ho_Chi_Minh (+07:00); interpret naive as +07:00."""
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=VN_TIMEZONE)
+    return dt.astimezone(VN_TIMEZONE)
+
+
+def _user_requested_late_night_dining(state: AgentState) -> bool:
+    """Return True only if the user or room desires explicitly asked for pre-dawn / late-night dining."""
+    texts: List[str] = []
+    desires = state.user_desires or {}
+    for key in ("theme", "notes", "user_request"):
+        val = desires.get(key)
+        if isinstance(val, str) and val.strip():
+            texts.append(val)
+    prep = desires.get("prep_state")
+    if isinstance(prep, dict) and isinstance(prep.get("theme"), str):
+        texts.append(prep["theme"])
+    for msg in (state.messages or [])[-6:]:
+        if msg.role == "user" and msg.content:
+            texts.append(msg.content)
+    recent_chat = desires.get("recent_chat")
+    if isinstance(recent_chat, list):
+        for item in recent_chat[-6:]:
+            if isinstance(item, dict) and str(item.get("role", "")).upper() != "AI":
+                content = item.get("content")
+                if isinstance(content, str) and content.strip():
+                    texts.append(content)
+    combined = " ".join(texts).lower()
+    return any(marker in combined for marker in _LATE_NIGHT_DINING_MARKERS)
+
+
+def _validate_stop_local_time_guards(
+    stop: PlaceStopDTO,
+    *,
+    prev_same_day_stop: Optional[PlaceStopDTO] = None,
+    allow_late_night_dining: bool = False,
+) -> PlaceStopDTO:
+    """Enforce Asia/Ho_Chi_Minh (+07:00) date, time-slot, dining-hour, and chronological guards (Issue 61)."""
+    local_start = _to_vn_local(stop.start_time)
+    local_end = _to_vn_local(stop.end_time)
+
+    # 1. Local Asia/Ho_Chi_Minh date MUST match stop_date
+    if local_start.date() != stop.stop_date:
+        raise ValueError(
+            f"Time-zone date mismatch for '{stop.place_name}': start_time converts to "
+            f"{local_start.isoformat(timespec='seconds')} (date {local_start.date().isoformat()}) in "
+            f"Asia/Ho_Chi_Minh (+07:00), which does not match stop_date={stop.stop_date.isoformat()}. "
+            "Always emit explicit '+07:00' local timestamps (YYYY-MM-DDTHH:MM:00+07:00) and never "
+            "manually convert to UTC 'Z'."
+        )
+
+    start_minutes = local_start.hour * 60 + local_start.minute
+
+    # 2. Reject pre-dawn RESTAURANT / CAFE (00:00–05:30 local) unless explicitly requested
+    if (
+        stop.category in (StopCategory.RESTAURANT, StopCategory.CAFE)
+        and start_minutes < _PRE_DAWN_DINING_END_MINUTES
+        and not allow_late_night_dining
+    ):
+        raise ValueError(
+            f"Unrealistic dining hour for '{stop.place_name}' ({stop.category.value}): "
+            f"{local_start.strftime('%H:%M')} (+07:00) falls in 00:00–05:30 pre-dawn hours. "
+            "Schedule meals/cafes during realistic Vietnam hours (breakfast 07:00–09:30, "
+            "lunch 11:30–13:30, afternoon 13:30–17:30, dinner 18:00–20:30) using '+07:00' timestamps."
+        )
+
+    # 3. Local start hour MUST match the declared time_slot window
+    min_m, max_m, label = _TIME_SLOT_LOCAL_WINDOWS[stop.time_slot]
+    if not (min_m <= start_minutes <= max_m):
+        raise ValueError(
+            f"Time-slot mismatch for '{stop.place_name}': local start time "
+            f"{local_start.strftime('%H:%M')} (+07:00) does not match time_slot={stop.time_slot.value} "
+            f"(expected {label}). Allowed windows: MORNING 05:00–12:00, AFTERNOON 11:30–18:00, "
+            "EVENING 17:30–23:30. Use explicit '+07:00' timestamps."
+        )
+
+    # 4. Same-day stops MUST progress chronologically (start_time >= previous stop's end_time)
+    if prev_same_day_stop is not None:
+        prev_end_local = _to_vn_local(prev_same_day_stop.end_time)
+        if local_start < prev_end_local:
+            raise ValueError(
+                f"Chronological order violation on Day {stop.day_number}: '{stop.place_name}' "
+                f"starts at {local_start.strftime('%H:%M')} ({local_start.isoformat(timespec='seconds')}), "
+                f"which is earlier than previous stop '{prev_same_day_stop.place_name}' end_time "
+                f"({prev_end_local.strftime('%H:%M')}, {prev_end_local.isoformat(timespec='seconds')}). "
+                f"Schedule this stop at or after {prev_end_local.strftime('%H:%M')} (+07:00)."
+            )
+
+    # Normalize naive datetimes onto explicit +07:00 so DB persistence never mistakes them for UTC
+    if stop.start_time.tzinfo is None or stop.end_time.tzinfo is None:
+        return stop.model_copy(update={"start_time": local_start, "end_time": local_end})
+    return stop
+
+
+_CACHED_POI_POOL_MAX_TOTAL = 40
+_CACHED_POI_POOL_MAX_PER_CATEGORY = 8
+
+
+def _poi_pool_category_key(entry: Dict[str, Any]) -> str:
+    raw = entry.get("search_category") or entry.get("category") or ""
+    cleaned = str(raw).strip().upper()
+    return cleaned if cleaned else "UNCATEGORIZED"
+
+
+def balance_poi_pool_by_category(
+    pool: List[Dict[str, Any]],
+    *,
+    max_total: int = _CACHED_POI_POOL_MAX_TOTAL,
+    max_per_category: int = _CACHED_POI_POOL_MAX_PER_CATEGORY,
+) -> List[Dict[str, Any]]:
+    """Balance cached POIs across categories so cafe-heavy searches never crowd out other categories (Issue 62)."""
+    if not pool or max_total <= 0 or max_per_category <= 0:
+        return []
+
+    # Deduplicate by place_id keeping the latest entry while preserving recency order
+    deduped: Dict[str, Dict[str, Any]] = {}
+    for entry in pool:
+        if not isinstance(entry, dict):
+            continue
+        pid = str(entry.get("place_id") or entry.get("place_ref_id") or "").strip()
+        if not pid:
+            continue
+        if pid in deduped:
+            del deduped[pid]
+        deduped[pid] = dict(entry)
+
+    # Group by category, keeping the newest `max_per_category` items per category
+    buckets: Dict[str, List[tuple[int, Dict[str, Any]]]] = {}
+    for seq_idx, entry in enumerate(deduped.values()):
+        cat = _poi_pool_category_key(entry)
+        buckets.setdefault(cat, []).append((seq_idx, entry))
+
+    capped_buckets: List[List[tuple[int, Dict[str, Any]]]] = [
+        # Reverse each capped bucket so index 0 is the most recent within that category
+        list(reversed(items[-max_per_category:]))
+        for items in buckets.values()
+    ]
+
+    # Round-robin across categories (newest first inside each category) up to max_total
+    selected: List[tuple[int, Dict[str, Any]]] = []
+    round_idx = 0
+    while len(selected) < max_total:
+        progressed = False
+        for bucket in capped_buckets:
+            if round_idx < len(bucket):
+                selected.append(bucket[round_idx])
+                progressed = True
+                if len(selected) >= max_total:
+                    break
+        if not progressed:
+            break
+        round_idx += 1
+
+    # Restore chronological insertion order among selected items
+    selected.sort(key=lambda pair: pair[0])
+    return [entry for _, entry in selected]
 
 
 def _normalize_sort_dt(dt: Optional[datetime]) -> tuple[int, float]:
@@ -814,6 +997,8 @@ def build_read_only_travel_tools(
         name="search_places",
         description=(
             "Search real venues/restaurants/cafes/attractions/hotels via Google Places / GG_Place. "
+            "ALWAYS pass an explicit `category` ('ATTRACTION', 'RESTAURANT', 'CAFE', 'HOTEL', "
+            "'ENTERTAINMENT', 'SHOPPING') matching the upcoming stop slot. "
             "Returns compact verified records with place_id, coordinates, rating, price_level, "
             "and live parsed price when available. Raises an error if the upstream provider fails."
         ),
@@ -847,8 +1032,8 @@ def build_read_only_travel_tools(
                 compact["indoor"] = bool(meta["indoor"])
             items.append(compact)
 
-        # Issue 55 & 56: Persist compact real POI results in AgentState.user_desires["cached_poi_pool"]
-        # so subsequent progressive stops & retries reuse real venues without repeating identical searches.
+        # Issues 55, 56, 62: Persist category-balanced real POI results in cached_poi_pool
+        # so subsequent progressive stops & retries reuse balanced venues without cafe domination.
         if items:
             desires = dict(state.user_desires or {})
             raw_pool = desires.get("cached_poi_pool")
@@ -857,7 +1042,7 @@ def build_read_only_travel_tools(
                 if isinstance(raw_pool, list)
                 else []
             )
-            by_pid = {str(p["place_id"]): p for p in pool_list}
+            norm_search_cat = category.strip().upper() if isinstance(category, str) and category.strip() else None
             for item in items:
                 pid = str(item.get("place_id") or "").strip()
                 if not pid:
@@ -873,11 +1058,19 @@ def build_read_only_travel_tools(
                 }
                 if item.get("live_price_vnd"):
                     cached_entry["live_price_vnd"] = item["live_price_vnd"]
-                if category:
-                    cached_entry["search_category"] = category
-                by_pid[pid] = cached_entry
-            # Keep most recent 40 unique real venues to keep checkpoint payload compact
-            desires["cached_poi_pool"] = list(by_pid.values())[-40:]
+                inferred_cat = norm_search_cat or (
+                    str(item.get("category")).strip().upper()
+                    if item.get("category")
+                    else None
+                )
+                if inferred_cat:
+                    cached_entry["search_category"] = inferred_cat
+                pool_list.append(cached_entry)
+            desires["cached_poi_pool"] = balance_poi_pool_by_category(
+                pool_list,
+                max_total=_CACHED_POI_POOL_MAX_TOTAL,
+                max_per_category=_CACHED_POI_POOL_MAX_PER_CATEGORY,
+            )
             state.user_desires = desires
 
         return {
@@ -1210,10 +1403,14 @@ def build_commit_next_stop_tool(
     *,
     map_verifier: Optional[MapVerifierService] = None,
     geo_clustering: Optional[GeoClusteringService] = None,
+    geo_service: Optional[GeoMasterService] = None,
 ) -> FunctionTool:
-    """Validating single-stop commit gate for Progressive Phase 2 Curation (Issues 55 & 56)."""
+    """Validating single-stop commit gate for Progressive Phase 2 Curation (Issues 55, 56, 61, 63)."""
     verifier = map_verifier or MapVerifierService(require_verified_hours=False)
-    clustering = geo_clustering or GeoClusteringService()
+    clustering = geo_clustering or GeoClusteringService(
+        geo_service=geo_service or GeoMasterService(),
+        category_aware=True,
+    )
     valid_categories = ", ".join(c.value for c in StopCategory)
     valid_slots = ", ".join(s.value for s in TimeSlot)
     description = (
@@ -1221,8 +1418,9 @@ def build_commit_next_stop_tool(
         "onto AgentState without modifying already-confirmed stops. "
         f"Strict StopCategory enum: [{valid_categories}]. "
         f"Strict TimeSlot enum: [{valid_slots}]. "
-        "Runs Tier-1 strict validation, Tier-2 live map check on THIS stop only, Tier-3 <=2.5km "
-        "Distance Guard ONLY against already-confirmed stops in the same (day_number, half_day), "
+        "Runs Tier-1 strict validation, Asia/Ho_Chi_Minh (+07:00) time-slot & chronological guards, "
+        "Tier-2 live map check on THIS stop only, Tier-3 category- & OSRM-travel-time-aware "
+        "Distance Guard against already-confirmed stops in the same (day_number, half_day), "
         "running-budget check, and pre-populates 2-3 real nearby `candidate_options`."
     )
     tool_def = _build_schema_tool_definition(
@@ -1280,6 +1478,18 @@ def build_commit_next_stop_tool(
             }
         )
 
+        # Issue 61: Deterministic Asia/Ho_Chi_Minh (+07:00) date, time-slot, dining-hour & chronological guards
+        prev_same_day_stop = (
+            max(same_day_active, key=lambda s: (_normalize_sort_dt(s.end_time), s.order_index))
+            if same_day_active
+            else None
+        )
+        candidate_stop = _validate_stop_local_time_guards(
+            candidate_stop,
+            prev_same_day_stop=prev_same_day_stop,
+            allow_late_night_dining=_user_requested_late_night_dining(state),
+        )
+
         # Tier-2 live map & opening-hours check on THAT 1 stop only
         ver = await verifier.verify_stop(candidate_stop, destination=state.destination)
         if not ver.is_verified:
@@ -1296,6 +1506,7 @@ def build_commit_next_stop_tool(
         same_half_day_stops = [
             s for s in same_day_active if get_half_day_bucket(s.time_slot) == target_bucket
         ]
+        last_guard_hop = None
         if same_half_day_stops:
             report = await clustering.enforce_distance_guard_async(
                 [*same_half_day_stops, grounded_stop]
@@ -1306,16 +1517,26 @@ def build_commit_next_stop_tool(
                 )
                 violations_text = "; ".join(report.violations)
                 raise ValueError(
-                    f"Tier-3 Distance Guard failed for '{grounded_stop.place_name}' in Day "
-                    f"{grounded_stop.day_number} ({target_bucket}). Existing anchor(s): {anchors_str}. "
-                    f"Violations: {violations_text}. Pick a real venue within <= 2.5 km of the anchor "
-                    "or move to the next half-day/day slot."
+                    f"Tier-3 Distance Guard failed for '{grounded_stop.place_name}' "
+                    f"[{grounded_stop.category.value}] in Day {grounded_stop.day_number} ({target_bucket}). "
+                    f"Existing anchor(s): {anchors_str}. Violations: {violations_text}. "
+                    "Keep dining/cafe/shopping stops within <= 2.5 km & <= 20 min, and attractions "
+                    "within <= 30 min road time (<= 12 km), or schedule far landmarks as a solo MORNING stop."
                 )
+            if report.clusters and report.clusters[-1].hops:
+                last_guard_hop = report.clusters[-1].hops[-1]
 
         # Derive transit hop metrics from immediately preceding active stop on the same day
         if same_day_active:
             prev_stop = max(same_day_active, key=lambda s: s.order_index)
-            hop = estimate_hop_metrics(prev_stop, grounded_stop)
+            if (
+                last_guard_hop is not None
+                and last_guard_hop.from_place_id == prev_stop.place_ref_id
+                and last_guard_hop.to_place_id == grounded_stop.place_ref_id
+            ):
+                hop = last_guard_hop
+            else:
+                hop = await clustering.estimate_hop_metrics_async(prev_stop, grounded_stop)
             grounded_stop = grounded_stop.model_copy(
                 update={
                     "transport_mode": hop.transport_mode,
@@ -1408,15 +1629,19 @@ def build_commit_micro_plan_tool(
     *,
     map_verifier: Optional[MapVerifierService] = None,
     geo_clustering: Optional[GeoClusteringService] = None,
+    geo_service: Optional[GeoMasterService] = None,
 ) -> FunctionTool:
     """Validating commit gate for Phase 2 Micro Curation (surfaces rejections to LLM)."""
     verifier = map_verifier or MapVerifierService()
-    clustering = geo_clustering or GeoClusteringService()
+    clustering = geo_clustering or GeoClusteringService(
+        geo_service=geo_service or GeoMasterService(),
+        category_aware=True,
+    )
     description = (
         "Validate and commit curated Phase 2 stops (`MicroCurationOutput`) onto AgentState. "
-        "Runs Tier-2 live map & opening-hours verification, Tier-3 <=2.5km/<=20min distance guard, "
-        "and budget ceiling checks. Returns exact rejection reasons on failure so you can fix "
-        "specific stops or call `ask_user` instead of silently swapping."
+        "Runs Asia/Ho_Chi_Minh (+07:00) time guards, Tier-2 live map & opening-hours verification, "
+        "Tier-3 category- & OSRM-travel-time-aware distance guard, and budget ceiling checks. "
+        "Returns exact rejection reasons on failure so you can fix specific stops or call `ask_user`."
     )
     tool_def = _build_schema_tool_definition(
         name="commit_micro_plan",
@@ -1457,6 +1682,20 @@ def build_commit_micro_plan_tool(
                 "distinct real venues: " + "; ".join(bulk_dups[:5])
             )
 
+        # Issue 61: Enforce Asia/Ho_Chi_Minh (+07:00) date, time-slot, dining-hour & chronological guards
+        allow_late_night = _user_requested_late_night_dining(state)
+        validated_time_stops: List[PlaceStopDTO] = []
+        last_by_day: Dict[int, PlaceStopDTO] = {}
+        for stop in sorted(draft.stops, key=lambda s: (s.day_number, s.order_index)):
+            checked_stop = _validate_stop_local_time_guards(
+                stop,
+                prev_same_day_stop=last_by_day.get(stop.day_number),
+                allow_late_night_dining=allow_late_night,
+            )
+            last_by_day[checked_stop.day_number] = checked_stop
+            validated_time_stops.append(checked_stop)
+        draft = draft.model_copy(update={"stops": validated_time_stops})
+
         # Tier-2 verification across every stop
         verifications = await verifier.verify_stops_batch(
             draft.stops, destination=state.destination
@@ -1479,15 +1718,16 @@ def build_commit_micro_plan_tool(
                 + "\n".join(tier2_failures)
             )
 
-        # Tier-3 Distance Guard (<= 2.5 km, <= 20 min)
+        # Tier-3 Category- & Travel-Time-Aware Distance Guard (OSRM with Haversine fallback)
         report = await clustering.enforce_distance_guard_async(verified_stops)
         if not report.passed or report.rejected_stops:
             rejected_names = [s.place_name for s in report.rejected_stops]
             violations_text = "; ".join(report.violations)
             raise ValueError(
-                "Tier-3 Distance Guard failed (half-day radius <= 2.5 km / <= 20 min). "
+                "Tier-3 Distance Guard failed (dining/cafe/shopping <= 2.5 km & <= 20 min; "
+                "attractions <= 30 min road time & <= 12 km). "
                 f"Outliers: {rejected_names}. Violations: {violations_text}. "
-                "Search closer venues or call `ask_user`."
+                "Search closer venues, schedule far landmarks as a solo MORNING stop, or call `ask_user`."
             )
 
         ordered_stops = _sort_stops_chronologically(
@@ -2219,18 +2459,22 @@ def build_micro_toolkit(
 ) -> List[BaseTool]:
     """Phase 2 toolkit: live travel grounding + Tier-2/3 tools + validating commit (`commit_next_stop` & `commit_micro_plan`)."""
     places = places_service or GooglePlacesService()
+    geo = geo_service or GeoMasterService()
     verifier = map_verifier or MapVerifierService(
         places_service=places,
         require_verified_hours=False,
     )
-    clustering = geo_clustering or GeoClusteringService()
+    clustering = geo_clustering or GeoClusteringService(
+        geo_service=geo,
+        category_aware=True,
+    )
     return [
         build_get_current_time_tool(),
         build_get_room_context_tool(session_factory),
         *build_read_only_travel_tools(
             places_service=places,
             travel_service=travel_service,
-            geo_service=geo_service,
+            geo_service=geo,
             weather_service=weather_service,
             currency_service=currency_service,
         ),
@@ -2256,18 +2500,22 @@ def build_next_stop_toolkit(
 ) -> List[BaseTool]:
     """Focused Phase 2 progressive toolkit exposing ONLY `commit_next_stop` (Issue 55)."""
     places = places_service or GooglePlacesService()
+    geo = geo_service or GeoMasterService()
     verifier = map_verifier or MapVerifierService(
         places_service=places,
         require_verified_hours=False,
     )
-    clustering = geo_clustering or GeoClusteringService()
+    clustering = geo_clustering or GeoClusteringService(
+        geo_service=geo,
+        category_aware=True,
+    )
     return [
         build_get_current_time_tool(),
         build_get_room_context_tool(session_factory),
         *build_read_only_travel_tools(
             places_service=places,
             travel_service=travel_service,
-            geo_service=geo_service,
+            geo_service=geo,
             weather_service=weather_service,
             currency_service=currency_service,
         ),

@@ -1,12 +1,15 @@
 """Four-Tier Grounding pipeline modules for TripMate AI."""
 
 from app.ai_agents.grounding.geo_clustering import (
+    DEFAULT_ATTRACTION_MAX_RADIUS_KM,
+    DEFAULT_ATTRACTION_MAX_TRANSIT_MINUTES,
     DEFAULT_BACKUP_MAX_RADIUS_KM,
     DEFAULT_MAX_RADIUS_KM,
     DEFAULT_MAX_TRANSIT_MINUTES,
     DistanceGuardReport,
     GeoClusteringService,
     HalfDayCluster,
+    RouteMatrixProvider,
     TransitHopMetrics,
     build_geo_cluster_tool,
     estimate_hop_metrics,
@@ -14,6 +17,7 @@ from app.ai_agents.grounding.geo_clustering import (
     filter_candidates_within_radius,
     get_half_day_bucket,
     optimize_route_order,
+    resolve_category_guard_limits,
 )
 from app.ai_agents.grounding.map_verifier import (
     MapVerifierService,
@@ -33,6 +37,8 @@ from app.ai_agents.grounding.map_verifier import (
 )
 
 __all__ = [
+    "DEFAULT_ATTRACTION_MAX_RADIUS_KM",
+    "DEFAULT_ATTRACTION_MAX_TRANSIT_MINUTES",
     "DEFAULT_BACKUP_MAX_RADIUS_KM",
     "DEFAULT_MAX_RADIUS_KM",
     "DEFAULT_MAX_TRANSIT_MINUTES",
@@ -44,6 +50,7 @@ __all__ = [
     "OSMPlaceMatch",
     "PlaceCandidateInput",
     "PlaceVerificationResult",
+    "RouteMatrixProvider",
     "TransitHopMetrics",
     "VerificationStatus",
     "build_geo_cluster_tool",
@@ -60,4 +67,5 @@ __all__ = [
     "normalize_place_text",
     "optimize_route_order",
     "osm_nominatim_breaker",
+    "resolve_category_guard_limits",
 ]

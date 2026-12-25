@@ -13,6 +13,8 @@ from app.ai_agents.dal import (
     CheckpointRecord,
 )
 from app.ai_agents.grounding import (
+    DEFAULT_ATTRACTION_MAX_RADIUS_KM,
+    DEFAULT_ATTRACTION_MAX_TRANSIT_MINUTES,
     DEFAULT_BACKUP_MAX_RADIUS_KM,
     DEFAULT_MAX_RADIUS_KM,
     DEFAULT_MAX_TRANSIT_MINUTES,
@@ -24,6 +26,7 @@ from app.ai_agents.grounding import (
     OSMPlaceMatch,
     PlaceCandidateInput,
     PlaceVerificationResult,
+    RouteMatrixProvider,
     TransitHopMetrics,
     VerificationStatus,
     build_geo_cluster_tool,
@@ -36,6 +39,7 @@ from app.ai_agents.grounding import (
     haversine_km,
     is_valid_place_id,
     optimize_route_order,
+    resolve_category_guard_limits,
 )
 from app.ai_agents.model_abstraction import (
     AgentEvent,
@@ -128,6 +132,8 @@ __all__ = [
     "CheckpointNotFoundError",
     "CheckpointPersistenceError",
     "CheckpointRecord",
+    "DEFAULT_ATTRACTION_MAX_RADIUS_KM",
+    "DEFAULT_ATTRACTION_MAX_TRANSIT_MINUTES",
     "DEFAULT_BACKUP_MAX_RADIUS_KM",
     "DEFAULT_MAX_RADIUS_KM",
     "DEFAULT_MAX_TRANSIT_MINUTES",
@@ -156,6 +162,7 @@ __all__ = [
     "RoomChatHistoryItem",
     "RoomContextSnapshot",
     "RoomMemberContext",
+    "RouteMatrixProvider",
     "SingleStopAdaptationOutput",
     "ToolCall",
     "ToolResult",
@@ -200,6 +207,7 @@ __all__ = [
     "is_valid_place_id",
     "optimize_route_order",
     "pre_fetch_backup_options",
+    "resolve_category_guard_limits",
     "select_target_stop",
     "tool",
 ]
