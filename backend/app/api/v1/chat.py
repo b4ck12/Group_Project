@@ -225,21 +225,25 @@ async def create_event_chat_message(
         db.add(guidance_msg)
     await db.commit()
 
+    user_ws_payload: Dict[str, Any] = {
+        "id": user_msg.id,
+        "client_msg_id": merged_metadata.get("client_msg_id") or user_msg.id,
+        "sender": "user",
+        "user_id": member.user_id,
+        "name": author_name,
+        "text": user_msg.content,
+        "time": now.strftime("%H:%M"),
+        "message_type": user_msg.message_type.value,
+    }
+    if isinstance(merged_metadata.get("reply_to"), dict):
+        user_ws_payload["reply_to"] = merged_metadata["reply_to"]
+
     await room_socket_manager.broadcast_event(
         room_id=event_id,
         event_type="chat:message",
         user_id=member.user_id,
         exclude_user_id=member.user_id,
-        payload={
-            "id": user_msg.id,
-            "client_msg_id": merged_metadata.get("client_msg_id") or user_msg.id,
-            "sender": "user",
-            "user_id": member.user_id,
-            "name": author_name,
-            "text": user_msg.content,
-            "time": now.strftime("%H:%M"),
-            "message_type": user_msg.message_type.value,
-        },
+        payload=user_ws_payload,
     )
 
     try:

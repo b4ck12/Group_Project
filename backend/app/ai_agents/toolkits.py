@@ -17,8 +17,13 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Dict, List, Literal, Optional
+import unicodedata
 
-from app.ai_agents.context_loader import AgentContextLoader
+from app.ai_agents.context_loader import (
+    AgentContextLoader,
+    clean_optional_text,
+    normalize_transit_mode,
+)
 from app.ai_agents.grounding.geo_clustering import (
     DEFAULT_MAX_RADIUS_KM,
     GeoClusteringService,
@@ -37,8 +42,8 @@ from app.ai_agents.schemas import (
     build_budget_breakdown,
     classify_budget_tier,
 )
-from app.ai_agents.state import AgentMessageDTO, AgentState, PlaceStopDTO
-from app.ai_agents.state_machine import build_ask_user_tool
+from app.ai_agents.state import AgentMessageDTO, AgentState, PlaceStopDTO, TransitInfoDTO
+from app.ai_agents.state_machine import build_ask_user_tool, get_vietnam_now_context
 from app.ai_agents.tools import BaseTool, FunctionTool, format_tool_definition, tool
 from app.models.enums import EventScope, StopStatus
 from app.services.currency_service import CurrencyService
@@ -75,6 +80,337 @@ def _build_schema_tool_definition(
     if defs is not None:
         params["$defs"] = defs
     return format_tool_definition(name=name, description=description, parameters=params)
+
+
+def build_get_current_time_tool() -> FunctionTool:
+    """Return authoritative current date/time in Asia/Ho_Chi_Minh (UTC+7) (Issue 2)."""
+
+    @tool(
+        name="get_current_time",
+        description=(
+            "Return the exact current date, day of week, and 24-hour time in Vietnam "
+            "(Asia/Ho_Chi_Minh, UTC+7). Use whenever the user asks what time/date it is or "
+            "refers to relative dates like today, tomorrow, or this weekend."
+        ),
+    )
+    def get_current_time() -> Dict[str, Any]:
+        return get_vietnam_now_context()
+
+    return get_current_time
+
+
+def _normalize_city_key(name: str) -> str:
+    replaced = name.replace("đ", "d").replace("Đ", "D")
+    nfkd = unicodedata.normalize("NFKD", replaced)
+    ascii_str = "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+    return " ".join(ascii_str.lower().strip().split())
+
+
+# Reference centroids for Vietnam/regional cities used ONLY for intercity distance/time feasibility checks.
+_CITY_COORDS: Dict[str, tuple[float, float]] = {
+    "ha noi": (21.0285, 105.8542),
+    "hanoi": (21.0285, 105.8542),
+    "hn": (21.0285, 105.8542),
+    "ho chi minh": (10.7769, 106.7009),
+    "tp hcm": (10.7769, 106.7009),
+    "tphcm": (10.7769, 106.7009),
+    "hcm": (10.7769, 106.7009),
+    "sai gon": (10.7769, 106.7009),
+    "saigon": (10.7769, 106.7009),
+    "da nang": (16.0544, 108.2022),
+    "danang": (16.0544, 108.2022),
+    "hoi an": (15.8801, 108.3380),
+    "hoian": (15.8801, 108.3380),
+    "hue": (16.4637, 107.5909),
+    "nha trang": (12.2388, 109.1967),
+    "da lat": (11.9404, 108.4583),
+    "dalat": (11.9404, 108.4583),
+    "phu quoc": (10.2899, 103.9840),
+    "sa pa": (22.3364, 103.8438),
+    "sapa": (22.3364, 103.8438),
+    "ha long": (20.9599, 107.0425),
+    "halong": (20.9599, 107.0425),
+    "ninh binh": (20.2506, 105.9745),
+    "hai phong": (20.8449, 106.6881),
+    "quy nhon": (13.7829, 109.2197),
+    "vung tau": (10.3460, 107.0843),
+    "phan thiet": (10.9289, 108.1021),
+    "mui ne": (10.9333, 108.2872),
+    "can tho": (10.0452, 105.7469),
+    "vinh": (18.6796, 105.6813),
+    "moc chau": (20.8318, 104.6368),
+    "tam dao": (21.4567, 105.6458),
+    "cat ba": (20.7278, 107.0482),
+    "ha giang": (22.8233, 104.9836),
+    "con dao": (8.6833, 106.6000),
+    "buon ma thuot": (12.6667, 108.0500),
+}
+
+
+def _lookup_city_coords(city_name: Optional[str]) -> Optional[tuple[float, float]]:
+    if not city_name:
+        return None
+    norm = _normalize_city_key(city_name)
+    if norm in _CITY_COORDS:
+        return _CITY_COORDS[norm]
+    for key, coords in _CITY_COORDS.items():
+        if key in norm or norm in key:
+            return coords
+    return None
+
+
+def build_update_trip_facts_tool() -> FunctionTool:
+    """Persist confirmed partial trip facts onto AgentState before ask_user (Issue 16)."""
+
+    @tool(
+        name="update_trip_facts",
+        description=(
+            "Save confirmed trip facts from the user onto AgentState so they persist across "
+            "turns and sync to the room database. Call this BEFORE calling `ask_user` whenever "
+            "the user confirms destination, dates, duration_days, total_budget_vnd, origin_city, "
+            "transit_mode, is_transit_prebooked, group_size, or scope."
+        ),
+    )
+    def update_trip_facts(
+        state: AgentState,
+        destination: Optional[str] = None,
+        origin_city: Optional[str] = None,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        duration_days: Optional[int] = None,
+        total_budget_vnd: Optional[float] = None,
+        scope: Optional[str] = None,
+        transit_mode: Optional[str] = None,
+        is_transit_prebooked: Optional[bool] = None,
+        group_size: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        updated: Dict[str, Any] = {}
+
+        clean_dest = clean_optional_text(destination)
+        if clean_dest:
+            state.destination = clean_dest[:255]
+            updated["destination"] = state.destination
+
+        clean_origin = clean_optional_text(origin_city)
+        if clean_origin:
+            state.origin_city = clean_origin[:255]
+            updated["origin_city"] = state.origin_city
+
+        if start_date:
+            parsed_start = date.fromisoformat(str(start_date).strip()[:10])
+            state.start_date = parsed_start
+            updated["start_date"] = parsed_start.isoformat()
+        if end_date:
+            parsed_end = date.fromisoformat(str(end_date).strip()[:10])
+            if state.start_date and parsed_end < state.start_date:
+                raise ValueError("end_date must be on or after start_date.")
+            state.end_date = parsed_end
+            updated["end_date"] = parsed_end.isoformat()
+
+        if duration_days is not None:
+            if duration_days < 1 or duration_days > 30:
+                raise ValueError("duration_days must be between 1 and 30.")
+            state.user_desires = {**state.user_desires, "duration_days": int(duration_days)}
+            updated["duration_days"] = int(duration_days)
+
+        if total_budget_vnd is not None:
+            dec = _to_decimal(total_budget_vnd)
+            if dec is None or dec <= Decimal("0"):
+                raise ValueError("total_budget_vnd must be a positive number.")
+            state.total_budget = dec
+            updated["total_budget_vnd"] = str(dec)
+
+        if scope:
+            scope_upper = scope.strip().upper()
+            if scope_upper not in EventScope._value2member_map_:
+                raise ValueError("scope must be 'VACATION' or 'DAY_HANGOUT'.")
+            state.scope = EventScope(scope_upper)
+            updated["scope"] = state.scope.value
+
+        if group_size is not None:
+            if group_size < 1 or group_size > 50:
+                raise ValueError("group_size must be between 1 and 50.")
+            state.group_size = int(group_size)
+            updated["group_size"] = state.group_size
+
+        norm_mode = normalize_transit_mode(transit_mode) if transit_mode else None
+        if norm_mode is not None or is_transit_prebooked is not None:
+            existing = state.transit_info
+            effective_mode = norm_mode or (existing.transit_mode if existing else "FLIGHT")
+            effective_prebooked = (
+                bool(is_transit_prebooked)
+                if is_transit_prebooked is not None
+                else (existing.is_prebooked if existing else False)
+            )
+            state.transit_info = TransitInfoDTO(
+                transit_mode=effective_mode,  # type: ignore[arg-type]
+                is_prebooked=effective_prebooked,
+                origin_city=state.origin_city or (existing.origin_city if existing else None),
+                destination_city=state.destination
+                or (existing.destination_city if existing else None),
+                roundtrip_cost_per_person=(
+                    existing.roundtrip_cost_per_person if existing else Decimal("0")
+                ),
+                total_transit_cost=(
+                    existing.total_transit_cost if existing else Decimal("0")
+                ),
+            )
+            updated["transit_mode"] = effective_mode
+            updated["is_transit_prebooked"] = effective_prebooked
+
+        # Refresh remaining missing fields and mark DB sync flag for worker.py
+        state.missing_fields = state.get_missing_macro_fields()
+        if updated:
+            state.user_desires = {
+                **state.user_desires,
+                "confirmed_facts_updated": True,
+                "last_updated_facts": updated,
+            }
+        return {
+            "status": "updated",
+            "updated_fields": updated,
+            "remaining_missing_fields": state.missing_fields,
+        }
+
+    return update_trip_facts
+
+
+def build_check_travel_feasibility_tool() -> FunctionTool:
+    """Evaluate joint feasibility across origin->destination distance, duration_days, and budget (Issue 25)."""
+
+    @tool(
+        name="check_travel_feasibility",
+        description=(
+            "Evaluate cross-field travel feasibility across origin_city, destination, "
+            "duration_days, total_budget_vnd, group_size, and is_transit_prebooked. "
+            "Flags impractical intercity modes whose round-trip transit consumes most of the trip "
+            "and warns when unbooked flights cannot realistically fit the stated budget."
+        ),
+    )
+    def check_travel_feasibility(
+        origin_city: str,
+        destination: str,
+        duration_days: int,
+        total_budget_vnd: Optional[float] = None,
+        group_size: int = 2,
+        is_transit_prebooked: bool = False,
+    ) -> Dict[str, Any]:
+        origin_coords = _lookup_city_coords(origin_city)
+        dest_coords = _lookup_city_coords(destination)
+        if origin_coords is None or dest_coords is None:
+            return {
+                "known_route": False,
+                "note": (
+                    "Exact coordinates for one of the cities are not in the built-in distance table; "
+                    "apply realistic travel-time judgment before recommending modes."
+                ),
+            }
+
+        straight_km = haversine_km(
+            origin_coords[0], origin_coords[1], dest_coords[0], dest_coords[1]
+        )
+        road_km = round(straight_km * 1.25, 0)
+        trip_hours = max(1, duration_days) * 24.0
+
+        # Approximate realistic one-way door-to-door hours
+        flight_one_way_h = round(2.5 + (straight_km / 750.0), 1)
+        train_one_way_h = round(road_km / 52.0, 1)
+        bus_one_way_h = round(road_km / 48.0, 1)
+        motorbike_one_way_h = round(road_km / 42.0, 1)
+
+        mode_analysis: Dict[str, Dict[str, Any]] = {}
+        feasible_modes: List[str] = []
+        warnings: List[str] = []
+        tradeoffs: List[str] = []
+
+        if straight_km < 60:
+            feasible_modes = ["NONE", "INTERCITY_BUS"]
+            mode_analysis["local"] = {
+                "feasible": True,
+                "estimated_one_way_hours": round(road_km / 40.0, 1),
+            }
+        else:
+            for mode_name, one_way_h in [
+                ("FLIGHT", flight_one_way_h),
+                ("TRAIN", train_one_way_h),
+                ("INTERCITY_BUS", bus_one_way_h),
+                ("MOTORBIKE_INTERCITY", motorbike_one_way_h),
+            ]:
+                if mode_name == "FLIGHT" and straight_km < 220:
+                    mode_analysis[mode_name] = {
+                        "feasible": False,
+                        "reason": "Quãng đường ngắn, không cần bay nội địa.",
+                    }
+                    continue
+                if mode_name == "MOTORBIKE_INTERCITY" and road_km > 250:
+                    mode_analysis[mode_name] = {
+                        "feasible": False,
+                        "one_way_hours": one_way_h,
+                        "reason": (
+                            f"Quãng đường ~{int(road_km)} km (~{one_way_h} giờ/chiều) quá dài và mệt "
+                            "để tự chạy xe máy liên tỉnh; chỉ nên thuê xe máy di chuyển nội địa tại điểm đến."
+                        ),
+                    }
+                    continue
+                round_trip_h = round(one_way_h * 2.0, 1)
+                share = round_trip_h / trip_hours
+                is_feasible = share <= 0.45 and not (duration_days <= 2 and one_way_h >= 10.0)
+                mode_analysis[mode_name] = {
+                    "feasible": is_feasible,
+                    "one_way_hours": one_way_h,
+                    "round_trip_hours": round_trip_h,
+                    "share_of_trip_hours": round(share, 2),
+                }
+                if is_feasible:
+                    feasible_modes.append(mode_name)
+                elif mode_name in {"TRAIN", "INTERCITY_BUS"}:
+                    warnings.append(
+                        f"{mode_name}: mất khoảng {one_way_h} giờ/chiều ({round_trip_h} giờ khứ hồi) "
+                        f"cho chuyến {duration_days} ngày — chiếm phần lớn thời gian ở điểm đến."
+                    )
+
+        # Budget realism check when FLIGHT is the only time-feasible mode and not prebooked
+        budget_dec = _to_decimal(total_budget_vnd)
+        if (
+            budget_dec is not None
+            and not is_transit_prebooked
+            and feasible_modes == ["FLIGHT"]
+            and straight_km >= 350
+        ):
+            # Conservative realistic domestic Vietnam round-trip flight floor per person (~2.2M VND)
+            est_flight_floor_group = Decimal("2200000") * Decimal(max(1, group_size))
+            if est_flight_floor_group > budget_dec * Decimal("0.55"):
+                warnings.append(
+                    f"Nếu chưa đặt vé máy bay, riêng vé khứ hồi cho {group_size} người thường tối thiểu "
+                    f"~{int(est_flight_floor_group):,} VNĐ, chiếm hơn nửa tổng ngân sách "
+                    f"({int(budget_dec):,} VNĐ) và gần như không đủ chi phí khách sạn + ăn uống."
+                )
+                tradeoffs.extend(
+                    [
+                        "Xác nhận xem nhóm đã đặt vé máy bay trước chưa (ngân sách trên chỉ tính chi phí tại điểm đến).",
+                        f"Tăng tổng ngân sách dự kiến nếu bao gồm vé máy bay khứ hồi cho {group_size} người.",
+                        "Kéo dài chuyến đi (ví dụ 3-4 ngày) nếu muốn đi tàu/xe khách tiết kiệm.",
+                        f"Chọn điểm đến gần {origin_city} hơn (cách 2-4 giờ di chuyển) cho lịch trình {duration_days} ngày.",
+                    ]
+                )
+
+        return {
+            "known_route": True,
+            "origin_city": origin_city,
+            "destination": destination,
+            "estimated_road_distance_km": int(road_km),
+            "duration_days": duration_days,
+            "feasible_intercity_modes": feasible_modes,
+            "mode_analysis": mode_analysis,
+            "warnings": warnings,
+            "tradeoff_suggestions": tradeoffs,
+            "local_transport_note": (
+                "Phân biệt rõ di chuyển liên tỉnh (từ điểm xuất phát tới điểm đến) và "
+                "di chuyển nội địa (thuê xe máy / taxi / đi bộ trong điểm đến)."
+            ),
+        }
+
+    return check_travel_feasibility
 
 
 def build_get_room_context_tool(
@@ -608,9 +944,13 @@ def build_commit_stop_adaptation_tool(
             }
         )
 
-        # Tier-2 live map verification
+        # Tier-2 live map verification (rejects NOT_FOUND, CLOSED_AT_TIME, PROVIDER_ERROR;
+        # allows real GPS/place_id-verified venues when provider omits weekday_hours)
         ver = await verifier.verify_stop(replacement, destination=state.destination)
-        if not ver.is_verified or ver.status != VerificationStatus.VERIFIED:
+        if not ver.is_verified or ver.status not in (
+            VerificationStatus.VERIFIED,
+            VerificationStatus.UNVERIFIED_HOURS,
+        ):
             reasons = "; ".join(ver.rejection_reasons) or ver.status.value
             raise ValueError(
                 f"Replacement stop '{replacement.place_name}' failed Tier-2 verification "
@@ -682,7 +1022,10 @@ def build_macro_toolkit(
 ) -> List[BaseTool]:
     """Phase 1 toolkit: zero external travel APIs."""
     return [
+        build_get_current_time_tool(),
         build_get_room_context_tool(session_factory),
+        build_update_trip_facts_tool(),
+        build_check_travel_feasibility_tool(),
         build_calculate_budget_matrix_tool(),
         build_ask_user_tool(),
         build_commit_macro_plan_tool(),
@@ -702,9 +1045,13 @@ def build_micro_toolkit(
 ) -> List[BaseTool]:
     """Phase 2 toolkit: live travel grounding + Tier-2/3 tools + validating commit."""
     places = places_service or GooglePlacesService()
-    verifier = map_verifier or MapVerifierService(places_service=places)
+    verifier = map_verifier or MapVerifierService(
+        places_service=places,
+        require_verified_hours=False,
+    )
     clustering = geo_clustering or GeoClusteringService()
     return [
+        build_get_current_time_tool(),
         build_get_room_context_tool(session_factory),
         *build_read_only_travel_tools(
             places_service=places,
@@ -730,7 +1077,10 @@ def build_finalized_toolkit(
 ) -> List[BaseTool]:
     """Phase 3 toolkit: on-trip weather & nearby indoor adaptation + validating commit."""
     places = places_service or GooglePlacesService()
-    verifier = map_verifier or MapVerifierService(places_service=places)
+    verifier = map_verifier or MapVerifierService(
+        places_service=places,
+        require_verified_hours=False,
+    )
     clustering = geo_clustering or GeoClusteringService()
     read_tools = {
         t.name: t
@@ -740,6 +1090,7 @@ def build_finalized_toolkit(
         )
     }
     return [
+        build_get_current_time_tool(),
         build_get_room_context_tool(session_factory),
         read_tools["get_weather"],
         read_tools["search_places"],
@@ -770,6 +1121,7 @@ def build_chat_qa_toolkit(
         )
     }
     return [
+        build_get_current_time_tool(),
         build_get_room_context_tool(session_factory),
         read_tools["search_places"],
         read_tools["get_place_details"],

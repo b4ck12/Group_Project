@@ -10,13 +10,20 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 import logging
+import re
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai_agents.state import AgentPhase, AgentState, DailyThemeDTO
+from app.ai_agents.state import (
+    AgentPhase,
+    AgentState,
+    DailyThemeDTO,
+    TransitInfoDTO,
+)
+from app.core.sanitization import clean_optional_text
 from app.models.chat_message import ChatMessage
 from app.models.enums import BudgetTier, EventScope
 from app.models.event import Event, EventMember
@@ -28,33 +35,136 @@ from app.models.vote import PlanVote
 
 logger = logging.getLogger(__name__)
 
-# Frontend/legacy placeholder labels that must NEVER be treated as real user input.
-_PLACEHOLDER_STRINGS = frozenset(
-    {
-        "điểm đến mới",
-        "diem den moi",
-        "linh hoạt",
-        "linh hoat",
-        "tbd",
-        "unknown",
-        "chưa xác định",
-        "chua xac dinh",
-        "chưa chọn",
-        "chua chon",
-        "n/a",
-        "none",
-    }
+_PER_PERSON_RE = re.compile(
+    r"(/\s*người|/\s*nguoi|mỗi\s+người|moi\s+nguoi|/\s*person|per\s+person|/\s*pax|mỗi\s+bạn|moi\s+ban)",
+    re.IGNORECASE,
+)
+_GROUP_TOTAL_RE = re.compile(
+    r"(cả\s+nhóm|ca\s+nhom|tổng|tong|total|all|nhóm|nhom)",
+    re.IGNORECASE,
+)
+_BUDGET_NUM_RE = re.compile(
+    r"(\d+(?:[.,]\d+)?)\s*(tỷ|ty|triệu|trieu|tr|m|nghìn|nghin|ngàn|ngan|k|vnđ|vnd|đ|d)?",
+    re.IGNORECASE,
+)
+_DURATION_DAYS_RE = re.compile(
+    r"(\d{1,2})\s*(?:ngày|ngay|n(?=\s*\d*\s*[đd])|days?|d\b)",
+    re.IGNORECASE,
 )
 
 
-def clean_optional_text(value: Any) -> Optional[str]:
-    """Return stripped text or None when blank or a known UI placeholder."""
-    if value is None:
+def parse_budget_text_vnd(
+    raw_value: Any,
+    *,
+    group_size: Optional[int] = None,
+    budget_mode: Optional[str] = None,
+) -> Optional[Decimal]:
+    """Parse user-entered Vietnamese/English budget text into total group VND.
+
+    Returns None for blank strings or ambiguous bare small digits (e.g. mid-typing '2').
+    When `budget_mode == 'per_person'` or the string explicitly says '/ người',
+    multiplies by `group_size` (only when `group_size >= 1` is known).
+    """
+    if raw_value is None:
         return None
-    text = str(value).strip()
-    if not text or text.lower() in _PLACEHOLDER_STRINGS:
+    if isinstance(raw_value, (int, float, Decimal)):
+        dec = _to_decimal(raw_value)
+        if dec is None or dec < Decimal("1000"):
+            return None
+        if budget_mode == "per_person":
+            if group_size and group_size >= 1:
+                return (dec * Decimal(group_size)).quantize(Decimal("1"))
+            return None
+        return dec.quantize(Decimal("1"))
+
+    text = clean_optional_text(raw_value)
+    if not text:
         return None
-    return text
+
+    lower = text.lower()
+    # Handle grouped thousand separators like "6.000.000" or "6,000,000"
+    grouped_match = re.search(r"\b\d{1,3}(?:[.,]\d{3})+\b", lower)
+    base_vnd: Optional[Decimal] = None
+    if grouped_match:
+        digits = re.sub(r"[.,]", "", grouped_match.group(0))
+        base_vnd = _to_decimal(digits)
+    else:
+        match = _BUDGET_NUM_RE.search(lower)
+        if not match:
+            return None
+        num_str = match.group(1).replace(",", ".")
+        unit = (match.group(2) or "").lower()
+        try:
+            num = Decimal(num_str)
+        except InvalidOperation:
+            return None
+        if num <= Decimal("0"):
+            return None
+
+        if unit in {"tỷ", "ty"}:
+            base_vnd = num * Decimal("1000000000")
+        elif unit in {"triệu", "trieu", "tr", "m"}:
+            base_vnd = num * Decimal("1000000")
+        elif unit in {"nghìn", "nghin", "ngàn", "ngan", "k"}:
+            base_vnd = num * Decimal("1000")
+        elif unit in {"vnđ", "vnd", "đ", "d"}:
+            base_vnd = num if num >= Decimal("1000") else None
+        else:
+            # Bare number with no unit: reject tiny mid-typing fragments like "2" or "30"
+            base_vnd = num if num >= Decimal("10000") else None
+
+    if base_vnd is None or base_vnd < Decimal("1000"):
+        return None
+
+    is_per_person = False
+    if budget_mode == "per_person":
+        is_per_person = True
+    elif budget_mode == "total":
+        is_per_person = False
+    elif _PER_PERSON_RE.search(lower):
+        is_per_person = True
+    elif _GROUP_TOTAL_RE.search(lower):
+        is_per_person = False
+
+    if is_per_person:
+        if group_size and group_size >= 1:
+            return (base_vnd * Decimal(group_size)).quantize(Decimal("1"))
+        return None
+
+    return base_vnd.quantize(Decimal("1"))
+
+
+def parse_duration_days_text(raw_value: Any) -> Optional[int]:
+    """Parse duration strings like '2 ngày 1 đêm', '3N2Đ', '4 days' -> int days."""
+    if raw_value is None:
+        return None
+    if isinstance(raw_value, int) and 1 <= raw_value <= 30:
+        return raw_value
+    text = clean_optional_text(raw_value)
+    if not text:
+        return None
+    match = _DURATION_DAYS_RE.search(text)
+    if not match:
+        return None
+    days = int(match.group(1))
+    return days if 1 <= days <= 30 else None
+
+
+def normalize_transit_mode(raw_value: Any) -> Optional[str]:
+    """Normalize UI or enum intercity transit labels to TransitInfoDTO transit_mode."""
+    text = clean_optional_text(raw_value)
+    if not text:
+        return None
+    low = text.lower()
+    if low in {"flight", "máy bay", "may bay", "bay", "plane"}:
+        return "FLIGHT"
+    if low in {"train", "tàu hỏa", "tau hoa", "tàu", "tau", "xe lửa", "xe lua"}:
+        return "TRAIN"
+    if low in {"intercity_bus", "xe khách", "xe khach", "bus", "xe giường nằm", "limousine"}:
+        return "INTERCITY_BUS"
+    if low in {"none", "tự túc", "tu tuc", "tự lái", "tu lai", "self"}:
+        return "NONE"
+    return None
 
 
 def _to_date(value: Any) -> Optional[date]:
@@ -128,6 +238,11 @@ class RoomContextSnapshot(BaseModel):
     end_date: Optional[date] = None
     total_budget: Optional[Decimal] = None
     budget_tier: Optional[BudgetTier] = None
+    budget_mode: Optional[str] = None
+    origin_city: Optional[str] = None
+    transit_mode: Optional[str] = None
+    is_transit_prebooked: Optional[bool] = None
+    duration_days: Optional[int] = None
     macro_locked: bool = False
     final_locked: bool = False
     group_size: Optional[int] = None
@@ -217,11 +332,13 @@ class AgentContextLoader:
             rls = rls_res.scalar_one_or_none()
             if rls is not None:
                 if isinstance(rls.prep_state_json, dict):
-                    prep_state = {
-                        k: v
-                        for k, v in rls.prep_state_json.items()
-                        if v is not None and clean_optional_text(v) is not None
-                    }
+                    cleaned_prep: Dict[str, Any] = {}
+                    for k, v in rls.prep_state_json.items():
+                        if isinstance(v, bool):
+                            cleaned_prep[k] = v
+                        elif v is not None and clean_optional_text(v) is not None:
+                            cleaned_prep[k] = clean_optional_text(v) if isinstance(v, str) else v
+                    prep_state = cleaned_prep
                 plan_stage = rls.plan_stage
         except Exception as exc:
             logger.debug("Skipping RoomLiveState load for %s: %s", event_id, exc)
@@ -333,18 +450,38 @@ class AgentContextLoader:
             except Exception as exc:
                 logger.debug("Skipping ChatMessage load for %s: %s", event_id, exc)
 
-        destination = clean_optional_text(event.destination) or clean_optional_text(event.location)
-        if not destination and prep_state.get("dest"):
-            destination = clean_optional_text(prep_state.get("dest"))
+        destination = (
+            clean_optional_text(event.destination)
+            or clean_optional_text(prep_state.get("dest"))
+            or clean_optional_text(event.location)
+        )
 
         start_d = _to_date(event.start_date)
         end_d = _to_date(event.end_date)
         if start_d and end_d and end_d < start_d:
             end_d = start_d
 
+        group_size = len(members) if members else None
+        budget_mode = clean_optional_text(prep_state.get("budgetMode"))
         total_budget = _to_decimal(event.total_budget)
         if total_budget is None and active_plan_snapshot is not None:
             total_budget = active_plan_snapshot.total_budget
+        if total_budget is None and prep_state.get("budget"):
+            total_budget = parse_budget_text_vnd(
+                prep_state.get("budget"),
+                group_size=group_size,
+                budget_mode=budget_mode,
+            )
+
+        origin_city = clean_optional_text(prep_state.get("originCity") or prep_state.get("origin_city"))
+        transit_mode = normalize_transit_mode(
+            prep_state.get("transitMode") or prep_state.get("transit_mode")
+        )
+        raw_prebooked = prep_state.get("isTransitPrebooked")
+        if raw_prebooked is None:
+            raw_prebooked = prep_state.get("is_transit_prebooked")
+        is_transit_prebooked = bool(raw_prebooked) if isinstance(raw_prebooked, bool) else None
+        duration_days = parse_duration_days_text(prep_state.get("days"))
 
         return RoomContextSnapshot(
             event_id=event.id,
@@ -356,9 +493,14 @@ class AgentContextLoader:
             end_date=end_d,
             total_budget=total_budget,
             budget_tier=event.budget_tier,
+            budget_mode=budget_mode,
+            origin_city=origin_city,
+            transit_mode=transit_mode,
+            is_transit_prebooked=is_transit_prebooked,
+            duration_days=duration_days,
             macro_locked=bool(event.macro_locked),
             final_locked=bool(event.final_locked),
-            group_size=len(members) if members else None,
+            group_size=group_size,
             members=members,
             dietary_preferences=user_dietary_merged,
             prep_state=prep_state,
@@ -389,24 +531,49 @@ class AgentContextLoader:
         else:
             updates["phase"] = AgentPhase.MACRO_PLANNING
 
-        if state.destination is None and snapshot.destination is not None:
+        if snapshot.destination is not None:
             updates["destination"] = snapshot.destination[:255]
         if state.scope is None and snapshot.scope is not None:
             updates["scope"] = snapshot.scope
-        if state.start_date is None and snapshot.start_date is not None:
+        if snapshot.start_date is not None:
             updates["start_date"] = snapshot.start_date
-        if state.end_date is None and snapshot.end_date is not None:
+        if snapshot.end_date is not None:
             updates["end_date"] = snapshot.end_date
-        if snapshot.group_size is not None and (
-            state.group_size is None or snapshot.group_size > 0
-        ):
-            # Real member count in core.event_members is authoritative unless explicitly overridden
-            if state.group_size is None:
-                updates["group_size"] = min(50, max(1, snapshot.group_size))
-        if state.total_budget is None and snapshot.total_budget is not None:
+        if snapshot.group_size is not None and snapshot.group_size > 0:
+            # Real member count in core.event_members is authoritative
+            updates["group_size"] = min(50, max(1, snapshot.group_size))
+        if snapshot.total_budget is not None:
             updates["total_budget"] = snapshot.total_budget
         if state.budget_tier is None and snapshot.budget_tier is not None:
             updates["budget_tier"] = snapshot.budget_tier
+        if snapshot.origin_city is not None:
+            updates["origin_city"] = snapshot.origin_city[:255]
+        if snapshot.transit_mode is not None:
+            existing_transit = state.transit_info
+            if snapshot.transit_mode in {"FLIGHT", "TRAIN", "INTERCITY_BUS", "NONE"}:
+                prebooked = (
+                    snapshot.is_transit_prebooked
+                    if snapshot.is_transit_prebooked is not None
+                    else (existing_transit.is_prebooked if existing_transit else False)
+                )
+                updates["transit_info"] = TransitInfoDTO(
+                    transit_mode=snapshot.transit_mode,  # type: ignore[arg-type]
+                    origin_city=snapshot.origin_city
+                    or (existing_transit.origin_city if existing_transit else state.origin_city),
+                    destination_city=snapshot.destination
+                    or (existing_transit.destination_city if existing_transit else state.destination),
+                    is_prebooked=prebooked,
+                    roundtrip_cost_per_person=(
+                        existing_transit.roundtrip_cost_per_person
+                        if existing_transit
+                        else Decimal("0")
+                    ),
+                    total_transit_cost=(
+                        existing_transit.total_transit_cost
+                        if existing_transit
+                        else Decimal("0")
+                    ),
+                )
 
         if snapshot.dietary_preferences:
             merged_diet = dict(snapshot.dietary_preferences)
@@ -415,7 +582,9 @@ class AgentContextLoader:
 
         merged_desires = dict(state.user_desires)
         if snapshot.prep_state:
-            merged_desires.setdefault("prep_state", snapshot.prep_state)
+            merged_desires["prep_state"] = snapshot.prep_state
+        if snapshot.duration_days is not None:
+            merged_desires["duration_days"] = snapshot.duration_days
         if snapshot.members:
             merged_desires["members"] = [m.model_dump(mode="json", exclude_none=True) for m in snapshot.members]
         if snapshot.recent_messages:

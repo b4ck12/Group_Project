@@ -39,6 +39,9 @@ function escapeHtml(raw: string): string {
     .replace(/'/g, '&#39;');
 }
 
+const DEFAULT_VIETNAM_CENTER: [number, number] = [16.0, 106.5];
+const DEFAULT_VIETNAM_ZOOM = 5;
+
 export const MapPanel: React.FC<MapPanelProps> = ({
   stops,
   activeStopId,
@@ -77,8 +80,8 @@ export const MapPanel: React.FC<MapPanelProps> = ({
 
     if (!mapInstanceRef.current) {
       mapInstanceRef.current = L.map(mapContainerRef.current, {
-        center: [15.8801, 108.338],
-        zoom: 13,
+        center: DEFAULT_VIETNAM_CENTER,
+        zoom: DEFAULT_VIETNAM_ZOOM,
         zoomControl: false,
       });
     }
@@ -198,6 +201,8 @@ export const MapPanel: React.FC<MapPanelProps> = ({
         opacity: 0.85,
         dashArray: '6, 8',
       }).addTo(map);
+    } else if (latlngs.length === 0) {
+      map.setView(DEFAULT_VIETNAM_CENTER, DEFAULT_VIETNAM_ZOOM);
     }
 
     return () => {
@@ -224,13 +229,16 @@ export const MapPanel: React.FC<MapPanelProps> = ({
   const handleZoomIn = () => mapInstanceRef.current?.zoomIn();
   const handleZoomOut = () => mapInstanceRef.current?.zoomOut();
   const handleResetView = () => {
-    if (mapInstanceRef.current && stops.length > 0) {
+    if (!mapInstanceRef.current) return;
+    if (stops.length > 0) {
       const validStops = stops.filter((s) => s.lat && s.lng);
       if (validStops.length > 0) {
         const bounds = L.latLngBounds(validStops.map((s) => [s.lat, s.lng]));
         mapInstanceRef.current.fitBounds(bounds, { padding: [40, 40] });
+        return;
       }
     }
+    mapInstanceRef.current.setView(DEFAULT_VIETNAM_CENTER, DEFAULT_VIETNAM_ZOOM);
   };
 
   return (
@@ -249,9 +257,14 @@ export const MapPanel: React.FC<MapPanelProps> = ({
               <span className="text-[11px] font-medium text-terracotta inline-flex items-center gap-1 shrink-0">
                 · <CloudRain className="w-3 h-3" /> {weatherAlert}
               </span>
+            ) : stops.length > 0 ? (
+              <span className="text-[11px] text-muted inline-flex items-center gap-1 shrink-0">
+                · <Sun className="w-3 h-3 text-ochre" /> {stops.length}{' '}
+                {locale === 'en' ? 'stops' : 'điểm dừng'}
+              </span>
             ) : (
               <span className="text-[11px] text-muted inline-flex items-center gap-1 shrink-0">
-                · <Sun className="w-3 h-3 text-ochre" /> 28°C
+                · {locale === 'en' ? 'Overview' : 'Tổng quan'}
               </span>
             )
           }
@@ -261,6 +274,21 @@ export const MapPanel: React.FC<MapPanelProps> = ({
 
       <div className="flex-1 min-h-0 relative w-full h-full">
         <div ref={mapContainerRef} className="absolute inset-0 w-full h-full z-0" />
+
+        {stops.length === 0 && (
+          <div className="pointer-events-none absolute inset-x-3 bottom-3 z-10 flex justify-center">
+            <div className="bg-pureWhite/95 backdrop-blur-xs border border-[#dfd7c9] rounded-[10px] px-3.5 py-2 shadow-sm text-center max-w-xs">
+              <p className="text-[12px] font-medium text-ink">
+                {locale === 'en' ? 'No itinerary stops pinned yet' : 'Chưa có điểm dừng trên bản đồ'}
+              </p>
+              <p className="text-[11px] text-muted mt-0.5">
+                {locale === 'en'
+                  ? 'Pinned venues and route clustering will appear once the group drafts stops.'
+                  : 'Các điểm đến và tuyến di chuyển sẽ tự động hiển thị sau khi nhóm chốt lịch trình.'}
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Layer Switcher (Standard Voyager / Satellite) */}
         <div className="absolute top-3 left-3 z-10 inline-flex items-center overflow-hidden rounded-[8px] bg-pureWhite border border-[#dfd7c9] divide-x divide-ash">

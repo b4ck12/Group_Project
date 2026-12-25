@@ -15,6 +15,7 @@ import logging
 import os
 import signal
 import socket
+import time
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from opentelemetry.trace import SpanKind
@@ -39,7 +40,7 @@ from app.ai_agents.nodes.micro_curator import MicroCuratorNode
 from app.ai_agents.persistence import AgentPlanPersistenceService
 from app.ai_agents.schemas import SingleStopAdaptationOutput
 from app.ai_agents.state import AgentPhase, AgentState
-from app.ai_agents.state_machine import TwoPhaseStateMachine
+from app.ai_agents.state_machine import TwoPhaseStateMachine, get_vietnam_now_context
 from app.ai_agents.toolkits import (
     build_chat_qa_toolkit,
     build_finalized_toolkit,
@@ -57,7 +58,7 @@ from app.core.telemetry import (
     setup_telemetry,
     shutdown_telemetry,
 )
-from app.models.enums import BudgetTier, EventScope
+from app.models.enums import BudgetTier, ChatMessageType, EventScope
 from app.services.metrics_logger import LatencyTracker, MetricsLogger
 
 logger = logging.getLogger(__name__)
@@ -73,11 +74,21 @@ READ_BATCH_COUNT = 5
 WORKER_REDIS_SOCKET_TIMEOUT = (READ_BLOCK_MS / 1000.0) + 5.0
 
 DEFAULT_QA_INSTRUCTIONS = (
-    "You are TripMate AI, a concise Vietnam & ASEAN group travel assistant. "
-    "Use the real room context and read-only live tools (`get_room_context`, `search_places`, "
-    "`get_place_details`, `get_place_reviews`, `get_weather`, `get_exchange_rate`) to answer "
-    "questions accurately without modifying the group's itinerary. Never fabricate prices, "
-    "venues, or weather data; if live lookup fails or info is missing, say so honestly."
+    "You are TripMate AI, a concise, friendly Vietnam & ASEAN group travel assistant. "
+    "Use the real room context, latest agent checkpoint state, and read-only live tools "
+    "(`get_current_time`, `get_room_context`, `search_places`, `get_place_details`, "
+    "`get_place_reviews`, `get_weather`, `get_exchange_rate`) to answer questions accurately "
+    "without modifying the group's itinerary.\n"
+    "RULES:\n"
+    "- Answer general or simple questions directly and concisely; do NOT append an unsolicited "
+    "room-planning checklist or pitch when the user did not ask to plan.\n"
+    "- NEVER print raw internal enum names (VACATION, DAY_HANGOUT, MODERATE, ECONOMY, LUXURY, "
+    "FLIGHT, TRAIN, INTERCITY_BUS, NONE) or internal schema/system limits; always use natural "
+    "human language matching the user's language.\n"
+    "- Treat `event_name` as the room title, never as a conflicting destination when `destination` "
+    "or `prep_state.dest` is already set.\n"
+    "- Never fabricate prices, venues, or weather data; if live lookup fails or info is missing, "
+    "say so honestly."
 )
 
 
@@ -372,8 +383,14 @@ class AgentWorkerRuntime:
 
         if kind == "AGENT_QA":
             clean_content = sanitize_ai_prompt(raw_content)
-            # Build read-only context from DB + recent chat without mutating checkpoints.
+            # Build read-only context from DB + latest checkpoint + recent chat without mutating checkpoints.
             qa_state = build_initial_agent_state(event_id, payload)
+            try:
+                latest_ckpt = await self.checkpoint_dal.load_latest_state(event_id)
+                if isinstance(latest_ckpt, AgentState):
+                    qa_state = latest_ckpt.model_copy(deep=True)
+            except Exception as exc:
+                logger.debug("Skipping checkpoint read for AGENT_QA %s: %s", event_id, exc)
             qa_state = await self._hydrate_state_from_db(event_id, qa_state)
 
             qa_contents: List[Any] = []
@@ -383,8 +400,17 @@ class AgentWorkerRuntime:
                     if isinstance(item, dict) and item.get("content"):
                         role_str = "assistant" if str(item.get("role")).upper() == "AI" else "user"
                         qa_contents.append(Message(role=role_str, content=str(item["content"])))
-            qa_contents.append(Message(role="user", content=clean_content))
 
+            reply_to = payload.get("reply_to") if isinstance(payload.get("reply_to"), dict) else None
+            effective_qa_prompt = clean_content
+            if reply_to and reply_to.get("preview"):
+                effective_qa_prompt = (
+                    f"[Đang trả lời tin nhắn của {reply_to.get('author_name', '@TripMate')}: "
+                    f"\"{reply_to['preview']}\"]\n{clean_content}"
+                )
+            qa_contents.append(Message(role="user", content=effective_qa_prompt))
+
+            now_ctx = get_vietnam_now_context()
             qa_context_json = json.dumps(
                 {
                     "event_id": qa_state.event_id,
@@ -392,11 +418,19 @@ class AgentWorkerRuntime:
                     "scope": qa_state.scope.value if qa_state.scope else None,
                     "start_date": qa_state.start_date.isoformat() if qa_state.start_date else None,
                     "end_date": qa_state.end_date.isoformat() if qa_state.end_date else None,
+                    "duration_days": (qa_state.user_desires or {}).get("duration_days"),
                     "group_size": qa_state.group_size,
                     "total_budget": str(qa_state.effective_total_budget())
                     if qa_state.effective_total_budget() is not None
                     else None,
+                    "origin_city": qa_state.origin_city,
+                    "transit_info": qa_state.transit_info.model_dump(mode="json")
+                    if qa_state.transit_info
+                    else None,
+                    "pending_questions": qa_state.pending_questions,
+                    "missing_fields": qa_state.missing_fields,
                     "dietary_preferences": qa_state.dietary_preferences,
+                    "prep_state": (qa_state.user_desires or {}).get("prep_state"),
                     "active_plan_summary": (qa_state.user_desires or {}).get("active_plan_summary"),
                 },
                 ensure_ascii=False,
@@ -407,6 +441,7 @@ class AgentWorkerRuntime:
             qa_tools_by_name = {t.name: t for t in self.qa_tools}
 
             usage: List[Dict[str, Any]] = []
+            qa_trace: List[str] = []
             answer_text = ""
             last_provider: Optional[str] = None
             last_model: Optional[str] = None
@@ -416,6 +451,8 @@ class AgentWorkerRuntime:
                         instructions=[
                             DEFAULT_QA_INSTRUCTIONS,
                             f"Real Room Context:\n{qa_context_json}",
+                            f"Current Local Time ({now_ctx['timezone']}, UTC{now_ctx['utc_offset']}): "
+                            f"{now_ctx['human_vi']} (ISO: {now_ctx['iso_datetime']})",
                         ],
                         contents=qa_contents,
                         tools=qa_tool_defs,
@@ -434,8 +471,17 @@ class AgentWorkerRuntime:
 
                 qa_contents.extend(llm_response.content)
                 for tc in tool_calls:
+                    t_start = time.perf_counter()
                     tool_obj = qa_tools_by_name.get(tc.name)
                     if tool_obj is None:
+                        dur_ms = int((time.perf_counter() - t_start) * 1000)
+                        logger.info(
+                            "agent_qa_tool_call event_id=%s tool=%s status=not_found duration_ms=%d",
+                            event_id,
+                            tc.name,
+                            dur_ms,
+                        )
+                        qa_trace.append(f"{tc.name} -> not_found ({dur_ms}ms)")
                         qa_contents.append(
                             ToolResult(
                                 tool_call_id=tc.tool_call_id,
@@ -447,6 +493,14 @@ class AgentWorkerRuntime:
                         continue
                     try:
                         out = await tool_obj(qa_state, **tc.arguments)
+                        dur_ms = int((time.perf_counter() - t_start) * 1000)
+                        logger.info(
+                            "agent_qa_tool_call event_id=%s tool=%s status=success duration_ms=%d",
+                            event_id,
+                            tc.name,
+                            dur_ms,
+                        )
+                        qa_trace.append(f"{tc.name} -> ok ({dur_ms}ms)")
                         qa_contents.append(
                             ToolResult(
                                 tool_call_id=tc.tool_call_id,
@@ -456,6 +510,15 @@ class AgentWorkerRuntime:
                             )
                         )
                     except Exception as exc:
+                        dur_ms = int((time.perf_counter() - t_start) * 1000)
+                        logger.info(
+                            "agent_qa_tool_call event_id=%s tool=%s status=error duration_ms=%d error=%s",
+                            event_id,
+                            tc.name,
+                            dur_ms,
+                            str(exc)[:180],
+                        )
+                        qa_trace.append(f"{tc.name} -> error ({dur_ms}ms)")
                         qa_contents.append(
                             ToolResult(
                                 tool_call_id=tc.tool_call_id,
@@ -464,6 +527,12 @@ class AgentWorkerRuntime:
                                 content=[f"Error executing '{tc.name}': {exc}"],
                             )
                         )
+
+            if not answer_text.strip():
+                answer_text = (
+                    "Xin lỗi, @TripMate AI tạm thời chưa tổng hợp được câu trả lời cho lượt này. "
+                    "Bạn thử hỏi lại ngắn gọn hơn giúp mình nhé!"
+                )
 
             saved_msg = await self._persist_with_session(
                 event_id,
@@ -474,6 +543,7 @@ class AgentWorkerRuntime:
                     metadata={
                         "provider": last_provider,
                         "model": last_model,
+                        "agentTrace": qa_trace,
                     },
                 ),
             )
@@ -491,6 +561,7 @@ class AgentWorkerRuntime:
                 "answer": answer_text,
                 "provider": last_provider,
                 "model": last_model,
+                "agentTrace": qa_trace,
             }
             if saved_msg is not None and getattr(saved_msg, "id", None):
                 qa_result["chat_message_id"] = saved_msg.id
@@ -513,6 +584,7 @@ class AgentWorkerRuntime:
                 require_indoor=payload.get("require_indoor"),
             )
 
+            adapt_trace: List[str] = []
             if self._explicit_adaptive_node is not None:
                 updated_state, adaptation = await self._explicit_adaptive_node.adapt_single_stop(
                     state,
@@ -539,6 +611,7 @@ class AgentWorkerRuntime:
                 )
                 exec_result = await self.state_machine.run(adapt_state, user_input=adapt_prompt)
                 usage_records = list(exec_result.usage_records)
+                adapt_trace = list(exec_result.agent_trace)
 
                 if exec_result.status == "awaiting_user_input":
                     record = await self.checkpoint_dal.save_checkpoint(
@@ -565,6 +638,7 @@ class AgentWorkerRuntime:
                                 "missing_fields": list(exec_result.missing_fields),
                                 "suggested_options": list(exec_result.suggested_options),
                                 "checkpoint_version": record.version,
+                                "agentTrace": adapt_trace,
                             },
                         ),
                     )
@@ -587,6 +661,7 @@ class AgentWorkerRuntime:
                         "answer": question_text,
                         "missing_fields": list(exec_result.missing_fields),
                         "suggested_options": list(exec_result.suggested_options),
+                        "agentTrace": adapt_trace,
                     }
                     if saved_q is not None and getattr(saved_q, "id", None):
                         ask_res["chat_message_id"] = saved_q.id
@@ -600,6 +675,27 @@ class AgentWorkerRuntime:
                         updated_state,
                         metadata={"task_type": task_type, "execution_status": exec_result.status},
                     )
+                    fallback_text = (
+                        (exec_result.output if isinstance(exec_result.output, str) else "")
+                        or exec_result.error_message
+                        or (
+                            "Xin lỗi, @TripMate AI chưa thể xử lý thay đổi điểm dừng trong lượt này. "
+                            "Bạn thử nêu rõ tên điểm dừng muốn đổi giúp mình nhé!"
+                        )
+                    )
+                    saved_fallback = await self._persist_with_session(
+                        event_id,
+                        lambda db: self.plan_persistence.persist_agent_chat_reply(  # type: ignore[union-attr]
+                            db,
+                            event_id,
+                            fallback_text,
+                            metadata={
+                                "execution_status": exec_result.status,
+                                "checkpoint_version": record.version,
+                                "agentTrace": adapt_trace,
+                            },
+                        ),
+                    )
                     await self._record_metrics(
                         agent_name="tripmate_adaptive_replanner",
                         usage_records=usage_records,
@@ -608,13 +704,18 @@ class AgentWorkerRuntime:
                         event_id=event_id,
                         user_id=user_id,
                     )
-                    return {
+                    fallback_res: Dict[str, Any] = {
                         "event_type": "chat:message",
                         "status": exec_result.status,
                         "phase": updated_state.phase.value,
                         "checkpoint_version": record.version,
-                        "answer": exec_result.output or exec_result.error_message or "",
+                        "answer": fallback_text,
+                        "agentTrace": adapt_trace,
                     }
+                    if saved_fallback is not None and getattr(saved_fallback, "id", None):
+                        fallback_res["chat_message_id"] = saved_fallback.id
+                        fallback_res["message_id"] = saved_fallback.id
+                    return fallback_res
                 adaptation = SingleStopAdaptationOutput.model_validate(raw_adapt)
 
             record = await self.checkpoint_dal.save_checkpoint(
@@ -634,6 +735,22 @@ class AgentWorkerRuntime:
                     actor_user_id=user_id,
                 ),
             )
+            saved_adapt_msg = None
+            if adaptation.summary and adaptation.summary.strip():
+                saved_adapt_msg = await self._persist_with_session(
+                    event_id,
+                    lambda db: self.plan_persistence.persist_agent_chat_reply(  # type: ignore[union-attr]
+                        db,
+                        event_id,
+                        adaptation.summary,
+                        message_type=ChatMessageType.AGENT_TRIGGER,
+                        metadata={
+                            "adaptation": True,
+                            "checkpoint_version": record.version,
+                            "agentTrace": adapt_trace,
+                        },
+                    ),
+                )
             await self._record_metrics(
                 agent_name="tripmate_adaptive_replanner",
                 usage_records=usage_records,
@@ -651,10 +768,14 @@ class AgentWorkerRuntime:
                 "adaptation": adaptation.to_stop_adaptation_request().model_dump(mode="json"),
                 "stops_count": len(updated_state.plan_stops),
                 "running_cost": str(updated_state.running_cost),
+                "agentTrace": adapt_trace,
             }
             if db_adapt is not None:
                 adapt_result["cloned_plan_id"] = db_adapt.cloned_plan_id
                 adapt_result["new_stop_id"] = db_adapt.new_stop_id
+            if saved_adapt_msg is not None and getattr(saved_adapt_msg, "id", None):
+                adapt_result["chat_message_id"] = saved_adapt_msg.id
+                adapt_result["message_id"] = saved_adapt_msg.id
             return adapt_result
 
         # Default: Two-Phase State Machine (GENERATE_PLAN, MACRO_PLAN, MICRO_CURATION)
@@ -713,7 +834,31 @@ class AgentWorkerRuntime:
                 updates["end_date"] = eff_start
             state = state.model_copy(update=updates)
 
-        exec_result = await self.state_machine.run(state, user_input=raw_content)
+        prev_themes_dump = [t.model_dump(mode="json") for t in state.daily_themes]
+        prev_stops_dump = [s.model_dump(mode="json") for s in state.plan_stops]
+
+        effective_user_input = raw_content
+        reply_to = payload.get("reply_to") if isinstance(payload.get("reply_to"), dict) else None
+        if reply_to and reply_to.get("preview") and raw_content:
+            effective_user_input = (
+                f"[Đang trả lời tin nhắn của {reply_to.get('author_name', '@TripMate')}: "
+                f"\"{reply_to['preview']}\"]\n{raw_content}"
+            )
+
+        exec_result = await self.state_machine.run(state, user_input=effective_user_input)
+
+        # Issue 16: Sync confirmed partial trip facts (update_trip_facts) back to core.events & prep_state
+        if (exec_result.state.user_desires or {}).get("confirmed_facts_updated"):
+            await self._persist_with_session(
+                event_id,
+                lambda db: self.plan_persistence.sync_confirmed_facts_to_room(  # type: ignore[union-attr]
+                    db, event_id, exec_result.state
+                ),
+            )
+            cleaned_desires = dict(exec_result.state.user_desires or {})
+            cleaned_desires.pop("confirmed_facts_updated", None)
+            exec_result.state.user_desires = cleaned_desires
+
         record = await self.checkpoint_dal.save_checkpoint(
             exec_result.state,
             metadata={
@@ -730,6 +875,8 @@ class AgentWorkerRuntime:
             usage_records.extend(self.micro_node.last_usage_records)
         elif exec_result.status == "finalized":
             usage_records.extend(self.adaptive_node.last_usage_records)
+
+        trace_list = list(exec_result.agent_trace)
 
         if exec_result.status == "awaiting_user_input":
             question_text = (
@@ -748,6 +895,7 @@ class AgentWorkerRuntime:
                         "missing_fields": list(exec_result.missing_fields),
                         "suggested_options": list(exec_result.suggested_options),
                         "checkpoint_version": record.version,
+                        "agentTrace": trace_list,
                     },
                 ),
             )
@@ -770,6 +918,7 @@ class AgentWorkerRuntime:
                 "answer": question_text,
                 "missing_fields": list(exec_result.missing_fields),
                 "suggested_options": list(exec_result.suggested_options),
+                "agentTrace": trace_list,
             }
             if saved_q is not None and getattr(saved_q, "id", None):
                 ask_result["chat_message_id"] = saved_q.id
@@ -778,6 +927,10 @@ class AgentWorkerRuntime:
 
         persisted_plan_id: Optional[str] = plan_id
         persisted_stops_count: Optional[int] = None
+        new_themes_dump = [t.model_dump(mode="json") for t in exec_result.state.daily_themes]
+        new_stops_dump = [s.model_dump(mode="json") for s in exec_result.state.plan_stops]
+        plan_mutated = (new_themes_dump != prev_themes_dump) or (new_stops_dump != prev_stops_dump)
+
         if (
             exec_result.state.phase == AgentPhase.MACRO_PLANNING
             and exec_result.state.daily_themes
@@ -805,6 +958,41 @@ class AgentWorkerRuntime:
                 if getattr(saved_plan, "id", None):
                     persisted_plan_id = saved_plan.id
 
+        # Issue 24 & 27: Always persist non-empty assistant replies AND clear fallback error messages
+        reply_text: Optional[str] = (
+            exec_result.output.strip()
+            if isinstance(exec_result.output, str) and exec_result.output.strip()
+            else None
+        )
+        if reply_text is None and exec_result.status in ("max_steps_reached", "error"):
+            reply_text = (
+                "Xin lỗi, @TripMate AI gặp trục trặc trong lượt xử lý này "
+                "(vượt quá giới hạn bước suy luận hoặc lỗi tạm thời). "
+                "Bạn thử gửi lại hoặc chia nhỏ yêu cầu giúp mình nhé!"
+            )
+
+        saved_reply_msg = None
+        if reply_text:
+            saved_reply_msg = await self._persist_with_session(
+                event_id,
+                lambda db: self.plan_persistence.persist_agent_chat_reply(  # type: ignore[union-attr]
+                    db,
+                    event_id,
+                    reply_text,
+                    message_type=(
+                        ChatMessageType.AGENT_TRIGGER
+                        if plan_mutated
+                        else ChatMessageType.AGENT_QA
+                    ),
+                    metadata={
+                        "phase": exec_result.state.phase.value,
+                        "execution_status": exec_result.status,
+                        "checkpoint_version": record.version,
+                        "agentTrace": trace_list,
+                    },
+                ),
+            )
+
         await self._record_metrics(
             agent_name=f"tripmate_{exec_result.state.phase.value.lower()}",
             usage_records=usage_records,
@@ -813,21 +1001,49 @@ class AgentWorkerRuntime:
             event_id=event_id,
             user_id=user_id,
         )
+
+        # Issue 24: Distinguish pure text-only / error replies as `chat:message` instead of `plan:updated`
+        is_text_only_reply = (
+            not plan_mutated
+            and not exec_result.state.daily_themes
+            and not exec_result.state.plan_stops
+        ) or exec_result.status in ("max_steps_reached", "error")
+
+        if is_text_only_reply and reply_text:
+            chat_only_result: Dict[str, Any] = {
+                "event_type": "chat:message",
+                "status": "completed" if exec_result.status not in ("max_steps_reached", "error") else exec_result.status,
+                "execution_status": exec_result.status,
+                "phase": exec_result.state.phase.value,
+                "checkpoint_version": record.version,
+                "answer": reply_text,
+                "summary": reply_text,
+                "agentTrace": trace_list,
+            }
+            if saved_reply_msg is not None and getattr(saved_reply_msg, "id", None):
+                chat_only_result["chat_message_id"] = saved_reply_msg.id
+                chat_only_result["message_id"] = saved_reply_msg.id
+            return chat_only_result
+
         phase_result: Dict[str, Any] = {
             "event_type": "plan:updated",
             "status": "completed",
             "execution_status": exec_result.status,
             "phase": exec_result.state.phase.value,
             "checkpoint_version": record.version,
-            "summary": exec_result.output,
-            "daily_themes": [t.model_dump(mode="json") for t in exec_result.state.daily_themes],
+            "summary": reply_text,
+            "daily_themes": new_themes_dump,
             "stops_count": len(exec_result.state.plan_stops),
             "running_cost": str(exec_result.state.running_cost),
+            "agentTrace": trace_list,
         }
         if persisted_plan_id is not None:
             phase_result["plan_id"] = persisted_plan_id
         if persisted_stops_count is not None:
             phase_result["persisted_stops_count"] = persisted_stops_count
+        if saved_reply_msg is not None and getattr(saved_reply_msg, "id", None):
+            phase_result["chat_message_id"] = saved_reply_msg.id
+            phase_result["message_id"] = saved_reply_msg.id
         return phase_result
 
     async def aclose(self) -> None:
@@ -896,12 +1112,42 @@ async def process_stream_entry(
         }
         publish_event_type = f"ai:{task_type}:ack"
 
-        if runtime is not None and event_id:
-            agent_result = await runtime.execute_task(
-                event_id=event_id,
-                task_type=task_type,
-                payload=payload,
+        should_broadcast_typing = bool(
+            runtime is not None and event_id and task_type.strip().upper() != "SYNC_LOCKS"
+        )
+        if should_broadcast_typing:
+            await publish_room_event(
+                room_id=event_id,
+                event_type="chat:typing",
+                payload={
+                    "sender": "concierge",
+                    "name": "@TripMate",
+                    "is_typing": True,
+                    "task_type": task_type,
+                },
+                redis_client=redis_client,
             )
+
+        if runtime is not None and event_id:
+            try:
+                agent_result = await runtime.execute_task(
+                    event_id=event_id,
+                    task_type=task_type,
+                    payload=payload,
+                )
+            finally:
+                if should_broadcast_typing:
+                    await publish_room_event(
+                        room_id=event_id,
+                        event_type="chat:typing",
+                        payload={
+                            "sender": "concierge",
+                            "name": "@TripMate",
+                            "is_typing": False,
+                            "task_type": task_type,
+                        },
+                        redis_client=redis_client,
+                    )
             result_envelope["agent_result"] = agent_result
             publish_event_type = str(agent_result.get("event_type") or publish_event_type)
 

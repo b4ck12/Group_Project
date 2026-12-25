@@ -6,13 +6,49 @@ Prompt Injection / Jailbreak (tiếng Việt + tiếng Anh) trước khi dữ li
 """
 
 import re
-from typing import Optional
+from typing import Any, Optional
 import unicodedata
 
 import bleach
 
 MAX_CHAT_MESSAGE_LENGTH = 500
 MAX_EVENT_DESCRIPTION_LENGTH = 2000
+
+# Frontend/legacy placeholder labels that must NEVER be treated as real user input.
+PLACEHOLDER_STRINGS = frozenset(
+    {
+        "điểm đến mới",
+        "diem den moi",
+        "chưa chốt điểm đến",
+        "chua chot diem den",
+        "chưa chốt",
+        "chua chot",
+        "chưa có",
+        "chua co",
+        "undecided",
+        "flexible",
+        "linh hoạt",
+        "linh hoat",
+        "tbd",
+        "unknown",
+        "chưa xác định",
+        "chua xac dinh",
+        "chưa chọn",
+        "chua chon",
+        "n/a",
+        "none",
+    }
+)
+
+
+def clean_optional_text(value: Any) -> Optional[str]:
+    """Return stripped text or None when blank or a known UI placeholder."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text or text.lower() in PLACEHOLDER_STRINGS:
+        return None
+    return text
 
 # Xóa nguyên cả khối <script>...</script> và <style>...</style> (bao gồm nội dung bên trong)
 _DANGEROUS_BLOCK_RE = re.compile(

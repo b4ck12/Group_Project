@@ -8,7 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.redis_events import enqueue_ai_task
-from app.models.enums import ChatMessageType
+from app.models.chat_message import ChatMessage
+from app.models.enums import ChatMessageType, ChatRole
 from app.models.event import Event
 from app.schemas.chat import ChatMessageCreate
 from app.schemas.plan import PlanGenerateRequest
@@ -51,7 +52,9 @@ def build_ai_task_payload(
 ) -> Dict[str, Any]:
 
     ctx = filter_result.extracted_context
-    return {
+    meta = dict(raw_metadata or {})
+    reply_to = meta.get("reply_to") if isinstance(meta.get("reply_to"), dict) else None
+    payload: Dict[str, Any] = {
         "event_id": event_id,
         "message_id": message_id,
         "user_id": user_id,
@@ -64,8 +67,11 @@ def build_ai_task_payload(
         "date_expression": ctx.date_expression,
         "budget_tier": ctx.budget_tier.value if ctx.budget_tier else None,
         "dietary_preferences": ctx.dietary_preferences,
-        "metadata": dict(raw_metadata or {}),
+        "metadata": meta,
     }
+    if reply_to:
+        payload["reply_to"] = reply_to
+    return payload
 
 class GatewayInputFilter:
 
@@ -78,6 +84,7 @@ class GatewayInputFilter:
         use_event_fallback: bool = True,
         awaiting_user_input: bool = False,
         native_clarification: bool = False,
+        replied_to_ai: bool = False,
     ) -> InputFilterResult:
         return InputFilterService.evaluate(
             content=message.content,
@@ -87,6 +94,7 @@ class GatewayInputFilter:
             use_event_fallback=use_event_fallback,
             awaiting_user_input=awaiting_user_input,
             native_clarification=native_clarification,
+            replied_to_ai=replied_to_ai,
         )
 
     @classmethod
@@ -170,6 +178,52 @@ async def _has_pending_agent_question(db: AsyncSession, event_id: str) -> bool:
     return False
 
 
+async def resolve_reply_to_metadata(
+    db: AsyncSession,
+    event_id: str,
+    raw_metadata: Optional[Dict[str, Any]],
+) -> Tuple[Optional[Dict[str, Any]], bool]:
+    """Validate `metadata.reply_to.id` in `event_id` and return `(normalized_reply_to, replied_to_ai)`."""
+    if not isinstance(raw_metadata, dict):
+        return None, False
+    raw_reply = raw_metadata.get("reply_to")
+    if not isinstance(raw_reply, dict):
+        return None, False
+    parent_id = str(raw_reply.get("id") or "").strip()
+    if not parent_id:
+        return None, False
+
+    try:
+        parent_res = await db.execute(
+            select(ChatMessage).where(
+                ChatMessage.id == parent_id,
+                ChatMessage.event_id == event_id,
+            )
+        )
+        parent = parent_res.scalar_one_or_none()
+    except Exception:
+        return None, False
+
+    if parent is None:
+        return None, False
+
+    parent_meta = parent.metadata_ if isinstance(parent.metadata_, dict) else {}
+    is_ai = parent.role == ChatRole.AI
+    author_name = (
+        "@TripMate"
+        if is_ai
+        else str(parent_meta.get("author_name") or raw_reply.get("author_name") or "Thành viên")
+    )
+    preview = (parent.content or "").strip().replace("\n", " ")[:140]
+    normalized = {
+        "id": parent.id,
+        "role": parent.role.value if hasattr(parent.role, "value") else str(parent.role),
+        "author_name": author_name,
+        "preview": preview,
+    }
+    return normalized, is_ai
+
+
 async def filter_chat_input(
     event_id: str,
     message: ChatMessageCreate,
@@ -183,10 +237,22 @@ async def filter_chat_input(
             detail="Event room not found",
         )
 
+    normalized_reply, replied_to_ai = await resolve_reply_to_metadata(
+        db, event_id, message.metadata_
+    )
+    if normalized_reply is not None:
+        if message.metadata_ is None:
+            message.metadata_ = {}
+        message.metadata_["reply_to"] = normalized_reply
+    elif isinstance(message.metadata_, dict) and "reply_to" in message.metadata_:
+        # Strip unverified / cross-room reply_to payloads cleanly
+        message.metadata_.pop("reply_to", None)
+
     awaiting = await _has_pending_agent_question(db, event_id)
     filter_result = GatewayInputFilter.evaluate_chat_message(
         message,
         event=event,
         awaiting_user_input=awaiting,
+        replied_to_ai=replied_to_ai,
     )
     return event, filter_result

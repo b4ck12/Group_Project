@@ -175,22 +175,44 @@ async def test_sse_chat_stream_hydrates_db_room_context_and_executes_read_only_t
 
 
 def test_filter_service_resumes_awaiting_user_input_and_supports_native_clarification():
-    # When the agent paused with ask_user, a natural follow-up without @TripMate resumes cleanly
-    resumed = InputFilterService.evaluate(
+    # Issue 22: Casual member chat without @TripMate or reply_to AI MUST NOT auto-trigger AI
+    casual = InputFilterService.evaluate(
         content="Đi tàu hỏa, ngân sách 10 triệu cho 4 người nhé",
         message_type=ChatMessageType.CHAT,
         awaiting_user_input=True,
     )
-    assert resumed.decision == FilterDecision.ALLOW_PLAN_TRIGGER
-    assert resumed.should_enqueue_ai is True
-    assert resumed.task_type == "GENERATE_PLAN"
-    assert resumed.filter_reason == "resume_awaiting_user_input"
+    assert casual.decision == FilterDecision.PASS_CHAT_ONLY
+    assert casual.should_enqueue_ai is False
 
-    # Pure noise still ignored even when awaiting_user_input=True
+    # Explicit reply to AI message resumes cleanly when awaiting_user_input=True (Issue 23)
+    resumed_reply = InputFilterService.evaluate(
+        content="Đi tàu hỏa, ngân sách 10 triệu cho 4 người nhé",
+        message_type=ChatMessageType.CHAT,
+        awaiting_user_input=True,
+        replied_to_ai=True,
+    )
+    assert resumed_reply.decision == FilterDecision.ALLOW_PLAN_TRIGGER
+    assert resumed_reply.should_enqueue_ai is True
+    assert resumed_reply.task_type == "GENERATE_PLAN"
+    assert resumed_reply.filter_reason == "resume_awaiting_user_input"
+
+    # Explicit @TripMate mention also resumes cleanly when awaiting_user_input=True
+    resumed_mention = InputFilterService.evaluate(
+        content="@TripMate Đi tàu hỏa, ngân sách 10 triệu cho 4 người nhé",
+        message_type=ChatMessageType.CHAT,
+        awaiting_user_input=True,
+    )
+    assert resumed_mention.decision == FilterDecision.ALLOW_PLAN_TRIGGER
+    assert resumed_mention.should_enqueue_ai is True
+    assert resumed_mention.task_type == "GENERATE_PLAN"
+    assert resumed_mention.filter_reason == "resume_awaiting_user_input"
+
+    # Pure noise still ignored even when awaiting_user_input=True and replied_to_ai=True
     noise = InputFilterService.evaluate(
         content="ok",
         message_type=ChatMessageType.CHAT,
         awaiting_user_input=True,
+        replied_to_ai=True,
     )
     assert noise.decision == FilterDecision.PASS_CHAT_ONLY
     assert noise.should_enqueue_ai is False

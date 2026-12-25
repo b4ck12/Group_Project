@@ -83,6 +83,8 @@ import {
 import {
   Stop,
   ChatMessage,
+  ChatReplyRef,
+  PrepState,
   ProposalOption,
   MacroDayThemeOption,
   BackupOption,
@@ -223,20 +225,52 @@ function inferBudgetTier(budgetText?: string): BudgetTier | undefined {
   return undefined;
 }
 
-function parseBudgetVnd(budgetText?: string): number | undefined {
+function cleanFrontendPlaceholder(val?: string | null): string {
+  const trimmed = (val || '').trim();
+  const low = trimmed.toLowerCase();
+  if (
+    !trimmed ||
+    low === 'chưa chốt điểm đến' ||
+    low === 'chưa chốt' ||
+    low === 'undecided' ||
+    low === 'điểm đến mới' ||
+    low === 'linh hoạt' ||
+    low === 'flexible'
+  ) {
+    return '';
+  }
+  return trimmed;
+}
+
+function parseBudgetVnd(
+  budgetText?: string,
+  budgetMode?: 'per_person' | 'total',
+  groupSize?: number
+): number | undefined {
   const lower = (budgetText || '').trim().toLowerCase();
   if (!lower) return undefined;
+  let baseVnd: number | undefined;
   const millionMatch = lower.match(/(\d+(?:[.,]\d+)?)\s*(?:tr|triệu|trieu|m)\b/i);
   if (millionMatch) {
     const value = Number(millionMatch[1].replace(',', '.'));
-    if (!Number.isNaN(value) && value > 0) return Math.round(value * 1_000_000);
+    if (!Number.isNaN(value) && value > 0) baseVnd = Math.round(value * 1_000_000);
   }
-  const rawDigits = lower.replace(/[^\d]/g, '');
-  if (rawDigits.length >= 5) {
-    const parsed = Number(rawDigits);
-    if (!Number.isNaN(parsed) && parsed > 0) return parsed;
+  if (baseVnd === undefined) {
+    const rawDigits = lower.replace(/[^\d]/g, '');
+    if (rawDigits.length >= 5) {
+      const parsed = Number(rawDigits);
+      if (!Number.isNaN(parsed) && parsed > 0) baseVnd = parsed;
+    }
   }
-  return undefined;
+  if (baseVnd === undefined) return undefined;
+  const isPerPerson =
+    budgetMode === 'per_person' ||
+    /(\/\s*người|\/\s*nguoi|mỗi\s+người|per\s+person|\/\s*person)/i.test(lower);
+  if (isPerPerson && budgetMode !== 'total') {
+    const pax = groupSize && groupSize >= 1 ? groupSize : 1;
+    return baseVnd * pax;
+  }
+  return baseVnd;
 }
 
 export function App() {
@@ -355,13 +389,20 @@ export function App() {
   });
   const [hotelInfo, setHotelInfo] = useState<HotelSelection>(DEFAULT_HOIAN_HOTEL);
   const [suggestedDestinations, setSuggestedDestinations] = useState<Destination[]>([]);
-  const [prepState, setPrepState] = useState({
+  const [replyingTo, setReplyingTo] = useState<ChatReplyRef | null>(null);
+  const [prepState, setPrepState] = useState<PrepState>({
     dest: '',
     days: '',
     availableWindow: '',
     budget: '',
+    budgetMode: 'per_person',
+    originCity: '',
+    transitMode: '',
+    isTransitPrebooked: false,
     theme: '',
   });
+  const prepStateLatestRef = useRef<PrepState>(prepState);
+  prepStateLatestRef.current = prepState;
   const [readyMembers, setReadyMembers] = useState<Record<string, boolean>>({});
 
   const handleToggleReadyMember = async (_memberKey?: string) => {
@@ -711,8 +752,8 @@ export function App() {
       if (latestPlan) {
         const aiProposal = buildMacroProposalFromRoadmap(
           latestPlan,
-          roomStateDto?.prep_state?.dest || '',
-          roomStateDto?.prep_state?.budget || ''
+          typeof roomStateDto?.prep_state?.dest === 'string' ? roomStateDto.prep_state.dest : '',
+          typeof roomStateDto?.prep_state?.budget === 'string' ? roomStateDto.prep_state.budget : ''
         );
         if (aiProposal && (!roomStateDto?.proposals || roomStateDto.proposals.length === 0)) {
           setProposals([aiProposal]);
@@ -722,25 +763,55 @@ export function App() {
         setReadyMembers(roomStateDto.ready_members || {});
         if (roomStateDto.online_users) setOnlineUserIds(roomStateDto.online_users);
         if (roomStateDto.prep_state && Object.keys(roomStateDto.prep_state).length > 0) {
+          const ps = roomStateDto.prep_state as Record<string, unknown>;
           setPrepState((prev) => ({
             ...prev,
-            dest: roomStateDto.prep_state.dest ?? prev.dest,
-            days: roomStateDto.prep_state.days ?? prev.days,
-            availableWindow: roomStateDto.prep_state.availableWindow ?? prev.availableWindow,
-            budget: roomStateDto.prep_state.budget ?? prev.budget,
-            theme: roomStateDto.prep_state.theme ?? prev.theme,
+            dest: typeof ps.dest === 'string' ? cleanFrontendPlaceholder(ps.dest) : prev.dest,
+            days: typeof ps.days === 'string' ? cleanFrontendPlaceholder(ps.days) : prev.days,
+            availableWindow:
+              typeof ps.availableWindow === 'string' ? ps.availableWindow : prev.availableWindow,
+            budget: typeof ps.budget === 'string' ? ps.budget : prev.budget,
+            budgetMode:
+              ps.budgetMode === 'total' || ps.budgetMode === 'per_person'
+                ? ps.budgetMode
+                : prev.budgetMode,
+            originCity: typeof ps.originCity === 'string' ? ps.originCity : prev.originCity,
+            transitMode:
+              ps.transitMode === 'FLIGHT' ||
+              ps.transitMode === 'TRAIN' ||
+              ps.transitMode === 'INTERCITY_BUS' ||
+              ps.transitMode === 'NONE' ||
+              ps.transitMode === ''
+                ? ps.transitMode
+                : prev.transitMode,
+            isTransitPrebooked:
+              typeof ps.isTransitPrebooked === 'boolean'
+                ? ps.isTransitPrebooked
+                : prev.isTransitPrebooked,
+            theme: typeof ps.theme === 'string' ? ps.theme : prev.theme,
           }));
         }
         if (Array.isArray(roomStateDto.proposals) && roomStateDto.proposals.length > 0) {
           setProposals(roomStateDto.proposals as unknown as ProposalOption[]);
         }
-        if (
-          roomStateDto.plan_stage === 'empty' ||
+        const hasStops = Boolean(latestPlan?.stops && latestPlan.stops.length > 0);
+        const hasMacroRoadmap = Boolean(
+          latestPlan?.macro_roadmap && latestPlan.macro_roadmap.length > 0
+        );
+        if (latestPlan?.status === 'FINALIZED' || latestPlan?.status === 'ONGOING') {
+          setPlanStage('finalized');
+        } else if (hasStops) {
+          setPlanStage('detailed');
+        } else if (
           roomStateDto.plan_stage === 'proposals' ||
           roomStateDto.plan_stage === 'detailed' ||
           roomStateDto.plan_stage === 'finalized'
         ) {
           setPlanStage(roomStateDto.plan_stage);
+        } else if (hasMacroRoadmap) {
+          setPlanStage('proposals');
+        } else if (roomStateDto.plan_stage === 'empty') {
+          setPlanStage('empty');
         }
       }
     } catch {
@@ -916,6 +987,19 @@ export function App() {
         return;
       }
 
+      if (evt.type === 'chat:typing') {
+        const p = (evt.payload || {}) as Record<string, unknown>;
+        const isAiTyping = p.sender === 'concierge' || p.name === '@TripMate';
+        if (isAiTyping) {
+          const active = Boolean(p.is_typing);
+          setIsConciergeTyping(active);
+          setAgentLiveStatus(
+            active ? '@TripMate AI đang xử lý và soạn phản hồi...' : ''
+          );
+        }
+        return;
+      }
+
       if (evt.type === 'chat:message') {
         const payload = evt.payload || {};
         const agentResult =
@@ -940,6 +1024,24 @@ export function App() {
             ? agentResult.message_id
             : undefined;
         const clientMsgId = typeof payload.client_msg_id === 'string' ? payload.client_msg_id : undefined;
+        const rawReply =
+          payload.reply_to && typeof payload.reply_to === 'object'
+            ? (payload.reply_to as Record<string, unknown>)
+            : null;
+        const replyTo: ChatReplyRef | undefined =
+          rawReply && typeof rawReply.id === 'string'
+            ? {
+                id: rawReply.id,
+                role: typeof rawReply.role === 'string' ? rawReply.role : undefined,
+                authorName: String(rawReply.author_name || rawReply.authorName || '@TripMate'),
+                preview: String(rawReply.preview || ''),
+              }
+            : undefined;
+        const resolvedTrace = Array.isArray(agentResult?.agentTrace)
+          ? (agentResult.agentTrace as string[])
+          : Array.isArray(payload.agentTrace)
+          ? (payload.agentTrace as string[])
+          : undefined;
         const typerName = String(payload.name || '');
         if (typerName) {
           setTypingUsers((prev) => prev.filter((n) => n !== typerName));
@@ -967,10 +1069,9 @@ export function App() {
               name: String(payload.name || (agentResult ? '@TripMate' : 'Thành viên')),
               time: String(payload.time || 'Vừa xong'),
               text: resolvedText,
+              replyTo,
               isSystemEvent: Boolean(payload.isSystemEvent),
-              agentTrace: Array.isArray(payload.agentTrace)
-                ? (payload.agentTrace as string[])
-                : undefined,
+              agentTrace: resolvedTrace,
               flightOptions: Array.isArray(payload.flightOptions)
                 ? (payload.flightOptions as ChatMessage['flightOptions'])
                 : undefined,
@@ -998,14 +1099,32 @@ export function App() {
       if (evt.type === 'room:state_updated') {
         const p = evt.payload || {};
         if (p.prep_state && typeof p.prep_state === 'object' && evt.user_id !== userId) {
-          const ps = p.prep_state as Record<string, string>;
+          const ps = p.prep_state as Record<string, unknown>;
           setPrepState((prev) => ({
             ...prev,
-            dest: ps.dest ?? prev.dest,
-            days: ps.days ?? prev.days,
-            availableWindow: ps.availableWindow ?? prev.availableWindow,
-            budget: ps.budget ?? prev.budget,
-            theme: ps.theme ?? prev.theme,
+            dest: typeof ps.dest === 'string' ? cleanFrontendPlaceholder(ps.dest) : prev.dest,
+            days: typeof ps.days === 'string' ? cleanFrontendPlaceholder(ps.days) : prev.days,
+            availableWindow:
+              typeof ps.availableWindow === 'string' ? ps.availableWindow : prev.availableWindow,
+            budget: typeof ps.budget === 'string' ? ps.budget : prev.budget,
+            budgetMode:
+              ps.budgetMode === 'total' || ps.budgetMode === 'per_person'
+                ? ps.budgetMode
+                : prev.budgetMode,
+            originCity: typeof ps.originCity === 'string' ? ps.originCity : prev.originCity,
+            transitMode:
+              ps.transitMode === 'FLIGHT' ||
+              ps.transitMode === 'TRAIN' ||
+              ps.transitMode === 'INTERCITY_BUS' ||
+              ps.transitMode === 'NONE' ||
+              ps.transitMode === ''
+                ? ps.transitMode
+                : prev.transitMode,
+            isTransitPrebooked:
+              typeof ps.isTransitPrebooked === 'boolean'
+                ? ps.isTransitPrebooked
+                : prev.isTransitPrebooked,
+            theme: typeof ps.theme === 'string' ? ps.theme : prev.theme,
           }));
         }
         if (Array.isArray(p.proposals) && p.proposals.length > 0) {
@@ -1074,18 +1193,29 @@ export function App() {
             : null;
         if (typeof agentResult?.summary === 'string' && agentResult.summary.trim()) {
           const summaryText = agentResult.summary.trim();
-          const entryId = typeof payload.entry_id === 'string' ? `plan-upd-${payload.entry_id}` : undefined;
+          const persistedMsgId =
+            typeof agentResult.chat_message_id === 'string'
+              ? agentResult.chat_message_id
+              : typeof agentResult.message_id === 'string'
+              ? agentResult.message_id
+              : typeof payload.entry_id === 'string'
+              ? `plan-upd-${payload.entry_id}`
+              : undefined;
+          const trace = Array.isArray(agentResult.agentTrace)
+            ? (agentResult.agentTrace as string[])
+            : undefined;
           setMessages((prev) => {
-            if (entryId && prev.some((m) => m.remoteId === entryId)) return prev;
+            if (persistedMsgId && prev.some((m) => m.remoteId === persistedMsgId)) return prev;
             return [
               ...prev,
               {
                 id: Date.now() + Math.floor(Math.random() * 10000),
-                remoteId: entryId,
+                remoteId: persistedMsgId,
                 sender: 'concierge',
                 name: '@TripMate',
                 time: 'Vừa xong',
                 text: summaryText,
+                agentTrace: trace,
               },
             ];
           });
@@ -1366,18 +1496,16 @@ export function App() {
     const chosenScope: TripScope = input.scope || 'VACATION';
     const chosenPolicy: InvitePolicy = input.invitePolicy || appSettings.defaultInvitePolicy;
 
-    const startIso = input.startDate
-      ? `${input.startDate.slice(0, 10)}T09:00:00Z`
-      : new Date().toISOString();
-    const endIso = input.endDate
-      ? `${input.endDate.slice(0, 10)}T18:00:00Z`
-      : new Date(Date.now() + 2 * 86400_000).toISOString();
+    const cleanDest = cleanFrontendPlaceholder(input.destination);
+    const cleanDuration = cleanFrontendPlaceholder(input.duration);
+    const startIso = input.startDate ? `${input.startDate.slice(0, 10)}T09:00:00Z` : null;
+    const endIso = input.endDate ? `${input.endDate.slice(0, 10)}T18:00:00Z` : null;
 
     if (isLoggedIn) {
       try {
         const created = await tripApi.createEvent({
           name: input.title,
-          destination: input.destination,
+          destination: cleanDest || null,
           start_date: startIso,
           end_date: endIso,
           scope: chosenScope,
@@ -1394,12 +1522,16 @@ export function App() {
             .updateRoomState(newId, {
               invite_policy: chosenPolicy,
               prep_state: {
-                dest: input.destination === 'Chưa chốt điểm đến' || input.destination === 'Undecided' ? '' : input.destination,
-                days: input.duration,
+                dest: cleanDest,
+                days: cleanDuration,
                 availableWindow:
                   input.startDate && input.endDate ? `${input.startDate} → ${input.endDate}` : '',
                 budget: input.budget || '',
-                theme: input.vibe || '',
+                budgetMode: 'per_person',
+                originCity: '',
+                transitMode: '',
+                isTransitPrebooked: false,
+                theme: cleanFrontendPlaceholder(input.vibe),
               },
             })
             .catch(() => null);
@@ -1472,12 +1604,16 @@ export function App() {
     setChecklistItems([]);
     setReadyMembers({ [userId || currentUser]: false });
     setPrepState({
-      dest: input.destination === 'Chưa chốt điểm đến' || input.destination === 'Undecided' ? '' : input.destination,
-      days: input.duration,
+      dest: cleanDest,
+      days: cleanDuration,
       availableWindow:
         input.startDate && input.endDate ? `${input.startDate} → ${input.endDate}` : '',
       budget: input.budget || '',
-      theme: input.vibe || '',
+      budgetMode: 'per_person',
+      originCity: '',
+      transitMode: '',
+      isTransitPrebooked: false,
+      theme: cleanFrontendPlaceholder(input.vibe),
     });
     setIsCreatingNewRoom(false);
     setHasSelectedRoom(true);
@@ -2152,17 +2288,27 @@ export function App() {
     );
 
     if (isLiveRoom) {
-      const realDest = input.destination?.trim() || activeTrip.destination?.trim() || undefined;
-      const realDur = input.duration?.trim() || activeTrip.duration?.trim() || undefined;
+      const realDest =
+        cleanFrontendPlaceholder(input.destination) ||
+        cleanFrontendPlaceholder(activeTrip.destination) ||
+        undefined;
+      const realDur =
+        cleanFrontendPlaceholder(input.duration) ||
+        cleanFrontendPlaceholder(activeTrip.duration) ||
+        undefined;
       const realBudget = input.budget?.trim() || undefined;
-      const realTheme = input.theme?.trim() || undefined;
+      const realTheme = cleanFrontendPlaceholder(input.theme) || undefined;
+      const realOrigin = cleanFrontendPlaceholder(prepState.originCity) || undefined;
+      const realTransit = prepState.transitMode || undefined;
+      const realPrebooked = Boolean(prepState.isTransitPrebooked);
+      const memberCount = Math.max(1, activeTrip.members.length);
       const { start_date, end_date } = resolveGeneratePlanDates(
         activeTrip.startDate,
         activeTrip.endDate,
         realDur
       );
       const budgetTier = inferBudgetTier(realBudget);
-      const parsedBudgetVnd = parseBudgetVnd(realBudget);
+      const parsedBudgetVnd = parseBudgetVnd(realBudget, prepState.budgetMode, memberCount);
       if (realDest) {
         setTripTitle(realDur ? `${realDest} · ${realDur}` : realDest);
       }
@@ -2175,6 +2321,10 @@ export function App() {
             ...(realDur ? { days: realDur } : {}),
             ...(input.availableWindow?.trim() ? { availableWindow: input.availableWindow.trim() } : {}),
             ...(realBudget ? { budget: realBudget } : {}),
+            ...(prepState.budgetMode ? { budgetMode: prepState.budgetMode } : {}),
+            ...(realOrigin ? { originCity: realOrigin } : {}),
+            ...(realTransit ? { transitMode: realTransit } : {}),
+            isTransitPrebooked: realPrebooked,
             ...(realTheme ? { theme: realTheme } : {}),
           },
         })
@@ -2184,7 +2334,13 @@ export function App() {
       if (realDest) promptParts.push(`điểm đến: ${realDest}`);
       if (realDur) promptParts.push(`thời lượng: ${realDur}`);
       if (input.availableWindow?.trim()) promptParts.push(`lịch rảnh: ${input.availableWindow.trim()}`);
-      if (realBudget) promptParts.push(`ngân sách: ${realBudget}`);
+      if (realBudget) {
+        const unitLabel = prepState.budgetMode === 'total' ? 'tổng cả nhóm' : 'mỗi người';
+        promptParts.push(`ngân sách: ${realBudget} (${unitLabel})`);
+      }
+      if (realOrigin) promptParts.push(`xuất phát từ: ${realOrigin}`);
+      if (realTransit) promptParts.push(`di chuyển liên tỉnh: ${realTransit}`);
+      if (realPrebooked) promptParts.push('đã đặt vé liên tỉnh trước');
       if (realTheme) promptParts.push(`phong cách: ${realTheme}`);
       if (input.note?.trim()) promptParts.push(`ghi chú: ${input.note.trim()}`);
 
@@ -2199,6 +2355,9 @@ export function App() {
               : 'Lập lịch trình cho nhóm dựa trên thông tin phòng hiện có',
           budget_tier: budgetTier ?? null,
           total_budget: parsedBudgetVnd ?? null,
+          origin_city: realOrigin ?? null,
+          transit_mode: realTransit ?? null,
+          is_transit_prebooked: realPrebooked,
         })
         .then((plan) => {
           if (plan?.id) setActivePlanId(plan.id);
@@ -3026,19 +3185,47 @@ export function App() {
     const clientMsgId = `cmsg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const displaySender = userProfile.fullName || currentUser;
     const lower = text.toLowerCase();
+    const activeReply = replyingTo;
     const mentionsAgent = lower.includes('@tripmate') || lower.includes('@agent');
+    const isReplyingToAi = Boolean(
+      activeReply &&
+        (activeReply.role === 'AI' || activeReply.authorName.toLowerCase() === '@tripmate')
+    );
+    const triggersAgent = mentionsAgent || isReplyingToAi;
     const isLiveRoom = Boolean(
       isLoggedIn && activeTripId && !activeTripId.startsWith('trip-') && activeTripId !== 'empty-room'
     );
 
     if (isLiveRoom) {
+      setReplyingTo(null);
       setMessages((prev) => [
         ...prev,
-        { id: Date.now(), clientMsgId, sender: 'user', name: displaySender, time: 'Vừa xong', text },
+        {
+          id: Date.now(),
+          clientMsgId,
+          sender: 'user',
+          name: displaySender,
+          time: 'Vừa xong',
+          text,
+          replyTo: activeReply || undefined,
+        },
       ]);
-      if (mentionsAgent) {
+      if (triggersAgent) {
         setIsConciergeTyping(true);
         setAgentLiveStatus('Đang kết nối @TripMate AI...');
+      }
+
+      const outMeta: Record<string, unknown> = {
+        author_name: displaySender,
+        client_msg_id: clientMsgId,
+      };
+      if (activeReply) {
+        outMeta.reply_to = {
+          id: activeReply.id,
+          role: activeReply.role,
+          author_name: activeReply.authorName,
+          preview: activeReply.preview,
+        };
       }
 
       tripApi
@@ -3046,10 +3233,18 @@ export function App() {
           content: text,
           role: 'USER',
           message_type: 'CHAT',
-          metadata: { author_name: displaySender, client_msg_id: clientMsgId },
+          metadata: outMeta,
         })
         .then((savedMsg) => {
-          if (!mentionsAgent) return;
+          // Attach authoritative backend UUID to optimistic local message so Reply works immediately
+          if (savedMsg?.id) {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.clientMsgId === clientMsgId ? { ...m, remoteId: savedMsg.id } : m
+              )
+            );
+          }
+          if (!triggersAgent) return;
           const inputFilter = (savedMsg.metadata?.input_filter ?? null) as Record<string, unknown> | null;
           const decision = typeof inputFilter?.decision === 'string' ? inputFilter.decision : '';
           const aiEnqueued = Boolean(inputFilter?.ai_enqueued);
@@ -3070,7 +3265,7 @@ export function App() {
             return;
           }
 
-          // Fallback to real SSE streaming when GatewayInputFilter did not enqueue a worker task
+          // Fallback to unified SSE streaming (reads AgentCheckpoint + RoomContextSnapshot)
           const cleanPrompt = text.replace(/@tripmate|@agent/gi, '').trim() || text.trim();
           const streamMsgId = Date.now() + 1;
           const streamClientMsgId = `ai-sse-${streamMsgId}-${Math.random().toString(36).slice(2, 7)}`;
@@ -3105,9 +3300,19 @@ export function App() {
                     ];
                   });
                 },
-                onDone: () => {
+                onDone: (meta) => {
                   setIsConciergeTyping(false);
                   setAgentLiveStatus('');
+                  const trace = Array.isArray(meta?.agentTrace)
+                    ? (meta.agentTrace as string[])
+                    : undefined;
+                  if (trace && trace.length > 0) {
+                    setMessages((prev) =>
+                      prev.map((m) =>
+                        m.id === streamMsgId ? { ...m, agentTrace: trace } : m
+                      )
+                    );
+                  }
                   if (accumulated.trim()) {
                     tripApi
                       .sendChatMessage(activeTripId, {
@@ -3117,7 +3322,17 @@ export function App() {
                         metadata: {
                           author_name: '@TripMate',
                           client_msg_id: streamClientMsgId,
+                          ...(trace && trace.length > 0 ? { agentTrace: trace } : {}),
                         },
+                      })
+                      .then((savedAi) => {
+                        if (savedAi?.id) {
+                          setMessages((prev) =>
+                            prev.map((m) =>
+                              m.id === streamMsgId ? { ...m, remoteId: savedAi.id } : m
+                            )
+                          );
+                        }
                       })
                       .catch(() => {});
                   }
@@ -3141,7 +3356,7 @@ export function App() {
             });
         })
         .catch((err) => {
-          if (mentionsAgent) {
+          if (triggersAgent) {
             setIsConciergeTyping(false);
             setAgentLiveStatus('');
           }
@@ -3292,6 +3507,9 @@ export function App() {
           onlineUserIds={onlineUserIds}
           typingUsers={typingUsers}
           onTyping={handleEmitTyping}
+          replyingTo={replyingTo}
+          onSelectReply={setReplyingTo}
+          onClearReply={() => setReplyingTo(null)}
           onRequestJoin={() => {
             handleSimulateJoinRequest(currentUser, 'Xin tham gia thành viên để cùng bình chọn và thảo luận.');
             setIsInviteModalOpen(true);
@@ -3341,6 +3559,7 @@ export function App() {
           onUpdatePrepState={(updater) => {
             setPrepState((prev) => {
               const resolved = typeof updater === 'function' ? updater(prev) : updater;
+              prepStateLatestRef.current = resolved;
               if (
                 isLoggedIn &&
                 activeTripId &&
@@ -3349,11 +3568,26 @@ export function App() {
               ) {
                 if (prepSyncTimerRef.current) window.clearTimeout(prepSyncTimerRef.current);
                 prepSyncTimerRef.current = window.setTimeout(() => {
-                  tripApi.updateRoomState(activeTripId, { prep_state: resolved }).catch(() => {});
-                }, 350);
+                  tripApi.updateRoomState(activeTripId, { prep_state: resolved as unknown as Record<string, unknown> }).catch(() => {});
+                }, 1200);
               }
               return resolved;
             });
+          }}
+          onBlurPrepSync={() => {
+            if (
+              isLoggedIn &&
+              activeTripId &&
+              !activeTripId.startsWith('trip-') &&
+              activeTripId !== 'empty-room'
+            ) {
+              if (prepSyncTimerRef.current) window.clearTimeout(prepSyncTimerRef.current);
+              tripApi
+                .updateRoomState(activeTripId, {
+                  prep_state: prepStateLatestRef.current as unknown as Record<string, unknown>,
+                })
+                .catch(() => {});
+            }
           }}
           readyMembers={readyMembers}
           onToggleReadyMember={handleToggleReadyMember}

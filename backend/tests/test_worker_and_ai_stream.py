@@ -205,7 +205,10 @@ async def test_worker_runtime_phase2_micro_curation_from_recovered_checkpoint():
     assert result["agent_result"]["phase"] == "MICRO_CURATION"
     assert result["agent_result"]["checkpoint_version"] == 2
     assert result["agent_result"]["stops_count"] == 1
-    assert fake_redis.publish.await_count == 1
+    # Typing start + typing stop + final plan:updated broadcast (Issue 10)
+    assert fake_redis.publish.await_count == 3
+    last_published = json.loads(fake_redis.publish.call_args.args[1])
+    assert last_published["type"] == "plan:updated"
     fake_redis.xack.assert_awaited_once()
 
 

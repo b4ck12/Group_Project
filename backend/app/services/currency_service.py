@@ -3,6 +3,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import logging
 from typing import Any, Awaitable, Callable, Dict, Optional
 
+import httpx
 import pybreaker
 
 from app.core.config import settings
@@ -14,7 +15,7 @@ from app.schemas.currency import (
     ExchangeRateResponse,
 )
 from app.services.cache_service import cache_response
-from app.services.places_service import call_with_breaker
+from app.services.places_service import call_with_breaker, is_usable_api_key
 
 logger = logging.getLogger(__name__)
 
@@ -187,9 +188,20 @@ class CurrencyService(BaseCurrencyProvider):
                     exc,
                 )
 
-        # Tier 2: ExchangeRate-API v6 if API key is configured
-        if self.api_key and self.api_key.strip():
-            return await self._fetch_from_exchangerate_v6(base)
+        # Tier 2: ExchangeRate-API v6 if a usable API key is configured,
+        # failing over to live keyless open.er-api.com on HTTP 400/401/403 (Issue 6)
+        if is_usable_api_key(self.api_key):
+            try:
+                return await self._fetch_from_exchangerate_v6(base)
+            except httpx.HTTPStatusError as exc:
+                status_code = exc.response.status_code if exc.response is not None else None
+                if status_code in {400, 401, 403}:
+                    logger.warning(
+                        "ExchangeRate-API v6 returned HTTP %s; failing over to live keyless open.er-api.com.",
+                        status_code,
+                    )
+                else:
+                    raise
 
         # Tier 3: Open ExchangeRate-API (100% Free, Keyless, Live ASEAN Rates)
         return await self._fetch_from_open_er_api(base)

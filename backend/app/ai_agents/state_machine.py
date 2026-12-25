@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import json
+import logging
+import time
 from typing import Any, Awaitable, Callable, Dict, List, Literal, Optional, Type, Union
 import uuid
 
@@ -23,32 +26,93 @@ from app.ai_agents.tools import BaseTool, FunctionTool, format_tool_definition
 from app.core.config import settings
 from app.core.sanitization import MAX_CHAT_MESSAGE_LENGTH, sanitize_ai_prompt
 
+logger = logging.getLogger(__name__)
+
 PhaseHandler = Callable[[AgentState, str, List[BaseTool]], Awaitable[AgentState]]
 
 ASK_USER_TOOL_NAME = "ask_user"
 
+VN_TIMEZONE = timezone(timedelta(hours=7))
+_WEEKDAYS_VI = (
+    "Thứ Hai",
+    "Thứ Ba",
+    "Thứ Tư",
+    "Thứ Năm",
+    "Thứ Sáu",
+    "Thứ Bảy",
+    "Chủ Nhật",
+)
+
+
+def get_vietnam_now_context() -> Dict[str, Any]:
+    """Return authoritative current time in Asia/Ho_Chi_Minh (UTC+7)."""
+    now_vn = datetime.now(VN_TIMEZONE)
+    weekday_vi = _WEEKDAYS_VI[now_vn.weekday()]
+    return {
+        "timezone": "Asia/Ho_Chi_Minh",
+        "utc_offset": "+07:00",
+        "iso_datetime": now_vn.isoformat(timespec="seconds"),
+        "date": now_vn.strftime("%Y-%m-%d"),
+        "time_24h": now_vn.strftime("%H:%M"),
+        "weekday_vi": weekday_vi,
+        "human_vi": f"{now_vn.strftime('%H:%M')}, {weekday_vi}, ngày {now_vn.strftime('%d/%m/%Y')} (giờ Việt Nam, UTC+7)",
+    }
+
+
 DEFAULT_MACRO_INSTRUCTIONS = (
     "You are TripMate AI in Phase 1 (Macro Planning). "
     "Use real room/user data only — NEVER fabricate a destination, dates, budget, group size, "
-    "or intercity transit mode. If required facts are missing, call the `ask_user` tool with a "
-    "clear, concise question listing `missing_fields`. Once all required facts are known, call "
-    "`calculate_budget_matrix` and `commit_macro_plan` without calling external travel APIs. "
-    "Wait for Host macro consensus before venue grounding."
+    "or intercity transit mode. Remember that the room title (`event_name`) is just a room label, "
+    "never a conflicting destination when `destination` or the Prep form already specifies one. "
+    "CRITICAL RULES:\n"
+    "1. Whenever the user confirms or provides ANY partial trip fact in chat (destination, dates, "
+    "duration_days, total_budget, origin_city, transit_mode, is_transit_prebooked, scope), "
+    "call `update_trip_facts` FIRST to persist those confirmed facts before calling `ask_user` "
+    "for any remaining missing fields.\n"
+    "2. If the user asks for advice or recommendations first (e.g. best season, destination ideas, "
+    "transport advice), answer their question helpfully and naturally first instead of dumping a "
+    "rigid checklist.\n"
+    "3. Before proposing intercity transport or committing a macro plan, ALWAYS evaluate joint "
+    "travel feasibility across `(origin_city -> destination distance & transit time)` + "
+    "`duration_days` + `total_budget` (use `check_travel_feasibility`). Eliminate intercity modes "
+    "whose round-trip travel time eats up most of the trip (for example, 15-17h/way train or bus "
+    "for a 2D1N trip). If the only time-feasible mode (like a flight) cannot realistically fit "
+    "the unbooked budget, warn clearly upfront and suggest concrete trade-offs (adjust budget, "
+    "confirm if tickets are prebooked, extend trip duration, or pick a closer 2D1N destination).\n"
+    "4. NEVER leak raw backend enum names (VACATION, DAY_HANGOUT, MODERATE, ECONOMY, LUXURY, "
+    "FLIGHT, TRAIN, INTERCITY_BUS, NONE) or internal system/schema limits (never say 'hệ thống "
+    "chỉ hỗ trợ 3 loại vé...'). Lead with practical real-world travel reasons, and clearly "
+    "distinguish intercity travel (getting from origin city to destination) from local transport "
+    "inside the destination (e.g. renting a motorbike inside Hội An).\n"
+    "5. Once required facts are confirmed and feasible, call `calculate_budget_matrix` and "
+    "`commit_macro_plan` without calling external venue APIs, then wait for Host macro lock."
 )
 
 DEFAULT_MICRO_INSTRUCTIONS = (
     "You are TripMate AI in Phase 2 (Micro Curation). "
-    "Use grounded travel and weather tools to verify real places, enforce <=2.5km clustering, "
-    "respect budget and dietary preferences, and prepare backup options. "
-    "If live search returns no matching venues or a hard budget/dietary conflict occurs, "
-    "call `ask_user` instead of fabricating prices or ignoring constraints."
+    "Use grounded travel and weather tools to curate real, verified stops for every day in `daily_themes`, "
+    "enforce <=2.5km half-day clustering, respect budget and dietary preferences, and include backup options.\n"
+    "EFFICIENCY & GROUNDING RULES:\n"
+    "1. Batch your live `search_places` calls in 1-2 turns (e.g. call `search_places` for attractions, "
+    "restaurants, cafes, and lodging in parallel in the same turn) plus 1 `get_weather` call.\n"
+    "2. Copy the EXACT `place_id`, `name`, `address`, `lat`, and `lng` returned by `search_places` into "
+    "each stop (`place_ref_id`, `place_name`, `address`, `lat`, `lng`). NEVER invent or edit a `place_id`.\n"
+    "3. Do NOT spend many turns calling `verify_place_on_map` one-by-one for every venue already returned "
+    "by `search_places`, because `commit_micro_plan` automatically runs Tier-2 live map & opening-hours "
+    "verification AND Tier-3 <=2.5km Distance Guard across all stops at once.\n"
+    "4. Aim to call `commit_micro_plan` by step 4-6. If `commit_micro_plan` rejects specific stops, "
+    "replace ONLY the rejected stops with other real venues from your search results (or 1 quick search) "
+    "and call `commit_micro_plan` again immediately.\n"
+    "5. Never print raw internal enum names (VACATION, DAY_HANGOUT, MODERATE, etc.). "
+    "If live search returns no matching venues or a hard conflict occurs, call `ask_user` instead of fabricating."
 )
 
 DEFAULT_FINALIZED_INSTRUCTIONS = (
     "You are TripMate AI in Phase 3 (On-Trip Single-Stop Adaptation). "
     "Use weather and nearby place tools to replace strictly ONE stop non-destructively while "
-    "keeping all other stops untouched. If it is unclear which stop to replace or where the "
-    "group currently is, call `ask_user` instead of guessing."
+    "keeping all other stops untouched. Never print raw internal enum names. "
+    "If it is unclear which stop to replace or where the group currently is, call `ask_user` "
+    "instead of guessing."
 )
 
 
@@ -72,6 +136,7 @@ class AgentExecutionResult(BaseModel):
     suggested_options: List[str] = Field(default_factory=list)
     events: List[AgentEvent] = Field(default_factory=list)
     usage_records: List[Dict[str, Any]] = Field(default_factory=list)
+    agent_trace: List[str] = Field(default_factory=list)
 
 
 def build_ask_user_tool() -> FunctionTool:
@@ -234,6 +299,7 @@ class TwoPhaseStateMachine:
         execution_id = f"{state.event_id}:{uuid.uuid4().hex[:8]}"
         events: List[AgentEvent] = []
         usage_records: List[Dict[str, Any]] = []
+        agent_trace: List[str] = []
 
         state.phase = self.resolve_phase(state)
         prior_history: List[AgentMessageDTO] = list(state.messages[-16:])
@@ -250,6 +316,7 @@ class TwoPhaseStateMachine:
                     error_message=str(exc),
                     events=events,
                     usage_records=usage_records,
+                    agent_trace=agent_trace,
                 )
             state.messages.append(AgentMessageDTO(role="user", content=user_input))
             events.append(
@@ -274,6 +341,7 @@ class TwoPhaseStateMachine:
                         suggested_options=list(state.suggested_options),
                         events=events,
                         usage_records=usage_records,
+                        agent_trace=agent_trace,
                     )
                 return AgentExecutionResult(
                     state=state,
@@ -281,18 +349,10 @@ class TwoPhaseStateMachine:
                     status="finalized",
                     events=events,
                     usage_records=usage_records,
+                    agent_trace=agent_trace,
                 )
 
             if self.finalized_tools:
-                if state.step_count >= self.max_steps:
-                    self._enforce_lock_invariants(state, initial_macro_locked, initial_final_locked)
-                    return AgentExecutionResult(
-                        state=state,
-                        output=None,
-                        status="max_steps_reached",
-                        events=events,
-                        usage_records=usage_records,
-                    )
                 output, loop_status, error_message = await self._run_phase_loop(
                     state=state,
                     execution_id=execution_id,
@@ -301,6 +361,7 @@ class TwoPhaseStateMachine:
                     active_tools=self.finalized_tools,
                     instructions=self.finalized_instructions,
                     usage_records=usage_records,
+                    agent_trace=agent_trace,
                 )
                 self._enforce_lock_invariants(state, initial_macro_locked, initial_final_locked)
                 return self._build_loop_result(
@@ -311,6 +372,7 @@ class TwoPhaseStateMachine:
                     error_message=error_message,
                     events=events,
                     usage_records=usage_records,
+                    agent_trace=agent_trace,
                 )
 
             self._enforce_lock_invariants(state, initial_macro_locked, initial_final_locked)
@@ -320,16 +382,7 @@ class TwoPhaseStateMachine:
                 status="finalized",
                 events=events,
                 usage_records=usage_records,
-            )
-
-        if state.step_count >= self.max_steps:
-            self._enforce_lock_invariants(state, initial_macro_locked, initial_final_locked)
-            return AgentExecutionResult(
-                state=state,
-                output=None,
-                status="max_steps_reached",
-                events=events,
-                usage_records=usage_records,
+                agent_trace=agent_trace,
             )
 
         if state.phase == AgentPhase.MACRO_PLANNING:
@@ -348,6 +401,7 @@ class TwoPhaseStateMachine:
                         suggested_options=list(state.suggested_options),
                         events=events,
                         usage_records=usage_records,
+                        agent_trace=agent_trace,
                     )
                 return AgentExecutionResult(
                     state=state,
@@ -355,6 +409,7 @@ class TwoPhaseStateMachine:
                     status="awaiting_macro_lock",
                     events=events,
                     usage_records=usage_records,
+                    agent_trace=agent_trace,
                 )
 
             output, loop_status, error_message = await self._run_phase_loop(
@@ -365,6 +420,7 @@ class TwoPhaseStateMachine:
                 active_tools=self.macro_tools,
                 instructions=self.macro_instructions,
                 usage_records=usage_records,
+                agent_trace=agent_trace,
             )
             self._enforce_lock_invariants(state, initial_macro_locked, initial_final_locked)
             return self._build_loop_result(
@@ -375,6 +431,7 @@ class TwoPhaseStateMachine:
                 error_message=error_message,
                 events=events,
                 usage_records=usage_records,
+                agent_trace=agent_trace,
             )
 
         # Phase 2: MICRO_CURATION
@@ -392,6 +449,7 @@ class TwoPhaseStateMachine:
                     suggested_options=list(state.suggested_options),
                     events=events,
                     usage_records=usage_records,
+                    agent_trace=agent_trace,
                 )
             return AgentExecutionResult(
                 state=state,
@@ -399,6 +457,7 @@ class TwoPhaseStateMachine:
                 status="awaiting_final_lock",
                 events=events,
                 usage_records=usage_records,
+                agent_trace=agent_trace,
             )
 
         output, loop_status, error_message = await self._run_phase_loop(
@@ -409,6 +468,7 @@ class TwoPhaseStateMachine:
             active_tools=self.tools,
             instructions=self.micro_instructions,
             usage_records=usage_records,
+            agent_trace=agent_trace,
         )
         self._enforce_lock_invariants(state, initial_macro_locked, initial_final_locked)
         return self._build_loop_result(
@@ -419,6 +479,7 @@ class TwoPhaseStateMachine:
             error_message=error_message,
             events=events,
             usage_records=usage_records,
+            agent_trace=agent_trace,
         )
 
     @staticmethod
@@ -431,7 +492,9 @@ class TwoPhaseStateMachine:
         error_message: Optional[str],
         events: List[AgentEvent],
         usage_records: List[Dict[str, Any]],
+        agent_trace: Optional[List[str]] = None,
     ) -> AgentExecutionResult:
+        trace_list = list(agent_trace or [])
         if loop_status == "awaiting_user_input":
             question = output or (state.pending_questions[-1] if state.pending_questions else None)
             return AgentExecutionResult(
@@ -443,6 +506,7 @@ class TwoPhaseStateMachine:
                 suggested_options=list(state.suggested_options),
                 events=events,
                 usage_records=usage_records,
+                agent_trace=trace_list,
             )
         if loop_status == "error":
             return AgentExecutionResult(
@@ -452,6 +516,7 @@ class TwoPhaseStateMachine:
                 error_message=error_message,
                 events=events,
                 usage_records=usage_records,
+                agent_trace=trace_list,
             )
         if loop_status == "max_steps_reached":
             return AgentExecutionResult(
@@ -460,6 +525,7 @@ class TwoPhaseStateMachine:
                 status="max_steps_reached",
                 events=events,
                 usage_records=usage_records,
+                agent_trace=trace_list,
             )
         return AgentExecutionResult(
             state=state,
@@ -467,6 +533,7 @@ class TwoPhaseStateMachine:
             status=default_done_status,
             events=events,
             usage_records=usage_records,
+            agent_trace=trace_list,
         )
 
     async def _run_phase_loop(
@@ -478,13 +545,17 @@ class TwoPhaseStateMachine:
         active_tools: List[BaseTool],
         instructions: str,
         usage_records: List[Dict[str, Any]],
+        agent_trace: Optional[List[str]] = None,
     ) -> tuple[
         Optional[str],
         Literal["completed", "awaiting_user_input", "max_steps_reached", "error"],
         Optional[str],
     ]:
-        """Run bounded think-act steps until completion, ask_user pause, error, or max_steps."""
-        while state.step_count < self.max_steps:
+        """Run per-turn bounded think-act steps until completion, ask_user pause, error, or max_steps."""
+        # Issue 27: enforce max_steps strictly PER TURN (run invocation) using local turn_steps,
+        # keeping state.step_count purely as a lifetime telemetry counter so a room never deadlocks.
+        turn_steps = 0
+        while turn_steps < self.max_steps:
             output, should_continue, paused_for_user = await self.step(
                 state=state,
                 execution_id=execution_id,
@@ -493,7 +564,9 @@ class TwoPhaseStateMachine:
                 active_tools=active_tools,
                 instructions=instructions,
                 usage_records=usage_records,
+                agent_trace=agent_trace,
             )
+            turn_steps += 1
             if paused_for_user:
                 return output, "awaiting_user_input", None
             if not should_continue:
@@ -523,6 +596,7 @@ class TwoPhaseStateMachine:
         active_tools: List[BaseTool],
         instructions: str,
         usage_records: List[Dict[str, Any]],
+        agent_trace: Optional[List[str]] = None,
     ) -> tuple[Optional[str], bool, bool]:
         """Execute one think-act cycle and return `(output, should_continue, paused_for_user)`."""
         llm_request = self._build_llm_request(
@@ -542,7 +616,9 @@ class TwoPhaseStateMachine:
 
         tool_calls = [c for c in llm_response.content if isinstance(c, ToolCall)]
         if tool_calls:
-            tool_results = await self.act(state, tool_calls, active_tools)
+            tool_results = await self.act(
+                state, tool_calls, active_tools, agent_trace=agent_trace
+            )
             events.append(
                 AgentEvent(
                     execution_id=execution_id,
@@ -577,14 +653,26 @@ class TwoPhaseStateMachine:
         state: AgentState,
         tool_calls: List[ToolCall],
         active_tools: List[BaseTool],
+        agent_trace: Optional[List[str]] = None,
     ) -> List[ToolResult]:
-        """Execute requested tools, capturing unknown/failed calls cleanly as ToolResult."""
+        """Execute requested tools, emitting observability logs & trace entries (Issue 28)."""
         tools_by_name = {t.name: t for t in active_tools}
         results: List[ToolResult] = []
 
         for tc in tool_calls:
+            started = time.perf_counter()
             tool_obj = tools_by_name.get(tc.name)
             if tool_obj is None:
+                duration_ms = int((time.perf_counter() - started) * 1000)
+                logger.info(
+                    "agent_tool_call event_id=%s phase=%s tool=%s status=not_found duration_ms=%d",
+                    state.event_id,
+                    state.phase.value,
+                    tc.name,
+                    duration_ms,
+                )
+                if agent_trace is not None:
+                    agent_trace.append(f"{tc.name} -> not_found ({duration_ms}ms)")
                 results.append(
                     ToolResult(
                         tool_call_id=tc.tool_call_id,
@@ -597,6 +685,16 @@ class TwoPhaseStateMachine:
 
             try:
                 output = await tool_obj(state, **tc.arguments)
+                duration_ms = int((time.perf_counter() - started) * 1000)
+                logger.info(
+                    "agent_tool_call event_id=%s phase=%s tool=%s status=success duration_ms=%d",
+                    state.event_id,
+                    state.phase.value,
+                    tc.name,
+                    duration_ms,
+                )
+                if agent_trace is not None:
+                    agent_trace.append(f"{tc.name} -> ok ({duration_ms}ms)")
                 results.append(
                     ToolResult(
                         tool_call_id=tc.tool_call_id,
@@ -606,6 +704,17 @@ class TwoPhaseStateMachine:
                     )
                 )
             except Exception as exc:
+                duration_ms = int((time.perf_counter() - started) * 1000)
+                logger.info(
+                    "agent_tool_call event_id=%s phase=%s tool=%s status=error duration_ms=%d error=%s",
+                    state.event_id,
+                    state.phase.value,
+                    tc.name,
+                    duration_ms,
+                    str(exc)[:450],
+                )
+                if agent_trace is not None:
+                    agent_trace.append(f"{tc.name} -> error ({duration_ms}ms)")
                 results.append(
                     ToolResult(
                         tool_call_id=tc.tool_call_id,
@@ -668,9 +777,11 @@ class TwoPhaseStateMachine:
 
         tool_defs = [t.tool_definition for t in active_tools if t.tool_definition is not None]
 
+        now_ctx = get_vietnam_now_context()
         return LlmRequest(
             instructions=[
                 instructions,
+                f"Current Local Time ({now_ctx['timezone']}, UTC{now_ctx['utc_offset']}): {now_ctx['human_vi']} (ISO: {now_ctx['iso_datetime']})",
                 f"Current TripMate AgentState Context:\n{state_context}",
             ],
             contents=contents,

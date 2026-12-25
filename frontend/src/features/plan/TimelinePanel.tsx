@@ -23,7 +23,7 @@ import {
   Eye,
   EyeOff
 } from 'lucide-react';
-import { Stop, ProposalOption, TripScope, FlightSelection, HotelSelection, Destination, MemberRole, RoomMember } from '../../types';
+import { Stop, ProposalOption, TripScope, FlightSelection, HotelSelection, Destination, MemberRole, RoomMember, PrepState } from '../../types';
 import { PaneHeaderControls, PaneHeaderTitleGroup } from '../../components/WorkspaceDock';
 import type { PaneHeaderContext } from '../../components/workspaceDockUtils';
 import { useTranslation } from '../../i18n/context.ts';
@@ -64,22 +64,9 @@ interface TimelinePanelProps {
   onSuggestDayTheme?: (proposalKey: string, dayNum: number, feedback: string) => void;
   showAllPlanDetails?: boolean;
   onToggleShowAllDetails?: () => void;
-  prepState?: {
-    dest: string;
-    days: string;
-    availableWindow: string;
-    budget: string;
-    theme: string;
-  };
-  onUpdatePrepState?: React.Dispatch<
-    React.SetStateAction<{
-      dest: string;
-      days: string;
-      availableWindow: string;
-      budget: string;
-      theme: string;
-    }>
-  >;
+  prepState?: PrepState;
+  onUpdatePrepState?: React.Dispatch<React.SetStateAction<PrepState>>;
+  onBlurPrepSync?: () => void;
   readyMembers?: Record<string, boolean>;
   onToggleReadyMember?: (memberName: string) => void;
   flightInfo?: FlightSelection;
@@ -145,6 +132,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   onToggleShowAllDetails,
   prepState,
   onUpdatePrepState,
+  onBlurPrepSync,
   readyMembers: readyMembersProp,
   onToggleReadyMember,
   flightInfo,
@@ -202,6 +190,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   const prepDays = prepState ? prepState.days : localPrepDays;
   const prepAvailableWindow = prepState ? prepState.availableWindow : localPrepAvailableWindow;
   const prepBudget = prepState ? prepState.budget : localPrepBudget;
+  const prepBudgetMode = prepState?.budgetMode ?? 'per_person';
+  const prepOriginCity = prepState?.originCity ?? '';
+  const prepTransitMode = prepState?.transitMode ?? '';
+  const prepIsTransitPrebooked = Boolean(prepState?.isTransitPrebooked);
   const prepTheme = prepState ? prepState.theme : localPrepTheme;
   const readyMembers = readyMembersProp || localReadyMembers;
 
@@ -213,6 +205,14 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     onUpdatePrepState ? onUpdatePrepState((p) => ({ ...p, availableWindow: v })) : setLocalPrepAvailableWindow(v);
   const setPrepBudget = (v: string) =>
     onUpdatePrepState ? onUpdatePrepState((p) => ({ ...p, budget: v })) : setLocalPrepBudget(v);
+  const setPrepBudgetMode = (mode: 'per_person' | 'total') =>
+    onUpdatePrepState?.((p) => ({ ...p, budgetMode: mode }));
+  const setPrepOriginCity = (v: string) =>
+    onUpdatePrepState?.((p) => ({ ...p, originCity: v }));
+  const setPrepTransitMode = (v: '' | 'FLIGHT' | 'TRAIN' | 'INTERCITY_BUS' | 'NONE') =>
+    onUpdatePrepState?.((p) => ({ ...p, transitMode: v }));
+  const setPrepIsTransitPrebooked = (v: boolean) =>
+    onUpdatePrepState?.((p) => ({ ...p, isTransitPrebooked: v }));
   const setPrepTheme = (v: string) =>
     onUpdatePrepState ? onUpdatePrepState((p) => ({ ...p, theme: v })) : setLocalPrepTheme(v);
 
@@ -299,6 +299,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         dockHeader={dockHeader}
         className={className}
         activeRole={activeRole}
+        activeScope={activeScope}
         currentUser={currentUser}
         onRequestJoin={onRequestJoin}
         prepDest={prepDest}
@@ -309,8 +310,17 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         setPrepAvailableWindow={setPrepAvailableWindow}
         prepBudget={prepBudget}
         setPrepBudget={setPrepBudget}
+        prepBudgetMode={prepBudgetMode}
+        setPrepBudgetMode={setPrepBudgetMode}
+        prepOriginCity={prepOriginCity}
+        setPrepOriginCity={setPrepOriginCity}
+        prepTransitMode={prepTransitMode}
+        setPrepTransitMode={setPrepTransitMode}
+        prepIsTransitPrebooked={prepIsTransitPrebooked}
+        setPrepIsTransitPrebooked={setPrepIsTransitPrebooked}
         prepTheme={prepTheme}
         setPrepTheme={setPrepTheme}
+        onBlurPrepSync={onBlurPrepSync}
         readyMembers={readyMembers}
         readyMemberChips={readyMemberChips}
         readyCount={readyCount}
@@ -346,14 +356,15 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       );
     }
 
-    const totalMembers = 3;
+    const totalMembers = Math.max(1, roomMembers.length);
     const leadingProp = proposals.reduce(
       (prev, current) => ((current.votes?.length || 0) > (prev.votes?.length || 0) ? current : prev),
       proposals[0]
     );
     const activeMacro = proposals.find((p) => p.key === selectedProposalKey) || leadingProp;
     const leadingVotes = leadingProp?.votes?.length || 0;
-    const isQuorumReached = leadingVotes >= 2;
+    const requiredQuorum = totalMembers <= 1 ? 1 : Math.ceil(totalMembers * 0.6);
+    const isQuorumReached = leadingVotes >= requiredQuorum;
 
     return (
       <div className={`h-full w-full min-h-0 bg-surface flex flex-col overflow-hidden ${className}`}>

@@ -66,9 +66,11 @@ export const PlanningBar: React.FC<PlanningBarProps> = ({
       return;
     }
     setFilterAlert(null);
-    const resolvedDuration = duration.trim() || (isEn ? 'Flexible' : 'Linh hoạt');
-    const resolvedDest = dest.trim() || (isEn ? 'Undecided' : 'Chưa chốt điểm đến');
-    const resolvedTitle = tripName.trim() || `${resolvedDest} · ${resolvedDuration}`;
+    const resolvedDuration = duration.trim();
+    const resolvedDest = dest.trim();
+    const resolvedTitle =
+      tripName.trim() ||
+      (resolvedDest ? (resolvedDuration ? `${resolvedDest} · ${resolvedDuration}` : resolvedDest) : isEn ? 'New Trip Room' : 'Chuyến đi mới');
     onStartPlanning({
       title: resolvedTitle,
       destination: resolvedDest,
@@ -76,7 +78,7 @@ export const PlanningBar: React.FC<PlanningBarProps> = ({
       endDate,
       duration: resolvedDuration,
       scope,
-      vibe: vibe || (isEn ? 'Flexible' : 'Linh hoạt'),
+      vibe: vibe || '',
       invitePolicy,
     });
   };

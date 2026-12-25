@@ -93,6 +93,16 @@ async def call_with_breaker(
         return result
     except PlaceNotFoundError:
         raise
+    except httpx.HTTPStatusError as exc:
+        if exc.response is not None and exc.response.status_code in {400, 401, 403}:
+            raise
+        def _fail_http() -> None:
+            raise exc
+        try:
+            breaker.call(_fail_http)
+        except Exception:
+            pass
+        raise
     except Exception as exc:
         # Re-raise inside breaker.call() so PyBreaker counts the failure and trips at fail_max
         def _fail() -> None:
@@ -103,6 +113,19 @@ async def call_with_breaker(
         except Exception:
             pass
         raise
+
+
+def is_usable_api_key(api_key: Optional[str]) -> bool:
+    """Return False when key is blank or an obvious template placeholder (e.g. 'your_...')."""
+    if not api_key:
+        return False
+    cleaned = api_key.strip()
+    if not cleaned:
+        return False
+    low = cleaned.lower()
+    if low.startswith(("your_", "your-", "<", "replace_", "changeme", "placeholder")):
+        return False
+    return True
 
 
 def _map_price_level(raw_price: Optional[str]) -> Optional[int]:
@@ -121,25 +144,52 @@ def _map_price_level(raw_price: Optional[str]) -> Optional[int]:
 
 _CATEGORY_TO_INCLUDED_TYPE: Dict[str, str] = {
     "RESTAURANT": "restaurant",
+    "DINING": "restaurant",
+    "FOOD": "restaurant",
     "CAFE": "cafe",
+    "COFFEE": "cafe",
+    "COFFEE_SHOP": "coffee_shop",
+    "BAKERY": "bakery",
+    "BAR": "bar",
     "HOTEL": "lodging",
     "LODGING": "lodging",
+    "RESORT": "resort_hotel",
+    "HOSTEL": "hostel",
     "ATTRACTION": "tourist_attraction",
+    "TOURIST_ATTRACTION": "tourist_attraction",
+    "MUSEUM": "museum",
+    "PARK": "park",
     "ENTERTAINMENT": "amusement_park",
+    "AMUSEMENT_PARK": "amusement_park",
     "SHOPPING": "shopping_mall",
+    "SHOPPING_MALL": "shopping_mall",
+    "MARKET": "market",
+    "SPA": "spa",
+    "NIGHT_CLUB": "night_club",
     "TRANSPORT": "transit_station",
+    "TRANSIT_STATION": "transit_station",
+    "AIRPORT": "airport",
+    "TRAIN_STATION": "train_station",
+    "BUS_STATION": "bus_station",
+    "ART_GALLERY": "art_gallery",
+    "HISTORICAL_LANDMARK": "historical_landmark",
+    "CULTURAL_LANDMARK": "cultural_landmark",
 }
 
 
 def _map_to_google_included_type(category: Optional[str]) -> Optional[str]:
-    """Normalize a StopCategory or user category string to a Google Places includedType."""
+    """Return a valid Google Places API v1 Table-A includedType, or None if unmapped.
+
+    Unmapped/free-form categories (e.g. Vietnamese labels) stay in `textQuery` only
+    so Google Places API v1 never rejects the request with HTTP 400.
+    """
     if not category:
         return None
     cleaned = category.strip()
-    upper = cleaned.upper()
-    if upper in _CATEGORY_TO_INCLUDED_TYPE:
-        return _CATEGORY_TO_INCLUDED_TYPE[upper]
-    return cleaned.lower()
+    if not cleaned:
+        return None
+    upper = cleaned.upper().replace(" ", "_").replace("-", "_")
+    return _CATEGORY_TO_INCLUDED_TYPE.get(upper)
 
 
 def _map_to_stop_category(primary_type: Optional[str], types: Optional[List[str]] = None) -> str:
@@ -231,10 +281,10 @@ class GooglePlacesService(BaseTravelProvider):
         self.base_url = (base_url or settings.GOOGLE_PLACES_BASE_URL).rstrip("/")
         self.breaker = breaker or places_circuit_breaker
         self._web_adapter = web_adapter
-        fallback_enabled = (
+        self.web_fallback_enabled = bool(
             settings.GMAPS_WEB_ENABLED if use_web_fallback is None else use_web_fallback
         )
-        self.use_web_client = bool(not (self.api_key and self.api_key.strip()) and fallback_enabled)
+        self.use_web_client = bool(not is_usable_api_key(self.api_key) and self.web_fallback_enabled)
 
     @property
     def web_adapter(self) -> Any:
@@ -305,15 +355,36 @@ class GooglePlacesService(BaseTravelProvider):
             }
 
         url = f"{self.base_url}/places:searchText"
-        resp = await call_with_breaker(
-            self.breaker,
-            client.post,
-            url,
-            json=body,
-            headers=headers,
-            timeout=settings.PLACES_API_TIMEOUT,
-        )
-        resp.raise_for_status()
+        try:
+            resp = await call_with_breaker(
+                self.breaker,
+                client.post,
+                url,
+                json=body,
+                headers=headers,
+                timeout=settings.PLACES_API_TIMEOUT,
+            )
+            resp.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            status_code = exc.response.status_code if exc.response is not None else None
+            if status_code in {400, 401, 403} and self.web_fallback_enabled:
+                logger.warning(
+                    "Google Places API v1 searchText returned HTTP %s; failing over to keyless live GG_Place adapter.",
+                    status_code,
+                )
+                web_result = await call_with_breaker(
+                    self.breaker,
+                    self.web_adapter.search_places,
+                    keyword=keyword,
+                    category=category,
+                    lat=lat,
+                    lng=lng,
+                    radius=radius,
+                    open_now=open_now,
+                    timeout=settings.GMAPS_WEB_TIMEOUT,
+                )
+                return web_result.model_dump(mode="json")
+            raise
         data = resp.json()
         raw_places = data.get("places") or []
         items = [_normalize_place(p) for p in raw_places]
@@ -371,14 +442,30 @@ class GooglePlacesService(BaseTravelProvider):
             ),
         }
         url = f"{self.base_url}/places/{place_id}"
-        resp = await call_with_breaker(
-            self.breaker,
-            client.get,
-            url,
-            headers=headers,
-            timeout=settings.PLACES_API_TIMEOUT,
-        )
-        resp.raise_for_status()
+        try:
+            resp = await call_with_breaker(
+                self.breaker,
+                client.get,
+                url,
+                headers=headers,
+                timeout=settings.PLACES_API_TIMEOUT,
+            )
+            resp.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            status_code = exc.response.status_code if exc.response is not None else None
+            if status_code in {400, 401, 403} and self.web_fallback_enabled:
+                logger.warning(
+                    "Google Places API v1 place details returned HTTP %s; failing over to keyless live GG_Place adapter.",
+                    status_code,
+                )
+                web_result = await call_with_breaker(
+                    self.breaker,
+                    self.web_adapter.get_place_details,
+                    place_id,
+                    timeout=settings.GMAPS_WEB_TIMEOUT,
+                )
+                return web_result.model_dump(mode="json")
+            raise
         raw_data = resp.json()
         item = _normalize_place(raw_data)
         result = PlaceDetailResponse(place=item, provider=self.provider_name)

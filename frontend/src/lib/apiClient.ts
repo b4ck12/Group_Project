@@ -366,7 +366,7 @@ export interface RoomLiveStateDto {
   invite_link: string;
   invite_policy: 'FRIENDS_AUTO' | 'OPEN_FRIENDS' | 'APPROVAL_REQUIRED';
   ready_members: Record<string, boolean>;
-  prep_state: Record<string, string>;
+  prep_state: Record<string, unknown>;
   proposals: Record<string, unknown>[];
   plan_stage: string;
   online_users: string[];
@@ -565,7 +565,7 @@ export const tripApi = {
     eventId: string,
     payload: {
       invite_policy?: 'FRIENDS_AUTO' | 'OPEN_FRIENDS' | 'APPROVAL_REQUIRED';
-      prep_state?: Record<string, string>;
+      prep_state?: Record<string, unknown>;
       proposals?: Record<string, unknown>[];
       plan_stage?: string;
     }

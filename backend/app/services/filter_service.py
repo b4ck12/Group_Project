@@ -103,7 +103,7 @@ _PLAN_TRIGGER_RE = re.compile(
     r"\b(?:"
     r"(?:len|lap|tao|goi y|lam|xay dung|thiet ke)\s+"
     r"(?:giup\s+(?:minh|nhom|toi|chung minh|bon minh)\s+)?"
-    r"(?:lich trinh|ke hoach|lich di|chuyen di|lo trinh)"
+    r"(?:lich trinh|ke hoach|lich di|lich|chuyen di|lo trinh)"
     r"|plan\s+(?:a\s+)?trip"
     r"|generate\s+(?:a\s+)?(?:plan|itinerary)"
     r"|create\s+(?:an?\s+)?itinerary"
@@ -575,6 +575,7 @@ class InputFilterService:
         reference_date: Optional[date] = None,
         awaiting_user_input: bool = False,
         native_clarification: bool = False,
+        replied_to_ai: bool = False,
     ) -> InputFilterResult:
         ref_date = reference_date or date.today()
         raw_content = (content or "").strip()
@@ -596,10 +597,60 @@ class InputFilterService:
             ChatMessageType.PREP_FORM,
         )
         is_explicit_qa_type = message_type == ChatMessageType.AGENT_QA
+        is_addressed = has_mention or replied_to_ai
 
-        # If the agent paused with `ask_user`, any non-noise reply resumes the checkpoint natively
-        # even if the user didn't repeat `@TripMate`, destination, or dates.
-        if awaiting_user_input and not _is_noise_or_chitchat(raw_content):
+        # Issue 22: In group chat, NEVER auto-trigger AI on casual member-to-member chat
+        # (even when awaiting_user_input=True). Only explicit @TripMate/@agent mentions,
+        # direct replies to an AI message (reply_to), or explicit UI action message types trigger AI.
+        if not is_explicit_plan_type and not is_explicit_qa_type:
+            if not is_addressed:
+                return InputFilterResult(
+                    decision=FilterDecision.PASS_CHAT_ONLY,
+                    should_enqueue_ai=False,
+                    effective_message_type=ChatMessageType.CHAT,
+                    filter_reason="regular_group_chat",
+                )
+            if _is_noise_or_chitchat(raw_content):
+                return InputFilterResult(
+                    decision=FilterDecision.PASS_CHAT_ONLY,
+                    should_enqueue_ai=False,
+                    effective_message_type=ChatMessageType.CHAT,
+                    filter_reason="noise_or_chitchat",
+                )
+
+        if is_explicit_qa_type:
+            if _is_noise_or_chitchat(raw_content):
+                return InputFilterResult(
+                    decision=FilterDecision.PASS_CHAT_ONLY,
+                    should_enqueue_ai=False,
+                    effective_message_type=ChatMessageType.CHAT,
+                    filter_reason="empty_qa_message",
+                )
+            return cls._build_qa_result(
+                content=raw_content,
+                metadata=metadata,
+                event_context=event_context,
+                use_event_fallback=use_event_fallback,
+                reference_date=ref_date,
+            )
+
+        # When paused on `ask_user` AND explicitly addressed (@TripMate / reply to AI / UI action):
+        # - Issue 12: If the user asks a pure Q&A question (`?` or Q&A hint without plan command),
+        #   answer via AGENT_QA instead of hijacking into the `ask_user` checklist loop.
+        # - Otherwise, resume GENERATE_PLAN natively with the user's answer.
+        if awaiting_user_input and (is_addressed or is_explicit_plan_type):
+            if (
+                not is_explicit_plan_type
+                and not has_plan_trigger_phrase
+                and (has_qa_hint or "?" in raw_content)
+            ):
+                return cls._build_qa_result(
+                    content=raw_content,
+                    metadata=metadata,
+                    event_context=event_context,
+                    use_event_fallback=use_event_fallback,
+                    reference_date=ref_date,
+                )
             destination = _extract_location(
                 content=raw_content,
                 metadata=metadata,
@@ -638,30 +689,9 @@ class InputFilterService:
                 filter_reason="resume_awaiting_user_input",
             )
 
-        if not is_explicit_plan_type and not is_explicit_qa_type:
-            if _is_noise_or_chitchat(raw_content):
-                return InputFilterResult(
-                    decision=FilterDecision.PASS_CHAT_ONLY,
-                    should_enqueue_ai=False,
-                    effective_message_type=ChatMessageType.CHAT,
-                    filter_reason="noise_or_chitchat",
-                )
-            if not has_mention and not has_plan_trigger_phrase:
-                return InputFilterResult(
-                    decision=FilterDecision.PASS_CHAT_ONLY,
-                    should_enqueue_ai=False,
-                    effective_message_type=ChatMessageType.CHAT,
-                    filter_reason="regular_group_chat",
-                )
-
-        if is_explicit_qa_type:
-            if _is_noise_or_chitchat(raw_content):
-                return InputFilterResult(
-                    decision=FilterDecision.PASS_CHAT_ONLY,
-                    should_enqueue_ai=False,
-                    effective_message_type=ChatMessageType.CHAT,
-                    filter_reason="empty_qa_message",
-                )
+        # Issue 12: General @TripMate mentions or replies to AI without an explicit plan command
+        # default to AGENT_QA (never accidentally triggering Phase 1 GENERATE_PLAN).
+        if is_addressed and not is_explicit_plan_type and not has_plan_trigger_phrase:
             return cls._build_qa_result(
                 content=raw_content,
                 metadata=metadata,
@@ -669,16 +699,6 @@ class InputFilterService:
                 use_event_fallback=use_event_fallback,
                 reference_date=ref_date,
             )
-
-        if has_mention and not is_explicit_plan_type and not has_plan_trigger_phrase:
-            if has_qa_hint or "?" in raw_content:
-                return cls._build_qa_result(
-                    content=raw_content,
-                    metadata=metadata,
-                    event_context=event_context,
-                    use_event_fallback=use_event_fallback,
-                    reference_date=ref_date,
-                )
 
         destination = _extract_location(
             content=raw_content,

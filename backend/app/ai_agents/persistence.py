@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 import uuid
@@ -14,7 +14,9 @@ from app.ai_agents.schemas import SingleStopAdaptationOutput
 from app.ai_agents.state import AgentState
 from app.models.chat_message import ChatMessage
 from app.models.enums import ChatMessageType, ChatRole, PlanStatus, StopStatus
+from app.models.event import Event
 from app.models.plan import Plan
+from app.models.room_state import RoomLiveState
 from app.models.stop import PlanStop
 from app.schemas.consensus import StopAdaptationResponse
 from app.services.plan_service import PlanService
@@ -94,6 +96,16 @@ class AgentPlanPersistenceService:
             plan.total_budget = float(state.budget_breakdown.total_budget)
         elif state.running_cost > Decimal("0"):
             plan.total_budget = float(state.running_cost)
+        try:
+            rls_res = await db.execute(
+                select(RoomLiveState).where(RoomLiveState.event_id == event_id)
+            )
+            rls = rls_res.scalar_one_or_none()
+            if rls is not None and (not rls.plan_stage or rls.plan_stage == "empty"):
+                rls.plan_stage = "proposals"
+                rls.updated_at = datetime.now(timezone.utc)
+        except Exception:
+            pass
         await db.commit()
         return plan
 
@@ -169,6 +181,16 @@ class AgentPlanPersistenceService:
         if state.running_cost > Decimal("0"):
             plan.total_budget = float(state.running_cost)
         plan.is_ai_generated = True
+        try:
+            rls_res = await db.execute(
+                select(RoomLiveState).where(RoomLiveState.event_id == event_id)
+            )
+            rls = rls_res.scalar_one_or_none()
+            if rls is not None and rls.plan_stage in (None, "", "empty", "proposals"):
+                rls.plan_stage = "detailed"
+                rls.updated_at = datetime.now(timezone.utc)
+        except Exception:
+            pass
         await db.commit()
         return plan, len(inserted_stops)
 
@@ -222,6 +244,74 @@ class AgentPlanPersistenceService:
             request=adaptation.to_stop_adaptation_request(),
             actor_user_id=actor_user_id,
         )
+
+    @staticmethod
+    async def sync_confirmed_facts_to_room(
+        db: AsyncSession,
+        event_id: str,
+        state: AgentState,
+    ) -> bool:
+        """Persist confirmed partial trip facts from `update_trip_facts` back to core.events & prep_state (Issue 16)."""
+        event_res = await db.execute(select(Event).where(Event.id == event_id))
+        event = event_res.scalar_one_or_none()
+        if event is None:
+            return False
+
+        changed = False
+        if state.destination and event.destination != state.destination:
+            event.destination = state.destination[:255]
+            changed = True
+        if state.scope is not None and event.scope != state.scope:
+            event.scope = state.scope
+            changed = True
+        if state.total_budget is not None and state.total_budget > Decimal("0"):
+            if event.total_budget is None or Decimal(str(event.total_budget)) != state.total_budget:
+                event.total_budget = float(state.total_budget)
+                changed = True
+        if state.start_date is not None:
+            start_dt = datetime.combine(state.start_date, time(0, 0), tzinfo=timezone.utc)
+            if event.start_date is None or event.start_date.date() != state.start_date:
+                event.start_date = start_dt
+                changed = True
+        if state.end_date is not None:
+            end_dt = datetime.combine(state.end_date, time(23, 59), tzinfo=timezone.utc)
+            if event.end_date is None or event.end_date.date() != state.end_date:
+                event.end_date = end_dt
+                changed = True
+
+        rls_res = await db.execute(
+            select(RoomLiveState).where(RoomLiveState.event_id == event_id)
+        )
+        rls = rls_res.scalar_one_or_none()
+        if rls is not None:
+            prep = dict(rls.prep_state_json or {})
+            prep_changed = False
+            if state.destination and prep.get("dest") != state.destination:
+                prep["dest"] = state.destination
+                prep_changed = True
+            if state.origin_city and prep.get("originCity") != state.origin_city:
+                prep["originCity"] = state.origin_city
+                prep_changed = True
+            if state.transit_info is not None:
+                if prep.get("transitMode") != state.transit_info.transit_mode:
+                    prep["transitMode"] = state.transit_info.transit_mode
+                    prep_changed = True
+                if prep.get("isTransitPrebooked") != bool(state.transit_info.is_prebooked):
+                    prep["isTransitPrebooked"] = bool(state.transit_info.is_prebooked)
+                    prep_changed = True
+            dur = (state.user_desires or {}).get("duration_days")
+            if isinstance(dur, int) and dur >= 1 and not prep.get("days"):
+                prep["days"] = f"{dur} ngày {max(0, dur - 1)} đêm" if dur > 1 else "1 ngày"
+                prep_changed = True
+            if prep_changed:
+                rls.prep_state_json = prep
+                rls.updated_at = datetime.now(timezone.utc)
+                changed = True
+
+        if changed:
+            event.updated_at = datetime.now(timezone.utc)
+            await db.commit()
+        return changed
 
     @staticmethod
     async def persist_agent_chat_reply(

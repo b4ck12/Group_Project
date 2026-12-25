@@ -108,11 +108,11 @@ export const CreateRoomLobby: React.FC<CreateRoomLobbyProps> = ({
     }
     setErrorMsg('');
     setSubmitting(true);
-    const resolvedDuration = duration.trim() || (isEn ? 'Flexible' : 'Linh hoạt');
+    const resolvedDuration = duration.trim();
     try {
       await onCreateTrip({
-        title: cleanTitle || (cleanDest ? `${cleanDest} · ${resolvedDuration}` : isEn ? 'New Trip Room' : 'Chuyến đi mới'),
-        destination: cleanDest || (isEn ? 'Undecided' : 'Chưa chốt điểm đến'),
+        title: cleanTitle || (cleanDest ? (resolvedDuration ? `${cleanDest} · ${resolvedDuration}` : cleanDest) : isEn ? 'New Trip Room' : 'Chuyến đi mới'),
+        destination: cleanDest,
         startDate,
         endDate,
         duration: resolvedDuration,

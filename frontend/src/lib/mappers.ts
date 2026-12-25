@@ -67,6 +67,19 @@ function formatTimeRange(start?: string | null, end?: string | null): string {
 export function mapChatDtoToMessage(dto: ChatMessageResponse): ChatMessage {
   const isAi = dto.role === 'AI' || dto.role === 'SYSTEM';
   const meta = dto.metadata || {};
+  const rawReply =
+    meta.reply_to && typeof meta.reply_to === 'object'
+      ? (meta.reply_to as Record<string, unknown>)
+      : null;
+  const replyTo =
+    rawReply && typeof rawReply.id === 'string'
+      ? {
+          id: rawReply.id,
+          role: typeof rawReply.role === 'string' ? rawReply.role : undefined,
+          authorName: String(rawReply.author_name || rawReply.authorName || '@TripMate'),
+          preview: String(rawReply.preview || ''),
+        }
+      : undefined;
   return {
     id: stableHashId(dto.id),
     remoteId: dto.id,
@@ -76,6 +89,7 @@ export function mapChatDtoToMessage(dto: ChatMessageResponse): ChatMessage {
     name: isAi ? '@TripMate' : String(meta.author_name || dto.user_id || 'Thành viên'),
     time: dto.created_at ? dto.created_at.slice(11, 16) : 'Vừa xong',
     text: dto.content,
+    replyTo,
     isSystemEvent: dto.role === 'SYSTEM' || dto.message_type === 'SYSTEM' || Boolean(meta.isSystemEvent),
     agentTrace: Array.isArray(meta.agentTrace) ? (meta.agentTrace as string[]) : undefined,
     flightOptions: Array.isArray(meta.flightOptions)
@@ -153,9 +167,19 @@ export function mapEventDtoToTripEvent(raw: EventResponse | TripEvent): TripEven
   }
 
   const dto = raw as EventResponse;
-  const destination = dto.destination || dto.location || dto.name;
+  const destination = dto.destination || dto.location || '';
   const start = dto.start_date ? dto.start_date.slice(0, 10) : '';
   const end = dto.end_date ? dto.end_date.slice(0, 10) : '';
+  let computedDuration = '';
+  if (start && end) {
+    const diffDays = Math.max(
+      1,
+      Math.round((new Date(end).getTime() - new Date(start).getTime()) / 86400_000) + 1
+    );
+    computedDuration = diffDays > 1 ? `${diffDays} ngày ${diffDays - 1} đêm` : '1 ngày';
+  } else if (dto.scope === 'DAY_HANGOUT') {
+    computedDuration = '1 ngày';
+  }
   const mappedPolicy =
     dto.invite_policy === 'FRIENDS_AUTO'
       ? 'FRIENDS_AUTO'
@@ -170,7 +194,7 @@ export function mapEventDtoToTripEvent(raw: EventResponse | TripEvent): TripEven
     destination,
     startDate: start,
     endDate: end,
-    duration: dto.scope === 'DAY_HANGOUT' ? '1 ngày' : '3 ngày 2 đêm',
+    duration: computedDuration,
     scope: dto.scope || 'VACATION',
     coverImage: '/assets/img/trip-default-cover.jpg',
     status: dto.final_locked ? 'FINALIZED' : 'PLANNING',

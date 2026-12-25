@@ -269,6 +269,25 @@ export interface PlanningLaunchPayload {
   invitePolicy?: InvitePolicy;
 }
 
+export interface ChatReplyRef {
+  id: string;
+  role?: string;
+  authorName: string;
+  preview: string;
+}
+
+export interface PrepState {
+  dest: string;
+  days: string;
+  availableWindow: string;
+  budget: string;
+  budgetMode?: 'per_person' | 'total';
+  originCity?: string;
+  transitMode?: '' | 'FLIGHT' | 'TRAIN' | 'INTERCITY_BUS' | 'NONE';
+  isTransitPrebooked?: boolean;
+  theme: string;
+}
+
 export interface ChatMessage {
   id: number;
   remoteId?: string;
@@ -277,6 +296,7 @@ export interface ChatMessage {
   name: string;
   time: string;
   text: string;
+  replyTo?: ChatReplyRef;
   avatarColor?: string;
   isSystemEvent?: boolean;
   agentTrace?: string[];
