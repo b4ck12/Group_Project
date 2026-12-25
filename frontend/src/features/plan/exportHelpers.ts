@@ -16,9 +16,10 @@ function parseStopTimes(
   const endHour = match && match[3] ? Number(match[3]) : startHour + 1;
   const endMin = match && match[4] ? Number(match[4]) : startMin + 30;
 
-  const base = baseDate && /^\d{4}-\d{2}-\d{2}/.test(baseDate)
-    ? new Date(`${baseDate.slice(0, 10)}T00:00:00Z`)
-    : new Date();
+  const base =
+    baseDate && /^\d{4}-\d{2}-\d{2}/.test(baseDate)
+      ? new Date(`${baseDate.slice(0, 10)}T00:00:00Z`)
+      : new Date();
 
   const start = new Date(base);
   start.setUTCHours(startHour, startMin, 0, 0);
@@ -35,6 +36,7 @@ function sanitizeFileName(raw: string): string {
     raw
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd')
       .replace(/[^a-zA-Z0-9]+/g, '-')
       .replace(/^-|-$/g, '') || 'TripMate-Itinerary'
   );
@@ -46,7 +48,163 @@ function downloadBlob(blob: Blob, filename: string): void {
   a.href = url;
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function parseKm(raw?: string): number | undefined {
+  if (!raw) return undefined;
+  const m = raw.match(/(\d+(?:[.,]\d+)?)/);
+  if (!m) return undefined;
+  const num = Number(m[1].replace(',', '.'));
+  return Number.isFinite(num) && num >= 0 ? num : undefined;
+}
+
+function parseMinutes(raw?: string): number | undefined {
+  if (!raw) return undefined;
+  const m = raw.match(/(\d+)/);
+  if (!m) return undefined;
+  const num = Number(m[1]);
+  return Number.isFinite(num) && num >= 0 ? Math.round(num) : undefined;
+}
+
+export interface PdfExportContext {
+  eventId?: string;
+  tripTitle?: string;
+  destination?: string;
+  scope?: string;
+  startDate?: string;
+  endDate?: string;
+  duration?: string;
+  versionLabel?: string;
+  statusLabel?: string;
+  targetBudget?: string;
+  memberNames?: string[];
+  dayThemes?: { day: number; theme: string }[];
+  day1Stops?: Stop[];
+  day2Stops?: Stop[];
+  day3Stops?: Stop[];
+}
+
+export interface PdfExportResult {
+  ok: boolean;
+  source: 'db' | 'snapshot' | 'print' | 'error';
+  message?: string;
+}
+
+function buildSnapshotStops(ctx: PdfExportContext) {
+  const groups: { day: number; list: Stop[] }[] = [
+    { day: 1, list: ctx.day1Stops || [] },
+    { day: 2, list: ctx.day2Stops || [] },
+    { day: 3, list: ctx.day3Stops || [] },
+  ];
+  return groups.flatMap(({ day, list }) =>
+    list
+      .filter((s) => s.status !== 'SKIPPED_ON_TRIP')
+      .map((s, idx) => ({
+        day_number: day,
+        order_index: idx + 1,
+        time_range: s.time || '--:--',
+        place_name: s.name,
+        address: s.address || undefined,
+        category: s.categoryTag || s.category || 'STOP',
+        cost_text: s.cost || undefined,
+        transit_mode: s.transitFromPrev?.mode || undefined,
+        transit_distance_km: parseKm(s.transitFromPrev?.distance),
+        transit_duration_minutes: parseMinutes(s.transitFromPrev?.duration),
+        lat: Number.isFinite(s.lat) ? s.lat : undefined,
+        lng: Number.isFinite(s.lng) ? s.lng : undefined,
+        note: s.desc || undefined,
+        change_reason: s.adaptationReason || undefined,
+        status: s.status || undefined,
+        dishes: (s.dishes || []).map((d) => d.name).filter(Boolean).slice(0, 3),
+      }))
+  );
+}
+
+function openStandalonePrintView(ctx: PdfExportContext): boolean {
+  const title = ctx.tripTitle || 'Lịch trình TripMate AI';
+  const stops = buildSnapshotStops(ctx);
+  const byDay = new Map<number, typeof stops>();
+  for (const s of stops) {
+    const arr = byDay.get(s.day_number) || [];
+    arr.push(s);
+    byDay.set(s.day_number, arr);
+  }
+  const themeMap = new Map<number, string>();
+  for (const dt of ctx.dayThemes || []) {
+    themeMap.set(dt.day, dt.theme);
+  }
+
+  const dayHtml = Array.from(byDay.entries())
+    .sort(([a], [b]) => a - b)
+    .map(([day, list]) => {
+      const theme = themeMap.get(day);
+      const rows = list
+        .map(
+          (s, idx) => `
+            <tr>
+              <td><strong>#${idx + 1}</strong><br/><span class="muted">${escapeHtml(s.time_range || '')}</span></td>
+              <td><strong>${escapeHtml(s.place_name)}</strong><br/><span class="badge">${escapeHtml(s.category || 'STOP')}</span></td>
+              <td>${escapeHtml(s.address || '')}${s.note ? `<br/><span class="muted">${escapeHtml(s.note)}</span>` : ''}</td>
+              <td>${escapeHtml([s.transit_mode, s.transit_distance_km !== undefined ? `${s.transit_distance_km} km` : ''].filter(Boolean).join(' · ') || 'Tại điểm')}</td>
+              <td style="text-align:right;white-space:nowrap;"><strong>${escapeHtml(s.cost_text || '0đ')}</strong></td>
+            </tr>`
+        )
+        .join('');
+      return `
+        <div class="day-header">Ngày ${day}${theme ? ` — ${escapeHtml(theme)}` : ''}</div>
+        <table>
+          <thead><tr><th>Thời gian</th><th>Địa điểm</th><th>Chi tiết</th><th>Di chuyển</th><th style="text-align:right;">Dự kiến</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>`;
+    })
+    .join('');
+
+  const html = `<!doctype html><html lang="vi"><head><meta charset="utf-8"/>
+<title>${escapeHtml(title)}</title>
+<style>
+  @page { size: A4; margin: 14mm; }
+  body { font-family: system-ui, -apple-system, 'Segoe UI', Arial, sans-serif; color: #182230; margin: 0 auto; max-width: 820px; padding: 24px; }
+  .brand { color: #c45a3c; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  h1 { color: #12305c; font-size: 24px; margin: 4px 0 8px; }
+  .meta { font-size: 12.5px; color: #52606d; border-bottom: 2px solid #12305c; padding-bottom: 12px; margin-bottom: 18px; }
+  .day-header { background: #ebf1f9; color: #12305c; font-weight: 700; padding: 7px 12px; border-radius: 6px; margin: 14px 0 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th { background: #f3eee5; text-align: left; padding: 7px 8px; border: 1px solid #dfd7c9; }
+  td { padding: 7px 8px; border: 1px solid #dfd7c9; vertical-align: top; }
+  .badge { display: inline-block; margin-top: 2px; padding: 1px 6px; border-radius: 4px; background: #ebf1f9; color: #12305c; font-size: 10px; font-weight: 600; }
+  .muted { color: #52606d; font-size: 11px; }
+  .toolbar { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+  .toolbar button { background: #12305c; color: #faf7f2; border: 0; border-radius: 6px; padding: 8px 16px; font-weight: 600; cursor: pointer; }
+  @media print { .toolbar { display: none; } body { padding: 0; } }
+</style></head><body>
+  <div class="toolbar"><button onclick="window.print()">In / Lưu PDF</button></div>
+  <div class="brand">TripMate AI · Official Itinerary Export</div>
+  <h1>${escapeHtml(title)}</h1>
+  <div class="meta">
+    Điểm đến: <strong>${escapeHtml(ctx.destination || 'Chưa cập nhật')}</strong> ·
+    Thời gian: <strong>${escapeHtml([ctx.startDate, ctx.endDate].filter(Boolean).join(' – ') || ctx.duration || 'Linh hoạt')}</strong> ·
+    Thành viên: ${escapeHtml((ctx.memberNames || []).join(', ') || 'Thành viên phòng')}
+  </div>
+  ${dayHtml || '<p class="muted">Chưa có điểm dừng trong lịch trình.</p>'}
+  <script>window.addEventListener('load', () => { setTimeout(() => window.print(), 200); });</script>
+</body></html>`;
+
+  const win = window.open('', '_blank', 'width=920,height=720');
+  if (!win) return false;
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+  return true;
 }
 
 export async function exportItineraryIcs(
@@ -101,19 +259,70 @@ export async function exportItineraryIcs(
 }
 
 export async function exportItineraryPdf(
-  eventId?: string,
+  eventIdOrContext?: string | PdfExportContext,
   tripTitle = 'TripMate-Itinerary'
-): Promise<void> {
+): Promise<PdfExportResult> {
+  const ctx: PdfExportContext =
+    typeof eventIdOrContext === 'object' && eventIdOrContext !== null
+      ? eventIdOrContext
+      : { eventId: eventIdOrContext, tripTitle };
+
+  const resolvedTitle = ctx.tripTitle || tripTitle;
+  const filename = `TripMate-${sanitizeFileName(resolvedTitle)}.pdf`;
+  const eventId = ctx.eventId;
+  const snapshotStops = buildSnapshotStops(ctx);
+
   if (eventId && !eventId.startsWith('trip-') && eventId !== 'empty-room') {
+    // 1. Prefer DB-backed PDF when the room already has stored active stops
     try {
-      const pdfBlob = await tripApi.fetchExportPdf(eventId);
+      const pdfBlob = await tripApi.fetchExportPdf(eventId, {
+        requireStops: snapshotStops.length > 0,
+      });
       if (pdfBlob && pdfBlob.size > 0) {
-        downloadBlob(pdfBlob, `${sanitizeFileName(tripTitle)}.pdf`);
-        return;
+        downloadBlob(pdfBlob, filename);
+        return { ok: true, source: 'db', message: 'Đã xuất file PDF lịch trình thành công.' };
       }
     } catch {
-      // Fall back to browser print dialog if WeasyPrint isn't available on server
+      // Fall through to snapshot-based server PDF render
+    }
+
+    // 2. Render current on-screen itinerary directly via backend fpdf2 engine
+    try {
+      const snapshotBlob = await tripApi.fetchExportPdfFromSnapshot(eventId, {
+        title: resolvedTitle,
+        destination: ctx.destination,
+        scope: ctx.scope,
+        start_date: ctx.startDate,
+        end_date: ctx.endDate,
+        duration: ctx.duration,
+        version_label: ctx.versionLabel,
+        status_label: ctx.statusLabel,
+        target_budget: ctx.targetBudget,
+        member_names: ctx.memberNames,
+        day_themes: ctx.dayThemes,
+        stops: snapshotStops,
+      });
+      if (snapshotBlob && snapshotBlob.size > 0) {
+        downloadBlob(snapshotBlob, filename);
+        return { ok: true, source: 'snapshot', message: 'Đã xuất file PDF lịch trình thành công.' };
+      }
+    } catch {
+      // Fall through to clean standalone printable document
     }
   }
-  window.print();
+
+  // 3. Last resort (demo room or backend offline): clean standalone A4 print view (never raw 3-column screen)
+  const opened = openStandalonePrintView(ctx);
+  if (opened) {
+    return {
+      ok: true,
+      source: 'print',
+      message: 'Đã mở bản in A4 sạch để lưu thành PDF.',
+    };
+  }
+  return {
+    ok: false,
+    source: 'error',
+    message: 'Không thể xuất PDF lúc này. Vui lòng kiểm tra kết nối backend hoặc cho phép mở cửa sổ mới.',
+  };
 }
