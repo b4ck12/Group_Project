@@ -61,7 +61,11 @@ from app.ai_agents.toolkits import (
 from app.core.database import AsyncSessionLocal
 from app.core.http_client import close_http_client, init_http_client
 from app.core.redis import close_redis_pool, get_redis_client, init_redis_pool
-from app.core.redis_events import AI_TASKS_STREAM, publish_room_event
+from app.core.redis_events import (
+    AI_TASKS_STREAM,
+    publish_room_event,
+    release_curate_next_stop_lock,
+)
 from app.core.sanitization import sanitize_ai_prompt
 from app.core.telemetry import (
     extract_trace_context,
@@ -925,280 +929,18 @@ class AgentWorkerRuntime:
             return adapt_result
 
         if kind == "CURATE_NEXT_STOP":
-            state, _recovered = await self.checkpoint_dal.recover_or_initialize_state(
-                event_id,
-                default_factory=lambda: build_initial_agent_state(event_id, payload),
-            )
-            state = await self._hydrate_state_from_db(event_id, state)
-
-            cleaned_desires = dict(state.user_desires or {})
-            cleaned_desires.pop("last_curated_stop", None)
-            state = state.model_copy(
-                update={
-                    "macro_locked": True,
-                    "final_locked": False,
-                    "phase": AgentPhase.MICRO_CURATION,
-                    "user_desires": cleaned_desires,
-                }
-            )
-
-            active_stops = [
-                s
-                for s in state.plan_stops
-                if s.stop_status not in (StopStatus.SKIPPED_ON_TRIP, StopStatus.REJECTED_IN_VOTE)
-            ]
-            spent_vnd = sum(
-                (s.estimated_cost + s.transit_cost for s in active_stops),
-                Decimal("0"),
-            )
-            budget_limit = state.effective_total_budget()
-            remaining_vnd = (
-                max(Decimal("0"), budget_limit - spent_vnd)
-                if budget_limit is not None
-                else None
-            )
-            cached_pool = (state.user_desires or {}).get("cached_poi_pool")
-            compact_cached_pool = (
-                cached_pool[-25:] if isinstance(cached_pool, list) else []
-            )
-            curate_context = {
-                "destination": state.destination,
-                "start_date": state.start_date.isoformat() if state.start_date else None,
-                "end_date": state.end_date.isoformat() if state.end_date else None,
-                "group_size": state.group_size,
-                "total_budget_vnd": str(budget_limit) if budget_limit is not None else None,
-                "already_spent_vnd": str(spent_vnd),
-                "remaining_budget_vnd": str(remaining_vnd) if remaining_vnd is not None else None,
-                "dietary_preferences": state.dietary_preferences,
-                "daily_themes": [t.model_dump(mode="json") for t in state.daily_themes],
-                "existing_active_stops": [
-                    {
-                        "day_number": s.day_number,
-                        "order_index": s.order_index,
-                        "time_slot": s.time_slot.value,
-                        "start_time": s.start_time.isoformat(),
-                        "end_time": s.end_time.isoformat(),
-                        "place_name": s.place_name,
-                        "place_ref_id": s.place_ref_id,
-                        "category": s.category.value,
-                        "lat": s.lat,
-                        "lng": s.lng,
-                        "estimated_cost": str(s.estimated_cost),
-                        "stop_status": s.stop_status.value,
-                    }
-                    for s in active_stops
-                ],
-                "cached_poi_pool_count": len(compact_cached_pool),
-                "cached_poi_pool": compact_cached_pool,
-            }
-            target_day_hint = payload.get("target_day")
-            user_note_hint = raw_content.strip()
-            short_prompt_parts = [
-                "Hãy tuyển chọn & kiểm chứng đúng 1 điểm dừng tiếp theo theo thứ tự thời gian và gọi `commit_next_stop`."
-            ]
-            if target_day_hint is not None:
-                short_prompt_parts.append(f"Ưu tiên Ngày {target_day_hint}.")
-            if user_note_hint:
-                short_prompt_parts.append(f"Ghi chú: {user_note_hint[:240]}")
-            curate_prompt = " ".join(short_prompt_parts)[:480]
-            progressive_instructions = (
-                DEFAULT_NEXT_STOP_INSTRUCTIONS
-                + "\n\nCURRENT PROGRESSIVE CURATION STATE (authoritative DB truth):\n"
-                + json.dumps(curate_context, ensure_ascii=False)
-            )
-
-            if self._custom_state_machine:
-                exec_result = await self.state_machine.run(state, user_input=curate_prompt)
-            else:
-                next_stop_sm = TwoPhaseStateMachine(
-                    model=self.model,
-                    tools=build_next_stop_toolkit(session_factory=self.session_factory),
-                    micro_instructions=progressive_instructions,
-                    max_steps=self.state_machine.max_steps,
-                )
-                exec_result = await next_stop_sm.run(state, user_input=curate_prompt)
-
-            trace_list = list(exec_result.agent_trace)
-            usage_records = list(exec_result.usage_records)
-            raw_new_stop = (exec_result.state.user_desires or {}).get("last_curated_stop")
-
-            if isinstance(raw_new_stop, dict):
-                new_stop_dto = PlaceStopDTO.model_validate(raw_new_stop)
-                persisted_pair = await self._persist_with_session(
-                    event_id,
-                    lambda db: self.plan_persistence.append_curated_stop_to_plan(  # type: ignore[union-attr]
-                        db,
-                        event_id,
-                        exec_result.state,
-                        new_stop_dto,
-                        plan_id=plan_id,
-                    ),
-                )
-                persisted_plan_id = plan_id
-                persisted_stop_id: Optional[str] = None
-                if persisted_pair is not None:
-                    saved_plan, saved_stop = persisted_pair
-                    if getattr(saved_plan, "id", None):
-                        persisted_plan_id = saved_plan.id
-                    if getattr(saved_stop, "id", None):
-                        persisted_stop_id = saved_stop.id
-
-                is_day_complete = bool((exec_result.state.user_desires or {}).get("is_day_complete", False))
-                is_itinerary_complete = bool(
-                    (exec_result.state.user_desires or {}).get("is_itinerary_complete", False)
-                )
-                # Clear transient marker before saving checkpoint
-                post_desires = dict(exec_result.state.user_desires or {})
-                post_desires.pop("last_curated_stop", None)
-                exec_result.state.user_desires = post_desires
-
-                record = await self.checkpoint_dal.save_checkpoint(
-                    exec_result.state,
-                    metadata={
-                        "task_type": task_type,
-                        "execution_status": "stop_curated",
-                        "is_day_complete": is_day_complete,
-                        "is_itinerary_complete": is_itinerary_complete,
-                        "last_stop_day": new_stop_dto.day_number,
-                        "last_stop_order": new_stop_dto.order_index,
-                    },
-                )
-
-                cand_count = len(new_stop_dto.candidate_options or [])
-                reply_text = (
-                    exec_result.output.strip()
-                    if isinstance(exec_result.output, str) and exec_result.output.strip()
-                    else (
-                        f"Đã chuẩn bị Điểm #{new_stop_dto.order_index} (Ngày {new_stop_dto.day_number}): "
-                        f"**{new_stop_dto.place_name}**"
-                        + (f" kèm {cand_count} lựa chọn thật để nhóm bình chọn!" if cand_count >= 2 else " để nhóm xem xét và chốt!")
-                    )
-                )
-                saved_reply = await self._persist_with_session(
-                    event_id,
-                    lambda db: self.plan_persistence.persist_agent_chat_reply(  # type: ignore[union-attr]
-                        db,
-                        event_id,
-                        reply_text,
-                        message_type=ChatMessageType.AGENT_TRIGGER,
-                        metadata={
-                            "phase": AgentPhase.MICRO_CURATION.value,
-                            "execution_status": "stop_curated",
-                            "day_number": new_stop_dto.day_number,
-                            "order_index": new_stop_dto.order_index,
-                            "is_itinerary_complete": is_itinerary_complete,
-                            "checkpoint_version": record.version,
-                            "agentTrace": trace_list,
-                        },
-                    ),
-                )
-                await self._record_metrics(
-                    agent_name="tripmate_curate_next_stop",
-                    usage_records=usage_records,
-                    tracker=tracker,
-                    status="SUCCESS",
+            try:
+                return await self._execute_curate_next_stop(
                     event_id=event_id,
+                    task_type=task_type,
+                    payload=payload,
+                    plan_id=plan_id,
                     user_id=user_id,
+                    raw_content=raw_content,
+                    tracker=tracker,
                 )
-                stop_curated_result: Dict[str, Any] = {
-                    "event_type": "plan:updated",
-                    "action": "stop_curated",
-                    "status": "completed",
-                    "execution_status": "stop_curated",
-                    "phase": AgentPhase.MICRO_CURATION.value,
-                    "checkpoint_version": record.version,
-                    "day_number": new_stop_dto.day_number,
-                    "order_index": new_stop_dto.order_index,
-                    "stops_count": len(exec_result.state.plan_stops),
-                    "is_day_complete": is_day_complete,
-                    "is_itinerary_complete": is_itinerary_complete,
-                    "running_cost": str(exec_result.state.running_cost),
-                    "summary": reply_text,
-                    "agentTrace": trace_list,
-                }
-                if persisted_plan_id is not None:
-                    stop_curated_result["plan_id"] = persisted_plan_id
-                if persisted_stop_id is not None:
-                    stop_curated_result["stop_id"] = persisted_stop_id
-                if saved_reply is not None and getattr(saved_reply, "id", None):
-                    stop_curated_result["chat_message_id"] = saved_reply.id
-                    stop_curated_result["message_id"] = saved_reply.id
-                return stop_curated_result
-
-            # Issue 56: ANY non-commit exit (awaiting_user_input, max_steps_reached, error, or text-only)
-            # MUST broadcast `plan:updated(action="curate_stop_failed")` so UI clears the spinner and shows Retry!
-            record = await self.checkpoint_dal.save_checkpoint(
-                exec_result.state,
-                metadata={
-                    "task_type": task_type,
-                    "execution_status": exec_result.status,
-                    "missing_fields": exec_result.missing_fields,
-                },
-            )
-            failure_text = (
-                exec_result.pending_question
-                or (exec_result.output.strip() if isinstance(exec_result.output, str) and exec_result.output.strip() else None)
-                or exec_result.error_message
-                or (
-                    "Không thể hoàn tất tìm kiếm điểm dừng tiếp theo trong lượt này. "
-                    "Bạn có thể nhấn 'Thử tìm lại điểm này' hoặc nhắn `@TripMate thử lại` nhé!"
-                )
-            )
-            saved_fail_msg = await self._persist_with_session(
-                event_id,
-                lambda db: self.plan_persistence.persist_agent_chat_reply(  # type: ignore[union-attr]
-                    db,
-                    event_id,
-                    failure_text,
-                    metadata={
-                        "phase": AgentPhase.MICRO_CURATION.value,
-                        "execution_status": exec_result.status,
-                        "awaiting_user_input": exec_result.status == "awaiting_user_input",
-                        "missing_fields": list(exec_result.missing_fields),
-                        "suggested_options": list(exec_result.suggested_options),
-                        "checkpoint_version": record.version,
-                        "agentTrace": trace_list,
-                    },
-                ),
-            )
-            await self._record_metrics(
-                agent_name="tripmate_curate_next_stop",
-                usage_records=usage_records,
-                tracker=tracker,
-                status="ERROR" if exec_result.status in ("error", "max_steps_reached") else "SUCCESS",
-                event_id=event_id,
-                user_id=user_id,
-            )
-            await publish_room_event(
-                room_id=event_id,
-                event_type="plan:updated",
-                user_id="ai_agent",
-                payload={
-                    "action": "curate_stop_failed",
-                    "phase": AgentPhase.MICRO_CURATION.value,
-                    "execution_status": exec_result.status,
-                    "stops_count": len(exec_result.state.plan_stops),
-                    "plan_id": plan_id,
-                    "error_message": failure_text,
-                },
-            )
-            fail_chat_res: Dict[str, Any] = {
-                "event_type": "chat:message",
-                "status": exec_result.status,
-                "execution_status": exec_result.status,
-                "awaiting_user_input": exec_result.status == "awaiting_user_input",
-                "phase": AgentPhase.MICRO_CURATION.value,
-                "checkpoint_version": record.version,
-                "question": exec_result.pending_question,
-                "answer": failure_text,
-                "missing_fields": list(exec_result.missing_fields),
-                "suggested_options": list(exec_result.suggested_options),
-                "agentTrace": trace_list,
-            }
-            if saved_fail_msg is not None and getattr(saved_fail_msg, "id", None):
-                fail_chat_res["chat_message_id"] = saved_fail_msg.id
-                fail_chat_res["message_id"] = saved_fail_msg.id
-            return fail_chat_res
+            finally:
+                await release_curate_next_stop_lock(event_id, plan_id)
 
         # Default: Two-Phase State Machine (GENERATE_PLAN, MACRO_PLAN, MICRO_CURATION)
         state, _recovered = await self.checkpoint_dal.recover_or_initialize_state(
@@ -1521,6 +1263,302 @@ class AgentWorkerRuntime:
             phase_result["chat_message_id"] = saved_reply_msg.id
             phase_result["message_id"] = saved_reply_msg.id
         return phase_result
+
+    async def _execute_curate_next_stop(
+        self,
+        *,
+        event_id: str,
+        task_type: str,
+        payload: Dict[str, Any],
+        plan_id: Optional[str],
+        user_id: Optional[str],
+        raw_content: str,
+        tracker: LatencyTracker,
+    ) -> Dict[str, Any]:
+        """Run progressive single-stop Phase 2 curation with cross-day POI filtering (Issues 55, 56, 60)."""
+        state, _recovered = await self.checkpoint_dal.recover_or_initialize_state(
+            event_id,
+            default_factory=lambda: build_initial_agent_state(event_id, payload),
+        )
+        state = await self._hydrate_state_from_db(event_id, state)
+
+        cleaned_desires = dict(state.user_desires or {})
+        cleaned_desires.pop("last_curated_stop", None)
+        state = state.model_copy(
+            update={
+                "macro_locked": True,
+                "final_locked": False,
+                "phase": AgentPhase.MICRO_CURATION,
+                "user_desires": cleaned_desires,
+            }
+        )
+
+        active_stops = [
+            s
+            for s in state.plan_stops
+            if s.stop_status not in (StopStatus.SKIPPED_ON_TRIP, StopStatus.REJECTED_IN_VOTE)
+        ]
+        used_place_ids = {s.place_ref_id for s in active_stops if s.place_ref_id}
+        spent_vnd = sum(
+            (s.estimated_cost + s.transit_cost for s in active_stops),
+            Decimal("0"),
+        )
+        budget_limit = state.effective_total_budget()
+        remaining_vnd = (
+            max(Decimal("0"), budget_limit - spent_vnd)
+            if budget_limit is not None
+            else None
+        )
+        cached_pool = (state.user_desires or {}).get("cached_poi_pool")
+        # Issue 60: Exclude venues already scheduled on earlier days from cached_poi_pool
+        compact_cached_pool = (
+            [
+                poi
+                for poi in cached_pool
+                if isinstance(poi, dict)
+                and str(poi.get("place_id") or poi.get("place_ref_id") or "") not in used_place_ids
+            ][-25:]
+            if isinstance(cached_pool, list)
+            else []
+        )
+        curate_context = {
+            "destination": state.destination,
+            "start_date": state.start_date.isoformat() if state.start_date else None,
+            "end_date": state.end_date.isoformat() if state.end_date else None,
+            "group_size": state.group_size,
+            "total_budget_vnd": str(budget_limit) if budget_limit is not None else None,
+            "already_spent_vnd": str(spent_vnd),
+            "remaining_budget_vnd": str(remaining_vnd) if remaining_vnd is not None else None,
+            "dietary_preferences": state.dietary_preferences,
+            "daily_themes": [t.model_dump(mode="json") for t in state.daily_themes],
+            "existing_active_stops": [
+                {
+                    "day_number": s.day_number,
+                    "order_index": s.order_index,
+                    "time_slot": s.time_slot.value,
+                    "start_time": s.start_time.isoformat(),
+                    "end_time": s.end_time.isoformat(),
+                    "place_name": s.place_name,
+                    "place_ref_id": s.place_ref_id,
+                    "category": s.category.value,
+                    "lat": s.lat,
+                    "lng": s.lng,
+                    "estimated_cost": str(s.estimated_cost),
+                    "stop_status": s.stop_status.value,
+                }
+                for s in active_stops
+            ],
+            "already_used_place_ref_ids": sorted(used_place_ids),
+            "cached_poi_pool_count": len(compact_cached_pool),
+            "cached_poi_pool": compact_cached_pool,
+        }
+        target_day_hint = payload.get("target_day")
+        user_note_hint = raw_content.strip()
+        short_prompt_parts = [
+            "Hãy tuyển chọn & kiểm chứng đúng 1 điểm dừng tiếp theo theo thứ tự thời gian và gọi `commit_next_stop`."
+        ]
+        if target_day_hint is not None:
+            short_prompt_parts.append(f"Ưu tiên Ngày {target_day_hint}.")
+        if user_note_hint:
+            short_prompt_parts.append(f"Ghi chú: {user_note_hint[:240]}")
+        curate_prompt = " ".join(short_prompt_parts)[:480]
+        progressive_instructions = (
+            DEFAULT_NEXT_STOP_INSTRUCTIONS
+            + "\n\nCURRENT PROGRESSIVE CURATION STATE (authoritative DB truth):\n"
+            + json.dumps(curate_context, ensure_ascii=False)
+        )
+
+        if self._custom_state_machine:
+            exec_result = await self.state_machine.run(state, user_input=curate_prompt)
+        else:
+            next_stop_sm = TwoPhaseStateMachine(
+                model=self.model,
+                tools=build_next_stop_toolkit(session_factory=self.session_factory),
+                micro_instructions=progressive_instructions,
+                max_steps=self.state_machine.max_steps,
+            )
+            exec_result = await next_stop_sm.run(state, user_input=curate_prompt)
+
+        trace_list = list(exec_result.agent_trace)
+        usage_records = list(exec_result.usage_records)
+        raw_new_stop = (exec_result.state.user_desires or {}).get("last_curated_stop")
+
+        if isinstance(raw_new_stop, dict):
+            new_stop_dto = PlaceStopDTO.model_validate(raw_new_stop)
+            persisted_pair = await self._persist_with_session(
+                event_id,
+                lambda db: self.plan_persistence.append_curated_stop_to_plan(  # type: ignore[union-attr]
+                    db,
+                    event_id,
+                    exec_result.state,
+                    new_stop_dto,
+                    plan_id=plan_id,
+                ),
+            )
+            persisted_plan_id = plan_id
+            persisted_stop_id: Optional[str] = None
+            if persisted_pair is not None:
+                saved_plan, saved_stop = persisted_pair
+                if getattr(saved_plan, "id", None):
+                    persisted_plan_id = saved_plan.id
+                if getattr(saved_stop, "id", None):
+                    persisted_stop_id = saved_stop.id
+
+            is_day_complete = bool((exec_result.state.user_desires or {}).get("is_day_complete", False))
+            is_itinerary_complete = bool(
+                (exec_result.state.user_desires or {}).get("is_itinerary_complete", False)
+            )
+            post_desires = dict(exec_result.state.user_desires or {})
+            post_desires.pop("last_curated_stop", None)
+            exec_result.state.user_desires = post_desires
+
+            record = await self.checkpoint_dal.save_checkpoint(
+                exec_result.state,
+                metadata={
+                    "task_type": task_type,
+                    "execution_status": "stop_curated",
+                    "is_day_complete": is_day_complete,
+                    "is_itinerary_complete": is_itinerary_complete,
+                    "last_stop_day": new_stop_dto.day_number,
+                    "last_stop_order": new_stop_dto.order_index,
+                },
+            )
+
+            cand_count = len(new_stop_dto.candidate_options or [])
+            reply_text = (
+                exec_result.output.strip()
+                if isinstance(exec_result.output, str) and exec_result.output.strip()
+                else (
+                    f"Đã chuẩn bị Điểm #{new_stop_dto.order_index} (Ngày {new_stop_dto.day_number}): "
+                    f"**{new_stop_dto.place_name}**"
+                    + (f" kèm {cand_count} lựa chọn thật để nhóm bình chọn!" if cand_count >= 2 else " để nhóm xem xét và chốt!")
+                )
+            )
+            saved_reply = await self._persist_with_session(
+                event_id,
+                lambda db: self.plan_persistence.persist_agent_chat_reply(  # type: ignore[union-attr]
+                    db,
+                    event_id,
+                    reply_text,
+                    message_type=ChatMessageType.AGENT_TRIGGER,
+                    metadata={
+                        "phase": AgentPhase.MICRO_CURATION.value,
+                        "execution_status": "stop_curated",
+                        "day_number": new_stop_dto.day_number,
+                        "order_index": new_stop_dto.order_index,
+                        "is_itinerary_complete": is_itinerary_complete,
+                        "checkpoint_version": record.version,
+                        "agentTrace": trace_list,
+                    },
+                ),
+            )
+            await self._record_metrics(
+                agent_name="tripmate_curate_next_stop",
+                usage_records=usage_records,
+                tracker=tracker,
+                status="SUCCESS",
+                event_id=event_id,
+                user_id=user_id,
+            )
+            stop_curated_result: Dict[str, Any] = {
+                "event_type": "plan:updated",
+                "action": "stop_curated",
+                "status": "completed",
+                "execution_status": "stop_curated",
+                "phase": AgentPhase.MICRO_CURATION.value,
+                "checkpoint_version": record.version,
+                "day_number": new_stop_dto.day_number,
+                "order_index": new_stop_dto.order_index,
+                "stops_count": len(exec_result.state.plan_stops),
+                "is_day_complete": is_day_complete,
+                "is_itinerary_complete": is_itinerary_complete,
+                "running_cost": str(exec_result.state.running_cost),
+                "summary": reply_text,
+                "agentTrace": trace_list,
+            }
+            if persisted_plan_id is not None:
+                stop_curated_result["plan_id"] = persisted_plan_id
+            if persisted_stop_id is not None:
+                stop_curated_result["stop_id"] = persisted_stop_id
+            if saved_reply is not None and getattr(saved_reply, "id", None):
+                stop_curated_result["chat_message_id"] = saved_reply.id
+                stop_curated_result["message_id"] = saved_reply.id
+            return stop_curated_result
+
+        # Issue 56: ANY non-commit exit (awaiting_user_input, max_steps_reached, error, or text-only)
+        # MUST broadcast `plan:updated(action="curate_stop_failed")` so UI clears the spinner and shows Retry!
+        record = await self.checkpoint_dal.save_checkpoint(
+            exec_result.state,
+            metadata={
+                "task_type": task_type,
+                "execution_status": exec_result.status,
+                "missing_fields": exec_result.missing_fields,
+            },
+        )
+        failure_text = (
+            exec_result.pending_question
+            or (exec_result.output.strip() if isinstance(exec_result.output, str) and exec_result.output.strip() else None)
+            or exec_result.error_message
+            or (
+                "Không thể hoàn tất tìm kiếm điểm dừng tiếp theo trong lượt này. "
+                "Bạn có thể nhấn 'Thử tìm lại điểm này' hoặc nhắn `@TripMate thử lại` nhé!"
+            )
+        )
+        saved_fail_msg = await self._persist_with_session(
+            event_id,
+            lambda db: self.plan_persistence.persist_agent_chat_reply(  # type: ignore[union-attr]
+                db,
+                event_id,
+                failure_text,
+                metadata={
+                    "phase": AgentPhase.MICRO_CURATION.value,
+                    "execution_status": exec_result.status,
+                    "awaiting_user_input": exec_result.status == "awaiting_user_input",
+                    "missing_fields": list(exec_result.missing_fields),
+                    "suggested_options": list(exec_result.suggested_options),
+                    "checkpoint_version": record.version,
+                    "agentTrace": trace_list,
+                },
+            ),
+        )
+        await self._record_metrics(
+            agent_name="tripmate_curate_next_stop",
+            usage_records=usage_records,
+            tracker=tracker,
+            status="ERROR" if exec_result.status in ("error", "max_steps_reached") else "SUCCESS",
+            event_id=event_id,
+            user_id=user_id,
+        )
+        await publish_room_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id="ai_agent",
+            payload={
+                "action": "curate_stop_failed",
+                "phase": AgentPhase.MICRO_CURATION.value,
+                "execution_status": exec_result.status,
+                "stops_count": len(exec_result.state.plan_stops),
+                "plan_id": plan_id,
+                "error_message": failure_text,
+            },
+        )
+        fail_chat_res: Dict[str, Any] = {
+            "event_type": "chat:message",
+            "status": exec_result.status,
+            "execution_status": exec_result.status,
+            "awaiting_user_input": exec_result.status == "awaiting_user_input",
+            "phase": AgentPhase.MICRO_CURATION.value,
+            "checkpoint_version": record.version,
+            "question": exec_result.pending_question,
+            "answer": failure_text,
+            "missing_fields": list(exec_result.missing_fields),
+            "suggested_options": list(exec_result.suggested_options),
+            "agentTrace": trace_list,
+        }
+        if saved_fail_msg is not None and getattr(saved_fail_msg, "id", None):
+            fail_chat_res["chat_message_id"] = saved_fail_msg.id
+            fail_chat_res["message_id"] = saved_fail_msg.id
+        return fail_chat_res
 
     async def aclose(self) -> None:
         """Close underlying async LLM clients cleanly."""

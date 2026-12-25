@@ -1254,14 +1254,21 @@ def build_commit_next_stop_tool(
         active_existing = [
             s for s in state.plan_stops if s.stop_status not in _INACTIVE_STOP_STATUSES
         ]
+        # Issue 60: Enforce trip-wide cross-day place_ref_id uniqueness across ALL active stops
+        duplicate_existing = next(
+            (s for s in active_existing if s.place_ref_id == draft.stop.place_ref_id),
+            None,
+        )
+        if duplicate_existing is not None:
+            raise ValueError(
+                f"Venue '{draft.stop.place_name}' ({draft.stop.place_ref_id}) is already scheduled "
+                f"on Day {duplicate_existing.day_number} (Stop #{duplicate_existing.order_index}). "
+                "Do NOT repeat venues across days — pick a genuinely different real venue for this slot."
+            )
+
         same_day_active = [
             s for s in active_existing if s.day_number == draft.stop.day_number
         ]
-        if any(s.place_ref_id == draft.stop.place_ref_id for s in same_day_active):
-            raise ValueError(
-                f"Venue '{draft.stop.place_name}' ({draft.stop.place_ref_id}) is already in Day "
-                f"{draft.stop.day_number}. Pick a different real venue for the next slot."
-            )
 
         next_order_idx = max((s.order_index for s in same_day_active), default=0) + 1
         candidate_stop = draft.stop.model_copy(
@@ -1318,8 +1325,19 @@ def build_commit_next_stop_tool(
                 }
             )
 
-        # Pre-populate 2-3 real nearby (<= 2.5 km) votable candidate_options
-        ensured_candidates = ensure_real_candidate_options(grounded_stop)
+        # Pre-populate 2-3 real nearby (<= 2.5 km) votable candidate_options,
+        # excluding venues already scheduled on any day (Issues 54 & 60)
+        used_place_ids = {s.place_ref_id for s in active_existing if s.place_ref_id}
+        filtered_backups = [
+            b
+            for b in (grounded_stop.backup_options or [])
+            if b.place_ref_id not in used_place_ids
+        ]
+        grounded_stop = grounded_stop.model_copy(update={"backup_options": filtered_backups})
+        ensured_candidates = ensure_real_candidate_options(
+            grounded_stop,
+            excluded_place_ref_ids=used_place_ids,
+        )
         grounded_stop = grounded_stop.model_copy(
             update={"candidate_options": ensured_candidates}
         )
@@ -1422,6 +1440,23 @@ def build_commit_micro_plan_tool(
                 + "; ".join(concise_errors)
             ) from exc
 
+        # Issue 60: Reject duplicate place_ref_ids across days in bulk commit_micro_plan
+        seen_bulk_refs: Dict[str, PlaceStopDTO] = {}
+        bulk_dups: List[str] = []
+        for s in draft.stops:
+            prev_s = seen_bulk_refs.get(s.place_ref_id)
+            if prev_s is not None:
+                bulk_dups.append(
+                    f"'{s.place_name}' ({s.place_ref_id}) repeated on Day {prev_s.day_number} and Day {s.day_number}"
+                )
+            else:
+                seen_bulk_refs[s.place_ref_id] = s
+        if bulk_dups:
+            raise ValueError(
+                "Duplicate venues detected across itinerary stops. Replace repeated stops with "
+                "distinct real venues: " + "; ".join(bulk_dups[:5])
+            )
+
         # Tier-2 verification across every stop
         verifications = await verifier.verify_stops_batch(
             draft.stops, destination=state.destination
@@ -1458,10 +1493,17 @@ def build_commit_micro_plan_tool(
         ordered_stops = _sort_stops_chronologically(
             list(report.ordered_stops or verified_stops)
         )
-        # Issue 54: pre-populate real votable candidate_options (primary + real nearby backups)
+        # Issue 54 & 60: pre-populate real votable candidate_options (primary + real nearby backups)
+        # excluding venues already scheduled elsewhere in the trip
+        all_scheduled_refs = {s.place_ref_id for s in ordered_stops if s.place_ref_id}
         ordered_stops = [
             stop.model_copy(
-                update={"candidate_options": ensure_real_candidate_options(stop)}
+                update={
+                    "candidate_options": ensure_real_candidate_options(
+                        stop,
+                        excluded_place_ref_ids=all_scheduled_refs - {stop.place_ref_id},
+                    )
+                }
             )
             for stop in ordered_stops
         ]

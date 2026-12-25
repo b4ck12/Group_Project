@@ -5,7 +5,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.dependencies import get_event_membership, require_host, require_member
 from app.core.database import get_db
-from app.core.redis_events import enqueue_ai_task
+from app.core.redis_events import (
+    acquire_curate_next_stop_lock,
+    enqueue_ai_task,
+    release_curate_next_stop_lock,
+)
 from app.models.checkpoint import AgentCheckpoint
 from app.models.enums import StopStatus
 from app.models.event import Event, EventMember
@@ -66,19 +70,28 @@ async def _maybe_enqueue_next_stop_curation(
             if isinstance(desires, dict) and desires.get("is_itinerary_complete") is True:
                 return False
 
-        await enqueue_ai_task(
-            event_id=event_id,
-            task_type="CURATE_NEXT_STOP",
-            payload={
-                "event_id": event_id,
-                "plan_id": plan_id,
-                "user_id": actor_user_id,
-                "destination": event.destination or event.name,
-                "macro_locked": True,
-                "final_locked": False,
-                "previous_locked_stop_id": previous_stop_id,
-            },
-        )
+        # Issue 60: Prevent duplicate concurrent CURATE_NEXT_STOP tasks for the same plan
+        acquired = await acquire_curate_next_stop_lock(event_id, plan_id)
+        if not acquired:
+            return False
+
+        try:
+            await enqueue_ai_task(
+                event_id=event_id,
+                task_type="CURATE_NEXT_STOP",
+                payload={
+                    "event_id": event_id,
+                    "plan_id": plan_id,
+                    "user_id": actor_user_id,
+                    "destination": event.destination or event.name,
+                    "macro_locked": True,
+                    "final_locked": False,
+                    "previous_locked_stop_id": previous_stop_id,
+                },
+            )
+        except Exception:
+            await release_curate_next_stop_lock(event_id, plan_id)
+            raise
         await room_socket_manager.broadcast_event(
             room_id=event_id,
             event_type="plan:updated",

@@ -79,17 +79,24 @@ def _chronological_stop_key(stop: Any) -> Tuple[int, Tuple[int, float], int, int
     )
 
 
-def ensure_real_candidate_options(stop_dto: PlaceStopDTO) -> List[CandidateOption]:
-    """Ensure curated stops expose real votable `candidate_options` without fabricating venues (Issue 54).
+def ensure_real_candidate_options(
+    stop_dto: PlaceStopDTO,
+    *,
+    excluded_place_ref_ids: Optional[set[str]] = None,
+) -> List[CandidateOption]:
+    """Ensure curated stops expose real votable `candidate_options` without fabricating venues (Issues 54, 60).
 
-    - If the LLM already supplied `candidate_options`, ensure the primary stop is present as Candidate #1.
-    - Otherwise, if `backup_options` contains real nearby venues (`is_valid_place_id` and `<= 2.5 km`),
-      seed Candidate #1 (primary stop) + up to 2 real backups so `👍` group voting works immediately.
+    - If the LLM already supplied `candidate_options`, ensure the primary stop is present as Candidate #1
+      and strip any alternative candidates whose `place_ref_id` is already scheduled in `excluded_place_ref_ids`.
+    - Otherwise, if `backup_options` contains real nearby venues (`is_valid_place_id` and `<= 2.5 km`)
+      not in `excluded_place_ref_ids`, seed Candidate #1 (primary stop) + up to 2 real backups so `👍`
+      group voting works immediately.
     """
+    excluded = {pid for pid in (excluded_place_ref_ids or set()) if pid and pid != stop_dto.place_ref_id}
     existing = [
         c
         for c in (stop_dto.candidate_options or [])
-        if c.place_name and c.place_ref_id
+        if c.place_name and c.place_ref_id and c.place_ref_id not in excluded
     ]
     primary_cand = CandidateOption(
         candidate_id=f"cand-d{stop_dto.day_number}-{stop_dto.order_index}-1",
@@ -124,6 +131,7 @@ def ensure_real_candidate_options(stop_dto: PlaceStopDTO) -> List[CandidateOptio
         if b.place_name
         and b.place_ref_id
         and b.place_ref_id != stop_dto.place_ref_id
+        and b.place_ref_id not in excluded
         and is_valid_place_id(b.place_ref_id)
         and float(b.distance_km) <= 2.5
     ]

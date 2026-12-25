@@ -42,6 +42,27 @@ function escapeHtml(raw: string): string {
 const DEFAULT_VIETNAM_CENTER: [number, number] = [16.0, 106.5];
 const DEFAULT_VIETNAM_ZOOM = 5;
 
+function hasValidCoords(lat?: number | null, lng?: number | null): boolean {
+  return (
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    Math.abs(lat) <= 90 &&
+    Math.abs(lng) <= 180 &&
+    (lat !== 0 || lng !== 0)
+  );
+}
+
+function isMapContainerSized(map: L.Map): boolean {
+  try {
+    const size = map.getSize();
+    return Number.isFinite(size.x) && Number.isFinite(size.y) && size.x > 0 && size.y > 0;
+  } catch {
+    return false;
+  }
+}
+
 export const MapPanel: React.FC<MapPanelProps> = ({
   stops,
   activeStopId,
@@ -103,7 +124,11 @@ export const MapPanel: React.FC<MapPanelProps> = ({
     if (!map || !mapContainerRef.current) return;
 
     const ro = new ResizeObserver(() => {
-      map.invalidateSize();
+      try {
+        map.invalidateSize(false);
+      } catch {
+        // Ignore resize callbacks on detached containers
+      }
     });
     ro.observe(mapContainerRef.current);
 
@@ -116,7 +141,7 @@ export const MapPanel: React.FC<MapPanelProps> = ({
     const latlngs: L.LatLngExpression[] = [];
 
     stops.forEach((stop, index) => {
-      if (stop.lat && stop.lng) {
+      if (hasValidCoords(stop.lat, stop.lng)) {
         const isSkipped = stop.status === 'SKIPPED_ON_TRIP';
         const isAdapted = stop.status === 'ADAPTED_ON_TRIP';
         if (!isSkipped) {
@@ -202,7 +227,11 @@ export const MapPanel: React.FC<MapPanelProps> = ({
         dashArray: '6, 8',
       }).addTo(map);
     } else if (latlngs.length === 0) {
-      map.setView(DEFAULT_VIETNAM_CENTER, DEFAULT_VIETNAM_ZOOM);
+      try {
+        map.setView(DEFAULT_VIETNAM_CENTER, DEFAULT_VIETNAM_ZOOM, { animate: false });
+      } catch {
+        // Ignore if map is hidden/unmounted
+      }
     }
 
     return () => {
@@ -215,30 +244,50 @@ export const MapPanel: React.FC<MapPanelProps> = ({
   const resolvedActiveId = activeStop?.id;
 
   useEffect(() => {
-    if (mapInstanceRef.current && activeLat && activeLng && resolvedActiveId) {
-      mapInstanceRef.current.flyTo([activeLat, activeLng], 14, {
-        duration: 0.75,
-      });
-      const marker = markersRef.current[resolvedActiveId];
-      if (marker) {
-        marker.openPopup();
+    const map = mapInstanceRef.current;
+    if (!map || !hasValidCoords(activeLat, activeLng) || !resolvedActiveId) return;
+    try {
+      map.invalidateSize(false);
+      if (isMapContainerSized(map)) {
+        map.flyTo([activeLat!, activeLng!], 14, {
+          duration: 0.75,
+        });
+        const marker = markersRef.current[resolvedActiveId];
+        if (marker) {
+          marker.openPopup();
+        }
+      } else {
+        // Hidden/0x0 container: setView never divides by container size (prevents Leaflet NaN crash)
+        map.setView([activeLat!, activeLng!], 14, { animate: false });
       }
+    } catch {
+      // Guard against Leaflet throwing on zero-sized or transitional containers
     }
   }, [activeLat, activeLng, resolvedActiveId]);
 
   const handleZoomIn = () => mapInstanceRef.current?.zoomIn();
   const handleZoomOut = () => mapInstanceRef.current?.zoomOut();
   const handleResetView = () => {
-    if (!mapInstanceRef.current) return;
-    if (stops.length > 0) {
-      const validStops = stops.filter((s) => s.lat && s.lng);
-      if (validStops.length > 0) {
-        const bounds = L.latLngBounds(validStops.map((s) => [s.lat, s.lng]));
-        mapInstanceRef.current.fitBounds(bounds, { padding: [40, 40] });
-        return;
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    try {
+      map.invalidateSize(false);
+      if (stops.length > 0) {
+        const validStops = stops.filter((s) => hasValidCoords(s.lat, s.lng));
+        if (validStops.length > 0) {
+          if (isMapContainerSized(map)) {
+            const bounds = L.latLngBounds(validStops.map((s) => [s.lat, s.lng]));
+            map.fitBounds(bounds, { padding: [40, 40] });
+          } else {
+            map.setView([validStops[0].lat, validStops[0].lng], 14, { animate: false });
+          }
+          return;
+        }
       }
+      map.setView(DEFAULT_VIETNAM_CENTER, DEFAULT_VIETNAM_ZOOM, { animate: false });
+    } catch {
+      // Ignore if container is hidden
     }
-    mapInstanceRef.current.setView(DEFAULT_VIETNAM_CENTER, DEFAULT_VIETNAM_ZOOM);
   };
 
   return (

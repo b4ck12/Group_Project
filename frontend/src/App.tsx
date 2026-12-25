@@ -468,6 +468,18 @@ export function App() {
   const [isFinalLocked, setIsFinalLocked] = useState<boolean>(false);
   const [weatherAlert, setWeatherAlert] = useState<string | null>(null);
   const [versionHistory, setVersionHistory] = useState<PlanVersionSnapshot[]>([]);
+  const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = (e: MediaQueryListEvent) => setIsDesktopViewport(e.matches);
+    setIsDesktopViewport(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   // Chat & Scenario state
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -4696,49 +4708,53 @@ export function App() {
 
       {!isBlockedByAuth && currentTab === 'room' && hasRealRoom && (
         <div className="tm-workspace-shell bg-canvas text-ink h-[calc(100dvh-60px)] overflow-hidden flex flex-col">
-          {/* Desktop Interactive Dock / Split / Merge-Tabs / Float Workspace */}
-          <div className="hidden lg:flex flex-1 min-h-0">
-            <WorkspaceDock
-              layout={workspaceLayout}
-              onChangeLayout={setWorkspaceLayout}
-              renderPane={(paneId, headerCtx) => renderWorkspacePane(paneId, headerCtx)}
-            />
-          </div>
+          {/* Desktop Interactive Dock / Split / Merge-Tabs / Float Workspace (>= 1024px only) */}
+          {isDesktopViewport ? (
+            <div className="flex flex-1 min-h-0">
+              <WorkspaceDock
+                layout={workspaceLayout}
+                onChangeLayout={setWorkspaceLayout}
+                renderPane={(paneId, headerCtx) => renderWorkspacePane(paneId, headerCtx)}
+              />
+            </div>
+          ) : (
+            <>
+              {/* Mobile Single-Pane View (< 1024px) */}
+              <div className="flex-1 min-h-0 flex flex-col bg-pureWhite overflow-hidden">
+                {renderWorkspacePane(mobileRoomPane)}
+              </div>
 
-          {/* Mobile Single-Pane View (< 1024px) */}
-          <div className="lg:hidden flex-1 min-h-0 flex flex-col bg-pureWhite overflow-hidden">
-            {renderWorkspacePane(mobileRoomPane)}
-          </div>
-
-          {/* Persistent Mobile Bottom 3-Tab Switcher (< 1024px) */}
-          <nav
-            aria-label="Chuyển bảng làm việc"
-            className="lg:hidden shrink-0 border-t border-ash bg-pureWhite px-2 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] flex items-center gap-1.5 z-30 shadow-[0_-2px_10px_rgba(24,34,48,0.06)]"
-          >
-            {[
-              { id: 'chat', label: t('room.tabChat'), icon: MessageSquare },
-              { id: 'timeline', label: t('room.tabPlan'), icon: CalendarDays },
-              { id: 'map', label: t('room.tabMap'), icon: MapPin },
-            ].map((pane) => {
-              const Icon = pane.icon;
-              const isActive = mobileRoomPane === pane.id;
-              return (
-                <button
-                  key={pane.id}
-                  type="button"
-                  onClick={() => setMobileRoomPane(pane.id as 'chat' | 'timeline' | 'map')}
-                  className={`flex-1 py-2 px-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                    isActive
-                      ? 'bg-navy text-pureWhite'
-                      : 'bg-surface/80 text-graphite hover:text-ink'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{pane.label}</span>
-                </button>
-              );
-            })}
-          </nav>
+              {/* Persistent Mobile Bottom 3-Tab Switcher (< 1024px) */}
+              <nav
+                aria-label="Chuyển bảng làm việc"
+                className="shrink-0 border-t border-ash bg-pureWhite px-2 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] flex items-center gap-1.5 z-30 shadow-[0_-2px_10px_rgba(24,34,48,0.06)]"
+              >
+                {[
+                  { id: 'chat', label: t('room.tabChat'), icon: MessageSquare },
+                  { id: 'timeline', label: t('room.tabPlan'), icon: CalendarDays },
+                  { id: 'map', label: t('room.tabMap'), icon: MapPin },
+                ].map((pane) => {
+                  const Icon = pane.icon;
+                  const isActive = mobileRoomPane === pane.id;
+                  return (
+                    <button
+                      key={pane.id}
+                      type="button"
+                      onClick={() => setMobileRoomPane(pane.id as 'chat' | 'timeline' | 'map')}
+                      className={`flex-1 py-2 px-2 rounded-[10px] text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                        isActive
+                          ? 'bg-navy text-pureWhite'
+                          : 'bg-surface/80 text-graphite hover:text-ink'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{pane.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+            </>
+          )}
         </div>
       )}
 

@@ -10,7 +10,11 @@ from app.ai_agents.grounding.geo_clustering import DEFAULT_MAX_RADIUS_KM
 from app.ai_agents.grounding.map_verifier import haversine_km
 from app.ai_agents.persistence import AgentPlanPersistenceService
 from app.core.database import get_db
-from app.core.redis_events import enqueue_ai_task
+from app.core.redis_events import (
+    acquire_curate_next_stop_lock,
+    enqueue_ai_task,
+    release_curate_next_stop_lock,
+)
 from app.api.v1.dependencies import require_host, require_member, get_event_membership
 from app.models.event import Event, EventMember
 from app.models.plan import Plan
@@ -351,18 +355,24 @@ async def macro_lock_plan(
 
     await _sync_room_plan_stage_best_effort(db, event.id, "detailed")
 
-    await enqueue_ai_task(
-        event_id=event.id,
-        task_type="CURATE_NEXT_STOP",
-        payload={
-            "event_id": event.id,
-            "plan_id": plan.id,
-            "user_id": _host.user_id,
-            "destination": event.destination or event.name,
-            "macro_locked": True,
-            "final_locked": False,
-        },
-    )
+    acquired = await acquire_curate_next_stop_lock(event.id, plan.id)
+    if acquired:
+        try:
+            await enqueue_ai_task(
+                event_id=event.id,
+                task_type="CURATE_NEXT_STOP",
+                payload={
+                    "event_id": event.id,
+                    "plan_id": plan.id,
+                    "user_id": _host.user_id,
+                    "destination": event.destination or event.name,
+                    "macro_locked": True,
+                    "final_locked": False,
+                },
+            )
+        except Exception:
+            await release_curate_next_stop_lock(event.id, plan.id)
+            raise
 
     try:
         await room_socket_manager.broadcast_event(
@@ -451,11 +461,26 @@ async def curate_next_stop(
         if request.note and request.note.strip():
             task_payload["content"] = request.note.strip()
 
-    await enqueue_ai_task(
-        event_id=event.id,
-        task_type="CURATE_NEXT_STOP",
-        payload=task_payload,
-    )
+    # Issue 60: Deduplicate concurrent CURATE_NEXT_STOP requests via short-TTL Redis lock
+    acquired = await acquire_curate_next_stop_lock(event.id, plan.id)
+    if not acquired:
+        return CurateNextStopResponse(
+            event_id=event.id,
+            plan_id=plan.id,
+            status="ALREADY_IN_PROGRESS",
+            message="@TripMate AI is already curating the next stop for this plan.",
+            created_at=datetime.now(timezone.utc),
+        )
+
+    try:
+        await enqueue_ai_task(
+            event_id=event.id,
+            task_type="CURATE_NEXT_STOP",
+            payload=task_payload,
+        )
+    except Exception:
+        await release_curate_next_stop_lock(event.id, plan.id)
+        raise
     try:
         await room_socket_manager.broadcast_event(
             room_id=event.id,

@@ -20,6 +20,53 @@ logger = logging.getLogger(__name__)
 
 AI_TASKS_STREAM = "ai:tasks"
 PLAN_UPDATED_CHANNEL = "plan:updated"
+CURATE_LOCK_TTL_SECONDS = 45
+
+
+def _curate_lock_key(event_id: str, plan_id: Optional[str] = None) -> str:
+    return f"ai:curate_lock:{event_id}:{plan_id or 'active'}"
+
+
+async def acquire_curate_next_stop_lock(
+    event_id: str,
+    plan_id: Optional[str] = None,
+    *,
+    ttl_seconds: int = CURATE_LOCK_TTL_SECONDS,
+    redis_client: Optional[Redis] = None,
+) -> bool:
+    """Acquire a short-TTL Redis in-flight lock preventing concurrent CURATE_NEXT_STOP tasks (Issue 60).
+
+    Fail-open when Redis is unavailable (e.g., offline unit tests).
+    """
+    client = redis_client or get_redis_client()
+    if client is None:
+        return True
+    key = _curate_lock_key(event_id, plan_id)
+    try:
+        acquired = await client.set(key, "1", nx=True, ex=max(5, int(ttl_seconds)))
+        return bool(acquired)
+    except Exception as exc:
+        logger.warning("Failed to acquire curate lock '%s' (failing open): %s", key, exc)
+        return True
+
+
+async def release_curate_next_stop_lock(
+    event_id: str,
+    plan_id: Optional[str] = None,
+    *,
+    redis_client: Optional[Redis] = None,
+) -> None:
+    """Release the CURATE_NEXT_STOP in-flight Redis lock cleanly when worker finishes (Issue 60)."""
+    client = redis_client or get_redis_client()
+    if client is None:
+        return
+    keys = [_curate_lock_key(event_id, plan_id)]
+    if plan_id:
+        keys.append(_curate_lock_key(event_id, None))
+    try:
+        await client.delete(*keys)
+    except Exception as exc:
+        logger.debug("Failed to release curate lock for event %s: %s", event_id, exc)
 
 
 async def enqueue_ai_task(
