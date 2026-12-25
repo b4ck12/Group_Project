@@ -61,7 +61,7 @@ class AgentPlanPersistenceService:
             id=str(uuid.uuid4()),
             event_id=event_id,
             version_number=next_version,
-            title=f"{state.destination} Itinerary",
+            title=f"{state.destination} Itinerary" if state.destination else "AI Itinerary Draft",
             status=PlanStatus.INITIAL,
             is_ai_generated=True,
             is_active=True,

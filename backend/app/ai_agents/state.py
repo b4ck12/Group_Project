@@ -7,7 +7,7 @@ from decimal import Decimal
 from enum import Enum
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import (
     BudgetTier,
@@ -207,12 +207,14 @@ class AgentState(BaseModel):
     step_count: int = Field(default=0, ge=0)
     macro_locked: bool = False
     final_locked: bool = False
-    scope: EventScope = EventScope.VACATION
-    destination: str = Field(..., min_length=1, max_length=255)
+    scope: Optional[EventScope] = None
+    destination: Optional[str] = Field(default=None, max_length=255)
     start_date: Optional[date] = None
     end_date: Optional[date] = None
-    group_size: int = Field(default=2, ge=1, le=50)
-    budget_tier: BudgetTier = BudgetTier.MODERATE
+    group_size: Optional[int] = Field(default=None, ge=1, le=50)
+    budget_tier: Optional[BudgetTier] = None
+    total_budget: Optional[Decimal] = Field(default=None, ge=0)
+    origin_city: Optional[str] = Field(default=None, max_length=255)
     transit_info: Optional[TransitInfoDTO] = None
     budget_breakdown: Optional[BudgetBreakdownDTO] = None
     running_cost: Decimal = Field(default=Decimal("0"), ge=0)
@@ -220,7 +222,18 @@ class AgentState(BaseModel):
     plan_stops: List[PlaceStopDTO] = Field(default_factory=list)
     user_desires: Dict[str, Any] = Field(default_factory=dict)
     dietary_preferences: Dict[str, Any] = Field(default_factory=dict)
+    pending_questions: List[str] = Field(default_factory=list)
+    missing_fields: List[str] = Field(default_factory=list)
+    suggested_options: List[str] = Field(default_factory=list)
     messages: List[AgentMessageDTO] = Field(default_factory=list)
+
+    @field_validator("destination", "origin_city", mode="before")
+    @classmethod
+    def _normalize_optional_text(cls, value: Any) -> Optional[str]:
+        if value is None:
+            return None
+        text = str(value).strip()
+        return text if text else None
 
     @model_validator(mode="after")
     def validate_state_invariants(self) -> AgentState:
@@ -230,6 +243,49 @@ class AgentState(BaseModel):
         if self.start_date and self.end_date and self.end_date < self.start_date:
             raise ValueError("end_date must be on or after start_date.")
         return self
+
+    def effective_total_budget(self) -> Optional[Decimal]:
+        """Return explicit total budget from state/breakdown/user_desires, or None if unset."""
+        if self.total_budget is not None and self.total_budget > Decimal("0"):
+            return self.total_budget
+        if self.budget_breakdown is not None and self.budget_breakdown.total_budget > Decimal("0"):
+            return self.budget_breakdown.total_budget
+        desires = self.user_desires or {}
+        for key in ("total_budget", "max_budget_vnd", "budget"):
+            raw = desires.get(key)
+            if raw is None or raw == "":
+                continue
+            try:
+                parsed = Decimal(str(raw))
+                if parsed > Decimal("0"):
+                    return parsed
+            except Exception:
+                continue
+        return None
+
+    def get_missing_macro_fields(self) -> List[str]:
+        """Return required Phase 1 facts that have not been provided by the user or DB."""
+        missing: List[str] = []
+        if not self.destination:
+            missing.append("destination")
+        has_dates = self.start_date is not None and self.end_date is not None
+        has_duration = bool((self.user_desires or {}).get("duration_days")) or bool(
+            self.daily_themes
+        )
+        if not has_dates and not has_duration and self.scope != EventScope.DAY_HANGOUT:
+            missing.append("dates")
+        if self.effective_total_budget() is None:
+            missing.append("total_budget")
+        if self.group_size is None:
+            missing.append("group_size")
+        if self.scope == EventScope.VACATION and self.transit_info is None:
+            desires = self.user_desires or {}
+            if (
+                desires.get("transit_mode") is None
+                and desires.get("is_transit_prebooked") is None
+            ):
+                missing.append("transit_mode")
+        return missing
 
     def recalculate_running_cost(self) -> Decimal:
         """Compute total allocated cost across unbooked intercity transit and curated stops."""

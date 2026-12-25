@@ -76,6 +76,8 @@ class GatewayInputFilter:
         *,
         event: Optional[Event] = None,
         use_event_fallback: bool = True,
+        awaiting_user_input: bool = False,
+        native_clarification: bool = False,
     ) -> InputFilterResult:
         return InputFilterService.evaluate(
             content=message.content,
@@ -83,6 +85,8 @@ class GatewayInputFilter:
             metadata=message.metadata_,
             event_context=build_event_filter_context(event),
             use_event_fallback=use_event_fallback,
+            awaiting_user_input=awaiting_user_input,
+            native_clarification=native_clarification,
         )
 
     @classmethod
@@ -145,6 +149,27 @@ class GatewayInputFilter:
             redis_client=redis_client,
         )
 
+async def _has_pending_agent_question(db: AsyncSession, event_id: str) -> bool:
+    """Check whether the room's latest agent checkpoint paused on `ask_user`."""
+    try:
+        from app.models.checkpoint import AgentCheckpoint
+
+        res = await db.execute(
+            select(AgentCheckpoint.state_payload)
+            .where(
+                AgentCheckpoint.event_id == event_id,
+                AgentCheckpoint.is_latest.is_(True),
+            )
+            .limit(1)
+        )
+        payload = res.scalar_one_or_none()
+        if isinstance(payload, dict) and payload.get("pending_questions"):
+            return True
+    except Exception:
+        return False
+    return False
+
+
 async def filter_chat_input(
     event_id: str,
     message: ChatMessageCreate,
@@ -158,5 +183,10 @@ async def filter_chat_input(
             detail="Event room not found",
         )
 
-    filter_result = GatewayInputFilter.evaluate_chat_message(message, event=event)
+    awaiting = await _has_pending_agent_question(db, event_id)
+    filter_result = GatewayInputFilter.evaluate_chat_message(
+        message,
+        event=event,
+        awaiting_user_input=awaiting,
+    )
     return event, filter_result

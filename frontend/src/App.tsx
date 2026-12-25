@@ -172,38 +172,44 @@ function resolveGeneratePlanDates(
   startDate?: string,
   endDate?: string,
   durationText?: string
-): { start_date: string; end_date: string } {
+): { start_date?: string; end_date?: string } {
   const cleanStart = (startDate || '').trim().slice(0, 10);
   const cleanEnd = (endDate || '').trim().slice(0, 10);
   if (ISO_DATE_RE.test(cleanStart) && ISO_DATE_RE.test(cleanEnd) && cleanEnd >= cleanStart) {
     return { start_date: cleanStart, end_date: cleanEnd };
   }
 
-  const daysMatch = (durationText || '').match(/(\d+)\s*(?:ngày|ngay|n|days?)/i);
-  const totalDays = Math.max(1, Math.min(14, daysMatch ? Number(daysMatch[1]) : 3));
+  // Only compute end_date from an explicit start_date + explicit duration.
+  // Never invent tomorrow -> +3 days when the user left dates blank.
+  if (ISO_DATE_RE.test(cleanStart)) {
+    const daysMatch = (durationText || '').match(/(\d+)\s*(?:ngày|ngay|n|days?)/i);
+    if (daysMatch) {
+      const totalDays = Math.max(1, Math.min(30, Number(daysMatch[1])));
+      const base = new Date(`${cleanStart}T00:00:00`);
+      const finish = new Date(base);
+      finish.setDate(finish.getDate() + (totalDays - 1));
+      return {
+        start_date: cleanStart,
+        end_date: formatIsoDate(finish),
+      };
+    }
+    return { start_date: cleanStart };
+  }
 
-  const base = ISO_DATE_RE.test(cleanStart)
-    ? new Date(`${cleanStart}T00:00:00`)
-    : (() => {
-        const tomorrow = new Date();
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        return tomorrow;
-      })();
-  const finish = new Date(base);
-  finish.setDate(finish.getDate() + (totalDays - 1));
-  return {
-    start_date: formatIsoDate(base),
-    end_date: formatIsoDate(finish),
-  };
+  return {};
 }
 
-function inferBudgetTier(budgetText?: string): BudgetTier {
-  const lower = (budgetText || '').toLowerCase();
+function inferBudgetTier(budgetText?: string): BudgetTier | undefined {
+  const lower = (budgetText || '').trim().toLowerCase();
+  if (!lower) return undefined;
   if (lower.includes('tiết kiệm') || lower.includes('budget') || lower.includes('rẻ')) {
     return 'BUDGET';
   }
   if (lower.includes('cao cấp') || lower.includes('luxury') || lower.includes('sang')) {
     return 'LUXURY';
+  }
+  if (lower.includes('trung bình') || lower.includes('vừa') || lower.includes('moderate')) {
+    return 'MODERATE';
   }
   const numMatch = lower.match(/(\d+(?:[.,]\d+)?)\s*(?:tr|triệu)/i);
   if (numMatch) {
@@ -211,9 +217,26 @@ function inferBudgetTier(budgetText?: string): BudgetTier {
     if (!Number.isNaN(millions)) {
       if (millions < 2.5) return 'BUDGET';
       if (millions >= 8) return 'LUXURY';
+      return 'MODERATE';
     }
   }
-  return 'MODERATE';
+  return undefined;
+}
+
+function parseBudgetVnd(budgetText?: string): number | undefined {
+  const lower = (budgetText || '').trim().toLowerCase();
+  if (!lower) return undefined;
+  const millionMatch = lower.match(/(\d+(?:[.,]\d+)?)\s*(?:tr|triệu|trieu|m)\b/i);
+  if (millionMatch) {
+    const value = Number(millionMatch[1].replace(',', '.'));
+    if (!Number.isNaN(value) && value > 0) return Math.round(value * 1_000_000);
+  }
+  const rawDigits = lower.replace(/[^\d]/g, '');
+  if (rawDigits.length >= 5) {
+    const parsed = Number(rawDigits);
+    if (!Number.isNaN(parsed) && parsed > 0) return parsed;
+  }
+  return undefined;
 }
 
 export function App() {
@@ -902,6 +925,8 @@ export function App() {
         const resolvedText =
           typeof payload.text === 'string' && payload.text.trim()
             ? payload.text
+            : typeof agentResult?.question === 'string' && agentResult.question.trim()
+            ? agentResult.question
             : typeof agentResult?.answer === 'string' && agentResult.answer.trim()
             ? agentResult.answer
             : '';
@@ -909,6 +934,8 @@ export function App() {
         const remoteId =
           typeof payload.id === 'string'
             ? payload.id
+            : typeof agentResult?.chat_message_id === 'string'
+            ? agentResult.chat_message_id
             : typeof agentResult?.message_id === 'string'
             ? agentResult.message_id
             : undefined;
@@ -2123,40 +2150,59 @@ export function App() {
     const isLiveRoom = Boolean(
       isLoggedIn && activeTripId && !activeTripId.startsWith('trip-') && activeTripId !== 'empty-room'
     );
-    const cleanTitle = `${destName} · ${durName}`;
 
     if (isLiveRoom) {
+      const realDest = input.destination?.trim() || activeTrip.destination?.trim() || undefined;
+      const realDur = input.duration?.trim() || activeTrip.duration?.trim() || undefined;
+      const realBudget = input.budget?.trim() || undefined;
+      const realTheme = input.theme?.trim() || undefined;
       const { start_date, end_date } = resolveGeneratePlanDates(
         activeTrip.startDate,
         activeTrip.endDate,
-        durName
+        realDur
       );
-      const budgetTier = inferBudgetTier(budgetName);
-      setTripTitle(cleanTitle);
+      const budgetTier = inferBudgetTier(realBudget);
+      const parsedBudgetVnd = parseBudgetVnd(realBudget);
+      if (realDest) {
+        setTripTitle(realDur ? `${realDest} · ${realDur}` : realDest);
+      }
       setIsConciergeTyping(true);
-      setAgentLiveStatus('@TripMate AI đang soạn khung lịch trình...');
+      setAgentLiveStatus('@TripMate AI đang kiểm tra thông tin phòng và soạn lịch trình...');
       tripApi
         .updateRoomState(activeTripId, {
           prep_state: {
-            dest: destName,
-            days: durName,
-            availableWindow: input.availableWindow || '',
-            budget: budgetName,
-            theme: themeName,
+            ...(realDest ? { dest: realDest } : {}),
+            ...(realDur ? { days: realDur } : {}),
+            ...(input.availableWindow?.trim() ? { availableWindow: input.availableWindow.trim() } : {}),
+            ...(realBudget ? { budget: realBudget } : {}),
+            ...(realTheme ? { theme: realTheme } : {}),
           },
         })
         .catch(() => {});
+
+      const promptParts: string[] = [];
+      if (realDest) promptParts.push(`điểm đến: ${realDest}`);
+      if (realDur) promptParts.push(`thời lượng: ${realDur}`);
+      if (input.availableWindow?.trim()) promptParts.push(`lịch rảnh: ${input.availableWindow.trim()}`);
+      if (realBudget) promptParts.push(`ngân sách: ${realBudget}`);
+      if (realTheme) promptParts.push(`phong cách: ${realTheme}`);
+      if (input.note?.trim()) promptParts.push(`ghi chú: ${input.note.trim()}`);
+
       tripApi
         .generatePlan(activeTripId, {
-          destination: destName,
-          start_date,
-          end_date,
-          prompt: `Lập lịch ${destName} (${durName}, ngân sách ${budgetName}, phong cách ${themeName})`,
-          budget_tier: budgetTier,
+          destination: realDest ?? null,
+          start_date: start_date ?? null,
+          end_date: end_date ?? null,
+          prompt:
+            promptParts.length > 0
+              ? `Lập lịch trình cho nhóm (${promptParts.join(', ')})`
+              : 'Lập lịch trình cho nhóm dựa trên thông tin phòng hiện có',
+          budget_tier: budgetTier ?? null,
+          total_budget: parsedBudgetVnd ?? null,
         })
         .then((plan) => {
           if (plan?.id) setActivePlanId(plan.id);
-          showNotice('Đã gửi yêu cầu lập lịch tới @TripMate AI. Kết quả sẽ cập nhật trực tiếp khi hoàn tất.', 'info');
+          showNotice('Đã gửi yêu cầu tới @TripMate AI. Nếu còn thiếu thông tin, AI sẽ hỏi ngay trong khung chat.', 'info');
         })
         .catch((err) => {
           setIsConciergeTyping(false);
@@ -2171,7 +2217,7 @@ export function App() {
       return;
     }
 
-    setTripTitle(cleanTitle);
+    setTripTitle(`${destName} · ${durName}`);
     setPlanStage('proposals');
     setProposals(dynamicProposals);
     appendAndSyncConciergeMessage({

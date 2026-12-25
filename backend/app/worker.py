@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import date
+from decimal import Decimal, InvalidOperation
 import json
 import logging
 import os
@@ -20,8 +21,15 @@ from opentelemetry.trace import SpanKind
 from redis.asyncio import Redis
 from redis.exceptions import ResponseError
 
+from app.ai_agents.context_loader import AgentContextLoader, clean_optional_text
 from app.ai_agents.dal import AgentCheckpointDAL, CheckpointNotFoundError
-from app.ai_agents.model_abstraction import LLMModelAbstraction, LlmRequest, Message
+from app.ai_agents.model_abstraction import (
+    LLMModelAbstraction,
+    LlmRequest,
+    Message,
+    ToolCall,
+    ToolResult,
+)
 from app.ai_agents.nodes.adaptive_replanner import (
     AdaptationTrigger,
     AdaptiveReplannerNode,
@@ -29,8 +37,15 @@ from app.ai_agents.nodes.adaptive_replanner import (
 from app.ai_agents.nodes.macro_planner import MacroPlannerNode
 from app.ai_agents.nodes.micro_curator import MicroCuratorNode
 from app.ai_agents.persistence import AgentPlanPersistenceService
+from app.ai_agents.schemas import SingleStopAdaptationOutput
 from app.ai_agents.state import AgentPhase, AgentState
 from app.ai_agents.state_machine import TwoPhaseStateMachine
+from app.ai_agents.toolkits import (
+    build_chat_qa_toolkit,
+    build_finalized_toolkit,
+    build_macro_toolkit,
+    build_micro_toolkit,
+)
 from app.core.database import AsyncSessionLocal
 from app.core.http_client import close_http_client, init_http_client
 from app.core.redis import close_redis_pool, get_redis_client, init_redis_pool
@@ -59,8 +74,10 @@ WORKER_REDIS_SOCKET_TIMEOUT = (READ_BLOCK_MS / 1000.0) + 5.0
 
 DEFAULT_QA_INSTRUCTIONS = (
     "You are TripMate AI, a concise Vietnam & ASEAN group travel assistant. "
-    "Answer travel questions, weather tips, local dishes, and dietary-friendly "
-    "recommendations directly without modifying the group's itinerary."
+    "Use the real room context and read-only live tools (`get_room_context`, `search_places`, "
+    "`get_place_details`, `get_place_reviews`, `get_weather`, `get_exchange_rate`) to answer "
+    "questions accurately without modifying the group's itinerary. Never fabricate prices, "
+    "venues, or weather data; if live lookup fails or info is missing, say so honestly."
 )
 
 
@@ -75,17 +92,21 @@ def _parse_iso_date(raw: Any) -> Optional[date]:
         return None
 
 
-def _parse_budget_tier(raw: Any) -> BudgetTier:
+def _parse_budget_tier(raw: Any) -> Optional[BudgetTier]:
     if isinstance(raw, BudgetTier):
         return raw
     if isinstance(raw, str):
         upper = raw.strip().upper()
         if upper in BudgetTier._value2member_map_:
             return BudgetTier(upper)
-    return BudgetTier.MODERATE
+    return None
 
 
-def _parse_event_scope(raw: Any, start_date: Optional[date], end_date: Optional[date]) -> EventScope:
+def _parse_event_scope(
+    raw: Any,
+    start_date: Optional[date],
+    end_date: Optional[date],
+) -> Optional[EventScope]:
     if isinstance(raw, EventScope):
         return raw
     if isinstance(raw, str):
@@ -94,28 +115,56 @@ def _parse_event_scope(raw: Any, start_date: Optional[date], end_date: Optional[
             return EventScope(upper)
     if start_date and end_date and start_date == end_date:
         return EventScope.DAY_HANGOUT
-    return EventScope.VACATION
+    return None
+
+
+def _parse_optional_decimal(raw: Any) -> Optional[Decimal]:
+    if raw is None or raw == "":
+        return None
+    try:
+        dec = Decimal(str(raw))
+        return dec if dec >= Decimal("0") else None
+    except (InvalidOperation, ValueError):
+        return None
 
 
 def build_initial_agent_state(event_id: str, payload: Dict[str, Any]) -> AgentState:
-    """Construct a validated initial `AgentState` from an `ai:tasks` stream payload."""
+    """Construct a validated initial `AgentState` strictly from real payload fields (zero fake defaults)."""
     metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
-    destination = str(
-        payload.get("destination") or metadata.get("destination") or "Đà Nẵng"
-    ).strip() or "Đà Nẵng"
+    destination = clean_optional_text(payload.get("destination") or metadata.get("destination"))
+    origin_city = clean_optional_text(payload.get("origin_city") or metadata.get("origin_city"))
     start_date = _parse_iso_date(payload.get("start_date") or metadata.get("start_date"))
     end_date = _parse_iso_date(payload.get("end_date") or metadata.get("end_date"))
     if start_date and end_date and end_date < start_date:
         end_date = start_date
 
-    raw_group_size = payload.get("group_size") or metadata.get("group_size") or 2
-    try:
-        group_size = max(1, min(50, int(raw_group_size)))
-    except (TypeError, ValueError):
-        group_size = 2
+    group_size: Optional[int] = None
+    raw_group_size = payload.get("group_size")
+    if raw_group_size is None:
+        raw_group_size = metadata.get("group_size")
+    if raw_group_size is not None and raw_group_size != "":
+        try:
+            group_size = max(1, min(50, int(raw_group_size)))
+        except (TypeError, ValueError):
+            group_size = None
+
+    total_budget = _parse_optional_decimal(
+        payload.get("total_budget")
+        or payload.get("max_budget_vnd")
+        or metadata.get("total_budget")
+        or metadata.get("max_budget_vnd")
+    )
 
     user_desires: Dict[str, Any] = dict(metadata)
-    for key in ("max_budget_vnd", "total_budget", "budget", "duration_days", "date_expression"):
+    for key in (
+        "max_budget_vnd",
+        "total_budget",
+        "budget",
+        "duration_days",
+        "date_expression",
+        "transit_mode",
+        "is_transit_prebooked",
+    ):
         if payload.get(key) is not None and key not in user_desires:
             user_desires[key] = payload[key]
 
@@ -124,12 +173,16 @@ def build_initial_agent_state(event_id: str, payload: Dict[str, Any]) -> AgentSt
 
     return AgentState(
         event_id=event_id,
-        destination=destination[:255],
-        scope=_parse_event_scope(payload.get("scope") or metadata.get("scope"), start_date, end_date),
+        destination=destination[:255] if destination else None,
+        origin_city=origin_city[:255] if origin_city else None,
+        scope=_parse_event_scope(
+            payload.get("scope") or metadata.get("scope"), start_date, end_date
+        ),
         start_date=start_date,
         end_date=end_date,
         group_size=group_size,
         budget_tier=_parse_budget_tier(payload.get("budget_tier") or metadata.get("budget_tier")),
+        total_budget=total_budget,
         user_desires=user_desires,
         dietary_preferences=dietary_preferences,
     )
@@ -159,19 +212,26 @@ class AgentWorkerRuntime:
     ) -> None:
         self.model = model
         self.checkpoint_dal = checkpoint_dal
+        self.session_factory = session_factory
+        self._explicit_macro_node = macro_node
+        self._explicit_micro_node = micro_node
+        self._explicit_adaptive_node = adaptive_node
         self.macro_node = macro_node or MacroPlannerNode(model=model)
         self.micro_node = micro_node or MicroCuratorNode(model=model)
         self.adaptive_node = adaptive_node or AdaptiveReplannerNode(model=model)
         self.state_machine = state_machine or TwoPhaseStateMachine(
             model=model,
-            macro_handler=self.macro_node,
-            micro_handler=self.micro_node,
-            finalized_handler=self.adaptive_node,
+            macro_tools=build_macro_toolkit(session_factory=session_factory),
+            tools=build_micro_toolkit(session_factory=session_factory),
+            finalized_tools=build_finalized_toolkit(session_factory=session_factory),
+            macro_handler=macro_node,
+            micro_handler=micro_node,
+            finalized_handler=adaptive_node,
         )
-        self.session_factory = session_factory
         self.plan_persistence = plan_persistence or (
             AgentPlanPersistenceService() if session_factory is not None else None
         )
+        self.qa_tools = build_chat_qa_toolkit(session_factory=session_factory)
 
     @classmethod
     def from_default_settings(cls) -> AgentWorkerRuntime:
@@ -228,6 +288,23 @@ class AgentWorkerRuntime:
         except Exception as exc:
             logger.warning("Skipping worker DB persistence for %s: %s", event_id, exc)
             return None
+
+    async def _hydrate_state_from_db(
+        self,
+        event_id: str,
+        state: AgentState,
+    ) -> AgentState:
+        """Load authoritative room/member/plan/chat facts from PostgreSQL into AgentState."""
+        if self.session_factory is None:
+            return state
+        try:
+            async with self.session_factory() as db_session:
+                snapshot = await AgentContextLoader.load_room_context(db_session, event_id)
+                if snapshot is not None:
+                    return AgentContextLoader.hydrate_agent_state(state, snapshot)
+        except Exception as exc:
+            logger.warning("Skipping DB context hydration for %s: %s", event_id, exc)
+        return state
 
     async def execute_task(
         self,
@@ -295,13 +372,99 @@ class AgentWorkerRuntime:
 
         if kind == "AGENT_QA":
             clean_content = sanitize_ai_prompt(raw_content)
-            llm_response = await self.model.generate(
-                LlmRequest(
-                    instructions=[DEFAULT_QA_INSTRUCTIONS],
-                    contents=[Message(role="user", content=clean_content)],
-                )
+            # Build read-only context from DB + recent chat without mutating checkpoints.
+            qa_state = build_initial_agent_state(event_id, payload)
+            qa_state = await self._hydrate_state_from_db(event_id, qa_state)
+
+            qa_contents: List[Any] = []
+            recent_chat = (qa_state.user_desires or {}).get("recent_chat")
+            if isinstance(recent_chat, list):
+                for item in recent_chat[-10:]:
+                    if isinstance(item, dict) and item.get("content"):
+                        role_str = "assistant" if str(item.get("role")).upper() == "AI" else "user"
+                        qa_contents.append(Message(role=role_str, content=str(item["content"])))
+            qa_contents.append(Message(role="user", content=clean_content))
+
+            qa_context_json = json.dumps(
+                {
+                    "event_id": qa_state.event_id,
+                    "destination": qa_state.destination,
+                    "scope": qa_state.scope.value if qa_state.scope else None,
+                    "start_date": qa_state.start_date.isoformat() if qa_state.start_date else None,
+                    "end_date": qa_state.end_date.isoformat() if qa_state.end_date else None,
+                    "group_size": qa_state.group_size,
+                    "total_budget": str(qa_state.effective_total_budget())
+                    if qa_state.effective_total_budget() is not None
+                    else None,
+                    "dietary_preferences": qa_state.dietary_preferences,
+                    "active_plan_summary": (qa_state.user_desires or {}).get("active_plan_summary"),
+                },
+                ensure_ascii=False,
             )
-            answer_text = _extract_assistant_text(llm_response.content)
+            qa_tool_defs = [
+                t.tool_definition for t in self.qa_tools if t.tool_definition is not None
+            ]
+            qa_tools_by_name = {t.name: t for t in self.qa_tools}
+
+            usage: List[Dict[str, Any]] = []
+            answer_text = ""
+            last_provider: Optional[str] = None
+            last_model: Optional[str] = None
+            for _step in range(5):
+                llm_response = await self.model.generate(
+                    LlmRequest(
+                        instructions=[
+                            DEFAULT_QA_INSTRUCTIONS,
+                            f"Real Room Context:\n{qa_context_json}",
+                        ],
+                        contents=qa_contents,
+                        tools=qa_tool_defs,
+                        tool_choice="auto" if qa_tool_defs else None,
+                    )
+                )
+                last_provider = llm_response.provider
+                last_model = llm_response.model
+                if llm_response.usage_metadata:
+                    usage.append(llm_response.usage_metadata)
+
+                tool_calls = [c for c in llm_response.content if isinstance(c, ToolCall)]
+                if not tool_calls:
+                    answer_text = _extract_assistant_text(llm_response.content)
+                    break
+
+                qa_contents.extend(llm_response.content)
+                for tc in tool_calls:
+                    tool_obj = qa_tools_by_name.get(tc.name)
+                    if tool_obj is None:
+                        qa_contents.append(
+                            ToolResult(
+                                tool_call_id=tc.tool_call_id,
+                                name=tc.name,
+                                status="error",
+                                content=[f"Tool '{tc.name}' is not available in read-only Q&A."],
+                            )
+                        )
+                        continue
+                    try:
+                        out = await tool_obj(qa_state, **tc.arguments)
+                        qa_contents.append(
+                            ToolResult(
+                                tool_call_id=tc.tool_call_id,
+                                name=tc.name,
+                                status="success",
+                                content=[out],
+                            )
+                        )
+                    except Exception as exc:
+                        qa_contents.append(
+                            ToolResult(
+                                tool_call_id=tc.tool_call_id,
+                                name=tc.name,
+                                status="error",
+                                content=[f"Error executing '{tc.name}': {exc}"],
+                            )
+                        )
+
             saved_msg = await self._persist_with_session(
                 event_id,
                 lambda db: self.plan_persistence.persist_agent_chat_reply(  # type: ignore[union-attr]
@@ -309,12 +472,11 @@ class AgentWorkerRuntime:
                     event_id,
                     answer_text,
                     metadata={
-                        "provider": llm_response.provider,
-                        "model": llm_response.model,
+                        "provider": last_provider,
+                        "model": last_model,
                     },
                 ),
             )
-            usage = [llm_response.usage_metadata] if llm_response.usage_metadata else []
             await self._record_metrics(
                 agent_name="tripmate_qa",
                 usage_records=usage,
@@ -327,11 +489,12 @@ class AgentWorkerRuntime:
                 "event_type": "chat:message",
                 "status": "completed",
                 "answer": answer_text,
-                "provider": llm_response.provider,
-                "model": llm_response.model,
+                "provider": last_provider,
+                "model": last_model,
             }
             if saved_msg is not None and getattr(saved_msg, "id", None):
                 qa_result["chat_message_id"] = saved_msg.id
+                qa_result["message_id"] = saved_msg.id
             return qa_result
 
         if kind == "ADAPT_STOP":
@@ -339,6 +502,7 @@ class AgentWorkerRuntime:
                 event_id,
                 default_factory=lambda: build_initial_agent_state(event_id, payload),
             )
+            state = await self._hydrate_state_from_db(event_id, state)
             trigger = AdaptationTrigger(
                 target_place_ref_id=payload.get("target_place_ref_id"),
                 target_day=payload.get("target_day"),
@@ -348,11 +512,111 @@ class AgentWorkerRuntime:
                 reason=payload.get("reason"),
                 require_indoor=payload.get("require_indoor"),
             )
-            updated_state, adaptation = await self.adaptive_node.adapt_single_stop(
-                state,
-                user_input=raw_content,
-                trigger=trigger,
-            )
+
+            if self._explicit_adaptive_node is not None:
+                updated_state, adaptation = await self._explicit_adaptive_node.adapt_single_stop(
+                    state,
+                    user_input=raw_content,
+                    trigger=trigger,
+                )
+                usage_records = list(self._explicit_adaptive_node.last_usage_records)
+            else:
+                # Native ReAct Phase 3 loop: let the agent inspect weather, search places,
+                # ask_user if target stop or location is unclear, or commit_stop_adaptation.
+                adapt_state = state.model_copy(
+                    update={
+                        "macro_locked": True,
+                        "final_locked": True,
+                        "phase": AgentPhase.FINALIZED,
+                        "user_desires": {
+                            **state.user_desires,
+                            "adaptation_trigger": trigger.model_dump(mode="json", exclude_none=True),
+                        },
+                    }
+                )
+                adapt_prompt = raw_content or (
+                    f"Adapt a single itinerary stop (reason: {trigger.reason or 'user request'})."
+                )
+                exec_result = await self.state_machine.run(adapt_state, user_input=adapt_prompt)
+                usage_records = list(exec_result.usage_records)
+
+                if exec_result.status == "awaiting_user_input":
+                    record = await self.checkpoint_dal.save_checkpoint(
+                        exec_result.state,
+                        metadata={
+                            "task_type": task_type,
+                            "execution_status": "awaiting_user_input",
+                            "missing_fields": exec_result.missing_fields,
+                        },
+                    )
+                    question_text = (
+                        exec_result.pending_question
+                        or (exec_result.output if isinstance(exec_result.output, str) else "")
+                        or "Bạn muốn thay đổi điểm dừng nào hoặc nhóm đang ở khu vực nào?"
+                    )
+                    saved_q = await self._persist_with_session(
+                        event_id,
+                        lambda db: self.plan_persistence.persist_agent_chat_reply(  # type: ignore[union-attr]
+                            db,
+                            event_id,
+                            question_text,
+                            metadata={
+                                "awaiting_user_input": True,
+                                "missing_fields": list(exec_result.missing_fields),
+                                "suggested_options": list(exec_result.suggested_options),
+                                "checkpoint_version": record.version,
+                            },
+                        ),
+                    )
+                    await self._record_metrics(
+                        agent_name="tripmate_adaptive_replanner",
+                        usage_records=usage_records,
+                        tracker=tracker,
+                        status="SUCCESS",
+                        event_id=event_id,
+                        user_id=user_id,
+                    )
+                    ask_res: Dict[str, Any] = {
+                        "event_type": "chat:message",
+                        "status": "awaiting_user_input",
+                        "execution_status": "awaiting_user_input",
+                        "awaiting_user_input": True,
+                        "phase": exec_result.state.phase.value,
+                        "checkpoint_version": record.version,
+                        "question": question_text,
+                        "answer": question_text,
+                        "missing_fields": list(exec_result.missing_fields),
+                        "suggested_options": list(exec_result.suggested_options),
+                    }
+                    if saved_q is not None and getattr(saved_q, "id", None):
+                        ask_res["chat_message_id"] = saved_q.id
+                        ask_res["message_id"] = saved_q.id
+                    return ask_res
+
+                updated_state = exec_result.state
+                raw_adapt = (updated_state.user_desires or {}).get("last_adaptation")
+                if not isinstance(raw_adapt, dict):
+                    record = await self.checkpoint_dal.save_checkpoint(
+                        updated_state,
+                        metadata={"task_type": task_type, "execution_status": exec_result.status},
+                    )
+                    await self._record_metrics(
+                        agent_name="tripmate_adaptive_replanner",
+                        usage_records=usage_records,
+                        tracker=tracker,
+                        status="SUCCESS" if exec_result.status != "error" else "ERROR",
+                        event_id=event_id,
+                        user_id=user_id,
+                    )
+                    return {
+                        "event_type": "chat:message",
+                        "status": exec_result.status,
+                        "phase": updated_state.phase.value,
+                        "checkpoint_version": record.version,
+                        "answer": exec_result.output or exec_result.error_message or "",
+                    }
+                adaptation = SingleStopAdaptationOutput.model_validate(raw_adapt)
+
             record = await self.checkpoint_dal.save_checkpoint(
                 updated_state,
                 metadata={
@@ -372,7 +636,7 @@ class AgentWorkerRuntime:
             )
             await self._record_metrics(
                 agent_name="tripmate_adaptive_replanner",
-                usage_records=self.adaptive_node.last_usage_records,
+                usage_records=usage_records,
                 tracker=tracker,
                 status="SUCCESS",
                 event_id=event_id,
@@ -398,24 +662,55 @@ class AgentWorkerRuntime:
             event_id,
             default_factory=lambda: build_initial_agent_state(event_id, payload),
         )
+        state = await self._hydrate_state_from_db(event_id, state)
         updates: Dict[str, Any] = {}
-        if payload.get("destination"):
-            updates["destination"] = str(payload["destination"]).strip()[:255]
+        clean_dest = clean_optional_text(payload.get("destination"))
+        if clean_dest:
+            updates["destination"] = clean_dest[:255]
+        clean_origin = clean_optional_text(payload.get("origin_city"))
+        if clean_origin:
+            updates["origin_city"] = clean_origin[:255]
         parsed_start = _parse_iso_date(payload.get("start_date"))
         parsed_end = _parse_iso_date(payload.get("end_date"))
         if parsed_start is not None:
             updates["start_date"] = parsed_start
         if parsed_end is not None:
             updates["end_date"] = parsed_end
+        parsed_scope = _parse_event_scope(payload.get("scope"), parsed_start, parsed_end)
+        if parsed_scope is not None:
+            updates["scope"] = parsed_scope
+        parsed_tier = _parse_budget_tier(payload.get("budget_tier"))
+        if parsed_tier is not None:
+            updates["budget_tier"] = parsed_tier
+        parsed_budget = _parse_optional_decimal(
+            payload.get("total_budget") or payload.get("max_budget_vnd")
+        )
+        if parsed_budget is not None:
+            updates["total_budget"] = parsed_budget
+        if payload.get("group_size") is not None:
+            try:
+                updates["group_size"] = max(1, min(50, int(payload["group_size"])))
+            except (TypeError, ValueError):
+                pass
         if isinstance(payload.get("dietary_preferences"), dict):
             merged_dietary = dict(state.dietary_preferences)
             merged_dietary.update(payload["dietary_preferences"])
             updates["dietary_preferences"] = merged_dietary
+        merged_desires = dict(state.user_desires)
+        for desire_key in ("transit_mode", "is_transit_prebooked", "duration_days"):
+            if payload.get(desire_key) is not None:
+                merged_desires[desire_key] = payload[desire_key]
+        if merged_desires != state.user_desires:
+            updates["user_desires"] = merged_desires
         if isinstance(payload.get("macro_locked"), bool):
             updates["macro_locked"] = payload["macro_locked"]
         if isinstance(payload.get("final_locked"), bool):
             updates["final_locked"] = payload["final_locked"]
         if updates:
+            eff_start = updates.get("start_date", state.start_date)
+            eff_end = updates.get("end_date", state.end_date)
+            if eff_start and eff_end and eff_end < eff_start:
+                updates["end_date"] = eff_start
             state = state.model_copy(update=updates)
 
         exec_result = await self.state_machine.run(state, user_input=raw_content)
@@ -424,8 +719,63 @@ class AgentWorkerRuntime:
             metadata={
                 "task_type": task_type,
                 "execution_status": exec_result.status,
+                "missing_fields": exec_result.missing_fields,
             },
         )
+
+        usage_records: List[Dict[str, Any]] = list(exec_result.usage_records)
+        if exec_result.status == "awaiting_macro_lock":
+            usage_records.extend(self.macro_node.last_usage_records)
+        elif exec_result.status == "awaiting_final_lock":
+            usage_records.extend(self.micro_node.last_usage_records)
+        elif exec_result.status == "finalized":
+            usage_records.extend(self.adaptive_node.last_usage_records)
+
+        if exec_result.status == "awaiting_user_input":
+            question_text = (
+                exec_result.pending_question
+                or (exec_result.output if isinstance(exec_result.output, str) else "")
+                or "Mình cần thêm thông tin để lập lịch chính xác cho nhóm."
+            )
+            saved_q = await self._persist_with_session(
+                event_id,
+                lambda db: self.plan_persistence.persist_agent_chat_reply(  # type: ignore[union-attr]
+                    db,
+                    event_id,
+                    question_text,
+                    metadata={
+                        "awaiting_user_input": True,
+                        "missing_fields": list(exec_result.missing_fields),
+                        "suggested_options": list(exec_result.suggested_options),
+                        "checkpoint_version": record.version,
+                    },
+                ),
+            )
+            await self._record_metrics(
+                agent_name=f"tripmate_{exec_result.state.phase.value.lower()}",
+                usage_records=usage_records,
+                tracker=tracker,
+                status="SUCCESS",
+                event_id=event_id,
+                user_id=user_id,
+            )
+            ask_result: Dict[str, Any] = {
+                "event_type": "chat:message",
+                "status": "awaiting_user_input",
+                "execution_status": "awaiting_user_input",
+                "awaiting_user_input": True,
+                "phase": exec_result.state.phase.value,
+                "checkpoint_version": record.version,
+                "question": question_text,
+                "answer": question_text,
+                "missing_fields": list(exec_result.missing_fields),
+                "suggested_options": list(exec_result.suggested_options),
+            }
+            if saved_q is not None and getattr(saved_q, "id", None):
+                ask_result["chat_message_id"] = saved_q.id
+                ask_result["message_id"] = saved_q.id
+            return ask_result
+
         persisted_plan_id: Optional[str] = plan_id
         persisted_stops_count: Optional[int] = None
         if (
@@ -454,14 +804,6 @@ class AgentWorkerRuntime:
                 saved_plan, persisted_stops_count = saved_micro
                 if getattr(saved_plan, "id", None):
                     persisted_plan_id = saved_plan.id
-
-        usage_records: List[Dict[str, Any]] = list(exec_result.usage_records)
-        if exec_result.status == "awaiting_macro_lock":
-            usage_records.extend(self.macro_node.last_usage_records)
-        elif exec_result.status == "awaiting_final_lock":
-            usage_records.extend(self.micro_node.last_usage_records)
-        elif exec_result.status == "finalized":
-            usage_records.extend(self.adaptive_node.last_usage_records)
 
         await self._record_metrics(
             agent_name=f"tripmate_{exec_result.state.phase.value.lower()}",

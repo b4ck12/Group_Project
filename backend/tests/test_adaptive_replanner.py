@@ -373,16 +373,30 @@ async def test_adaptive_replanner_rejects_hallucinated_llm_and_falls_back_to_ver
 
     mock_model = AsyncMock(spec=LLMModelAbstraction)
     mock_model.generate_structured = AsyncMock(
-        return_value=(
-            SingleStopAdaptationOutput(
-                target_place_ref_id="ChIJ_my_khe_beach",
-                change_reason="Rainy weather",
-                is_indoor_replacement=True,
-                summary="Fake cafe suggestion.",
-                replacement_stop=_make_stop("ChIJ_fake_cafe", "Ghost Cafe", category=StopCategory.CAFE),
+        side_effect=[
+            (
+                SingleStopAdaptationOutput(
+                    target_place_ref_id="ChIJ_my_khe_beach",
+                    change_reason="Rainy weather",
+                    is_indoor_replacement=True,
+                    summary="Fake cafe suggestion.",
+                    replacement_stop=_make_stop("ChIJ_fake_cafe", "Ghost Cafe", category=StopCategory.CAFE),
+                ),
+                LlmResponse(provider="deepseek", model="deepseek-chat"),
             ),
-            LlmResponse(provider="deepseek", model="deepseek-chat"),
-        )
+            (
+                SingleStopAdaptationOutput(
+                    target_place_ref_id="ChIJ_my_khe_beach",
+                    change_reason="Rainy weather",
+                    is_indoor_replacement=True,
+                    summary="Đã chọn Nhà Cổ Trà Đạo trong nhà.",
+                    replacement_stop=_make_stop(
+                        verified_cafe.place_id, verified_cafe.name, category=StopCategory.CAFE
+                    ),
+                ),
+                LlmResponse(provider="deepseek", model="deepseek-chat"),
+            ),
+        ]
     )
 
     node = AdaptiveReplannerNode(
@@ -394,6 +408,7 @@ async def test_adaptive_replanner_rejects_hallucinated_llm_and_falls_back_to_ver
     updated, adaptation = await node.adapt_single_stop(
         _make_finalized_state(), user_input="Trời mưa rồi"
     )
+    assert mock_model.generate_structured.await_count == 2
     assert adaptation.replacement_stop.place_ref_id == verified_cafe.place_id
     assert updated.plan_stops[2].stop_status == StopStatus.ADAPTED_ON_TRIP
 
@@ -440,16 +455,34 @@ async def test_adaptive_replanner_rejects_outlier_and_degrades_on_weather_breake
     mock_verifier.verify_stop = AsyncMock(side_effect=fake_verify)
     mock_model = AsyncMock(spec=LLMModelAbstraction)
     mock_model.generate_structured = AsyncMock(
-        return_value=(
-            SingleStopAdaptationOutput(
-                target_place_ref_id="ChIJ_my_khe_beach",
-                change_reason="Rainy day",
-                is_indoor_replacement=True,
-                summary="Outlier cafe.",
-                replacement_stop=outlier_stop,
+        side_effect=[
+            (
+                SingleStopAdaptationOutput(
+                    target_place_ref_id="ChIJ_my_khe_beach",
+                    change_reason="Rainy day",
+                    is_indoor_replacement=True,
+                    summary="Outlier cafe.",
+                    replacement_stop=outlier_stop,
+                ),
+                LlmResponse(provider="deepseek", model="deepseek-chat"),
             ),
-            LlmResponse(provider="deepseek", model="deepseek-chat"),
-        )
+            (
+                SingleStopAdaptationOutput(
+                    target_place_ref_id="ChIJ_my_khe_beach",
+                    change_reason="Rainy day",
+                    is_indoor_replacement=True,
+                    summary="Swapped to Safe Indoor Cafe.",
+                    replacement_stop=_make_stop(
+                        near_cafe.place_id,
+                        near_cafe.name,
+                        category=StopCategory.CAFE,
+                        lat=near_cafe.lat,
+                        lng=near_cafe.lng,
+                    ),
+                ),
+                LlmResponse(provider="deepseek", model="deepseek-chat"),
+            ),
+        ]
     )
 
     node = AdaptiveReplannerNode(
@@ -462,6 +495,7 @@ async def test_adaptive_replanner_rejects_outlier_and_degrades_on_weather_breake
         _make_finalized_state(), user_input="Trời mưa, tìm quán cafe trong nhà"
     )
     assert node.last_weather is None
+    assert mock_model.generate_structured.await_count == 2
     assert adaptation.replacement_stop.place_ref_id == near_cafe.place_id
 
 

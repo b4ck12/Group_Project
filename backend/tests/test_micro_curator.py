@@ -258,9 +258,9 @@ def test_filter_pois_by_price_level():
     luxury = filter_pois_by_price_level(pois, BudgetTier.LUXURY)
     assert {p.place_id for p in luxury} == {"ChIJ_p0", "ChIJ_p2", "ChIJ_p3", "ChIJ_p4", "ChIJ_pn"}
 
-    # Fallback when all candidates fall outside allowed levels
+    # Returns [] when all candidates fall outside allowed levels (zero silent unfiltered fallback)
     expensive_only = [_make_poi("ChIJ_p4", "Fine Dining", price_level=4)]
-    assert filter_pois_by_price_level(expensive_only, BudgetTier.BUDGET) == expensive_only
+    assert filter_pois_by_price_level(expensive_only, BudgetTier.BUDGET) == []
 
 
 def test_pre_fetch_backup_options_price_parity_and_radius():

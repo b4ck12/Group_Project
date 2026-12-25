@@ -1,7 +1,7 @@
 import re
 import uuid
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,7 +11,6 @@ from app.ai_agents.grounding.map_verifier import haversine_km
 from app.core.database import get_db
 from app.core.redis_events import enqueue_ai_task
 from app.api.v1.dependencies import require_host, require_member, get_event_membership
-from app.middleware.input_filter import GatewayInputFilter
 from app.models.event import Event, EventMember
 from app.models.plan import Plan
 from app.models.stop import PlanStop
@@ -90,33 +89,86 @@ async def generate_plan(
     member: EventMember = Depends(require_member),
     db: AsyncSession = Depends(get_db),
 ):
-    """Validate core params via Gateway Input Filter, create AI plan version, and enqueue worker."""
-    GatewayInputFilter.validate_plan_generate_request(request)
+    """Create AI plan version and enqueue worker with real room/member DB truth (zero fake defaults).
+
+    If destination, dates, budget, or transit preferences are omitted, the native AI agent
+    will inspect the hydrated room state and inject targeted clarifying questions in chat.
+    """
+    from app.ai_agents.context_loader import AgentContextLoader
+
+    if request.destination and request.start_date and request.end_date:
+        plan_title = f"{request.destination} ({request.start_date.isoformat()} - {request.end_date.isoformat()})"
+    elif request.destination:
+        plan_title = f"{request.destination} (AI Draft)"
+    else:
+        plan_title = "AI Itinerary Draft"
+
     created_plan = await PlanService.create_plan_version(
         db=db,
         event_id=event_id,
         plan_in=PlanCreate(
-            title=f"{request.destination} ({request.start_date.isoformat()} - {request.end_date.isoformat()})",
+            title=plan_title,
+            total_budget=request.total_budget,
             is_ai_generated=True,
             is_active=True,
             change_summary=request.prompt[:500] if request.prompt else None,
         ),
         created_by_id=member.user_id,
     )
+
+    room_snapshot = None
+    try:
+        room_snapshot = await AgentContextLoader.load_room_context(db, event_id, recent_chat_limit=0)
+    except Exception:
+        room_snapshot = None
+
+    eff_destination = request.destination or (
+        room_snapshot.destination if room_snapshot is not None else None
+    )
+    eff_start = request.start_date or (
+        room_snapshot.start_date if room_snapshot is not None else None
+    )
+    eff_end = request.end_date or (
+        room_snapshot.end_date if room_snapshot is not None else None
+    )
+    eff_scope = request.scope or (
+        room_snapshot.scope if room_snapshot is not None else None
+    )
+    eff_budget_tier = request.budget_tier or (
+        room_snapshot.budget_tier if room_snapshot is not None else None
+    )
+    eff_total_budget = request.total_budget or (
+        room_snapshot.total_budget if room_snapshot is not None else None
+    )
+    eff_group_size = room_snapshot.group_size if room_snapshot is not None else None
+    merged_dietary: Dict[str, Any] = dict(
+        room_snapshot.dietary_preferences if room_snapshot is not None else {}
+    )
+    if request.dietary_preferences:
+        merged_dietary.update(request.dietary_preferences)
+
+    task_payload: Dict[str, Any] = {
+        "event_id": event_id,
+        "plan_id": created_plan.id,
+        "user_id": member.user_id,
+        "destination": eff_destination,
+        "start_date": eff_start.isoformat() if eff_start else None,
+        "end_date": eff_end.isoformat() if eff_end else None,
+        "scope": eff_scope.value if eff_scope else None,
+        "group_size": eff_group_size,
+        "total_budget": str(eff_total_budget) if eff_total_budget is not None else None,
+        "budget_tier": eff_budget_tier.value if eff_budget_tier else None,
+        "origin_city": request.origin_city,
+        "transit_mode": request.transit_mode,
+        "is_transit_prebooked": request.is_transit_prebooked,
+        "content": request.prompt
+        or (f"Lên lịch trình {eff_destination}" if eff_destination else "Lên lịch trình cho nhóm"),
+        "dietary_preferences": merged_dietary,
+    }
     await enqueue_ai_task(
         event_id=event_id,
         task_type="GENERATE_PLAN",
-        payload={
-            "event_id": event_id,
-            "plan_id": created_plan.id,
-            "user_id": member.user_id,
-            "destination": request.destination,
-            "start_date": request.start_date.isoformat(),
-            "end_date": request.end_date.isoformat(),
-            "content": request.prompt or f"Lên lịch trình {request.destination}",
-            "budget_tier": request.budget_tier.value if request.budget_tier else None,
-            "dietary_preferences": request.dietary_preferences or {},
-        },
+        payload=task_payload,
     )
     return created_plan
 

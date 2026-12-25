@@ -130,7 +130,7 @@ def filter_pois_by_price_level(
 ) -> List[POIItem]:
     """Filter candidate POIs by price_level aligned to BudgetTier, keeping None values.
 
-    Falls back to the original list if filtering removes every candidate.
+    Returns an empty list when zero venues match (never silently returns unfiltered POIs).
     """
     if not pois:
         return []
@@ -139,8 +139,7 @@ def filter_pois_by_price_level(
         if allowed_price_levels is not None
         else BUDGET_TIER_PRICE_LEVELS[budget_tier]
     )
-    filtered = [poi for poi in pois if poi.price_level is None or poi.price_level in allowed]
-    return filtered if filtered else list(pois)
+    return [poi for poi in pois if poi.price_level is None or poi.price_level in allowed]
 
 
 def estimate_poi_cost(
@@ -148,9 +147,28 @@ def estimate_poi_cost(
     group_size: int,
     category: StopCategory,
 ) -> Tuple[Decimal, Decimal]:
-    """Estimate `(group_total_vnd, per_person_vnd)` for a POI from category and price_level."""
+    """Estimate `(group_total_vnd, per_person_vnd)` preferring live provider prices over price_level."""
     size = max(1, int(group_size))
-    level = poi.price_level if poi.price_level is not None else 2
+
+    # Prefer real scraped/live price from provider metadata when present.
+    raw_live = (poi.metadata or {}).get("parsed_price_vnd")
+    if raw_live is not None and str(raw_live).strip():
+        try:
+            live_vnd = Decimal(str(raw_live).strip())
+            if live_vnd > Decimal("0"):
+                if category == StopCategory.HOTEL:
+                    rooms = max(1, math.ceil(size / 2))
+                    group_total = _round_thousand(live_vnd * Decimal(rooms))
+                    per_person = _round_thousand(group_total / Decimal(size))
+                    return group_total, per_person
+                per_person = _round_thousand(live_vnd)
+                return _round_thousand(per_person * Decimal(size)), per_person
+        except Exception:
+            pass
+
+    if poi.price_level is None:
+        return Decimal("0"), Decimal("0")
+    level = poi.price_level
 
     if category == StopCategory.HOTEL:
         rooms = max(1, math.ceil(size / 2))
@@ -561,19 +579,26 @@ class MicroCuratorNode:
         self.last_airport_transfer_cost: Decimal = Decimal("0")
         self.last_tradeoff_notes: List[str] = []
         self.last_over_budget_warning: Optional[str] = None
+        self.last_provider_errors: List[str] = []
 
     async def _fetch_grounded_poi_pool(self, state: AgentState) -> List[POIItem]:
-        """Query Google Places and tour providers with per-call fault isolation."""
+        """Query Google Places and tour providers with per-call fault isolation and error tracking."""
+        if not state.destination:
+            raise MicroCurationValidationError(
+                "Cannot fetch grounded POIs without a user-specified destination.",
+                errors=["destination is missing"],
+            )
         categories = ["restaurant", "cafe", "attraction"]
         if state.scope == EventScope.VACATION:
             categories.append("hotel")
 
         pool: Dict[str, POIItem] = {}
+        self.last_provider_errors = []
 
         async def _safe_search(category: str) -> List[POIItem]:
             try:
                 resp = await self.places_service.search_places(
-                    keyword=state.destination,
+                    keyword=state.destination or "",
                     category=category,
                 )
                 return list(resp.results)
@@ -584,6 +609,8 @@ class MicroCuratorNode:
                 PlacesUpstreamError,
                 Exception,
             ) as exc:
+                err_msg = f"places_search({category}): {exc}"
+                self.last_provider_errors.append(err_msg)
                 logger.warning(
                     "Places search failed for destination=%s category=%s: %s",
                     state.destination,
@@ -605,6 +632,8 @@ class MicroCuratorNode:
                 PlacesUpstreamError,
                 Exception,
             ) as exc:
+                err_msg = f"tours_search: {exc}"
+                self.last_provider_errors.append(err_msg)
                 logger.warning(
                     "Tours search failed for destination=%s: %s",
                     state.destination,
@@ -620,6 +649,11 @@ class MicroCuratorNode:
             for poi in batch:
                 if poi.place_id and poi.place_id not in pool:
                     pool[poi.place_id] = poi
+        if not pool and self.last_provider_errors:
+            raise MicroCurationValidationError(
+                f"All venue/tour provider lookups failed: {'; '.join(self.last_provider_errors)}",
+                errors=list(self.last_provider_errors),
+            )
         return list(pool.values())
 
     def _apply_group_hop_metrics(

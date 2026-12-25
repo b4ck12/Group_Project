@@ -53,7 +53,9 @@ def test_build_lodging_provider_links_generates_all_otas():
     }.issubset(providers.keys())
     assert "Sala+Danang+Beach+Hotel" in providers["agoda"].booking_url
     assert "checkin=2026-12-20&checkout=2026-12-22" in providers["agoda"].booking_url
-    assert providers["agoda"].estimated_price_vnd > Decimal("0")
+    # Without a live OTA quote, deep links must not fabricate synthetic prices
+    assert providers["agoda"].estimated_price_vnd is None
+    assert providers["agoda"].is_live_price is False
 
 
 def test_build_tour_provider_links_generates_klook_tripadvisor_12go():
@@ -117,25 +119,26 @@ async def test_compare_hotels_fetches_details_and_builds_comparison():
     assert resp.total == 2
     assert resp.hotels[0].place.name == "Hotel One"
     assert resp.hotels[1].place.name == "Resort Two"
-    assert resp.hotels[1].estimated_nightly_vnd > resp.hotels[0].estimated_nightly_vnd
+    # No live prices provided by mock POI metadata -> honest None (never fabricated)
+    assert resp.hotels[0].estimated_nightly_vnd is None
+    assert resp.hotels[1].estimated_nightly_vnd is None
     assert any(link.provider == "agoda" for link in resp.hotels[0].provider_links)
     assert any(link.provider == "booking_com" for link in resp.hotels[0].provider_links)
 
 
 @pytest.mark.asyncio
 async def test_compare_hotels_falls_back_gracefully_when_no_google_api_key():
-    """Verify 100% free fallback works when Google Places API has no key."""
+    """Verify service returns empty list honestly when neither API key nor web client is active."""
     mock_places_service = AsyncMock()
     mock_places_service.api_key = ""
+    mock_places_service.use_web_client = False
     mock_places_service.get_place_details = AsyncMock(side_effect=RuntimeError("No API key"))
 
     service = ExternalTravelService(places_service=mock_places_service)
     resp = await service.compare_hotels(place_ids=["danang_beach_hotel", "hoian_boutique_villa"])
 
-    assert resp.total == 2
-    assert resp.hotels[0].place.place_id == "danang_beach_hotel"
-    assert resp.hotels[0].place.metadata["is_fallback"] is True
-    assert len(resp.hotels[0].provider_links) == 9
+    assert resp.total == 0
+    assert resp.hotels == []
 
 
 @pytest.mark.asyncio
@@ -154,9 +157,21 @@ async def test_compare_hotels_propagates_circuit_breaker_error():
 
 @pytest.mark.asyncio
 async def test_custom_scraper_hook_overrides_links_and_falls_back_on_error():
-    """Verify leader's custom scraper/reverse-API hook works and degrades gracefully on error."""
+    """Verify leader's custom scraper/reverse-API hook works and degrades to price-less deep links on error."""
     mock_places_service = AsyncMock()
-    mock_places_service.api_key = ""
+    mock_places_service.api_key = "real-key"
+    mock_places_service.get_place_details = AsyncMock(
+        return_value=PlaceDetailResponse(
+            place=POIItem(
+                place_id="hotel_scraped",
+                name="Scraped Hotel",
+                address="Da Nang",
+                lat=16.06,
+                lng=108.24,
+                category="lodging",
+            )
+        )
+    )
 
     async def fake_leader_scraper(poi: POIItem, checkin, checkout, guests):
         return [
@@ -177,7 +192,7 @@ async def test_custom_scraper_hook_overrides_links_and_falls_back_on_error():
     assert resp.hotels[0].provider_links[0].is_live_price is True
     assert resp.hotels[0].provider_links[0].estimated_price_vnd == Decimal("799000")
 
-    # If the leader's scraper throws an error, service must fall back to deterministic links
+    # If the leader's scraper throws an error, service returns deep links with price=None (no fake prices)
     async def broken_scraper(poi: POIItem, checkin, checkout, guests):
         raise RuntimeError("Captcha blocked scraper")
 
@@ -188,6 +203,7 @@ async def test_custom_scraper_hook_overrides_links_and_falls_back_on_error():
     resp_fb = await service_fallback.compare_hotels(place_ids=["hotel_scraped"])
     assert len(resp_fb.hotels[0].provider_links) == 9
     assert resp_fb.hotels[0].provider_links[0].is_live_price is False
+    assert resp_fb.hotels[0].provider_links[0].estimated_price_vnd is None
 
 
 @pytest.mark.asyncio
@@ -218,7 +234,7 @@ async def test_search_tours_and_activities_enriches_klook_links():
 
     assert resp.total == 1
     assert resp.results[0].place.name == "VinWonders Phu Quoc"
-    assert resp.results[0].estimated_ticket_vnd == Decimal("850000")
+    assert resp.results[0].estimated_ticket_vnd is None
     assert any(link.provider == "klook" for link in resp.results[0].provider_links)
 
 
@@ -274,11 +290,12 @@ async def test_enrich_hotel_handles_invalid_live_metadata_gracefully():
     service = ExternalTravelService()
     item = await service.enrich_hotel_item_async(poi)
 
-    assert item.estimated_nightly_vnd == Decimal("850000")
+    assert item.estimated_nightly_vnd is None
     assert item.stars is None
-    assert "Free Wi-Fi" in item.amenities
+    assert item.amenities == []
     google_link = next(link for link in item.provider_links if link.provider == "google_hotels")
     assert google_link.is_live_price is False
+    assert google_link.estimated_price_vnd is None
 
 
 @pytest.mark.asyncio
@@ -326,8 +343,8 @@ async def test_compare_hotels_with_web_client_propagates_upstream_error_and_hand
         side_effect=PlaceNotFoundError("Not in cache")
     )
     resp = await service.compare_hotels(place_ids=["ChIJ_missing"])
-    assert resp.total == 1
-    assert resp.hotels[0].place.metadata["is_fallback"] is True
+    assert resp.total == 0
+    assert resp.hotels == []
 
 
 @pytest.mark.asyncio
@@ -411,5 +428,5 @@ async def test_search_hotels_official_api_and_offline_fallback():
     mock_offline.use_web_client = False
     offline_service = ExternalTravelService(places_service=mock_offline)
     offline_resp = await offline_service.search_hotels(query="Da Nang")
-    assert offline_resp.total == 2
-    assert offline_resp.hotels[0].place.metadata["is_fallback"] is True
+    assert offline_resp.total == 0
+    assert offline_resp.hotels == []

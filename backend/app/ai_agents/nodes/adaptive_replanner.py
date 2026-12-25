@@ -255,7 +255,13 @@ def select_target_stop(
         )
         return active_entries[0]
 
-    return active_entries[0]
+    if len(active_entries) == 1:
+        return active_entries[0]
+
+    raise AdaptiveReplanError(
+        "Ambiguous target stop: specify target_place_ref_id, (target_day, target_order_index), "
+        "or current GPS coordinates."
+    )
 
 
 def filter_adaptation_candidates(
@@ -580,6 +586,7 @@ class AdaptiveReplannerNode:
 
         prompt = base_prompt
         draft: Optional[SingleStopAdaptationOutput] = None
+        verified_replacement: Optional[PlaceStopDTO] = None
         errors: List[str] = []
 
         for attempt in range(self.max_retries + 1):
@@ -591,7 +598,6 @@ class AdaptiveReplannerNode:
                 )
                 if llm_response.usage_metadata:
                     self.last_usage_records.append(llm_response.usage_metadata)
-                break
             except (ValidationError, json.JSONDecodeError, ValueError) as exc:
                 errors.append(f"Attempt {attempt + 1}: {exc}")
                 prompt = (
@@ -600,9 +606,8 @@ class AdaptiveReplannerNode:
                     f"{exc}\n\n"
                     "Fix every validation error and return ONLY valid JSON."
                 )
+                continue
 
-        verified_replacement: Optional[PlaceStopDTO] = None
-        if draft is not None:
             verified_replacement = await self._verify_and_ground_stop(
                 draft.replacement_stop,
                 target_stop,
@@ -613,24 +618,22 @@ class AdaptiveReplannerNode:
                 require_indoor=require_indoor,
                 poi_lookup=poi_lookup,
             )
+            if verified_replacement is not None:
+                break
 
-        if verified_replacement is None:
-            for poi in filtered_candidates:
-                candidate_stop = _poi_to_replacement_stop(poi, target_stop, state.group_size)
-                verified_replacement = await self._verify_and_ground_stop(
-                    candidate_stop,
-                    target_stop,
-                    state.destination,
-                    anchor_lat,
-                    anchor_lng,
-                    radius_km,
-                    require_indoor=require_indoor,
-                    poi_lookup=poi_lookup,
-                )
-                if verified_replacement is not None:
-                    break
+            rejection_note = (
+                f"Attempt {attempt + 1}: replacement '{draft.replacement_stop.place_name}' "
+                f"({draft.replacement_stop.place_ref_id}) failed Tier-2 live map verification, "
+                f"indoor requirement, or <= {radius_km} km Distance Guard."
+            )
+            errors.append(rejection_note)
+            prompt = (
+                f"{base_prompt}\n\n"
+                f"Your previous replacement was rejected:\n{rejection_note}\n\n"
+                "Choose a different verified candidate from verified_candidates and return ONLY valid JSON."
+            )
 
-        if verified_replacement is None:
+        if verified_replacement is None or draft is None:
             raise AdaptiveReplanError(
                 "No verified replacement stop passed Tier-2 map check and distance guard.",
                 errors=errors,

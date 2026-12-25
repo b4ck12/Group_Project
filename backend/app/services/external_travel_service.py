@@ -45,20 +45,6 @@ _TOUR_PRICE_BY_LEVEL: Dict[int, Decimal] = {
     4: Decimal("1500000"),
 }
 
-_AMENITIES_BY_LEVEL: Dict[int, List[str]] = {
-    0: ["Free Wi-Fi", "24h Check-in"],
-    1: ["Free Wi-Fi", "Air Conditioning", "24h Front Desk"],
-    2: ["Free Wi-Fi", "Breakfast Included", "Air Conditioning", "Airport Shuttle"],
-    3: ["Free Wi-Fi", "Buffet Breakfast", "Swimming Pool", "Fitness Center", "Spa"],
-    4: [
-        "Free Wi-Fi",
-        "Luxury Breakfast",
-        "Infinity Pool",
-        "Private Beach/Lounge",
-        "Full Spa & Concierge",
-    ],
-}
-
 
 def estimate_lodging_nightly_vnd(price_level: Optional[int]) -> Decimal:
     """Map 0-4 price_level to realistic Vietnam/ASEAN nightly hotel price in VND."""
@@ -75,16 +61,19 @@ def estimate_tour_ticket_vnd(price_level: Optional[int]) -> Decimal:
 def build_lodging_provider_links(
     hotel_name: str,
     address: Optional[str] = None,
-    base_nightly_vnd: Decimal = Decimal("850000"),
+    base_nightly_vnd: Optional[Decimal] = None,
     checkin: Optional[str] = None,
     checkout: Optional[str] = None,
     guests: int = 2,
     live_google_price_vnd: Optional[Decimal] = None,
 ) -> List[ProviderBookingLink]:
     """
-    Generate 100% free, keyless booking deep-links across 9 major OTAs
-    (Agoda, Booking.com, Airbnb, Trip.com, Expedia, Hotels.com, Trivago, Google Hotels, TripAdvisor).
+    Generate keyless booking deep-links across 9 major OTAs without fabricating fake OTA prices.
+
+    Only populates `estimated_price_vnd` when an actual live quote exists (`live_google_price_vnd`);
+    all other OTA deep links return `estimated_price_vnd=None` and `is_live_price=False`.
     """
+    del base_nightly_vnd
     search_term = f"{hotel_name} {address}".strip() if address else hotel_name
     q = quote_plus(search_term)
     name_q = quote_plus(hotel_name)
@@ -95,65 +84,56 @@ def build_lodging_provider_links(
             "agoda",
             "Agoda",
             f"https://www.agoda.com/search?text={name_q}&adults={guests}{date_params}",
-            Decimal("0.96"),
         ),
         (
             "booking_com",
             "Booking.com",
             f"https://www.booking.com/searchresults.html?ss={q}&group_adults={guests}{date_params}",
-            Decimal("1.00"),
         ),
         (
             "airbnb",
             "Airbnb",
             f"https://www.airbnb.com/s/{name_q}/homes?adults={guests}{date_params}",
-            Decimal("0.92"),
         ),
         (
             "trip_com",
             "Trip.com",
             f"https://www.trip.com/hotels/list?keyword={name_q}",
-            Decimal("0.95"),
         ),
         (
             "hotels_com",
             "Hotels.com",
             f"https://www.hotels.com/Hotel-Search?destination={q}&adults={guests}",
-            Decimal("1.02"),
         ),
         (
             "expedia",
             "Expedia",
             f"https://www.expedia.com/Hotel-Search?destination={q}&adults={guests}",
-            Decimal("1.03"),
         ),
         (
             "trivago",
             "Trivago",
             f"https://www.trivago.com/en-US/srl?searchQuery={name_q}",
-            Decimal("0.98"),
         ),
         (
             "google_hotels",
             "Google Hotels",
             f"https://www.google.com/travel/hotels?q={q}",
-            Decimal("1.00"),
         ),
         (
             "tripadvisor",
             "TripAdvisor",
             f"https://www.tripadvisor.com/Search?q={name_q}",
-            Decimal("1.00"),
         ),
     ]
 
     links: List[ProviderBookingLink] = []
-    for code, display_name, url, multiplier in providers:
+    for code, display_name, url in providers:
         if code == "google_hotels" and live_google_price_vnd is not None:
-            price = live_google_price_vnd
+            price: Optional[Decimal] = live_google_price_vnd
             is_live = True
         else:
-            price = Decimal(str(int(round(float(base_nightly_vnd * multiplier), -3))))
+            price = None
             is_live = False
         links.append(
             ProviderBookingLink(
@@ -170,9 +150,10 @@ def build_lodging_provider_links(
 def build_tour_provider_links(
     activity_name: str,
     destination: Optional[str] = None,
-    base_ticket_vnd: Decimal = Decimal("450000"),
+    base_ticket_vnd: Optional[Decimal] = None,
 ) -> List[ProviderBookingLink]:
-    """Generate keyless booking deep-links for Klook, TripAdvisor, and 12Go Asia."""
+    """Generate keyless booking deep-links for Klook, TripAdvisor, and 12Go Asia (no fake prices)."""
+    del base_ticket_vnd
     search_term = f"{activity_name} {destination}".strip() if destination else activity_name
     q = quote_plus(search_term)
     dest_q = quote_plus(destination or activity_name)
@@ -182,51 +163,24 @@ def build_tour_provider_links(
             provider="klook",
             display_name="Klook",
             booking_url=f"https://www.klook.com/en-US/search/result/?query={q}",
-            estimated_price_vnd=base_ticket_vnd,
+            estimated_price_vnd=None,
             is_live_price=False,
         ),
         ProviderBookingLink(
             provider="tripadvisor",
             display_name="TripAdvisor Attractions",
             booking_url=f"https://www.tripadvisor.com/Search?q={q}",
-            estimated_price_vnd=base_ticket_vnd,
+            estimated_price_vnd=None,
             is_live_price=False,
         ),
         ProviderBookingLink(
             provider="12go_asia",
             display_name="12Go Asia (Transit & Transfers)",
             booking_url=f"https://12go.asia/en/travel/{dest_q}",
-            estimated_price_vnd=Decimal(str(max(150000, int(base_ticket_vnd)))),
+            estimated_price_vnd=None,
             is_live_price=False,
         ),
     ]
-
-
-def _build_fallback_poi(place_id: str, category: str = "lodging", index: int = 0) -> POIItem:
-    """Synthesize a deterministic POIItem when Google Places API key is unconfigured."""
-    human_name = (
-        place_id.replace("_", " ").replace("-", " ").strip().title() or f"Place {index + 1}"
-    )
-    price_level = (index % 3) + 1
-    return POIItem(
-        place_id=place_id,
-        name=human_name,
-        address="Vietnam",
-        lat=16.0544 + (index * 0.005),
-        lng=108.2022 + (index * 0.005),
-        category=category,
-        rating=round(4.3 + (index % 5) * 0.1, 1),
-        user_ratings_total=250 + (index * 120),
-        price_level=price_level,
-        open_now=True,
-        metadata={
-            "raw_primary_type": category,
-            "stop_category": "HOTEL" if category == "lodging" else "ATTRACTION",
-            "weekday_hours": ["Open 24 hours"],
-            "types": [category],
-            "is_fallback": True,
-        },
-    )
 
 
 def _can_query_live_places(places_service: Any) -> bool:
@@ -251,13 +205,9 @@ def _extract_live_price_vnd(place: POIItem) -> Optional[Decimal]:
 
 def _resolve_hotel_enrichment(
     place: POIItem,
-) -> tuple[Decimal, bool, List[str], Optional[str]]:
-    """Extract live/estimated nightly price, real amenities, and star label for a hotel POI."""
-    level = place.price_level if place.price_level in _AMENITIES_BY_LEVEL else 2
+) -> tuple[Optional[Decimal], bool, List[str], Optional[str]]:
+    """Extract strictly real live nightly price, amenities, and star label (zero fabricated tables)."""
     live_price = _extract_live_price_vnd(place)
-    nightly_vnd = (
-        live_price if live_price is not None else estimate_lodging_nightly_vnd(place.price_level)
-    )
     is_live_price = live_price is not None
 
     raw_amenities = (place.metadata or {}).get("amenities")
@@ -266,12 +216,10 @@ def _resolve_hotel_enrichment(
         if isinstance(raw_amenities, list)
         else []
     )
-    if not amenities:
-        amenities = list(_AMENITIES_BY_LEVEL[level])
 
     raw_stars = (place.metadata or {}).get("stars")
     stars = str(raw_stars).strip() if raw_stars is not None and str(raw_stars).strip() else None
-    return nightly_vnd, is_live_price, amenities, stars
+    return live_price, is_live_price, amenities, stars
 
 
 class ExternalTravelService:
@@ -359,10 +307,11 @@ class ExternalTravelService:
             provider_links=links,
         )
 
-    async def _fetch_single_hotel_poi(self, place_id: str, index: int) -> POIItem:
-        """Fetch place details via GooglePlacesService (official or GG_Place), or synthesize fallback."""
+    async def _fetch_single_hotel_poi(self, place_id: str, index: int) -> Optional[POIItem]:
+        """Fetch real place details via GooglePlacesService (official or GG_Place); never fabricate."""
+        del index
         if not _can_query_live_places(self.places_service):
-            return _build_fallback_poi(place_id, category="lodging", index=index)
+            return None
 
         try:
             detail = await self.places_service.get_place_details(place_id=place_id)
@@ -376,8 +325,8 @@ class ExternalTravelService:
         ):
             raise
         except Exception as exc:
-            logger.warning("Falling back to synthetic hotel POI for %s: %s", place_id, exc)
-            return _build_fallback_poi(place_id, category="lodging", index=index)
+            logger.warning("Hotel details unavailable for %s: %s", place_id, exc)
+            return None
 
     async def search_hotels(
         self,
@@ -390,15 +339,11 @@ class ExternalTravelService:
         checkout: Optional[str] = None,
         guests: int = 2,
     ) -> HotelCompareResponse:
-        """Search hotels via GG_Place/Google Places and enrich with live prices, stars, and OTA links."""
+        """Search real hotels via GG_Place/Google Places and enrich with live data & OTA links."""
         clean_query = (query or "").strip() or "hotel"
         if not _can_query_live_places(self.places_service):
-            slug = clean_query.lower().replace(" ", "_")
-            pois = [
-                _build_fallback_poi(f"{slug}_hotel_1", category="lodging", index=0),
-                _build_fallback_poi(f"{slug}_hotel_2", category="lodging", index=1),
-            ]
-        elif (
+            return HotelCompareResponse(hotels=[], total=0)
+        if (
             getattr(self.places_service, "use_web_client", False) is True
             and getattr(self.places_service, "web_adapter", None) is not None
         ):
@@ -451,11 +396,12 @@ class ExternalTravelService:
         checkout: Optional[str] = None,
         guests: int = 2,
     ) -> HotelCompareResponse:
-        """Compare 1 to 5 hotels side-by-side with multi-OTA booking links."""
+        """Compare 1 to 5 real hotels side-by-side with multi-OTA booking links."""
         cleaned_ids = [pid.strip() for pid in place_ids if pid and pid.strip()]
-        pois = await asyncio.gather(
+        fetched = await asyncio.gather(
             *(self._fetch_single_hotel_poi(pid, idx) for idx, pid in enumerate(cleaned_ids))
         )
+        pois = [poi for poi in fetched if poi is not None]
         hotels = await asyncio.gather(
             *(
                 self.enrich_hotel_item_async(poi, checkin=checkin, checkout=checkout, guests=guests)
@@ -471,43 +417,31 @@ class ExternalTravelService:
         lat: Optional[float] = None,
         lng: Optional[float] = None,
     ) -> TourSearchResponse:
-        """Search attractions/experiences and enrich with Klook, TripAdvisor, and 12Go Asia links."""
+        """Search real attractions/experiences and enrich with Klook, TripAdvisor, and 12Go links."""
         search_kw = " ".join(filter(None, [keyword, destination])) or "tourist attraction"
 
         if not _can_query_live_places(self.places_service):
-            pois = [
-                _build_fallback_poi(
-                    f"{search_kw.lower().replace(' ', '_')}_tour_1",
-                    category="tourist_attraction",
-                    index=0,
-                ),
-                _build_fallback_poi(
-                    f"{search_kw.lower().replace(' ', '_')}_tour_2",
-                    category="amusement_park",
-                    index=1,
-                ),
-            ]
-        else:
-            search_resp = await self.places_service.search_places(
-                keyword=search_kw,
-                category="ATTRACTION",
-                lat=lat,
-                lng=lng,
-            )
-            pois = search_resp.results
+            return TourSearchResponse(results=[], total=0)
+
+        search_resp = await self.places_service.search_places(
+            keyword=search_kw,
+            category="ATTRACTION",
+            lat=lat,
+            lng=lng,
+        )
+        pois = search_resp.results
 
         items: List[TourActivityItem] = []
         for poi in pois:
-            ticket_vnd = _extract_live_price_vnd(poi) or estimate_tour_ticket_vnd(poi.price_level)
+            live_ticket_vnd = _extract_live_price_vnd(poi)
             links = build_tour_provider_links(
                 activity_name=poi.name,
                 destination=destination or poi.address,
-                base_ticket_vnd=ticket_vnd,
             )
             items.append(
                 TourActivityItem(
                     place=poi,
-                    estimated_ticket_vnd=ticket_vnd,
+                    estimated_ticket_vnd=live_ticket_vnd,
                     duration_hours=3.0 if (poi.price_level or 2) >= 3 else 2.0,
                     provider_links=links,
                 )

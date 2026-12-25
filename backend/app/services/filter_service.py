@@ -573,6 +573,8 @@ class InputFilterService:
         event_context: Optional[EventFilterContext] = None,
         use_event_fallback: bool = True,
         reference_date: Optional[date] = None,
+        awaiting_user_input: bool = False,
+        native_clarification: bool = False,
     ) -> InputFilterResult:
         ref_date = reference_date or date.today()
         raw_content = (content or "").strip()
@@ -594,6 +596,47 @@ class InputFilterService:
             ChatMessageType.PREP_FORM,
         )
         is_explicit_qa_type = message_type == ChatMessageType.AGENT_QA
+
+        # If the agent paused with `ask_user`, any non-noise reply resumes the checkpoint natively
+        # even if the user didn't repeat `@TripMate`, destination, or dates.
+        if awaiting_user_input and not _is_noise_or_chitchat(raw_content):
+            destination = _extract_location(
+                content=raw_content,
+                metadata=metadata,
+                event_context=event_context,
+                use_event_fallback=use_event_fallback,
+            )
+            start_dt, end_dt, duration_days, date_expr, date_error = _extract_date_info(
+                content=raw_content,
+                metadata=metadata,
+                event_context=event_context,
+                use_event_fallback=use_event_fallback,
+                reference_date=ref_date,
+            )
+            extracted = ExtractedPlanningContext(
+                destination=destination,
+                start_date=None if date_error else start_dt,
+                end_date=None if date_error else end_dt,
+                duration_days=None if date_error else duration_days,
+                date_expression=None if date_error else date_expr,
+                budget_tier=_parse_budget_tier(metadata, event_context),
+                dietary_preferences=(
+                    metadata.get("dietary_preferences")
+                    if isinstance(metadata, dict)
+                    and isinstance(metadata.get("dietary_preferences"), dict)
+                    else None
+                ),
+            )
+            return InputFilterResult(
+                decision=FilterDecision.ALLOW_PLAN_TRIGGER,
+                should_enqueue_ai=True,
+                effective_message_type=ChatMessageType.AGENT_TRIGGER,
+                task_type="GENERATE_PLAN",
+                missing_fields=[],
+                guidance_message=None,
+                extracted_context=extracted,
+                filter_reason="resume_awaiting_user_input",
+            )
 
         if not is_explicit_plan_type and not is_explicit_qa_type:
             if _is_noise_or_chitchat(raw_content):
@@ -660,10 +703,10 @@ class InputFilterService:
 
         extracted = ExtractedPlanningContext(
             destination=destination,
-            start_date=start_dt,
-            end_date=end_dt,
-            duration_days=duration_days,
-            date_expression=date_expr,
+            start_date=None if date_error else start_dt,
+            end_date=None if date_error else end_dt,
+            duration_days=None if date_error else duration_days,
+            date_expression=None if date_error else date_expr,
             budget_tier=budget_tier,
             dietary_preferences=dietary_prefs,
         )
@@ -680,7 +723,7 @@ class InputFilterService:
             else ChatMessageType.AGENT_TRIGGER
         )
 
-        if missing_fields or date_error:
+        if (missing_fields or date_error) and not native_clarification:
             return InputFilterResult(
                 decision=FilterDecision.NEEDS_CLARIFICATION,
                 should_enqueue_ai=False,
@@ -701,10 +744,12 @@ class InputFilterService:
             should_enqueue_ai=True,
             effective_message_type=effective_type,
             task_type="GENERATE_PLAN",
-            missing_fields=[],
+            missing_fields=missing_fields if native_clarification else [],
             guidance_message=None,
             extracted_context=extracted,
-            filter_reason="core_parameters_validated",
+            filter_reason="native_agent_clarification"
+            if (native_clarification and (missing_fields or date_error))
+            else "core_parameters_validated",
         )
 
     @classmethod
