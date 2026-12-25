@@ -82,8 +82,9 @@ def parse_budget_text_vnd(
         return None
 
     lower = text.lower()
-    # Handle grouped thousand separators like "6.000.000" or "6,000,000"
-    grouped_match = re.search(r"\b\d{1,3}(?:[.,]\d{3})+\b", lower)
+    # Handle grouped thousand separators like "14.000.000đ", "6.000.000" or "6,000,000"
+    # Use digit lookarounds rather than \b because Unicode 'đ' is a word character (\w).
+    grouped_match = re.search(r"(?<!\d)\d{1,3}(?:[.,]\d{3})+(?!\d)", lower)
     base_vnd: Optional[Decimal] = None
     if grouped_match:
         digits = re.sub(r"[.,]", "", grouped_match.group(0))
@@ -151,34 +152,21 @@ def parse_duration_days_text(raw_value: Any) -> Optional[int]:
 
 
 def normalize_transit_mode(raw_value: Any) -> Optional[str]:
-    """Normalize UI or enum intercity transit labels to TransitInfoDTO transit_mode."""
+    """Normalize canonical enum values or exact UI dropdown labels to TransitInfoDTO transit_mode."""
     text = clean_optional_text(raw_value)
     if not text:
         return None
+    upper = text.upper()
+    if upper in {"FLIGHT", "TRAIN", "INTERCITY_BUS", "NONE"}:
+        return upper
     low = text.lower()
-    if low in {"flight", "máy bay", "may bay", "bay", "plane"}:
+    if low == "máy bay":
         return "FLIGHT"
-    if low in {"train", "tàu hỏa", "tau hoa", "tàu", "tau", "xe lửa", "xe lua"}:
+    if low == "tàu hỏa":
         return "TRAIN"
-    if low in {"intercity_bus", "xe khách", "xe khach", "bus", "xe giường nằm", "limousine"}:
+    if low == "xe khách":
         return "INTERCITY_BUS"
-    if low in {
-        "none",
-        "tự túc",
-        "tu tuc",
-        "tự lái",
-        "tu lai",
-        "tự đi",
-        "tu di",
-        "xe máy",
-        "xe may",
-        "xe máy tự lái",
-        "xe may tu lai",
-        "ô tô tự lái",
-        "o to tu lai",
-        "motorbike",
-        "self",
-    }:
+    if low == "tự túc":
         return "NONE"
     return None
 
@@ -580,6 +568,10 @@ class AgentContextLoader:
                 )
                 updates["transit_info"] = TransitInfoDTO(
                     transit_mode=snapshot.transit_mode,  # type: ignore[arg-type]
+                    carrier_hint=(
+                        clean_optional_text(snapshot.prep_state.get("transitNote"))
+                        or (existing_transit.carrier_hint if existing_transit else None)
+                    ),
                     origin_city=snapshot.origin_city
                     or (existing_transit.origin_city if existing_transit else state.origin_city),
                     destination_city=snapshot.destination
@@ -605,6 +597,8 @@ class AgentContextLoader:
         merged_desires = dict(state.user_desires)
         if snapshot.prep_state:
             merged_desires["prep_state"] = snapshot.prep_state
+        if snapshot.plan_stage:
+            merged_desires["plan_stage"] = snapshot.plan_stage
         if snapshot.duration_days is not None:
             merged_desires["duration_days"] = snapshot.duration_days
         if snapshot.members:
@@ -619,11 +613,27 @@ class AgentContextLoader:
                 for m in snapshot.recent_messages
             ]
         if snapshot.active_plan is not None:
+            active_stops_compact = [
+                {
+                    "id": s.get("id"),
+                    "day_number": s.get("day_number"),
+                    "order_index": s.get("order_index"),
+                    "place_name": s.get("place_name"),
+                    "place_ref_id": s.get("place_ref_id"),
+                    "category": s.get("category"),
+                    "lat": s.get("lat"),
+                    "lng": s.get("lng"),
+                    "stop_status": s.get("stop_status"),
+                }
+                for s in snapshot.active_plan.stops
+                if s.get("stop_status") not in ("REJECTED_IN_VOTE", "SKIPPED_ON_TRIP")
+            ]
             merged_desires["active_plan_summary"] = {
                 "plan_id": snapshot.active_plan.plan_id,
                 "version_number": snapshot.active_plan.version_number,
                 "status": snapshot.active_plan.status,
-                "stops_count": len(snapshot.active_plan.stops),
+                "stops_count": len(active_stops_compact),
+                "stops": active_stops_compact,
                 "votes_summary": snapshot.active_plan.votes_summary,
             }
             if not state.daily_themes and snapshot.active_plan.macro_roadmap:

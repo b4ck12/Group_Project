@@ -38,7 +38,7 @@ def test_ai_provider_settings_default():
     assert s.GEMINI_BASE_URL == "https://generativelanguage.googleapis.com/v1beta/openai/"
     assert s.OPENAI_MODEL_FALLBACK == "gpt-4o"
     assert s.GEMINI_MODEL_FALLBACK == "gemini-1.5-pro"
-    assert s.AI_MAX_STEPS_PER_SESSION == 15
+    assert s.AI_MAX_STEPS_PER_SESSION == 40
     assert s.AI_REQUEST_TIMEOUT == 30.0
 
 

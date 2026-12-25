@@ -24,6 +24,7 @@ from redis.exceptions import ResponseError
 
 from app.ai_agents.context_loader import AgentContextLoader, clean_optional_text
 from app.ai_agents.dal import AgentCheckpointDAL, CheckpointNotFoundError
+from app.ai_agents.grounding.map_verifier import MapVerifierService
 from app.ai_agents.model_abstraction import (
     LLMModelAbstraction,
     LlmRequest,
@@ -42,11 +43,15 @@ from app.ai_agents.schemas import SingleStopAdaptationOutput
 from app.ai_agents.state import AgentPhase, AgentState
 from app.ai_agents.state_machine import TwoPhaseStateMachine, get_vietnam_now_context
 from app.ai_agents.toolkits import (
+    build_adapt_finalized_stop_tool,
+    build_add_stop_candidate_option_tool,
     build_chat_qa_toolkit,
     build_finalized_toolkit,
     build_macro_toolkit,
     build_micro_toolkit,
     build_update_trip_facts_tool,
+    build_upsert_day_theme_option_tool,
+    build_upsert_macro_proposal_tool,
 )
 from app.core.database import AsyncSessionLocal
 from app.core.http_client import close_http_client, init_http_client
@@ -76,20 +81,44 @@ WORKER_REDIS_SOCKET_TIMEOUT = (READ_BLOCK_MS / 1000.0) + 5.0
 
 DEFAULT_QA_INSTRUCTIONS = (
     "You are TripMate AI, a concise, friendly Vietnam & ASEAN group travel assistant. "
-    "Use the real room context (including the room's `members` list and speaker-attributed "
-    "group chat history `[SpeakerName]: ...`), latest agent checkpoint state, and tools "
-    "(`get_current_time`, `get_room_context`, `update_trip_facts`, `search_places`, "
-    "`get_place_details`, `get_place_reviews`, `get_weather`, `get_exchange_rate`) to answer "
-    "questions accurately without modifying the group's itinerary.\n"
+    "Use the real room context (including `phase`, `macro_locked`, `final_locked`, `plan_stage`, "
+    "`plan_stops_count`, `last_execution_status`, `members`, and speaker-attributed group chat "
+    "history `[SpeakerName]: ...`), latest agent checkpoint state, and tools to help the group.\n"
     "RULES:\n"
     "- Answer general or simple questions directly and concisely; do NOT append an unsolicited "
     "room-planning checklist or pitch when the user did not ask to plan.\n"
     "- Pay close attention to `[SpeakerName]:` prefixes in recent group chat so you NEVER confuse "
     "which member said what, and use `members` in the room context when asked about room members.\n"
-    "- When the user explicitly asks to update/save trip facts (destination, dates, duration, "
-    "budget, origin city, transit mode, prebooked status), call `update_trip_facts` FIRST. "
-    "NEVER claim that you updated, saved, or persisted any trip facts or form fields unless "
-    "`update_trip_facts` was actually called and returned `status: updated` in this turn.\n"
+    "- Report lock & phase status strictly from `phase`, `macro_locked`, `final_locked`, "
+    "`plan_stage`, `plan_stops_count`, and `last_execution_status`. NEVER say a macro plan is "
+    "'waiting to be locked' when `macro_locked` is already True!\n"
+    "- GUARDED WRITE TOOLS (never auto-lock):\n"
+    "  1. `update_trip_facts`: call whenever the user asks to fill/save/update Prep Form facts "
+    "(destination, dates, duration_days, budget, available_window, origin_city, transit_mode "
+    "[strict enum: FLIGHT/TRAIN/INTERCITY_BUS/NONE — use NONE + transit_note for motorbike/self-drive], "
+    "is_transit_prebooked, theme, scope).\n"
+    "  2. `upsert_macro_proposal` (ONLY when `macro_locked == False`): call whenever the user asks "
+    "to add a new macro direction (omit `proposal_key` to append Option B/C alongside Option A) "
+    "or edit an existing direction in 'Phần 1 · Hướng đi tổng thể'.\n"
+    "  3. `upsert_day_theme_option` (ONLY when `macro_locked == False`): call whenever the user asks "
+    "to add a new theme option for a specific day (e.g. 'thêm chủ đề cho ngày 1: Về với biển') "
+    "in 'Phần 2 · Chủ đề từng ngày', omitting `replace_option_id` so the original option stays "
+    "available for group voting.\n"
+    "  4. `add_stop_candidate_option` (ONLY when `macro_locked == True` and `final_locked == False`): "
+    "call `search_places` first to get a real verified `place_id` + coordinates, then insert the "
+    "alternative venue into the target stop's votable candidates.\n"
+    "  5. `adapt_finalized_stop` (ONLY when `final_locked == True`): Living Itinerary on-trip "
+    "adaptation! Finalized plans (`Bản 2`) are IMMUTABLE — there is NO 'unlock' / 'mở khóa lịch trình "
+    "cuối' button anywhere in TripMate AI. NEVER invent or tell the user to click an unlock button! "
+    "Instead, explain accurately that on-trip single-stop replacements non-destructively clone "
+    "`Bản 2 -> Bản 3 (Đang thích ứng)` via EITHER (a) opening **Rổ dự phòng -> Chọn đổi ngay** on "
+    "the stop card OR (b) asking `@TripMate` in chat to swap a specific stop. When the user asks "
+    "to change/replace a stop during a finalized trip (e.g., rain, closed venue, craving a cafe), "
+    "call `search_places` near the target stop's `(lat, lng)` from `active_plan_summary.stops`, "
+    "then call `adapt_finalized_stop` to replace that stop live on screen!\n"
+    "- STRICT HONESTY: NEVER claim that you updated, saved, or persisted any trip fact, macro "
+    "proposal, day theme, stop candidate, or on-trip stop adaptation unless the corresponding write "
+    "tool was ACTUALLY called and returned success in this turn.\n"
     "- NEVER print raw internal enum names (VACATION, DAY_HANGOUT, MODERATE, ECONOMY, LUXURY, "
     "FLIGHT, TRAIN, INTERCITY_BUS, NONE) or internal schema/system limits; always use natural "
     "human language matching the user's language.\n"
@@ -253,6 +282,13 @@ class AgentWorkerRuntime:
         self.qa_tools = [
             *build_chat_qa_toolkit(session_factory=session_factory),
             build_update_trip_facts_tool(),
+            build_upsert_macro_proposal_tool(session_factory),
+            build_upsert_day_theme_option_tool(session_factory),
+            build_add_stop_candidate_option_tool(session_factory),
+            build_adapt_finalized_stop_tool(
+                session_factory,
+                map_verifier=MapVerifierService(require_verified_hours=False),
+            ),
         ]
 
     @classmethod
@@ -295,6 +331,27 @@ class AgentWorkerRuntime:
                 )
         except Exception as exc:
             logger.warning("Skipping worker metrics persistence for %s: %s", event_id, exc)
+
+    @staticmethod
+    async def _flush_room_ui_broadcasts(event_id: str, state: AgentState) -> None:
+        """Broadcast any queued AI UI mutations (`room:state_updated` / `plan:updated`) with user_id='ai_agent'."""
+        desires = dict(state.user_desires or {})
+        queued = desires.pop("room_ui_broadcasts", None)
+        if not queued or not isinstance(queued, list):
+            return
+        state.user_desires = desires
+        for item in queued:
+            if not isinstance(item, dict):
+                continue
+            evt_type = item.get("event_type")
+            evt_payload = item.get("payload")
+            if isinstance(evt_type, str) and isinstance(evt_payload, dict):
+                await publish_room_event(
+                    room_id=event_id,
+                    event_type=evt_type,
+                    user_id="ai_agent",
+                    payload=evt_payload,
+                )
 
     async def _persist_with_session(
         self,
@@ -394,12 +451,23 @@ class AgentWorkerRuntime:
 
         if kind == "AGENT_QA":
             clean_content = sanitize_ai_prompt(raw_content)
-            # Build read-only context from DB + latest checkpoint + recent chat without mutating checkpoints.
+            # Build context from DB + latest checkpoint (including execution metadata) + recent chat.
             qa_state = build_initial_agent_state(event_id, payload)
+            last_execution_status: Optional[str] = None
             try:
-                latest_ckpt = await self.checkpoint_dal.load_latest_state(event_id)
-                if isinstance(latest_ckpt, AgentState):
-                    qa_state = latest_ckpt.model_copy(deep=True)
+                latest_record = await self.checkpoint_dal.load_latest_checkpoint(event_id)
+                if latest_record is not None and isinstance(
+                    getattr(latest_record, "state", None), AgentState
+                ):
+                    qa_state = latest_record.state.model_copy(deep=True)
+                    if isinstance(latest_record.metadata, dict):
+                        raw_exec_status = latest_record.metadata.get("execution_status")
+                        if raw_exec_status is not None:
+                            last_execution_status = str(raw_exec_status)
+                else:
+                    latest_ckpt = await self.checkpoint_dal.load_latest_state(event_id)
+                    if isinstance(latest_ckpt, AgentState):
+                        qa_state = latest_ckpt.model_copy(deep=True)
             except Exception as exc:
                 logger.debug("Skipping checkpoint read for AGENT_QA %s: %s", event_id, exc)
             qa_state = await self._hydrate_state_from_db(event_id, qa_state)
@@ -437,10 +505,26 @@ class AgentWorkerRuntime:
                 )
             qa_contents.append(Message(role="user", content=effective_qa_prompt))
 
+            active_summary = (qa_state.user_desires or {}).get("active_plan_summary")
+            resolved_stops_count = (
+                len(qa_state.plan_stops)
+                if qa_state.plan_stops
+                else (
+                    int(active_summary.get("stops_count") or 0)
+                    if isinstance(active_summary, dict)
+                    else 0
+                )
+            )
             now_ctx = get_vietnam_now_context()
             qa_context_json = json.dumps(
                 {
                     "event_id": qa_state.event_id,
+                    "phase": qa_state.phase.value,
+                    "macro_locked": qa_state.macro_locked,
+                    "final_locked": qa_state.final_locked,
+                    "plan_stage": (qa_state.user_desires or {}).get("plan_stage"),
+                    "plan_stops_count": resolved_stops_count,
+                    "last_execution_status": last_execution_status,
                     "destination": qa_state.destination,
                     "scope": qa_state.scope.value if qa_state.scope else None,
                     "start_date": qa_state.start_date.isoformat() if qa_state.start_date else None,
@@ -459,7 +543,7 @@ class AgentWorkerRuntime:
                     "missing_fields": qa_state.missing_fields,
                     "dietary_preferences": qa_state.dietary_preferences,
                     "prep_state": (qa_state.user_desires or {}).get("prep_state"),
-                    "active_plan_summary": (qa_state.user_desires or {}).get("active_plan_summary"),
+                    "active_plan_summary": active_summary,
                 },
                 ensure_ascii=False,
             )
@@ -562,17 +646,31 @@ class AgentWorkerRuntime:
                     "Bạn thử hỏi lại ngắn gọn hơn giúp mình nhé!"
                 )
 
-            # Issue 32: If AGENT_QA called `update_trip_facts`, persist confirmed facts to DB immediately
+            # Issue 32 & 44: If AGENT_QA called `update_trip_facts`, persist confirmed facts to DB
+            # and immediately broadcast `room:state_updated` with user_id="ai_agent" so Prep Form updates live.
             if (qa_state.user_desires or {}).get("confirmed_facts_updated"):
-                await self._persist_with_session(
+                updated_prep = await self._persist_with_session(
                     event_id,
                     lambda db: self.plan_persistence.sync_confirmed_facts_to_room(  # type: ignore[union-attr]
                         db, event_id, qa_state
                     ),
                 )
+                if isinstance(updated_prep, dict) and updated_prep:
+                    await publish_room_event(
+                        room_id=event_id,
+                        event_type="room:state_updated",
+                        user_id="ai_agent",
+                        payload={
+                            "event_id": event_id,
+                            "prep_state": updated_prep,
+                        },
+                    )
                 cleaned_qa_desires = dict(qa_state.user_desires or {})
                 cleaned_qa_desires.pop("confirmed_facts_updated", None)
                 qa_state.user_desires = cleaned_qa_desires
+
+            # Issue 45: Broadcast any live proposal / day-theme / stop-candidate mutations
+            await self._flush_room_ui_broadcasts(event_id, qa_state)
 
             saved_msg = await self._persist_with_session(
                 event_id,
@@ -887,17 +985,31 @@ class AgentWorkerRuntime:
 
         exec_result = await self.state_machine.run(state, user_input=effective_user_input)
 
-        # Issue 16: Sync confirmed partial trip facts (update_trip_facts) back to core.events & prep_state
+        # Issue 16 & 44: Sync confirmed partial trip facts (update_trip_facts) back to core.events & prep_state
+        # and broadcast `room:state_updated` with user_id="ai_agent" so Prep Form updates live.
         if (exec_result.state.user_desires or {}).get("confirmed_facts_updated"):
-            await self._persist_with_session(
+            updated_prep = await self._persist_with_session(
                 event_id,
                 lambda db: self.plan_persistence.sync_confirmed_facts_to_room(  # type: ignore[union-attr]
                     db, event_id, exec_result.state
                 ),
             )
+            if isinstance(updated_prep, dict) and updated_prep:
+                await publish_room_event(
+                    room_id=event_id,
+                    event_type="room:state_updated",
+                    user_id="ai_agent",
+                    payload={
+                        "event_id": event_id,
+                        "prep_state": updated_prep,
+                    },
+                )
             cleaned_desires = dict(exec_result.state.user_desires or {})
             cleaned_desires.pop("confirmed_facts_updated", None)
             exec_result.state.user_desires = cleaned_desires
+
+        # Issue 45: Broadcast any live proposal / day-theme / stop-candidate mutations from planning turn
+        await self._flush_room_ui_broadcasts(event_id, exec_result.state)
 
         record = await self.checkpoint_dal.save_checkpoint(
             exec_result.state,
@@ -1041,6 +1153,27 @@ class AgentWorkerRuntime:
             event_id=event_id,
             user_id=user_id,
         )
+
+        # Issue 47: When Phase 2 MICRO_CURATION fails without committing stops, broadcast a structured
+        # `plan:updated` failure notification so clients stop the loading spinner and show a Retry CTA.
+        if (
+            exec_result.state.phase == AgentPhase.MICRO_CURATION
+            and exec_result.status in ("max_steps_reached", "error")
+            and not exec_result.state.plan_stops
+        ):
+            await publish_room_event(
+                room_id=event_id,
+                event_type="plan:updated",
+                user_id="ai_agent",
+                payload={
+                    "action": "micro_curation_failed",
+                    "phase": AgentPhase.MICRO_CURATION.value,
+                    "execution_status": exec_result.status,
+                    "stops_count": 0,
+                    "plan_id": persisted_plan_id,
+                    "error_message": exec_result.error_message or reply_text,
+                },
+            )
 
         # Issue 24: Distinguish pure text-only / error replies as `chat:message` instead of `plan:updated`
         is_text_only_reply = (

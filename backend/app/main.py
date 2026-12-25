@@ -3,6 +3,7 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 from app.core.config import settings
 from app.core.redis import init_redis_pool, close_redis_pool
 from app.core.redis_events import redis_pubsub_listener
@@ -65,14 +66,14 @@ app = FastAPI(
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
-    """Đảm bảo mọi lỗi 500 đều trả về JSON với thông tin rõ ràng thay vì plain text 'Internal Server Error'."""
+    """Đảm bảo mọi lỗi 500 đều trả về JSON gọn gàng, không lộ câu lệnh SQLAlchemy/SQL thô."""
     logging.getLogger("tripmate.error").exception(
         "Unhandled error on %s %s: %s", request.method, request.url.path, exc
     )
-    if settings.ENVIRONMENT.lower() != "production":
-        detail = f"Lỗi máy chủ ({type(exc).__name__}): {str(exc) or 'Không xác định'}"
+    if isinstance(exc, SQLAlchemyError) or settings.ENVIRONMENT.lower() == "production":
+        detail = "Máy chủ gặp sự cố khi xử lý dữ liệu (HTTP 500). Vui lòng thử lại sau."
     else:
-        detail = "Máy chủ gặp sự cố khi xử lý yêu cầu (HTTP 500). Vui lòng thử lại sau."
+        detail = f"Lỗi máy chủ ({type(exc).__name__}): {str(exc) or 'Không xác định'}"
     return JSONResponse(status_code=500, content={"detail": detail})
 
 app.add_middleware(

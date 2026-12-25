@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_agents.grounding.geo_clustering import DEFAULT_MAX_RADIUS_KM
 from app.ai_agents.grounding.map_verifier import haversine_km
+from app.ai_agents.persistence import AgentPlanPersistenceService
 from app.core.database import get_db
 from app.core.redis_events import enqueue_ai_task
 from app.api.v1.dependencies import require_host, require_member, get_event_membership
@@ -532,21 +533,32 @@ async def swap_plan_stop(
         order_index=old_stop.order_index,
         place_name=chosen_backup.get("place_name", old_stop.place_name),
         place_ref_id=chosen_backup.get("place_ref_id"),
+        address=chosen_backup.get("address") or old_stop.address,
         category=new_category,
+        start_time=old_stop.start_time,
+        end_time=old_stop.end_time,
+        duration_minutes=old_stop.duration_minutes,
         estimated_cost=chosen_backup.get("estimated_cost", old_stop.estimated_cost),
         lat=chosen_backup.get("lat", old_stop.lat),
         lng=chosen_backup.get("lng", old_stop.lng),
+        transport_mode=old_stop.transport_mode,
+        transit_duration_minutes=old_stop.transit_duration_minutes,
+        transit_distance_km=old_stop.transit_distance_km,
+        transit_cost=old_stop.transit_cost,
+        note=chosen_backup.get("note") or old_stop.note,
         stop_status=StopStatus.SELECTED_AFTER_VOTE,
         is_initial_stop=False,
         is_finalized_stop=False,
         backup_options=remaining_backups,
         change_reason=request.change_reason,
     )
+    # Issue 52: INSERT new_stop and flush FIRST before updating self-referential FK replaced_by_stop_id
+    db.add(new_stop)
+    await db.flush()
+
     old_stop.stop_status = StopStatus.REJECTED_IN_VOTE
     old_stop.replaced_by_stop_id = new_stop_id
     old_stop.change_reason = request.change_reason
-
-    db.add(new_stop)
     await db.commit()
 
     try:
@@ -836,7 +848,7 @@ async def suggest_macro_option(
     _member: EventMember = Depends(require_member),
     db: AsyncSession = Depends(get_db),
 ):
-    """Góp ý hướng đi vĩ mô khác để @TripMate xem xét bổ sung phương án mới (TASK-319)."""
+    """Góp ý hướng đi vĩ mô khác để @TripMate bổ sung phương án mới (TASK-319, Issue 45)."""
     plan = await _get_plan_in_event(db, event_id, plan_id)
     plan.change_summary = payload.feedback[:500]
     await db.commit()
@@ -847,7 +859,11 @@ async def suggest_macro_option(
             "event_id": event_id,
             "plan_id": plan.id,
             "user_id": _member.user_id,
-            "content": payload.feedback,
+            "content": (
+                f"Người dùng góp ý thêm một hướng đi tổng thể mới (KHÔNG ghi đè hướng A hiện có, "
+                f"hãy dùng công cụ `upsert_macro_proposal` để thêm phương án B/C mới cho nhóm bình chọn): "
+                f"{payload.feedback}"
+            ),
             "preferred_theme": payload.preferred_theme,
             "feedback_type": "MACRO_OPTION",
         },
@@ -867,7 +883,7 @@ async def suggest_macro_option(
     return FeedbackSuggestResponse(
         event_id=event_id,
         plan_id=plan.id,
-        target_type="MACRO_OPTION", 
+        target_type="MACRO_OPTION",
         message="Macro option feedback recorded for @TripMate.",
         created_at=datetime.now(timezone.utc),
     )
@@ -884,20 +900,89 @@ async def suggest_day_theme(
     _member: EventMember = Depends(require_member),
     db: AsyncSession = Depends(get_db),
 ):
-    """Góp ý hoặc đề xuất chủ đề cho một ngày trong lộ trình (TASK-319)."""
+    """Đề xuất thêm lựa chọn chủ đề cho một ngày trong lộ trình mà không ghi đè chủ đề cũ (TASK-319, Issue 45)."""
     plan = await _get_plan_in_event(db, event_id, plan_id)
-    roadmap = list(plan.macro_roadmap or [])
+    roadmap = [dict(r) for r in (plan.macro_roadmap or []) if isinstance(r, dict)]
+    day_num = int(payload.day_number)
+    clean_theme = payload.suggested_theme.strip()[:255]
+    clean_mission = (
+        payload.note.strip()[:500]
+        if payload.note and payload.note.strip()
+        else f"Chủ đề đề xuất cho Ngày {day_num}: {clean_theme}."
+    )
+
     updated = False
     for item in roadmap:
-        if (item.get("day") or item.get("day_number")) == payload.day_number:
-            item["theme"] = payload.suggested_theme
+        if int(item.get("day") or item.get("day_number") or 0) == day_num:
+            opts = [dict(o) for o in (item.get("theme_options") or []) if isinstance(o, dict)]
+            if not opts and item.get("theme"):
+                opts.append(
+                    {
+                        "id": f"ai-d{day_num}-opt1",
+                        "theme_title": str(item["theme"]),
+                        "main_mission": str(
+                            item.get("summary") or f"Lịch trình trọng tâm cho Ngày {day_num}."
+                        ),
+                        "votes": [],
+                        "dislikes": [],
+                    }
+                )
+            next_id = f"ai-d{day_num}-opt{len(opts) + 1}"
+            opts.append(
+                {
+                    "id": next_id,
+                    "theme_title": clean_theme,
+                    "main_mission": clean_mission,
+                    "votes": [],
+                    "dislikes": [],
+                }
+            )
+            item["theme_options"] = opts
             updated = True
             break
     if not updated:
-        roadmap.append({"day": payload.day_number, "theme": payload.suggested_theme})
-    plan.macro_roadmap = roadmap
+        roadmap.append(
+            {
+                "day": day_num,
+                "theme": clean_theme,
+                "summary": clean_mission,
+                "theme_options": [
+                    {
+                        "id": f"ai-d{day_num}-opt1",
+                        "theme_title": clean_theme,
+                        "main_mission": clean_mission,
+                        "votes": [],
+                        "dislikes": [],
+                    }
+                ],
+            }
+        )
+    plan.macro_roadmap = list(roadmap)
     if payload.note:
         plan.change_summary = payload.note[:500]
+
+    # Best-effort sync into RoomLiveState.proposals_json so Phần 2 updates live across all members
+    synced_proposals: Optional[List[Dict[str, Any]]] = None
+    try:
+        rls_res = await db.execute(
+            select(RoomLiveState).where(RoomLiveState.event_id == event_id)
+        )
+        rls = rls_res.scalar_one_or_none()
+        if rls is not None:
+            existing_props = [
+                dict(p) for p in (rls.proposals_json or []) if isinstance(p, dict) and p.get("key")
+            ]
+            existing_a = next((p for p in existing_props if p.get("key") == "A"), None)
+            rebuilt_a = AgentPlanPersistenceService._build_proposal_from_roadmap(
+                plan, existing_proposal=existing_a
+            )
+            if rebuilt_a is not None:
+                synced_proposals = [rebuilt_a, *[p for p in existing_props if p.get("key") != "A"]]
+                rls.proposals_json = list(synced_proposals)
+                rls.updated_at = datetime.now(timezone.utc)
+    except Exception:
+        pass
+
     await db.commit()
     await enqueue_ai_task(
         event_id=event_id,
@@ -906,14 +991,27 @@ async def suggest_day_theme(
             "event_id": event_id,
             "plan_id": plan.id,
             "user_id": _member.user_id,
-            "content": payload.note
-            or f"Day {payload.day_number}: {payload.suggested_theme}",
-            "day_number": payload.day_number,
-            "suggested_theme": payload.suggested_theme,
+            "content": (
+                f"Thành viên vừa thêm lựa chọn chủ đề mới cho Ngày {day_num}: '{clean_theme}'"
+                + (f" ({payload.note})" if payload.note else "")
+                + ". Hãy nhận xét ngắn gọn hoặc bổ sung mô tả nếu cần, KHÔNG ghi đè lựa chọn cũ."
+            ),
+            "day_number": day_num,
+            "suggested_theme": clean_theme,
             "feedback_type": "DAY_THEME",
         },
     )
     try:
+        if synced_proposals is not None:
+            await room_socket_manager.broadcast_event(
+                room_id=event_id,
+                event_type="room:state_updated",
+                user_id="ai_agent",
+                payload={
+                    "event_id": event_id,
+                    "proposals": synced_proposals,
+                },
+            )
         await room_socket_manager.broadcast_event(
             room_id=event_id,
             event_type="plan:updated",
@@ -921,7 +1019,7 @@ async def suggest_day_theme(
             payload={
                 "action": "day_theme_suggested",
                 "plan_id": plan.id,
-                "day_number": payload.day_number,
+                "day_number": day_num,
             },
         )
     except Exception:
@@ -931,7 +1029,7 @@ async def suggest_day_theme(
         plan_id=plan.id,
         target_type="DAY_THEME",
         status="UPDATED",
-        message=f"Updated theme suggestion for Day {payload.day_number}.",
+        message=f"Added votable theme option for Day {day_num}.",
         created_at=datetime.now(timezone.utc),
     )
 

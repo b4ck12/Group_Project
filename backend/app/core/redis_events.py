@@ -75,6 +75,7 @@ async def publish_room_event(
     event_type: str,
     payload: Dict[str, Any],
     *,
+    user_id: Optional[str] = None,
     channel: str = PLAN_UPDATED_CHANNEL,
     redis_client: Optional[Redis] = None,
 ) -> int:
@@ -104,6 +105,8 @@ async def publish_room_event(
             "payload": payload,
             "published_at": datetime.now(timezone.utc).isoformat(),
         }
+        if user_id is not None:
+            envelope["user_id"] = user_id
         trace_carrier = inject_trace_context()
         if trace_carrier:
             envelope["trace_context"] = trace_carrier

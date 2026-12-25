@@ -108,6 +108,7 @@ async def test_adapt_stop_on_finalized_v2_auto_clones_v3(
 
     mock_db = MagicMock()
     mock_db.add = MagicMock()
+    mock_db.flush = AsyncMock()
     mock_db.commit = AsyncMock()
 
     event_res = MagicMock()
@@ -171,6 +172,7 @@ async def test_adapt_stop_on_finalized_v2_auto_clones_v3(
             assert added_v3.status == PlanStatus.ONGOING
             assert added_v3.version_number == 3
             assert added_v3.parent_plan_id == sample_v2_plan.id
+            mock_db.flush.assert_awaited_once()
             mock_db.commit.assert_awaited_once()
     finally:
         app.dependency_overrides.clear()
@@ -200,6 +202,7 @@ async def test_adapt_stop_on_ongoing_v3_does_not_clone_again(sample_event, membe
 
     mock_db = MagicMock()
     mock_db.add = MagicMock()
+    mock_db.flush = AsyncMock()
     mock_db.commit = AsyncMock()
 
     event_res = MagicMock()
@@ -242,6 +245,7 @@ async def test_adapt_stop_on_ongoing_v3_does_not_clone_again(sample_event, membe
             assert s3_2.replaced_by_stop_id == data["new_stop_id"]
             # Only new_stop added (no v4 Plan)
             mock_db.add.assert_called_once()
+            mock_db.flush.assert_awaited_once()
             mock_db.commit.assert_awaited_once()
     finally:
         app.dependency_overrides.clear()

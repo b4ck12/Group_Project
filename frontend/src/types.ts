@@ -36,6 +36,7 @@ export interface TransitInfo {
 }
 
 export interface BackupOption {
+  placeRefId?: string;
   name: string;
   address: string;
   reason: string;

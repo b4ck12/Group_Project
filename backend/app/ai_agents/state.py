@@ -36,7 +36,7 @@ class TransitInfoDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     is_prebooked: bool = False
-    transit_mode: Literal["FLIGHT", "TRAIN", "INTERCITY_BUS", "NONE"] = "FLIGHT"
+    transit_mode: Literal["FLIGHT", "TRAIN", "INTERCITY_BUS", "NONE"]
     carrier_hint: Optional[str] = None
     origin_city: Optional[str] = None
     destination_city: Optional[str] = None

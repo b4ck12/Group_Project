@@ -102,6 +102,8 @@ interface TimelinePanelProps {
   budgetSummaryLabel?: string;
   transitSummary?: { modeLabel: string; routeLabel: string; prebooked?: boolean };
   isCuratingStops?: boolean;
+  curatingError?: string | null;
+  onRetryMicroCuration?: () => void;
   isLiveRoom?: boolean;
   totalDay1?: number;
   totalDay2?: number;
@@ -168,6 +170,8 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   budgetSummaryLabel,
   transitSummary,
   isCuratingStops = false,
+  curatingError = null,
+  onRetryMicroCuration,
   isLiveRoom = false,
   totalDay1: _totalDay1 = 0,
   totalDay2: _totalDay2 = 0,
@@ -735,7 +739,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         })();
 
   const totalAllStops = resolvedDaySummaries.reduce((acc, item) => acc + item.stopsCount, 0);
-  const showCuratingPlaceholder = isLiveRoom && totalAllStops === 0 && (isCuratingStops || planStage === 'detailed');
+  const showCuratingError = isLiveRoom && totalAllStops === 0 && Boolean(curatingError);
+  const showCuratingPlaceholder =
+    isLiveRoom && totalAllStops === 0 && !showCuratingError && (isCuratingStops || planStage === 'detailed');
 
   const dayTabsInline = (
     <div className="flex items-center gap-3.5 h-full overflow-x-auto no-scrollbar">
@@ -824,7 +830,16 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         <div className="px-4 py-2 border-b border-ash bg-moss/5 flex flex-wrap items-center justify-between gap-2 text-[12px] shrink-0">
           <span className="font-medium text-moss flex items-center gap-1.5">
             <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>{planVersionLabel.includes('Bản 3') || planVersionLabel.includes('v3') || planVersionLabel.includes('mưa') ? 'Đã cập nhật điểm trú mưa 15:30' : 'Đã khóa lịch trình cuối'}</span>
+            <span>
+              {planVersionLabel.includes('Bản 3') ||
+              planVersionLabel.includes('v3') ||
+              planVersionLabel.includes('Đang thích ứng') ||
+              planVersionLabel.includes('mưa')
+                ? isLiveRoom
+                  ? planVersionLabel || 'Bản 3 · Đang thích ứng'
+                  : 'Đã cập nhật điểm trú mưa 15:30'
+                : 'Đã khóa lịch trình cuối'}
+            </span>
           </span>
           <div className="flex items-center gap-2">
             {onExportPdf && (
@@ -868,6 +883,36 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               </p>
             )}
           </div>
+
+          {showCuratingError && (
+            <div className="rounded-[12px] bg-pureWhite border border-terracotta/40 px-4 py-4 flex items-start gap-3">
+              <AlertCircle className="w-4 h-4 mt-0.5 text-terracotta shrink-0" />
+              <div className="space-y-2.5 min-w-0 flex-1">
+                <div className="space-y-1">
+                  <p className="text-[13px] font-semibold text-ink">
+                    Không thể hoàn tất tìm kiếm địa điểm cho lịch trình
+                  </p>
+                  <p className="text-[12px] text-graphite leading-relaxed">
+                    {curatingError}
+                  </p>
+                </div>
+                {activeRole === 'host' && onRetryMicroCuration ? (
+                  <button
+                    type="button"
+                    onClick={onRetryMicroCuration}
+                    className="h-8 px-3.5 rounded-[8px] bg-navy text-pureWhite text-[12px] font-medium hover:bg-navy/90 inline-flex items-center gap-1.5"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Thử tìm lại địa điểm</span>
+                  </button>
+                ) : (
+                  <p className="text-[11.5px] text-muted">
+                    Chỉ Trưởng nhóm mới có thể kích hoạt tìm lại địa điểm.
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
 
           {showCuratingPlaceholder && (
             <div className="rounded-[12px] bg-pureWhite border border-navy/25 px-4 py-4 flex items-start gap-3">
@@ -1068,7 +1113,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     )}
                     {isAdapted && (
                       <span className="text-[12px] text-moss shrink-0 inline-flex items-center gap-1">
-                        <ShieldCheck className="w-3.5 h-3.5" /> Mái che
+                        <ShieldCheck className="w-3.5 h-3.5" /> {isLiveRoom ? 'Thay thế' : 'Mái che'}
                       </span>
                     )}
                     {!stop.isSlotConfirmed && !isSkipped && !isAdapted && (

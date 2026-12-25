@@ -16,13 +16,15 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
+import re
 from typing import Any, Callable, Dict, List, Literal, Optional
 import unicodedata
+
+from pydantic import ValidationError
 
 from app.ai_agents.context_loader import (
     AgentContextLoader,
     clean_optional_text,
-    normalize_transit_mode,
 )
 from app.ai_agents.grounding.geo_clustering import (
     DEFAULT_MAX_RADIUS_KM,
@@ -31,9 +33,15 @@ from app.ai_agents.grounding.geo_clustering import (
 )
 from app.ai_agents.grounding.map_verifier import (
     MapVerifierService,
+    PlaceCandidateInput,
     VerificationStatus,
     build_verify_place_tool,
     haversine_km,
+    is_valid_place_id,
+)
+from app.ai_agents.persistence import (
+    AgentPlanPersistenceService,
+    ensure_real_candidate_options,
 )
 from app.ai_agents.schemas import (
     MacroDraftOutput,
@@ -193,18 +201,102 @@ def _lookup_city_coords(city_name: Optional[str]) -> Optional[tuple[float, float
     return None
 
 
-def build_update_trip_facts_tool() -> FunctionTool:
-    """Persist confirmed partial trip facts onto AgentState before ask_user (Issue 16)."""
+_VALID_TRANSIT_MODES = ("FLIGHT", "TRAIN", "INTERCITY_BUS", "NONE")
 
-    @tool(
-        name="update_trip_facts",
-        description=(
-            "Save confirmed trip facts from the user onto AgentState so they persist across "
-            "turns and sync to the room database. Call this BEFORE calling `ask_user` whenever "
-            "the user confirms destination, dates, duration_days, total_budget_vnd, origin_city, "
-            "transit_mode, is_transit_prebooked, group_size, or scope."
-        ),
+
+def build_update_trip_facts_tool() -> FunctionTool:
+    """Persist confirmed partial trip facts onto AgentState with strict schema enums (Issues 16, 43, 44)."""
+    description = (
+        "Save confirmed trip facts from the user onto AgentState so they persist across "
+        "turns and sync live to the room database and Prep Form UI. Call this BEFORE calling "
+        "`ask_user` whenever the user confirms destination, dates, duration_days, budget, "
+        "available_window, origin_city, transit_mode, transit_note, is_transit_prebooked, "
+        "theme, group_size, or scope. Never guess or fabricate unstated values."
     )
+    tool_def = format_tool_definition(
+        name="update_trip_facts",
+        description=description,
+        parameters={
+            "type": "object",
+            "properties": {
+                "destination": {
+                    "type": "string",
+                    "description": "Confirmed destination city or region.",
+                },
+                "origin_city": {
+                    "type": "string",
+                    "description": "Confirmed departure / origin city.",
+                },
+                "start_date": {
+                    "type": "string",
+                    "description": "Confirmed start date in YYYY-MM-DD format.",
+                },
+                "end_date": {
+                    "type": "string",
+                    "description": "Confirmed end date in YYYY-MM-DD format.",
+                },
+                "duration_days": {
+                    "type": "integer",
+                    "description": "Confirmed trip duration in days (1..30).",
+                },
+                "total_budget_vnd": {
+                    "type": "number",
+                    "description": (
+                        "Total group budget in VND across ALL members. "
+                        "If the user states a per-person budget, pass `budget_per_person_vnd` instead "
+                        "(or multiply by group_size for total_budget_vnd)."
+                    ),
+                },
+                "budget_per_person_vnd": {
+                    "type": "number",
+                    "description": (
+                        "Budget per person in VND when the user states a per-person amount "
+                        "(e.g. 800000 for '800k/người'). Sets budget_mode='per_person' automatically."
+                    ),
+                },
+                "budget_mode": {
+                    "type": "string",
+                    "enum": ["per_person", "total"],
+                    "description": "Whether the Prep form budget display is per-person or group total.",
+                },
+                "available_window": {
+                    "type": "string",
+                    "description": "User-stated available date/time window (e.g. 'Cuối tuần này', 'T6–CN').",
+                },
+                "theme": {
+                    "type": "string",
+                    "description": "User-stated travel style / theme (e.g. 'Thư giãn, biển, ẩm thực').",
+                },
+                "scope": {
+                    "type": "string",
+                    "enum": ["VACATION", "DAY_HANGOUT"],
+                    "description": "Trip scope: 'VACATION' for multi-day/intercity trips, 'DAY_HANGOUT' for same-day local outings.",
+                },
+                "transit_mode": {
+                    "type": "string",
+                    "enum": ["FLIGHT", "TRAIN", "INTERCITY_BUS", "NONE"],
+                    "description": (
+                        "Strict intercity transit enum: 'FLIGHT', 'TRAIN', 'INTERCITY_BUS', or 'NONE'. "
+                        "ALWAYS use 'NONE' for self-drive, own motorbike ('xe máy tự có', 'phượt xe máy'), "
+                        "own car, or no intercity ticket, and record the exact user detail in `transit_note`."
+                    ),
+                },
+                "transit_note": {
+                    "type": "string",
+                    "description": "Optional user-stated transit detail preserved verbatim (e.g. 'xe máy tự có', 'Vietnam Airlines').",
+                },
+                "is_transit_prebooked": {
+                    "type": "boolean",
+                    "description": "Whether intercity tickets are already booked / paid separately.",
+                },
+                "group_size": {
+                    "type": "integer",
+                    "description": "Confirmed number of travelers (1..50).",
+                },
+            },
+        },
+    )
+
     def update_trip_facts(
         state: AgentState,
         destination: Optional[str] = None,
@@ -213,12 +305,18 @@ def build_update_trip_facts_tool() -> FunctionTool:
         end_date: Optional[str] = None,
         duration_days: Optional[int] = None,
         total_budget_vnd: Optional[float] = None,
-        scope: Optional[str] = None,
-        transit_mode: Optional[str] = None,
+        budget_per_person_vnd: Optional[float] = None,
+        budget_mode: Optional[Literal["per_person", "total"]] = None,
+        available_window: Optional[str] = None,
+        theme: Optional[str] = None,
+        scope: Optional[Literal["VACATION", "DAY_HANGOUT"]] = None,
+        transit_mode: Optional[Literal["FLIGHT", "TRAIN", "INTERCITY_BUS", "NONE"]] = None,
+        transit_note: Optional[str] = None,
         is_transit_prebooked: Optional[bool] = None,
         group_size: Optional[int] = None,
     ) -> Dict[str, Any]:
         updated: Dict[str, Any] = {}
+        next_desires = dict(state.user_desires or {})
 
         clean_dest = clean_optional_text(destination)
         if clean_dest:
@@ -244,22 +342,8 @@ def build_update_trip_facts_tool() -> FunctionTool:
         if duration_days is not None:
             if duration_days < 1 or duration_days > 30:
                 raise ValueError("duration_days must be between 1 and 30.")
-            state.user_desires = {**state.user_desires, "duration_days": int(duration_days)}
+            next_desires["duration_days"] = int(duration_days)
             updated["duration_days"] = int(duration_days)
-
-        if total_budget_vnd is not None:
-            dec = _to_decimal(total_budget_vnd)
-            if dec is None or dec <= Decimal("0"):
-                raise ValueError("total_budget_vnd must be a positive number.")
-            state.total_budget = dec
-            updated["total_budget_vnd"] = str(dec)
-
-        if scope:
-            scope_upper = scope.strip().upper()
-            if scope_upper not in EventScope._value2member_map_:
-                raise ValueError("scope must be 'VACATION' or 'DAY_HANGOUT'.")
-            state.scope = EventScope(scope_upper)
-            updated["scope"] = state.scope.value
 
         if group_size is not None:
             if group_size < 1 or group_size > 50:
@@ -267,18 +351,78 @@ def build_update_trip_facts_tool() -> FunctionTool:
             state.group_size = int(group_size)
             updated["group_size"] = state.group_size
 
-        norm_mode = normalize_transit_mode(transit_mode) if transit_mode else None
-        if norm_mode is not None or is_transit_prebooked is not None:
+        if budget_mode is not None:
+            mode_clean = str(budget_mode).strip().lower()
+            if mode_clean not in ("per_person", "total"):
+                raise ValueError("budget_mode must be 'per_person' or 'total'.")
+            next_desires["budget_mode"] = mode_clean
+            updated["budget_mode"] = mode_clean
+
+        if budget_per_person_vnd is not None:
+            per_dec = _to_decimal(budget_per_person_vnd)
+            if per_dec is None or per_dec <= Decimal("0"):
+                raise ValueError("budget_per_person_vnd must be a positive number.")
+            next_desires["budget_per_person_vnd"] = str(per_dec)
+            next_desires["budget_mode"] = "per_person"
+            updated["budget_per_person_vnd"] = str(per_dec)
+            updated["budget_mode"] = "per_person"
+            if total_budget_vnd is None:
+                pax = state.group_size if state.group_size and state.group_size >= 1 else 1
+                state.total_budget = (per_dec * Decimal(pax)).quantize(Decimal("1"))
+                updated["total_budget_vnd"] = str(state.total_budget)
+
+        if total_budget_vnd is not None:
+            dec = _to_decimal(total_budget_vnd)
+            if dec is None or dec <= Decimal("0"):
+                raise ValueError("total_budget_vnd must be a positive number.")
+            state.total_budget = dec
+            updated["total_budget_vnd"] = str(dec)
+            if budget_per_person_vnd is None:
+                if budget_mode == "per_person" and state.group_size and state.group_size >= 1:
+                    next_desires["budget_per_person_vnd"] = str(
+                        (dec / Decimal(state.group_size)).quantize(Decimal("1"))
+                    )
+                else:
+                    next_desires.pop("budget_per_person_vnd", None)
+                    next_desires["budget_mode"] = budget_mode or "total"
+
+        clean_window = clean_optional_text(available_window)
+        if clean_window:
+            next_desires["available_window"] = clean_window[:255]
+            updated["available_window"] = clean_window[:255]
+
+        clean_theme = clean_optional_text(theme)
+        if clean_theme:
+            next_desires["theme"] = clean_theme[:255]
+            updated["theme"] = clean_theme[:255]
+
+        if scope is not None:
+            scope_upper = str(scope).strip().upper()
+            if scope_upper not in EventScope._value2member_map_:
+                raise ValueError("scope must be 'VACATION' or 'DAY_HANGOUT'.")
+            state.scope = EventScope(scope_upper)
+            updated["scope"] = state.scope.value
+
+        clean_transit_note = clean_optional_text(transit_note)
+        if transit_mode is not None:
+            mode_upper = str(transit_mode).strip().upper()
+            if mode_upper not in _VALID_TRANSIT_MODES:
+                raise ValueError(
+                    f"Invalid transit_mode '{transit_mode}'. Allowed values: "
+                    f"{', '.join(_VALID_TRANSIT_MODES)}. Use 'NONE' for self-drive, own motorbike, "
+                    "own car, or no intercity ticket, and put extra detail in 'transit_note'."
+                )
             existing = state.transit_info
-            effective_mode = norm_mode or (existing.transit_mode if existing else "FLIGHT")
             effective_prebooked = (
                 bool(is_transit_prebooked)
                 if is_transit_prebooked is not None
-                else (existing.is_prebooked if existing else False)
+                else (existing.is_prebooked if existing else bool(next_desires.get("is_transit_prebooked", False)))
             )
+            effective_hint = clean_transit_note or (existing.carrier_hint if existing else next_desires.get("transit_note"))
             state.transit_info = TransitInfoDTO(
-                transit_mode=effective_mode,  # type: ignore[arg-type]
+                transit_mode=mode_upper,  # type: ignore[arg-type]
                 is_prebooked=effective_prebooked,
+                carrier_hint=effective_hint,
                 origin_city=state.origin_city or (existing.origin_city if existing else None),
                 destination_city=state.destination
                 or (existing.destination_city if existing else None),
@@ -289,24 +433,54 @@ def build_update_trip_facts_tool() -> FunctionTool:
                     existing.total_transit_cost if existing else Decimal("0")
                 ),
             )
-            updated["transit_mode"] = effective_mode
+            next_desires["transit_mode"] = mode_upper
+            next_desires["is_transit_prebooked"] = effective_prebooked
+            if effective_hint:
+                next_desires["transit_note"] = effective_hint
+                updated["transit_note"] = effective_hint
+            updated["transit_mode"] = mode_upper
             updated["is_transit_prebooked"] = effective_prebooked
+        elif is_transit_prebooked is not None or clean_transit_note:
+            # Never fabricate transit_mode="FLIGHT" when transit_mode was omitted (Issue 43).
+            existing = state.transit_info
+            if existing is not None:
+                upd_fields: Dict[str, Any] = {}
+                if is_transit_prebooked is not None:
+                    upd_fields["is_prebooked"] = bool(is_transit_prebooked)
+                    next_desires["is_transit_prebooked"] = bool(is_transit_prebooked)
+                    updated["is_transit_prebooked"] = bool(is_transit_prebooked)
+                if clean_transit_note:
+                    upd_fields["carrier_hint"] = clean_transit_note
+                    next_desires["transit_note"] = clean_transit_note
+                    updated["transit_note"] = clean_transit_note
+                state.transit_info = existing.model_copy(update=upd_fields)
+            else:
+                if is_transit_prebooked is not None:
+                    next_desires["is_transit_prebooked"] = bool(is_transit_prebooked)
+                    updated["is_transit_prebooked"] = bool(is_transit_prebooked)
+                if clean_transit_note:
+                    next_desires["transit_note"] = clean_transit_note
+                    updated["transit_note"] = clean_transit_note
 
-        # Refresh remaining missing fields and mark DB sync flag for worker.py
-        state.missing_fields = state.get_missing_macro_fields()
         if updated:
-            state.user_desires = {
-                **state.user_desires,
-                "confirmed_facts_updated": True,
-                "last_updated_facts": updated,
-            }
+            next_desires["confirmed_facts_updated"] = True
+            next_desires["last_updated_facts"] = updated
+        state.user_desires = next_desires
+
+        # Refresh remaining missing fields after applying updates
+        state.missing_fields = state.get_missing_macro_fields()
         return {
             "status": "updated",
             "updated_fields": updated,
             "remaining_missing_fields": state.missing_fields,
         }
 
-    return update_trip_facts
+    return FunctionTool(
+        func=update_trip_facts,
+        name="update_trip_facts",
+        description=description,
+        tool_definition=tool_def,
+    )
 
 
 def build_check_travel_feasibility_tool() -> FunctionTool:
@@ -819,6 +993,148 @@ def build_read_only_travel_tools(
     ]
 
 
+_VN_THOUSAND_DOTS_RE = re.compile(r"^\d{1,3}(?:\.\d{3})+$")
+_VN_K_SHORTHAND_RE = re.compile(
+    r"^(\d+(?:[.,]\d+)?)\s*(?:k|nghìn|nghin|ngàn|ngan)$",
+    re.IGNORECASE,
+)
+_VN_TR_SHORTHAND_RE = re.compile(
+    r"^(\d+(?:[.,]\d+)?)\s*(?:tr|triệu|trieu)$",
+    re.IGNORECASE,
+)
+
+
+def _sanitize_decimal_field(raw: Any) -> Any:
+    """Clean harmless LLM Decimal quirks (null -> '0', '50k' -> '50000', strip currency/commas) (Issues 46, 50)."""
+    if raw is None or raw == "":
+        return "0"
+    if isinstance(raw, (int, float, Decimal)):
+        return raw
+    if isinstance(raw, str):
+        cleaned = raw.strip()
+        if not cleaned:
+            return "0"
+        if cleaned.lower() in {"miễn phí", "mien phi", "free"}:
+            return "0"
+        cleaned = re.sub(r"(?:vnđ|vnd|đ|\s)+$", "", cleaned, flags=re.IGNORECASE).strip()
+        if not cleaned:
+            return "0"
+        k_match = _VN_K_SHORTHAND_RE.match(cleaned)
+        if k_match:
+            val = Decimal(k_match.group(1).replace(",", ".")) * Decimal("1000")
+            return str(val.quantize(Decimal("1")))
+        tr_match = _VN_TR_SHORTHAND_RE.match(cleaned)
+        if tr_match:
+            val = Decimal(tr_match.group(1).replace(",", ".")) * Decimal("1000000")
+            return str(val.quantize(Decimal("1")))
+        if _VN_THOUSAND_DOTS_RE.match(cleaned):
+            cleaned = cleaned.replace(".", "")
+        else:
+            cleaned = cleaned.replace(",", "")
+        return cleaned
+    return raw
+
+
+def _parse_iso_dt_for_order(raw: Any) -> tuple[int, float]:
+    if isinstance(raw, datetime):
+        aware = raw if raw.tzinfo is not None else raw.replace(tzinfo=timezone.utc)
+        return (0, aware.timestamp())
+    if isinstance(raw, str) and raw.strip():
+        text = raw.strip()
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        try:
+            dt = datetime.fromisoformat(text)
+            aware = dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+            return (0, aware.timestamp())
+        except ValueError:
+            return (1, 0.0)
+    return (1, 0.0)
+
+
+def _normalize_micro_output_payload(output: Any) -> Any:
+    """Normalize LLM order_index numbering & harmless Decimal quirks before MicroCurationOutput validation (Issues 46, 50)."""
+    if not isinstance(output, dict):
+        return output
+    normalized = dict(output)
+    if "airport_transfer_cost" in normalized:
+        normalized["airport_transfer_cost"] = _sanitize_decimal_field(
+            normalized.get("airport_transfer_cost")
+        )
+
+    raw_stops = normalized.get("stops")
+    if isinstance(raw_stops, list):
+        cleaned_stops: List[Any] = []
+        for idx, item in enumerate(raw_stops):
+            if not isinstance(item, dict):
+                cleaned_stops.append(item)
+                continue
+            stop_copy = dict(item)
+            for cost_key in ("estimated_cost", "cost_per_person", "transit_cost"):
+                if cost_key in stop_copy:
+                    stop_copy[cost_key] = _sanitize_decimal_field(stop_copy.get(cost_key))
+            # Issue 50: sanitize nested recommended_dishes[*].estimated_price
+            raw_dishes = stop_copy.get("recommended_dishes")
+            if isinstance(raw_dishes, list):
+                cleaned_dishes: List[Any] = []
+                for dish in raw_dishes:
+                    if isinstance(dish, dict):
+                        dish_copy = dict(dish)
+                        if "estimated_price" in dish_copy:
+                            dish_copy["estimated_price"] = _sanitize_decimal_field(
+                                dish_copy.get("estimated_price")
+                            )
+                        cleaned_dishes.append(dish_copy)
+                    else:
+                        cleaned_dishes.append(dish)
+                stop_copy["recommended_dishes"] = cleaned_dishes
+            # Sanitize nested candidate_options[*].estimated_cost and backup_options[*].estimated_cost
+            for pool_key in ("candidate_options", "backup_options"):
+                raw_pool = stop_copy.get(pool_key)
+                if isinstance(raw_pool, list):
+                    cleaned_pool: List[Any] = []
+                    for entry in raw_pool:
+                        if isinstance(entry, dict):
+                            entry_copy = dict(entry)
+                            if "estimated_cost" in entry_copy:
+                                entry_copy["estimated_cost"] = _sanitize_decimal_field(
+                                    entry_copy.get("estimated_cost")
+                                )
+                            cleaned_pool.append(entry_copy)
+                        else:
+                            cleaned_pool.append(entry)
+                    stop_copy[pool_key] = cleaned_pool
+            stop_copy["_orig_idx"] = idx
+            cleaned_stops.append(stop_copy)
+
+        # Assign monotonic 1..N order_index per day sorted chronologically by start_time
+        dict_stops = [s for s in cleaned_stops if isinstance(s, dict)]
+        grouped_by_day: Dict[int, List[Dict[str, Any]]] = {}
+        for s in dict_stops:
+            try:
+                day_num = int(s.get("day_number") or 1)
+            except (TypeError, ValueError):
+                day_num = 1
+            grouped_by_day.setdefault(day_num, []).append(s)
+
+        for _day_num, day_items in grouped_by_day.items():
+            day_items.sort(
+                key=lambda s: (
+                    _parse_iso_dt_for_order(s.get("start_time")),
+                    int(s.get("order_index") or 0) if str(s.get("order_index") or "").isdigit() else 0,
+                    int(s.get("_orig_idx") or 0),
+                )
+            )
+            for monotonic_idx, s in enumerate(day_items, start=1):
+                s["order_index"] = monotonic_idx
+
+        for s in dict_stops:
+            s.pop("_orig_idx", None)
+        normalized["stops"] = cleaned_stops
+
+    return normalized
+
+
 def build_commit_micro_plan_tool(
     *,
     map_verifier: Optional[MapVerifierService] = None,
@@ -842,7 +1158,18 @@ def build_commit_micro_plan_tool(
     async def _commit_micro_plan(state: AgentState, output: Dict[str, Any]) -> Dict[str, Any]:
         if not state.macro_locked:
             raise ValueError("Phase 2 commit requires macro_locked=True.")
-        draft = MicroCurationOutput.model_validate(output)
+        normalized_output = _normalize_micro_output_payload(output)
+        try:
+            draft = MicroCurationOutput.model_validate(normalized_output)
+        except ValidationError as exc:
+            concise_errors = [
+                f"{'.'.join(str(p) for p in err.get('loc', ()))}: {err.get('msg')}"
+                for err in exc.errors()[:6]
+            ]
+            raise ValueError(
+                "Schema validation failed for `commit_micro_plan`. Fix these exact fields and retry: "
+                + "; ".join(concise_errors)
+            ) from exc
 
         # Tier-2 verification across every stop
         verifications = await verifier.verify_stops_batch(
@@ -880,6 +1207,13 @@ def build_commit_micro_plan_tool(
         ordered_stops = _sort_stops_chronologically(
             list(report.ordered_stops or verified_stops)
         )
+        # Issue 54: pre-populate real votable candidate_options (primary + real nearby backups)
+        ordered_stops = [
+            stop.model_copy(
+                update={"candidate_options": ensure_real_candidate_options(stop)}
+            )
+            for stop in ordered_stops
+        ]
 
         # Budget ceiling check (no silent Python swapping)
         transit_cost = (
@@ -1052,6 +1386,486 @@ def build_commit_stop_adaptation_tool(
     )
 
 
+def _queue_room_ui_broadcast(
+    state: AgentState,
+    event_type: str,
+    payload: Dict[str, Any],
+) -> None:
+    desires = dict(state.user_desires or {})
+    queue = list(desires.get("room_ui_broadcasts") or [])
+    queue.append({"event_type": event_type, "payload": payload})
+    desires["room_ui_broadcasts"] = queue
+    state.user_desires = desires
+
+
+def build_upsert_macro_proposal_tool(
+    session_factory: Optional[Callable[[], Any]] = None,
+) -> FunctionTool:
+    """Guarded tool to append/update a votable macro direction in Phần 1 · Hướng đi tổng thể (Issue 45)."""
+    description = (
+        "Append a new votable macro direction option (e.g. Option B, C) or update an existing "
+        "option in 'Phần 1 · Hướng đi tổng thể' BEFORE Host macro lock (`macro_locked == False`). "
+        "Preserves existing options so the group can compare and vote. Omit `proposal_key` to "
+        "append a new direction alongside Option A. Never locks the plan."
+    )
+    tool_def = format_tool_definition(
+        name="upsert_macro_proposal",
+        description=description,
+        parameters={
+            "type": "object",
+            "properties": {
+                "title": {
+                    "type": "string",
+                    "description": "Concise direction title (e.g. 'Đà Nẵng · Nghỉ dưỡng biển nhẹ nhàng').",
+                },
+                "vibe": {
+                    "type": "string",
+                    "description": "Short summary of pacing, style, and why it fits the group.",
+                },
+                "tag": {
+                    "type": "string",
+                    "description": "Optional short tag badge (e.g. 'Thư giãn · Ít di chuyển').",
+                },
+                "est_cost": {
+                    "type": "string",
+                    "description": "Optional estimated cost label (e.g. '1.600.000đ' or '800.000đ / người').",
+                },
+                "proposal_key": {
+                    "type": "string",
+                    "description": "Omit to append a new option (B, C, ...), or pass an existing key (e.g. 'A', 'B') to update it.",
+                },
+                "daily_themes": {
+                    "type": "array",
+                    "description": "Optional day-by-day theme breakdown for this direction.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "day": {"type": "integer"},
+                            "theme": {"type": "string"},
+                            "summary": {"type": "string"},
+                        },
+                        "required": ["day", "theme"],
+                    },
+                },
+            },
+            "required": ["title", "vibe"],
+        },
+    )
+
+    async def upsert_macro_proposal(
+        state: AgentState,
+        title: str,
+        vibe: str,
+        tag: Optional[str] = None,
+        est_cost: Optional[str] = None,
+        proposal_key: Optional[str] = None,
+        daily_themes: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        if state.macro_locked or state.final_locked:
+            raise ValueError(
+                "Macro plan is already locked by the Host; cannot add or modify macro directions."
+            )
+        if session_factory is None:
+            raise ValueError("Database session_factory is required to persist macro proposals.")
+        async with session_factory() as db_session:
+            res = await AgentPlanPersistenceService.upsert_macro_proposal_in_room(
+                db_session,
+                state.event_id,
+                title=title,
+                vibe=vibe,
+                tag=tag,
+                est_cost=est_cost,
+                daily_themes=daily_themes,
+                proposal_key=proposal_key,
+            )
+        _queue_room_ui_broadcast(
+            state,
+            "room:state_updated",
+            {
+                "event_id": state.event_id,
+                "proposals": res["proposals"],
+                "plan_stage": res["plan_stage"],
+            },
+        )
+        _queue_room_ui_broadcast(
+            state,
+            "plan:updated",
+            {
+                "action": "macro_proposal_upserted",
+                "plan_id": res.get("plan_id"),
+                "proposal_key": res["proposal_key"],
+            },
+        )
+        return {
+            "status": "updated",
+            "action": res["action"],
+            "proposal_key": res["proposal_key"],
+            "proposals_count": res["proposals_count"],
+        }
+
+    return FunctionTool(
+        func=upsert_macro_proposal,
+        name="upsert_macro_proposal",
+        description=description,
+        tool_definition=tool_def,
+    )
+
+
+def build_upsert_day_theme_option_tool(
+    session_factory: Optional[Callable[[], Any]] = None,
+) -> FunctionTool:
+    """Guarded tool to append/update a votable day theme option in Phần 2 · Chủ đề từng ngày (Issue 45)."""
+    description = (
+        "Append a new votable day theme option (opt2, opt3, ...) or edit an existing option "
+        "under 'Phần 2 · Chủ đề từng ngày' for a specific day BEFORE Host macro lock "
+        "(`macro_locked == False`). By default preserves existing options so members can vote "
+        "between them. Never locks the plan."
+    )
+    tool_def = format_tool_definition(
+        name="upsert_day_theme_option",
+        description=description,
+        parameters={
+            "type": "object",
+            "properties": {
+                "day_number": {
+                    "type": "integer",
+                    "description": "1-based day number (e.g. 1 for Ngày 1, 2 for Ngày 2).",
+                },
+                "theme_title": {
+                    "type": "string",
+                    "description": "Concise theme title for that day (e.g. 'Về với biển').",
+                },
+                "main_mission": {
+                    "type": "string",
+                    "description": "Short description of activities/vibe for this day theme option.",
+                },
+                "proposal_key": {
+                    "type": "string",
+                    "description": "Target macro direction key (defaults to 'A').",
+                },
+                "replace_option_id": {
+                    "type": "string",
+                    "description": "Omit to append a new votable option alongside existing ones; pass an option id only if explicitly asked to overwrite it.",
+                },
+            },
+            "required": ["day_number", "theme_title"],
+        },
+    )
+
+    async def upsert_day_theme_option(
+        state: AgentState,
+        day_number: int,
+        theme_title: str,
+        main_mission: Optional[str] = None,
+        proposal_key: Optional[str] = None,
+        replace_option_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        if state.macro_locked or state.final_locked:
+            raise ValueError(
+                "Macro plan is already locked by the Host; cannot add or modify day themes."
+            )
+        if session_factory is None:
+            raise ValueError("Database session_factory is required to persist day theme options.")
+        async with session_factory() as db_session:
+            res = await AgentPlanPersistenceService.upsert_day_theme_option_in_room(
+                db_session,
+                state.event_id,
+                day_number=int(day_number),
+                theme_title=theme_title,
+                main_mission=main_mission,
+                proposal_key=proposal_key,
+                replace_option_id=replace_option_id,
+            )
+        _queue_room_ui_broadcast(
+            state,
+            "room:state_updated",
+            {
+                "event_id": state.event_id,
+                "proposals": res["proposals"],
+                "plan_stage": res["plan_stage"],
+            },
+        )
+        _queue_room_ui_broadcast(
+            state,
+            "plan:updated",
+            {
+                "action": "day_theme_option_upserted",
+                "plan_id": res.get("plan_id"),
+                "proposal_key": res["proposal_key"],
+                "day_number": res["day_number"],
+                "option_id": res["option_id"],
+            },
+        )
+        return {
+            "status": "updated",
+            "action": res["action"],
+            "proposal_key": res["proposal_key"],
+            "day_number": res["day_number"],
+            "option_id": res["option_id"],
+            "theme_title": res["theme_title"],
+        }
+
+    return FunctionTool(
+        func=upsert_day_theme_option,
+        name="upsert_day_theme_option",
+        description=description,
+        tool_definition=tool_def,
+    )
+
+
+def build_add_stop_candidate_option_tool(
+    session_factory: Optional[Callable[[], Any]] = None,
+) -> FunctionTool:
+    """Guarded tool to append a verified real place into a stop's candidate_options before final_locked (Issue 45)."""
+    description = (
+        "Insert a real venue (obtained from `search_places` / `get_place_details`) into a target "
+        "stop's votable `candidate_options` list during detailed voting (`macro_locked == True` "
+        "and `final_locked == False`). Automatically preserves the original AI stop as Candidate #1. "
+        "NEVER fabricate place_ref_id or coordinates — always call `search_places` first."
+    )
+    tool_def = format_tool_definition(
+        name="add_stop_candidate_option",
+        description=description,
+        parameters={
+            "type": "object",
+            "properties": {
+                "place_name": {"type": "string", "description": "Exact real venue name from search_places."},
+                "place_ref_id": {"type": "string", "description": "Exact real place_id from search_places."},
+                "category": {
+                    "type": "string",
+                    "enum": ["RESTAURANT", "ATTRACTION", "HOTEL", "CAFE", "ACTIVITY", "TRANSPORT", "OTHER"],
+                    "description": "Venue category.",
+                },
+                "address": {"type": "string", "description": "Real venue address from search_places."},
+                "lat": {"type": "number", "description": "Real latitude from search_places."},
+                "lng": {"type": "number", "description": "Real longitude from search_places."},
+                "estimated_cost": {"type": "number", "description": "Estimated cost in VND (>= 0)."},
+                "reason": {"type": "string", "description": "Short reason why this alternative fits the group."},
+                "stop_id": {"type": "string", "description": "Target PlanStop UUID if known from get_room_context."},
+                "target_place_ref_id": {"type": "string", "description": "Target stop's current place_ref_id."},
+                "target_place_name": {"type": "string", "description": "Target stop's current place name."},
+                "day_number": {"type": "integer", "description": "Target stop day number (1-based)."},
+                "order_index": {"type": "integer", "description": "Target stop order index within the day (1-based)."},
+            },
+            "required": ["place_name", "place_ref_id"],
+        },
+    )
+
+    async def add_stop_candidate_option(
+        state: AgentState,
+        place_name: str,
+        place_ref_id: str,
+        category: Optional[str] = None,
+        address: Optional[str] = None,
+        lat: Optional[float] = None,
+        lng: Optional[float] = None,
+        estimated_cost: Optional[float] = None,
+        reason: Optional[str] = None,
+        stop_id: Optional[str] = None,
+        target_place_ref_id: Optional[str] = None,
+        target_place_name: Optional[str] = None,
+        day_number: Optional[int] = None,
+        order_index: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        if not state.macro_locked:
+            raise ValueError(
+                "Cannot add stop candidates before the macro plan is locked by the Host."
+            )
+        if state.final_locked:
+            raise ValueError(
+                "Cannot add stop candidates because the plan is already final-locked."
+            )
+        if not place_ref_id or not place_ref_id.strip():
+            raise ValueError("place_ref_id is required; call `search_places` first to get a real venue.")
+        if session_factory is None:
+            raise ValueError("Database session_factory is required to persist stop candidates.")
+        async with session_factory() as db_session:
+            res = await AgentPlanPersistenceService.add_stop_candidate_option_in_room(
+                db_session,
+                state.event_id,
+                place_name=place_name,
+                place_ref_id=place_ref_id,
+                category=category,
+                address=address,
+                lat=lat,
+                lng=lng,
+                estimated_cost=estimated_cost,
+                reason=reason,
+                stop_id=stop_id,
+                target_place_ref_id=target_place_ref_id,
+                target_place_name=target_place_name,
+                day_number=day_number,
+                order_index=order_index,
+            )
+        _queue_room_ui_broadcast(
+            state,
+            "plan:updated",
+            {
+                "action": "stop_candidate_suggested",
+                "plan_id": res["plan_id"],
+                "stop_id": res["stop_id"],
+                "added_candidate_id": res["added_candidate_id"],
+            },
+        )
+        return {
+            "status": "added",
+            **res,
+        }
+
+    return FunctionTool(
+        func=add_stop_candidate_option,
+        name="add_stop_candidate_option",
+        description=description,
+        tool_definition=tool_def,
+    )
+
+
+def build_adapt_finalized_stop_tool(
+    session_factory: Optional[Callable[[], Any]] = None,
+    map_verifier: Optional[MapVerifierService] = None,
+) -> FunctionTool:
+    """Guarded tool for on-trip single-stop adaptation (`v2 FINALIZED -> v3 ONGOING`) from chat (Issue 53)."""
+    verifier = map_verifier
+    description = (
+        "Non-destructively replace ONE stop in a finalized/ongoing itinerary (`final_locked == True`) "
+        "by auto-cloning `v2 FINALIZED -> v3 ONGOING` (or updating `v3 ONGOING`), keeping `v2` immutable. "
+        "ALWAYS call `search_places` first to get a real verified `new_place_ref_id`, `new_place_name`, "
+        "`address`, `lat`, and `lng` within ~2.5 km of the target stop. NEVER fabricate place IDs."
+    )
+    tool_def = format_tool_definition(
+        name="adapt_finalized_stop",
+        description=description,
+        parameters={
+            "type": "object",
+            "properties": {
+                "new_place_name": {"type": "string", "description": "Exact real replacement venue name from search_places."},
+                "new_place_ref_id": {"type": "string", "description": "Exact real place_id from search_places."},
+                "change_reason": {"type": "string", "description": "Concise human reason for the on-trip change (e.g. 'Trời mưa to, đổi sang quán cafe trong nhà gần đó')."},
+                "address": {"type": "string", "description": "Real replacement venue address from search_places."},
+                "lat": {"type": "number", "description": "Real latitude from search_places."},
+                "lng": {"type": "number", "description": "Real longitude from search_places."},
+                "estimated_cost": {"type": "number", "description": "Estimated cost in VND (>= 0)."},
+                "category": {
+                    "type": "string",
+                    "enum": ["RESTAURANT", "ATTRACTION", "HOTEL", "CAFE", "ACTIVITY", "TRANSPORT", "OTHER"],
+                    "description": "Replacement venue category.",
+                },
+                "note": {"type": "string", "description": "Short helpful note about the replacement stop."},
+                "stop_id": {"type": "string", "description": "Target active PlanStop UUID from room context."},
+                "target_place_ref_id": {"type": "string", "description": "Target stop's current place_ref_id."},
+                "target_place_name": {"type": "string", "description": "Target stop's current place name."},
+                "day_number": {"type": "integer", "description": "Target stop day number (1-based)."},
+                "order_index": {"type": "integer", "description": "Target stop order index within the day (1-based)."},
+            },
+            "required": ["new_place_name", "new_place_ref_id", "change_reason"],
+        },
+    )
+
+    async def adapt_finalized_stop(
+        state: AgentState,
+        new_place_name: str,
+        new_place_ref_id: str,
+        change_reason: str,
+        address: Optional[str] = None,
+        lat: Optional[float] = None,
+        lng: Optional[float] = None,
+        estimated_cost: Optional[float] = None,
+        category: Optional[str] = None,
+        note: Optional[str] = None,
+        stop_id: Optional[str] = None,
+        target_place_ref_id: Optional[str] = None,
+        target_place_name: Optional[str] = None,
+        day_number: Optional[int] = None,
+        order_index: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        if not state.final_locked:
+            raise ValueError(
+                "Cannot run on-trip adaptation because the itinerary is not final-locked yet. "
+                "Use `add_stop_candidate_option` during voting instead."
+            )
+        clean_ref_id = (new_place_ref_id or "").strip()
+        if not is_valid_place_id(clean_ref_id):
+            raise ValueError(
+                f"Invalid `new_place_ref_id='{new_place_ref_id}'`. "
+                "Call `search_places` first and copy the exact real `place_id`."
+            )
+
+        verified_name = new_place_name.strip()
+        verified_ref_id = clean_ref_id
+        verified_address = address
+        verified_lat = lat
+        verified_lng = lng
+        if verifier is not None:
+            candidate = PlaceCandidateInput(
+                place_name=verified_name,
+                place_ref_id=verified_ref_id,
+                address=verified_address,
+                destination=state.destination,
+                category=category,
+                lat=verified_lat,
+                lng=verified_lng,
+            )
+            ver = await verifier.verify_place(candidate)
+            if not ver.is_verified or ver.status not in (
+                VerificationStatus.VERIFIED,
+                VerificationStatus.UNVERIFIED_HOURS,
+            ):
+                reasons = "; ".join(ver.rejection_reasons) or ver.status.value
+                raise ValueError(
+                    f"Tier-2 verification rejected '{verified_name}' [{ver.status.value}]: {reasons}"
+                )
+            verified_name = ver.verified_name or verified_name
+            verified_ref_id = ver.verified_place_id or verified_ref_id
+            verified_address = ver.verified_address or verified_address
+            verified_lat = ver.verified_lat if ver.verified_lat is not None else verified_lat
+            verified_lng = ver.verified_lng if ver.verified_lng is not None else verified_lng
+
+        if session_factory is None:
+            raise ValueError("Database session_factory is required to persist on-trip adaptation.")
+        async with session_factory() as db_session:
+            res = await AgentPlanPersistenceService.adapt_finalized_stop_in_room(
+                db_session,
+                state.event_id,
+                new_place_name=verified_name,
+                new_place_ref_id=verified_ref_id,
+                change_reason=change_reason,
+                address=verified_address,
+                lat=verified_lat,
+                lng=verified_lng,
+                estimated_cost=estimated_cost,
+                category=category,
+                note=note,
+                stop_id=stop_id,
+                target_place_ref_id=target_place_ref_id,
+                target_place_name=target_place_name,
+                day_number=day_number,
+                order_index=order_index,
+            )
+        _queue_room_ui_broadcast(
+            state,
+            "plan:updated",
+            {
+                "action": "stop_adapted",
+                "plan_id": res["plan_id"],
+                "cloned_plan_id": res.get("cloned_plan_id"),
+                "version_number": res["version_number"],
+                "previous_stop_id": res["previous_stop_id"],
+                "new_stop_id": res["new_stop_id"],
+            },
+        )
+        return {
+            "status": "adapted",
+            **res,
+        }
+
+    return FunctionTool(
+        func=adapt_finalized_stop,
+        name="adapt_finalized_stop",
+        description=description,
+        tool_definition=tool_def,
+    )
+
+
 def build_macro_toolkit(
     *,
     session_factory: Optional[Callable[[], Any]] = None,
@@ -1061,6 +1875,8 @@ def build_macro_toolkit(
         build_get_current_time_tool(),
         build_get_room_context_tool(session_factory),
         build_update_trip_facts_tool(),
+        build_upsert_macro_proposal_tool(session_factory),
+        build_upsert_day_theme_option_tool(session_factory),
         build_check_travel_feasibility_tool(),
         build_calculate_budget_matrix_tool(),
         build_ask_user_tool(),
@@ -1098,6 +1914,7 @@ def build_micro_toolkit(
         ),
         build_verify_place_tool(verifier),
         build_geo_cluster_tool(clustering),
+        build_add_stop_candidate_option_tool(session_factory),
         build_ask_user_tool(),
         build_commit_micro_plan_tool(map_verifier=verifier, geo_clustering=clustering),
     ]

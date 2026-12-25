@@ -5,7 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 import inspect
 import types
-from typing import Any, Callable, Dict, List, Optional, Union, get_args, get_origin, get_type_hints
+from typing import Any, Callable, Dict, List, Literal, Optional, Union, get_args, get_origin, get_type_hints
 
 from pydantic import BaseModel
 
@@ -27,6 +27,15 @@ def _map_type_to_schema(hint: Any) -> Dict[str, Any]:
     hint = _unwrap_optional(hint)
     origin = get_origin(hint)
 
+    if origin is Literal:
+        lit_vals = list(get_args(hint))
+        if all(isinstance(v, str) for v in lit_vals):
+            return {"type": "string", "enum": lit_vals}
+        if all(isinstance(v, bool) for v in lit_vals):
+            return {"type": "boolean", "enum": lit_vals}
+        if all(isinstance(v, int) for v in lit_vals):
+            return {"type": "integer", "enum": lit_vals}
+        return {"enum": lit_vals}
     if hint is str:
         return {"type": "string"}
     if hint is int:

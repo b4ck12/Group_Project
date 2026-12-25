@@ -159,6 +159,12 @@ class StopAdaptationRequest(BaseModel):
     new_place_name: str
     new_place_ref_id: str
     change_reason: str = Field(..., min_length=1, max_length=500)
+    address: Optional[str] = None
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    estimated_cost: Optional[float] = None
+    category: Optional[StopCategory] = None
+    note: Optional[str] = None
 
 
 class StopAdaptationResponse(BaseModel):

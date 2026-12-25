@@ -142,11 +142,17 @@ async def test_suggest_day_theme_updates_existing_and_adds_new(member_actor, sam
     ev_res_1.scalar_one_or_none.return_value = "evt_319_1"
     plan_res_1 = MagicMock()
     plan_res_1.scalar_one_or_none.return_value = sample_plan
+    rls_res_1 = MagicMock()
+    rls_res_1.scalar_one_or_none.return_value = None
     ev_res_2 = MagicMock()
     ev_res_2.scalar_one_or_none.return_value = "evt_319_1"
     plan_res_2 = MagicMock()
     plan_res_2.scalar_one_or_none.return_value = sample_plan
-    mock_db.execute = AsyncMock(side_effect=[ev_res_1, plan_res_1, ev_res_2, plan_res_2])
+    rls_res_2 = MagicMock()
+    rls_res_2.scalar_one_or_none.return_value = None
+    mock_db.execute = AsyncMock(
+        side_effect=[ev_res_1, plan_res_1, rls_res_1, ev_res_2, plan_res_2, rls_res_2]
+    )
 
     async def override_get_db():
         yield mock_db
@@ -168,7 +174,12 @@ async def test_suggest_day_theme_updates_existing_and_adds_new(member_actor, sam
                 json={"day_number": 1, "suggested_theme": "Sơn Trà & Biển"},
             )
             assert r1.status_code == status.HTTP_200_OK, r1.text
-            assert sample_plan.macro_roadmap[0]["theme"] == "Sơn Trà & Biển"
+            # Issue 45: Original theme is preserved as opt1 and suggested theme is appended as opt2
+            assert sample_plan.macro_roadmap[0]["theme"] == "Biển Mỹ Khê"
+            day1_opts = sample_plan.macro_roadmap[0]["theme_options"]
+            assert len(day1_opts) == 2
+            assert day1_opts[0]["theme_title"] == "Biển Mỹ Khê"
+            assert day1_opts[1]["theme_title"] == "Sơn Trà & Biển"
 
             r2 = await client.post(
                 f"/api/v1/events/evt_319_1/plans/{sample_plan.id}/day-themes/suggest",
@@ -176,7 +187,9 @@ async def test_suggest_day_theme_updates_existing_and_adds_new(member_actor, sam
             )
             assert r2.status_code == status.HTTP_200_OK, r2.text
             assert len(sample_plan.macro_roadmap) == 2
-            assert sample_plan.macro_roadmap[1] == {"day": 2, "theme": "Phố cổ Hội An"}
+            assert sample_plan.macro_roadmap[1]["day"] == 2
+            assert sample_plan.macro_roadmap[1]["theme"] == "Phố cổ Hội An"
+            assert sample_plan.macro_roadmap[1]["theme_options"][0]["theme_title"] == "Phố cổ Hội An"
     finally:
         app.dependency_overrides.clear()
 

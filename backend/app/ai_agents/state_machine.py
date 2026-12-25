@@ -85,25 +85,46 @@ DEFAULT_MACRO_INSTRUCTIONS = (
     "distinguish intercity travel (getting from origin city to destination) from local transport "
     "inside the destination (e.g. renting a motorbike inside Hội An).\n"
     "5. Once required facts are confirmed and feasible, call `calculate_budget_matrix` and "
-    "`commit_macro_plan` without calling external venue APIs, then wait for Host macro lock."
+    "`commit_macro_plan` without calling external venue APIs, then wait for Host macro lock. "
+    "If a macro plan already exists and the user asks to add an alternative direction or an extra "
+    "day theme option for voting, use `upsert_macro_proposal` (omitting `proposal_key` to append "
+    "Option B/C) or `upsert_day_theme_option` (omitting `replace_option_id`) instead of overwriting "
+    "existing options."
 )
 
 DEFAULT_MICRO_INSTRUCTIONS = (
     "You are TripMate AI in Phase 2 (Micro Curation). "
     "Use grounded travel and weather tools to curate real, verified stops for every day in `daily_themes`, "
-    "enforce <=2.5km half-day clustering, respect budget and dietary preferences, and include backup options.\n"
+    "enforce <=2.5km half-day clustering, respect budget and dietary preferences, and include both "
+    "votable `candidate_options` and `backup_options`.\n"
     "EFFICIENCY & GROUNDING RULES:\n"
     "1. Batch your live `search_places` calls in 1-2 turns (e.g. call `search_places` for attractions, "
     "restaurants, cafes, and lodging in parallel in the same turn) plus 1 `get_weather` call.\n"
     "2. Copy the EXACT `place_id`, `name`, `address`, `lat`, and `lng` returned by `search_places` into "
     "each stop (`place_ref_id`, `place_name`, `address`, `lat`, `lng`). NEVER invent or edit a `place_id`.\n"
-    "3. Do NOT spend many turns calling `verify_place_on_map` one-by-one for every venue already returned "
+    "3. SUBURBAN / OUT-OF-TOWN SCENIC CLUSTERING (Distance Guard <= 2.5 km per half-day):\n"
+    "   - `MORNING` stops form `FIRST_HALF`, and `AFTERNOON`+`EVENING` stops form `SECOND_HALF`.\n"
+    "   - When a locked daily theme includes a suburban or out-of-town scenic landmark (> 2.5 km from "
+    "city center, e.g., Đồi Trà Cầu Đất, Langbiang, Bà Nà Hills, Đồi Đa Phú), NEVER mix that suburban "
+    "landmark with downtown restaurants/cafes in the same half-day. Instead, schedule the suburban "
+    "excursion as the SOLE `MORNING` stop (0 km from its half-day centroid, keeping downtown lunch/cafe "
+    "in `AFTERNOON`/`EVENING`) OR pair it strictly with nearby venues within <= 2.5 km of that suburban area.\n"
+    "   - Whenever your draft includes an out-of-town scenic spot, verify clusters with `evaluate_distance_guard` "
+    "before calling `commit_micro_plan` so you avoid multi-attempt retries.\n"
+    "4. PRE-POPULATE VOTABLE `candidate_options` (Tier-4 Group Voting):\n"
+    "   - For stops where the group benefits from choosing (especially `RESTAURANT`, `CAFE`, `HOTEL`, "
+    "and flexible `ATTRACTION`/`ACTIVITY` stops), populate `candidate_options` with 2-3 REAL nearby "
+    "(<= 2.5 km), budget-compatible venues from the `search_places` results you ALREADY fetched: "
+    "Candidate #1 MUST be the primary stop itself (`candidate_id` like `cand-d{day}-{order}-1`), "
+    "followed by 1-2 real alternative candidates with exact `place_ref_id`, `place_name`, `address`, "
+    "`lat`, `lng`, `estimated_cost`, and a concise `description`. NEVER fabricate candidates.\n"
+    "5. Do NOT spend many turns calling `verify_place_on_map` one-by-one for every venue already returned "
     "by `search_places`, because `commit_micro_plan` automatically runs Tier-2 live map & opening-hours "
     "verification AND Tier-3 <=2.5km Distance Guard across all stops at once.\n"
-    "4. Aim to call `commit_micro_plan` by step 4-6. If `commit_micro_plan` rejects specific stops, "
+    "6. Aim to call `commit_micro_plan` by step 4-6. If `commit_micro_plan` rejects specific stops, "
     "replace ONLY the rejected stops with other real venues from your search results (or 1 quick search) "
     "and call `commit_micro_plan` again immediately.\n"
-    "5. Never print raw internal enum names (VACATION, DAY_HANGOUT, MODERATE, etc.). "
+    "7. Never print raw internal enum names (VACATION, DAY_HANGOUT, MODERATE, etc.). "
     "If live search returns no matching venues or a hard conflict occurs, call `ask_user` instead of fabricating."
 )
 
@@ -554,8 +575,12 @@ class TwoPhaseStateMachine:
         """Run per-turn bounded think-act steps until completion, ask_user pause, error, or max_steps."""
         # Issue 27: enforce max_steps strictly PER TURN (run invocation) using local turn_steps,
         # keeping state.step_count purely as a lifetime telemetry counter so a room never deadlocks.
+        # Issue 46: track consecutive identical tool errors to break infinite retry storms cleanly.
         turn_steps = 0
+        consecutive_error_sig: Optional[tuple[str, str]] = None
+        consecutive_error_count = 0
         while turn_steps < self.max_steps:
+            prev_event_count = len(events)
             output, should_continue, paused_for_user = await self.step(
                 state=state,
                 execution_id=execution_id,
@@ -585,6 +610,69 @@ class TwoPhaseStateMachine:
                     "error",
                     f"LLM returned empty output with no tool calls (finish_reason={finish_reason!r}).",
                 )
+
+            # Inspect tool results from this step for identical consecutive failure loop (Issue 46)
+            step_tool_results: List[ToolResult] = []
+            for ev in events[prev_event_count:]:
+                if ev.author == "tool_runner":
+                    step_tool_results.extend(
+                        item for item in ev.content if isinstance(item, ToolResult)
+                    )
+            if step_tool_results:
+                failed = [tr for tr in step_tool_results if tr.status == "error"]
+                if failed and len(failed) == len(step_tool_results):
+                    first_err = failed[0]
+                    err_text = str(first_err.content[0] if first_err.content else "").strip()
+                    first_line = err_text.splitlines()[0][:160] if err_text else "unknown_error"
+                    sig = (first_err.name, first_line)
+                    if sig == consecutive_error_sig:
+                        consecutive_error_count += 1
+                    else:
+                        consecutive_error_sig = sig
+                        consecutive_error_count = 1
+
+                    if consecutive_error_count == 3:
+                        logger.warning(
+                            "agent_circuit_breaker_warn event_id=%s tool=%s count=%d err=%s",
+                            state.event_id,
+                            first_err.name,
+                            consecutive_error_count,
+                            first_line,
+                        )
+                        events.append(
+                            AgentEvent(
+                                execution_id=execution_id,
+                                author="system_guard",
+                                content=[
+                                    Message(
+                                        role="user",
+                                        content=(
+                                            f"[SYSTEM GUARD]: Tool `{first_err.name}` has failed 3 times "
+                                            f"consecutively with the same error ({first_line}). "
+                                            "STOP repeating the same arguments. Either fix the exact failing "
+                                            "fields/venues immediately or call `ask_user` to explain the issue clearly."
+                                        ),
+                                    )
+                                ],
+                            )
+                        )
+                    elif consecutive_error_count >= 4:
+                        logger.warning(
+                            "agent_circuit_breaker_trip event_id=%s tool=%s count=%d err=%s",
+                            state.event_id,
+                            first_err.name,
+                            consecutive_error_count,
+                            first_line,
+                        )
+                        return (
+                            None,
+                            "error",
+                            f"Circuit breaker tripped: tool '{first_err.name}' failed "
+                            f"{consecutive_error_count} times consecutively ({first_line}).",
+                        )
+                else:
+                    consecutive_error_sig = None
+                    consecutive_error_count = 0
         return None, "max_steps_reached", None
 
     async def step(

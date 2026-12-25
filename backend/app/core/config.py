@@ -56,7 +56,7 @@ class Settings(BaseSettings):
     GEMINI_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
     GEMINI_MODEL_FALLBACK: str = "gemini-1.5-pro"
     AI_MAX_TOKENS_PER_REQUEST: int = 4096
-    AI_MAX_STEPS_PER_SESSION: int = 15
+    AI_MAX_STEPS_PER_SESSION: int = 40
     AI_REQUEST_TIMEOUT: float = 30.0
 
     # --- External APIs & Circuit Breaker ---

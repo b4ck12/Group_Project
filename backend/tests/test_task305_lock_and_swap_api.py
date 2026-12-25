@@ -282,6 +282,7 @@ async def test_swap_plan_stop_by_target_ref_id(sample_event, sample_plan, member
 
     mock_db = MagicMock()
     mock_db.add = MagicMock()
+    mock_db.flush = AsyncMock()
     mock_db.commit = AsyncMock()
 
     event_res = MagicMock()
@@ -320,6 +321,7 @@ async def test_swap_plan_stop_by_target_ref_id(sample_event, sample_plan, member
             assert old_stop.stop_status == StopStatus.REJECTED_IN_VOTE
             assert old_stop.replaced_by_stop_id == data["new_stop_id"]
             mock_db.add.assert_called_once()
+            mock_db.flush.assert_awaited_once()
             mock_db.commit.assert_awaited_once()
     finally:
         app.dependency_overrides.clear()

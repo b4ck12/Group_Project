@@ -297,6 +297,18 @@ class PlanService:
 
         # 5. Tạo PlanStop mới (ADAPTED_ON_TRIP) và đánh dấu stop cũ SKIPPED_ON_TRIP trên v3
         new_stop_id = str(uuid.uuid4())
+        existing_backups = list(target_old_stop.backup_options or [])
+        remaining_backups = [
+            b
+            for b in existing_backups
+            if not (
+                isinstance(b, dict)
+                and (
+                    b.get("place_ref_id") == request.new_place_ref_id
+                    or b.get("place_name") == request.new_place_name
+                )
+            )
+        ]
         new_stop = PlanStop(
             id=new_stop_id,
             plan_id=target_plan_id,
@@ -306,19 +318,38 @@ class PlanService:
             order_index=target_old_stop.order_index,
             place_name=request.new_place_name,
             place_ref_id=request.new_place_ref_id,
-            category=target_old_stop.category,
-            estimated_cost=target_old_stop.estimated_cost,
+            address=request.address or target_old_stop.address,
+            lat=request.lat if request.lat is not None else target_old_stop.lat,
+            lng=request.lng if request.lng is not None else target_old_stop.lng,
+            category=request.category or target_old_stop.category,
+            start_time=target_old_stop.start_time,
+            end_time=target_old_stop.end_time,
+            duration_minutes=target_old_stop.duration_minutes,
+            estimated_cost=(
+                request.estimated_cost
+                if request.estimated_cost is not None
+                else target_old_stop.estimated_cost
+            ),
+            transport_mode=target_old_stop.transport_mode,
+            transit_duration_minutes=target_old_stop.transit_duration_minutes,
+            transit_distance_km=target_old_stop.transit_distance_km,
+            transit_cost=target_old_stop.transit_cost,
+            note=request.note or target_old_stop.note,
+            backup_options=remaining_backups,
             stop_status=StopStatus.ADAPTED_ON_TRIP,
             is_initial_stop=False,
             is_finalized_stop=False,
             change_reason=request.change_reason,
         )
 
+        # Issue 52: INSERT new_stop (and newly cloned v3) and flush FIRST before updating
+        # self-referential FK target_old_stop.replaced_by_stop_id on PostgreSQL.
+        db.add(new_stop)
+        await db.flush()
+
         target_old_stop.stop_status = StopStatus.SKIPPED_ON_TRIP
         target_old_stop.replaced_by_stop_id = new_stop_id
         target_old_stop.change_reason = request.change_reason
-
-        db.add(new_stop)
         await db.commit()
 
         return StopAdaptationResponse(

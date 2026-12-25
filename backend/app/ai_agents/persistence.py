@@ -10,15 +10,16 @@ import uuid
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai_agents.grounding.map_verifier import is_valid_place_id
 from app.ai_agents.schemas import SingleStopAdaptationOutput
-from app.ai_agents.state import AgentState
+from app.ai_agents.state import AgentState, PlaceStopDTO
 from app.models.chat_message import ChatMessage
-from app.models.enums import ChatMessageType, ChatRole, PlanStatus, StopStatus, TimeSlot
+from app.models.enums import ChatMessageType, ChatRole, PlanStatus, StopCategory, StopStatus, TimeSlot
 from app.models.event import Event
 from app.models.plan import Plan
 from app.models.room_state import RoomLiveState
 from app.models.stop import PlanStop
-from app.schemas.consensus import StopAdaptationResponse
+from app.schemas.consensus import CandidateOption, StopAdaptationRequest, StopAdaptationResponse
 from app.services.plan_service import PlanService
 
 _INACTIVE_STOP_STATUSES = (StopStatus.SKIPPED_ON_TRIP, StopStatus.REJECTED_IN_VOTE)
@@ -43,6 +44,81 @@ def _chronological_stop_key(stop: Any) -> Tuple[int, Tuple[int, float], int, int
         _TIME_SLOT_RANK.get(slot, 9),
         int(getattr(stop, "order_index", 0) or 0),
     )
+
+
+def ensure_real_candidate_options(stop_dto: PlaceStopDTO) -> List[CandidateOption]:
+    """Ensure curated stops expose real votable `candidate_options` without fabricating venues (Issue 54).
+
+    - If the LLM already supplied `candidate_options`, ensure the primary stop is present as Candidate #1.
+    - Otherwise, if `backup_options` contains real nearby venues (`is_valid_place_id` and `<= 2.5 km`),
+      seed Candidate #1 (primary stop) + up to 2 real backups so `👍` group voting works immediately.
+    """
+    existing = [
+        c
+        for c in (stop_dto.candidate_options or [])
+        if c.place_name and c.place_ref_id
+    ]
+    primary_cand = CandidateOption(
+        candidate_id=f"cand-d{stop_dto.day_number}-{stop_dto.order_index}-1",
+        place_name=stop_dto.place_name,
+        place_ref_id=stop_dto.place_ref_id,
+        category=stop_dto.category,
+        address=stop_dto.address,
+        lat=stop_dto.lat,
+        lng=stop_dto.lng,
+        estimated_cost=float(stop_dto.estimated_cost or Decimal("0")),
+        distance_km=0.0,
+        description=stop_dto.note,
+        votes=[],
+    )
+
+    if existing:
+        has_primary = any(c.place_ref_id == stop_dto.place_ref_id for c in existing)
+        combined = existing if has_primary else [primary_cand, *existing]
+        # Deduplicate by place_ref_id preserving order
+        seen_refs: set[str] = set()
+        deduped: List[CandidateOption] = []
+        for cand in combined:
+            if cand.place_ref_id in seen_refs:
+                continue
+            seen_refs.add(cand.place_ref_id)
+            deduped.append(cand)
+        return deduped[:4]
+
+    real_backups = [
+        b
+        for b in (stop_dto.backup_options or [])
+        if b.place_name
+        and b.place_ref_id
+        and b.place_ref_id != stop_dto.place_ref_id
+        and is_valid_place_id(b.place_ref_id)
+        and float(b.distance_km) <= 2.5
+    ]
+    if not real_backups:
+        return []
+
+    seeded: List[CandidateOption] = [primary_cand]
+    seen_refs = {stop_dto.place_ref_id}
+    for idx, backup in enumerate(real_backups[:2], start=2):
+        if backup.place_ref_id in seen_refs:
+            continue
+        seen_refs.add(backup.place_ref_id)
+        seeded.append(
+            CandidateOption(
+                candidate_id=f"cand-d{stop_dto.day_number}-{stop_dto.order_index}-{idx}",
+                place_name=backup.place_name,
+                place_ref_id=backup.place_ref_id,
+                category=backup.category,
+                address=None,
+                lat=None,
+                lng=None,
+                estimated_cost=float(backup.estimated_cost or 0.0),
+                distance_km=float(backup.distance_km),
+                description=f"Phương án thay thế gần đó (~{float(backup.distance_km):.1f} km)",
+                votes=[],
+            )
+        )
+    return seeded if len(seeded) >= 2 else []
 
 
 class AgentPlanPersistenceService:
@@ -100,6 +176,100 @@ class AgentPlanPersistenceService:
         return new_plan
 
     @staticmethod
+    def _build_proposal_from_roadmap(
+        plan: Plan,
+        destination: Optional[str] = None,
+        existing_proposal: Optional[Dict[str, Any]] = None,
+    ) -> Optional[Dict[str, Any]]:
+        roadmap = list(plan.macro_roadmap or [])
+        if not roadmap:
+            return None
+        prev_days_by_num = {
+            int(d.get("day")): d
+            for d in (existing_proposal.get("daysOverview") or [])
+            if isinstance(d, dict) and d.get("day") is not None
+        } if isinstance(existing_proposal, dict) else {}
+
+        days_overview: List[Dict[str, Any]] = []
+        for idx, raw in enumerate(roadmap, start=1):
+            if not isinstance(raw, dict):
+                continue
+            day_num = int(raw.get("day") or raw.get("day_number") or idx)
+            theme_text = str(raw.get("theme") or raw.get("title") or f"Chủ đề Ngày {day_num}").strip()
+            desc_text = str(
+                raw.get("summary") or raw.get("description") or raw.get("main_mission") or f"Lịch trình trọng tâm cho Ngày {day_num}."
+            ).strip()
+            prev_day = prev_days_by_num.get(day_num)
+            raw_opts = raw.get("theme_options") if isinstance(raw.get("theme_options"), list) else []
+            theme_options: List[Dict[str, Any]] = []
+            if raw_opts:
+                for o_idx, opt in enumerate(raw_opts, start=1):
+                    if not isinstance(opt, dict):
+                        continue
+                    opt_id = str(opt.get("id") or f"ai-d{day_num}-opt{o_idx}")
+                    theme_options.append(
+                        {
+                            "id": opt_id,
+                            "themeTitle": str(opt.get("theme_title") or opt.get("themeTitle") or opt.get("theme") or theme_text),
+                            "mainMission": str(opt.get("main_mission") or opt.get("mainMission") or opt.get("summary") or desc_text),
+                            "votes": list(opt.get("votes") or []),
+                            "dislikes": list(opt.get("dislikes") or []),
+                        }
+                    )
+            else:
+                prev_opts = prev_day.get("themeOptions") if isinstance(prev_day, dict) and isinstance(prev_day.get("themeOptions"), list) else []
+                if prev_opts:
+                    theme_options = [dict(o) for o in prev_opts if isinstance(o, dict)]
+                else:
+                    theme_options = [
+                        {
+                            "id": f"ai-d{day_num}-opt1",
+                            "themeTitle": theme_text,
+                            "mainMission": desc_text,
+                            "votes": [],
+                            "dislikes": [],
+                        }
+                    ]
+            days_overview.append(
+                {
+                    "day": day_num,
+                    "title": f"Ngày {day_num} · {theme_text}",
+                    "desc": desc_text,
+                    "selectedThemeId": (
+                        prev_day.get("selectedThemeId")
+                        if isinstance(prev_day, dict) and prev_day.get("selectedThemeId")
+                        else theme_options[0]["id"]
+                    ),
+                    "themeOptions": theme_options,
+                }
+            )
+
+        highlights = [
+            f"{d['title']} — {d['desc']}" if d.get("desc") else d["title"]
+            for d in days_overview
+        ]
+        budget_str = "Theo ngân sách nhóm"
+        if plan.total_budget is not None and float(plan.total_budget) > 0:
+            budget_str = AgentPlanPersistenceService._format_vnd_compact(
+                Decimal(str(plan.total_budget))
+            )
+        return {
+            "key": "A",
+            "title": (existing_proposal or {}).get("title")
+            or plan.title
+            or (f"{destination} · Lộ trình đề xuất bởi @TripMate AI" if destination else "Lộ trình đề xuất bởi @TripMate AI"),
+            "tag": (existing_proposal or {}).get("tag") or "TripMate AI · Macro Plan",
+            "estCost": (existing_proposal or {}).get("estCost") or budget_str,
+            "vibe": (existing_proposal or {}).get("vibe")
+            or f"{len(days_overview)} ngày · Đã kiểm duyệt ngân sách & nhịp độ",
+            "stopsCount": max(len(days_overview) * 3, 3),
+            "highlights": highlights,
+            "daysOverview": days_overview,
+            "votes": list((existing_proposal or {}).get("votes") or []),
+            "dislikes": list((existing_proposal or {}).get("dislikes") or []),
+        }
+
+    @staticmethod
     async def sync_macro_draft_to_plan(
         db: AsyncSession,
         event_id: str,
@@ -111,7 +281,20 @@ class AgentPlanPersistenceService:
         plan = await AgentPlanPersistenceService._resolve_or_create_plan(
             db, event_id, state, plan_id=plan_id
         )
-        plan.macro_roadmap = [t.model_dump(mode="json") for t in state.daily_themes]
+        roadmap_items: List[Dict[str, Any]] = []
+        for t in state.daily_themes:
+            dumped = t.model_dump(mode="json")
+            dumped["theme_options"] = [
+                {
+                    "id": f"ai-d{t.day}-opt1",
+                    "theme_title": t.theme,
+                    "main_mission": t.summary or f"Lịch trình trọng tâm cho Ngày {t.day}.",
+                    "votes": [],
+                    "dislikes": [],
+                }
+            ]
+            roadmap_items.append(dumped)
+        plan.macro_roadmap = roadmap_items
         plan.is_ai_generated = True
         if state.budget_breakdown is not None:
             plan.total_budget = float(state.budget_breakdown.total_budget)
@@ -122,13 +305,587 @@ class AgentPlanPersistenceService:
                 select(RoomLiveState).where(RoomLiveState.event_id == event_id)
             )
             rls = rls_res.scalar_one_or_none()
-            if rls is not None and (not rls.plan_stage or rls.plan_stage == "empty"):
-                rls.plan_stage = "proposals"
+            if rls is not None:
+                if not rls.plan_stage or rls.plan_stage == "empty":
+                    rls.plan_stage = "proposals"
+                existing_props = [
+                    dict(p) for p in (rls.proposals_json or []) if isinstance(p, dict)
+                ]
+                existing_a = next((p for p in existing_props if p.get("key") == "A"), None)
+                prop_a = AgentPlanPersistenceService._build_proposal_from_roadmap(
+                    plan, destination=state.destination, existing_proposal=existing_a
+                )
+                if prop_a is not None:
+                    rls.proposals_json = [
+                        prop_a,
+                        *[p for p in existing_props if p.get("key") != "A"],
+                    ]
                 rls.updated_at = datetime.now(timezone.utc)
         except Exception:
             pass
         await db.commit()
         return plan
+
+    @staticmethod
+    async def upsert_macro_proposal_in_room(
+        db: AsyncSession,
+        event_id: str,
+        *,
+        title: str,
+        vibe: str,
+        tag: Optional[str] = None,
+        est_cost: Optional[str] = None,
+        daily_themes: Optional[List[Dict[str, Any]]] = None,
+        proposal_key: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Append or update a votable macro direction option in Phần 1 · Hướng đi tổng thể (Issue 45)."""
+        ev_res = await db.execute(select(Event).where(Event.id == event_id))
+        event = ev_res.scalar_one_or_none()
+        if event is None:
+            raise ValueError(f"Event room '{event_id}' not found.")
+        if event.macro_locked or event.final_locked:
+            raise ValueError(
+                "Cannot add or edit macro proposals because the macro plan is already locked by the Host."
+            )
+
+        plan_res = await db.execute(
+            select(Plan)
+            .where(Plan.event_id == event_id)
+            .order_by(Plan.is_active.desc(), Plan.version_number.desc())
+            .limit(1)
+        )
+        plan = plan_res.scalar_one_or_none()
+
+        rls_res = await db.execute(
+            select(RoomLiveState).where(RoomLiveState.event_id == event_id)
+        )
+        rls = rls_res.scalar_one_or_none()
+        if rls is None:
+            raise ValueError(f"RoomLiveState for event '{event_id}' not found.")
+
+        proposals: List[Dict[str, Any]] = [
+            dict(p) for p in (rls.proposals_json or []) if isinstance(p, dict) and p.get("key")
+        ]
+        # Seed Option A from active plan.macro_roadmap if proposals_json has not been seeded yet
+        if not proposals and plan is not None and plan.macro_roadmap:
+            seeded_a = AgentPlanPersistenceService._build_proposal_from_roadmap(
+                plan, destination=event.destination
+            )
+            if seeded_a is not None:
+                proposals.append(seeded_a)
+
+        clean_key = (proposal_key or "").strip().upper()
+        if not clean_key or clean_key == "NEW":
+            used_keys = {str(p.get("key", "")).upper() for p in proposals}
+            for candidate_letter in ("A", "B", "C", "D", "E", "F"):
+                if candidate_letter not in used_keys:
+                    clean_key = candidate_letter
+                    break
+            else:
+                clean_key = f"P{len(proposals) + 1}"
+
+        existing_idx = next(
+            (i for i, p in enumerate(proposals) if str(p.get("key", "")).upper() == clean_key),
+            None,
+        )
+        existing = proposals[existing_idx] if existing_idx is not None else {}
+
+        # Build daysOverview from daily_themes (or inherit structure from existing/Option A)
+        days_overview: List[Dict[str, Any]] = []
+        if daily_themes:
+            for idx, dt in enumerate(daily_themes, start=1):
+                if not isinstance(dt, dict):
+                    continue
+                day_num = int(dt.get("day") or dt.get("day_number") or idx)
+                theme_title = str(
+                    dt.get("theme") or dt.get("theme_title") or dt.get("title") or f"Chủ đề Ngày {day_num}"
+                ).strip()
+                mission = str(
+                    dt.get("summary") or dt.get("main_mission") or dt.get("desc") or f"Lịch trình trọng tâm cho Ngày {day_num}."
+                ).strip()
+                opt_id = f"{clean_key.lower()}-d{day_num}-opt1"
+                days_overview.append(
+                    {
+                        "day": day_num,
+                        "title": f"Ngày {day_num} · {theme_title}",
+                        "desc": mission,
+                        "selectedThemeId": opt_id,
+                        "themeOptions": [
+                            {
+                                "id": opt_id,
+                                "themeTitle": theme_title,
+                                "mainMission": mission,
+                                "votes": [],
+                                "dislikes": [],
+                            }
+                        ],
+                    }
+                )
+        elif existing.get("daysOverview"):
+            days_overview = [dict(d) for d in existing["daysOverview"] if isinstance(d, dict)]
+        elif proposals and proposals[0].get("daysOverview"):
+            # Clone day skeleton so Phần 2 still renders cleanly when switching to this direction
+            for d in proposals[0]["daysOverview"]:
+                if not isinstance(d, dict):
+                    continue
+                day_num = int(d.get("day") or 1)
+                base_title = str(d.get("title") or f"Ngày {day_num}").replace(f"Ngày {day_num} · ", "")
+                base_desc = str(d.get("desc") or "")
+                opt_id = f"{clean_key.lower()}-d{day_num}-opt1"
+                days_overview.append(
+                    {
+                        "day": day_num,
+                        "title": f"Ngày {day_num} · {base_title}",
+                        "desc": base_desc,
+                        "selectedThemeId": opt_id,
+                        "themeOptions": [
+                            {
+                                "id": opt_id,
+                                "themeTitle": base_title,
+                                "mainMission": base_desc,
+                                "votes": [],
+                                "dislikes": [],
+                            }
+                        ],
+                    }
+                )
+
+        highlights = [
+            f"{d['title']} — {d['desc']}" if d.get("desc") else d["title"]
+            for d in days_overview
+        ] or [vibe.strip()]
+
+        default_cost = (
+            est_cost.strip()
+            if isinstance(est_cost, str) and est_cost.strip()
+            else existing.get("estCost")
+            or (proposals[0].get("estCost") if proposals else None)
+            or (
+                AgentPlanPersistenceService._format_vnd_compact(Decimal(str(plan.total_budget)))
+                if plan is not None and plan.total_budget and float(plan.total_budget) > 0
+                else "Theo ngân sách nhóm"
+            )
+        )
+
+        new_entry: Dict[str, Any] = {
+            "key": clean_key,
+            "title": title.strip()[:255],
+            "tag": (tag.strip() if isinstance(tag, str) and tag.strip() else existing.get("tag") or "@TripMate AI đề xuất")[:120],
+            "estCost": default_cost,
+            "vibe": vibe.strip()[:500],
+            "stopsCount": max(len(days_overview) * 3, 3),
+            "highlights": highlights,
+            "daysOverview": days_overview,
+            "votes": list(existing.get("votes") or []),
+            "dislikes": list(existing.get("dislikes") or []),
+        }
+
+        if existing_idx is not None:
+            proposals[existing_idx] = new_entry
+            action = "updated"
+        else:
+            proposals.append(new_entry)
+            action = "added"
+
+        # Keep plan.macro_roadmap synchronized when updating Option A with daily_themes
+        if clean_key == "A" and plan is not None and daily_themes:
+            roadmap_sync: List[Dict[str, Any]] = []
+            for d in days_overview:
+                opts = d.get("themeOptions") or []
+                first_opt = opts[0] if opts else {}
+                roadmap_sync.append(
+                    {
+                        "day": d["day"],
+                        "theme": first_opt.get("themeTitle") or d["title"],
+                        "summary": first_opt.get("mainMission") or d["desc"],
+                        "theme_options": [
+                            {
+                                "id": o.get("id"),
+                                "theme_title": o.get("themeTitle"),
+                                "main_mission": o.get("mainMission"),
+                                "votes": list(o.get("votes") or []),
+                                "dislikes": list(o.get("dislikes") or []),
+                            }
+                            for o in opts
+                        ],
+                    }
+                )
+            plan.macro_roadmap = roadmap_sync
+
+        rls.proposals_json = list(proposals)
+        if not rls.plan_stage or rls.plan_stage == "empty":
+            rls.plan_stage = "proposals"
+        rls.updated_at = datetime.now(timezone.utc)
+        await db.commit()
+        return {
+            "action": action,
+            "proposal_key": clean_key,
+            "proposals": proposals,
+            "proposals_count": len(proposals),
+            "plan_id": plan.id if plan is not None else None,
+            "plan_stage": rls.plan_stage,
+        }
+
+    @staticmethod
+    async def upsert_day_theme_option_in_room(
+        db: AsyncSession,
+        event_id: str,
+        *,
+        day_number: int,
+        theme_title: str,
+        main_mission: Optional[str] = None,
+        proposal_key: Optional[str] = None,
+        replace_option_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Append or update a votable theme option under Phần 2 · Chủ đề từng ngày (Issue 45)."""
+        if day_number < 1 or day_number > 30:
+            raise ValueError("day_number must be between 1 and 30.")
+        clean_title = theme_title.strip()[:255]
+        if not clean_title:
+            raise ValueError("theme_title must be non-empty.")
+        clean_mission = (
+            main_mission.strip()[:500]
+            if isinstance(main_mission, str) and main_mission.strip()
+            else f"Trọng tâm Ngày {day_number}: {clean_title}."
+        )
+
+        ev_res = await db.execute(select(Event).where(Event.id == event_id))
+        event = ev_res.scalar_one_or_none()
+        if event is None:
+            raise ValueError(f"Event room '{event_id}' not found.")
+        if event.macro_locked or event.final_locked:
+            raise ValueError(
+                "Cannot add or edit day themes because the macro plan is already locked by the Host."
+            )
+
+        plan_res = await db.execute(
+            select(Plan)
+            .where(Plan.event_id == event_id)
+            .order_by(Plan.is_active.desc(), Plan.version_number.desc())
+            .limit(1)
+        )
+        plan = plan_res.scalar_one_or_none()
+
+        rls_res = await db.execute(
+            select(RoomLiveState).where(RoomLiveState.event_id == event_id)
+        )
+        rls = rls_res.scalar_one_or_none()
+        if rls is None:
+            raise ValueError(f"RoomLiveState for event '{event_id}' not found.")
+
+        proposals: List[Dict[str, Any]] = [
+            dict(p) for p in (rls.proposals_json or []) if isinstance(p, dict) and p.get("key")
+        ]
+        if not proposals and plan is not None and plan.macro_roadmap:
+            seeded_a = AgentPlanPersistenceService._build_proposal_from_roadmap(
+                plan, destination=event.destination
+            )
+            if seeded_a is not None:
+                proposals.append(seeded_a)
+
+        if not proposals:
+            raise ValueError(
+                "No macro proposal exists yet in this room. Create a macro proposal first before adding day themes."
+            )
+
+        target_key = (proposal_key or "A").strip().upper()
+        prop_idx = next(
+            (i for i, p in enumerate(proposals) if str(p.get("key", "")).upper() == target_key),
+            0,
+        )
+        prop = dict(proposals[prop_idx])
+        resolved_key = str(prop.get("key") or "A").upper()
+        days_overview: List[Dict[str, Any]] = [
+            dict(d) for d in (prop.get("daysOverview") or []) if isinstance(d, dict)
+        ]
+
+        day_idx = next(
+            (i for i, d in enumerate(days_overview) if int(d.get("day") or 0) == day_number),
+            None,
+        )
+        if day_idx is None:
+            new_opt_id = f"{resolved_key.lower()}-d{day_number}-opt1"
+            days_overview.append(
+                {
+                    "day": day_number,
+                    "title": f"Ngày {day_number} · {clean_title}",
+                    "desc": clean_mission,
+                    "selectedThemeId": new_opt_id,
+                    "themeOptions": [
+                        {
+                            "id": new_opt_id,
+                            "themeTitle": clean_title,
+                            "mainMission": clean_mission,
+                            "votes": [],
+                            "dislikes": [],
+                        }
+                    ],
+                }
+            )
+            days_overview.sort(key=lambda d: int(d.get("day") or 1))
+            option_id = new_opt_id
+            action = "added"
+        else:
+            day_obj = dict(days_overview[day_idx])
+            opts: List[Dict[str, Any]] = [
+                dict(o) for o in (day_obj.get("themeOptions") or []) if isinstance(o, dict)
+            ]
+            if not opts:
+                base_title = str(day_obj.get("title") or f"Chủ đề Ngày {day_number}").replace(
+                    f"Ngày {day_number} · ", ""
+                )
+                opts.append(
+                    {
+                        "id": f"{resolved_key.lower()}-d{day_number}-opt1",
+                        "themeTitle": base_title,
+                        "mainMission": str(day_obj.get("desc") or ""),
+                        "votes": [],
+                        "dislikes": [],
+                    }
+                )
+
+            if replace_option_id:
+                rep_idx = next(
+                    (i for i, o in enumerate(opts) if str(o.get("id")) == replace_option_id),
+                    None,
+                )
+                if rep_idx is None:
+                    raise ValueError(f"Theme option '{replace_option_id}' not found on Day {day_number}.")
+                opts[rep_idx] = {
+                    **opts[rep_idx],
+                    "themeTitle": clean_title,
+                    "mainMission": clean_mission,
+                }
+                option_id = str(opts[rep_idx]["id"])
+                action = "updated"
+            else:
+                existing_ids = {str(o.get("id")) for o in opts}
+                seq = len(opts) + 1
+                option_id = f"{resolved_key.lower()}-d{day_number}-opt{seq}"
+                while option_id in existing_ids:
+                    seq += 1
+                    option_id = f"{resolved_key.lower()}-d{day_number}-opt{seq}"
+                opts.append(
+                    {
+                        "id": option_id,
+                        "themeTitle": clean_title,
+                        "mainMission": clean_mission,
+                        "votes": [],
+                        "dislikes": [],
+                    }
+                )
+                action = "added"
+
+            day_obj["themeOptions"] = opts
+            if not day_obj.get("selectedThemeId"):
+                day_obj["selectedThemeId"] = opts[0]["id"]
+            days_overview[day_idx] = day_obj
+
+        prop["daysOverview"] = days_overview
+        proposals[prop_idx] = prop
+
+        # Synchronize theme_options into active Plan.macro_roadmap when editing Option A
+        if resolved_key == "A" and plan is not None:
+            roadmap = [dict(r) for r in (plan.macro_roadmap or []) if isinstance(r, dict)]
+            target_day_obj = next(
+                (d for d in days_overview if int(d.get("day") or 0) == day_number),
+                None,
+            )
+            if target_day_obj is not None:
+                serialized_opts = [
+                    {
+                        "id": o.get("id"),
+                        "theme_title": o.get("themeTitle"),
+                        "main_mission": o.get("mainMission"),
+                        "votes": list(o.get("votes") or []),
+                        "dislikes": list(o.get("dislikes") or []),
+                    }
+                    for o in (target_day_obj.get("themeOptions") or [])
+                ]
+                rm_idx = next(
+                    (
+                        i
+                        for i, item in enumerate(roadmap)
+                        if int(item.get("day") or item.get("day_number") or 0) == day_number
+                    ),
+                    None,
+                )
+                if rm_idx is not None:
+                    roadmap[rm_idx]["theme_options"] = serialized_opts
+                else:
+                    roadmap.append(
+                        {
+                            "day": day_number,
+                            "theme": clean_title,
+                            "summary": clean_mission,
+                            "theme_options": serialized_opts,
+                        }
+                    )
+                plan.macro_roadmap = list(roadmap)
+
+        rls.proposals_json = list(proposals)
+        if not rls.plan_stage or rls.plan_stage == "empty":
+            rls.plan_stage = "proposals"
+        rls.updated_at = datetime.now(timezone.utc)
+        await db.commit()
+        return {
+            "action": action,
+            "proposal_key": resolved_key,
+            "day_number": day_number,
+            "option_id": option_id,
+            "theme_title": clean_title,
+            "proposals": proposals,
+            "plan_id": plan.id if plan is not None else None,
+            "plan_stage": rls.plan_stage,
+        }
+
+    @staticmethod
+    async def add_stop_candidate_option_in_room(
+        db: AsyncSession,
+        event_id: str,
+        *,
+        place_name: str,
+        place_ref_id: str,
+        category: Optional[str] = None,
+        address: Optional[str] = None,
+        lat: Optional[float] = None,
+        lng: Optional[float] = None,
+        estimated_cost: Optional[float] = None,
+        reason: Optional[str] = None,
+        stop_id: Optional[str] = None,
+        target_place_ref_id: Optional[str] = None,
+        target_place_name: Optional[str] = None,
+        day_number: Optional[int] = None,
+        order_index: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Insert a verified alternative place into a stop's candidate_options before final_locked (Issue 45)."""
+        ev_res = await db.execute(select(Event).where(Event.id == event_id))
+        event = ev_res.scalar_one_or_none()
+        if event is None:
+            raise ValueError(f"Event room '{event_id}' not found.")
+        if not event.macro_locked:
+            raise ValueError(
+                "Cannot add stop candidates yet because the macro plan has not been locked by the Host."
+            )
+        if event.final_locked:
+            raise ValueError(
+                "Cannot add stop candidates because the itinerary is already final-locked."
+            )
+
+        plan_res = await db.execute(
+            select(Plan)
+            .where(Plan.event_id == event_id)
+            .order_by(Plan.is_active.desc(), Plan.version_number.desc())
+            .limit(1)
+        )
+        plan = plan_res.scalar_one_or_none()
+        if plan is None:
+            raise ValueError("No active plan found for this event.")
+        if plan.status in (PlanStatus.FINALIZED, PlanStatus.ONGOING):
+            raise ValueError("Cannot add stop candidates on a finalized or ongoing plan.")
+
+        stops_rows = (
+            await db.execute(
+                select(PlanStop)
+                .where(
+                    PlanStop.plan_id == plan.id,
+                    PlanStop.stop_status.not_in(_INACTIVE_STOP_STATUSES),
+                )
+                .order_by(PlanStop.day_number.asc(), PlanStop.order_index.asc())
+            )
+        ).scalars().all()
+        if not stops_rows:
+            raise ValueError("No curated stops exist yet in this plan.")
+
+        target_stop: Optional[PlanStop] = None
+        if stop_id:
+            target_stop = next((s for s in stops_rows if s.id == stop_id), None)
+        if target_stop is None and target_place_ref_id:
+            target_stop = next(
+                (s for s in stops_rows if s.place_ref_id == target_place_ref_id), None
+            )
+        if target_stop is None and day_number is not None and order_index is not None:
+            target_stop = next(
+                (
+                    s
+                    for s in stops_rows
+                    if s.day_number == day_number and s.order_index == order_index
+                ),
+                None,
+            )
+        if target_stop is None and target_place_name:
+            needle = target_place_name.strip().lower()
+            target_stop = next(
+                (s for s in stops_rows if needle in (s.place_name or "").lower()),
+                None,
+            )
+        if target_stop is None:
+            raise ValueError(
+                "Could not identify the target stop. Specify stop_id, target_place_ref_id, "
+                "target_place_name, or (day_number, order_index)."
+            )
+
+        options: List[Dict[str, Any]] = [
+            dict(c) for c in (target_stop.candidate_options or []) if isinstance(c, dict)
+        ]
+        if not options and target_stop.place_name:
+            orig_id = f"orig_{str(target_stop.id)[:8]}"
+            orig_cat = (
+                target_stop.category.value
+                if hasattr(target_stop.category, "value")
+                else str(target_stop.category or StopCategory.OTHER.value)
+            )
+            options.append(
+                {
+                    "candidate_id": orig_id,
+                    "place_name": target_stop.place_name,
+                    "place_ref_id": target_stop.place_ref_id or orig_id,
+                    "category": orig_cat,
+                    "address": target_stop.address,
+                    "lat": float(target_stop.lat) if target_stop.lat is not None else None,
+                    "lng": float(target_stop.lng) if target_stop.lng is not None else None,
+                    "estimated_cost": float(target_stop.estimated_cost)
+                    if target_stop.estimated_cost is not None
+                    else 0.0,
+                    "description": target_stop.note,
+                    "votes": [],
+                }
+            )
+
+        cand_id = f"cand_{uuid.uuid4().hex[:8]}"
+        cat_val = (
+            category.strip().upper()
+            if isinstance(category, str) and category.strip().upper() in StopCategory._value2member_map_
+            else (
+                target_stop.category.value
+                if hasattr(target_stop.category, "value")
+                else StopCategory.OTHER.value
+            )
+        )
+        options.append(
+            {
+                "candidate_id": cand_id,
+                "place_name": place_name.strip()[:255],
+                "place_ref_id": place_ref_id.strip()[:255],
+                "category": cat_val,
+                "address": address.strip()[:500] if isinstance(address, str) and address.strip() else None,
+                "lat": float(lat) if lat is not None else None,
+                "lng": float(lng) if lng is not None else None,
+                "estimated_cost": float(estimated_cost) if estimated_cost is not None and estimated_cost >= 0 else 0.0,
+                "description": reason.strip()[:500] if isinstance(reason, str) and reason.strip() else None,
+                "votes": [],
+            }
+        )
+        target_stop.candidate_options = list(options)
+        await db.commit()
+        return {
+            "plan_id": plan.id,
+            "stop_id": target_stop.id,
+            "target_place_name": target_stop.place_name,
+            "added_candidate_id": cand_id,
+            "place_name": place_name.strip()[:255],
+            "candidates_count": len(options),
+        }
 
     @staticmethod
     async def sync_micro_stops_to_plan(
@@ -164,6 +921,9 @@ class AgentPlanPersistenceService:
             day_num = int(create_dto.day_number or 1)
             monotonic_idx = per_day_order.get(day_num, 1)
             per_day_order[day_num] = monotonic_idx + 1
+            ensured_candidates = ensure_real_candidate_options(
+                stop_dto.model_copy(update={"order_index": monotonic_idx})
+            )
             db_stop = PlanStop(
                 id=str(uuid.uuid4()),
                 plan_id=plan.id,
@@ -192,7 +952,7 @@ class AgentPlanPersistenceService:
                     d.model_dump(mode="json") for d in stop_dto.recommended_dishes
                 ],
                 candidate_options=[
-                    c.model_dump(mode="json") for c in stop_dto.candidate_options
+                    c.model_dump(mode="json") for c in ensured_candidates
                 ],
                 selected_candidate_id=stop_dto.selected_candidate_id,
                 backup_options=[b.model_dump(mode="json") for b in stop_dto.backup_options],
@@ -272,16 +1032,153 @@ class AgentPlanPersistenceService:
         )
 
     @staticmethod
+    async def adapt_finalized_stop_in_room(
+        db: AsyncSession,
+        event_id: str,
+        *,
+        new_place_name: str,
+        new_place_ref_id: str,
+        change_reason: str,
+        address: Optional[str] = None,
+        lat: Optional[float] = None,
+        lng: Optional[float] = None,
+        estimated_cost: Optional[float] = None,
+        category: Optional[str] = None,
+        note: Optional[str] = None,
+        stop_id: Optional[str] = None,
+        target_place_ref_id: Optional[str] = None,
+        target_place_name: Optional[str] = None,
+        day_number: Optional[int] = None,
+        order_index: Optional[int] = None,
+        actor_user_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Non-destructively replace one stop on a FINALIZED/ONGOING plan (v2 -> v3 ONGOING) (Issue 53)."""
+        ev_res = await db.execute(select(Event).where(Event.id == event_id))
+        event = ev_res.scalar_one_or_none()
+        if event is None:
+            raise ValueError(f"Event room '{event_id}' not found.")
+        if not event.final_locked:
+            raise ValueError(
+                "This room is not final-locked yet. Use `add_stop_candidate_option` during voting instead."
+            )
+
+        plan_res = await db.execute(
+            select(Plan)
+            .where(
+                Plan.event_id == event_id,
+                Plan.is_active.is_(True),
+                Plan.status.in_((PlanStatus.FINALIZED, PlanStatus.ONGOING)),
+            )
+            .order_by(Plan.version_number.desc())
+            .limit(1)
+        )
+        plan = plan_res.scalar_one_or_none()
+        if plan is None:
+            raise ValueError("No active FINALIZED or ONGOING plan found for this event.")
+
+        stops_rows = (
+            await db.execute(
+                select(PlanStop)
+                .where(
+                    PlanStop.plan_id == plan.id,
+                    PlanStop.stop_status.not_in(_INACTIVE_STOP_STATUSES),
+                )
+                .order_by(PlanStop.day_number.asc(), PlanStop.order_index.asc())
+            )
+        ).scalars().all()
+        if not stops_rows:
+            raise ValueError("No active stops found in the finalized plan.")
+
+        target_stop: Optional[PlanStop] = None
+        if stop_id:
+            target_stop = next((s for s in stops_rows if s.id == stop_id), None)
+        if target_stop is None and target_place_ref_id:
+            target_stop = next(
+                (s for s in stops_rows if s.place_ref_id == target_place_ref_id), None
+            )
+        if target_stop is None and day_number is not None and order_index is not None:
+            target_stop = next(
+                (
+                    s
+                    for s in stops_rows
+                    if s.day_number == day_number and s.order_index == order_index
+                ),
+                None,
+            )
+        if target_stop is None and target_place_name:
+            needle = target_place_name.strip().lower()
+            target_stop = next(
+                (s for s in stops_rows if needle in (s.place_name or "").lower()),
+                None,
+            )
+        if target_stop is None:
+            active_names = ", ".join(
+                f"Ngày {s.day_number} #{s.order_index}: {s.place_name}" for s in stops_rows[:12]
+            )
+            raise ValueError(
+                f"Could not identify the target stop to adapt. Active stops: {active_names}."
+            )
+
+        resolved_category: Optional[StopCategory] = None
+        if isinstance(category, str) and category.strip().upper() in StopCategory._value2member_map_:
+            resolved_category = StopCategory(category.strip().upper())
+
+        req = StopAdaptationRequest(
+            new_place_name=new_place_name.strip()[:255],
+            new_place_ref_id=new_place_ref_id.strip()[:255],
+            change_reason=change_reason.strip()[:500],
+            address=address.strip()[:500] if isinstance(address, str) and address.strip() else None,
+            lat=float(lat) if lat is not None else None,
+            lng=float(lng) if lng is not None else None,
+            estimated_cost=float(estimated_cost) if estimated_cost is not None and estimated_cost >= 0 else None,
+            category=resolved_category,
+            note=note.strip()[:500] if isinstance(note, str) and note.strip() else None,
+        )
+        previous_name = target_stop.place_name
+        previous_version = int(plan.version_number or 2)
+        adapt_res = await PlanService.adapt_stop_on_trip(
+            db=db,
+            event_id=event_id,
+            plan_id=plan.id,
+            stop_id=target_stop.id,
+            request=req,
+            actor_user_id=actor_user_id,
+        )
+        new_version = (
+            previous_version + 1 if adapt_res.cloned_plan_id else previous_version
+        )
+        return {
+            "plan_id": adapt_res.cloned_plan_id or plan.id,
+            "cloned_plan_id": adapt_res.cloned_plan_id,
+            "version_number": new_version,
+            "previous_stop_id": adapt_res.previous_stop_id,
+            "previous_place_name": previous_name,
+            "new_stop_id": adapt_res.new_stop_id,
+            "new_place_name": adapt_res.new_place_name,
+            "new_place_ref_id": adapt_res.new_place_ref_id,
+            "change_reason": adapt_res.change_reason,
+        }
+
+    @staticmethod
+    def _format_vnd_compact(amount: Decimal) -> str:
+        rounded = int(amount.quantize(Decimal("1")))
+        return f"{rounded:,}đ".replace(",", ".")
+
+    @staticmethod
     async def sync_confirmed_facts_to_room(
         db: AsyncSession,
         event_id: str,
         state: AgentState,
-    ) -> bool:
-        """Persist confirmed partial trip facts from `update_trip_facts` back to core.events & prep_state (Issue 16)."""
+    ) -> Optional[Dict[str, Any]]:
+        """Persist confirmed partial trip facts from `update_trip_facts` back to core.events & prep_state (Issues 16, 44).
+
+        Returns the updated `prep_state` dict when persisted (for immediate WebSocket broadcast),
+        or `None` if nothing changed.
+        """
         event_res = await db.execute(select(Event).where(Event.id == event_id))
         event = event_res.scalar_one_or_none()
         if event is None:
-            return False
+            return None
 
         changed = False
         if state.destination and event.destination != state.destination:
@@ -309,9 +1206,12 @@ class AgentPlanPersistenceService:
             select(RoomLiveState).where(RoomLiveState.event_id == event_id)
         )
         rls = rls_res.scalar_one_or_none()
+        updated_prep: Optional[Dict[str, Any]] = None
         if rls is not None:
+            desires = state.user_desires or {}
             prep = dict(rls.prep_state_json or {})
             prep_changed = False
+
             if state.destination and prep.get("dest") != state.destination:
                 prep["dest"] = state.destination
                 prep_changed = True
@@ -325,19 +1225,78 @@ class AgentPlanPersistenceService:
                 if prep.get("isTransitPrebooked") != bool(state.transit_info.is_prebooked):
                     prep["isTransitPrebooked"] = bool(state.transit_info.is_prebooked)
                     prep_changed = True
-            dur = (state.user_desires or {}).get("duration_days")
-            if isinstance(dur, int) and dur >= 1 and not prep.get("days"):
-                prep["days"] = f"{dur} ngày {max(0, dur - 1)} đêm" if dur > 1 else "1 ngày"
+                if state.transit_info.carrier_hint and prep.get("transitNote") != state.transit_info.carrier_hint:
+                    prep["transitNote"] = state.transit_info.carrier_hint
+                    prep_changed = True
+            else:
+                if isinstance(desires.get("is_transit_prebooked"), bool):
+                    if prep.get("isTransitPrebooked") != desires["is_transit_prebooked"]:
+                        prep["isTransitPrebooked"] = desires["is_transit_prebooked"]
+                        prep_changed = True
+                if desires.get("transit_note") and prep.get("transitNote") != desires["transit_note"]:
+                    prep["transitNote"] = str(desires["transit_note"])
+                    prep_changed = True
+
+            dur = desires.get("duration_days")
+            if not isinstance(dur, int) and state.start_date and state.end_date and state.end_date >= state.start_date:
+                dur = (state.end_date - state.start_date).days + 1
+            if isinstance(dur, int) and dur >= 1:
+                formatted_days = f"{dur} ngày {max(0, dur - 1)} đêm" if dur > 1 else "1 ngày"
+                if prep.get("days") != formatted_days:
+                    prep["days"] = formatted_days
+                    prep_changed = True
+
+            # Budget + budgetMode sync (Issue 44)
+            raw_per_person = desires.get("budget_per_person_vnd")
+            raw_budget_mode = desires.get("budget_mode")
+            budget_label: Optional[str] = None
+            target_budget_mode: Optional[str] = None
+            if raw_per_person is not None:
+                try:
+                    per_dec = Decimal(str(raw_per_person))
+                    if per_dec > Decimal("0"):
+                        budget_label = AgentPlanPersistenceService._format_vnd_compact(per_dec)
+                        target_budget_mode = "per_person"
+                except Exception:
+                    pass
+            elif state.total_budget is not None and state.total_budget > Decimal("0"):
+                if raw_budget_mode == "per_person" and state.group_size and state.group_size >= 1:
+                    per_dec = (state.total_budget / Decimal(state.group_size)).quantize(Decimal("1"))
+                    budget_label = AgentPlanPersistenceService._format_vnd_compact(per_dec)
+                    target_budget_mode = "per_person"
+                else:
+                    budget_label = AgentPlanPersistenceService._format_vnd_compact(state.total_budget)
+                    target_budget_mode = raw_budget_mode if raw_budget_mode in ("per_person", "total") else "total"
+
+            if budget_label and prep.get("budget") != budget_label:
+                prep["budget"] = budget_label
                 prep_changed = True
+            if target_budget_mode and prep.get("budgetMode") != target_budget_mode:
+                prep["budgetMode"] = target_budget_mode
+                prep_changed = True
+
+            avail = desires.get("available_window")
+            if isinstance(avail, str) and avail.strip() and prep.get("availableWindow") != avail.strip():
+                prep["availableWindow"] = avail.strip()
+                prep_changed = True
+
+            theme_val = desires.get("theme")
+            if isinstance(theme_val, str) and theme_val.strip() and prep.get("theme") != theme_val.strip():
+                prep["theme"] = theme_val.strip()
+                prep_changed = True
+
             if prep_changed:
                 rls.prep_state_json = prep
                 rls.updated_at = datetime.now(timezone.utc)
                 changed = True
+            if changed:
+                updated_prep = dict(prep)
 
         if changed:
             event.updated_at = datetime.now(timezone.utc)
             await db.commit()
-        return changed
+            return updated_prep if updated_prep is not None else {}
+        return None
 
     @staticmethod
     async def persist_agent_chat_reply(

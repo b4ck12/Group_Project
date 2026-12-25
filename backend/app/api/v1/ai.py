@@ -17,7 +17,7 @@ from app.ai_agents.context_loader import (
     RoomContextSnapshot,
     clean_optional_text,
 )
-from app.ai_agents.dal import AgentCheckpointDAL
+from app.ai_agents.dal import AgentCheckpointDAL, CheckpointRecord
 from app.ai_agents.model_abstraction import (
     AllProvidersFailedError,
     ContentItem,
@@ -78,14 +78,20 @@ async def _load_room_snapshot_best_effort(event_id: str) -> Optional[RoomContext
         return None
 
 
-async def _load_latest_checkpoint_best_effort(event_id: str) -> Optional[AgentState]:
-    """Load latest AgentCheckpoint state so SSE stays 100% consistent with Worker turns (Issue 15)."""
+async def _load_latest_checkpoint_record_best_effort(event_id: str) -> Optional[CheckpointRecord]:
+    """Load latest AgentCheckpoint record (state + metadata) so SSE stays 100% consistent with Worker turns (Issues 15, 48)."""
     try:
         dal = AgentCheckpointDAL(session_factory=AsyncSessionLocal)
-        return await dal.load_latest_state(event_id)
+        return await dal.load_latest_checkpoint(event_id)
     except Exception as exc:
         logger.debug("Skipping checkpoint load for SSE stream event_id=%s: %s", event_id, exc)
         return None
+
+
+async def _load_latest_checkpoint_best_effort(event_id: str) -> Optional[AgentState]:
+    """Load latest AgentCheckpoint state (backwards-compatible wrapper)."""
+    rec = await _load_latest_checkpoint_record_best_effort(event_id)
+    return rec.state if rec is not None else None
 
 
 @router.get("/chat/stream")
@@ -106,10 +112,23 @@ async def chat_stream(
         ) from exc
 
     snapshot: Optional[RoomContextSnapshot] = None
+    checkpoint_record: Optional[CheckpointRecord] = None
     checkpoint_state: Optional[AgentState] = None
     if event_id:
         snapshot = await _load_room_snapshot_best_effort(event_id)
-        checkpoint_state = await _load_latest_checkpoint_best_effort(event_id)
+        checkpoint_record = await _load_latest_checkpoint_record_best_effort(event_id)
+        if checkpoint_record is not None:
+            checkpoint_state = checkpoint_record.state
+        else:
+            checkpoint_state = await _load_latest_checkpoint_best_effort(event_id)
+
+    last_execution_status = (
+        str(checkpoint_record.metadata.get("execution_status"))
+        if checkpoint_record is not None
+        and isinstance(checkpoint_record.metadata, dict)
+        and checkpoint_record.metadata.get("execution_status") is not None
+        else None
+    )
 
     now_ctx = get_vietnam_now_context()
     instructions = [DEFAULT_STREAM_INSTRUCTIONS]
@@ -117,9 +136,17 @@ async def chat_stream(
 
     if snapshot is not None:
         combined_context: Dict[str, Any] = snapshot.to_compact_dict()
+        combined_context["plan_stops_count"] = (
+            len(snapshot.active_plan.stops) if snapshot.active_plan is not None else 0
+        )
+        combined_context["last_execution_status"] = last_execution_status
         if checkpoint_state is not None:
             combined_context["agent_checkpoint"] = {
                 "phase": checkpoint_state.phase.value,
+                "macro_locked": bool(snapshot.macro_locked or checkpoint_state.macro_locked),
+                "final_locked": bool(snapshot.final_locked or checkpoint_state.final_locked),
+                "plan_stage": snapshot.plan_stage,
+                "last_execution_status": last_execution_status,
                 "destination": checkpoint_state.destination,
                 "start_date": checkpoint_state.start_date.isoformat()
                 if checkpoint_state.start_date
@@ -137,7 +164,8 @@ async def chat_stream(
                 "pending_questions": checkpoint_state.pending_questions,
                 "missing_fields": checkpoint_state.missing_fields,
                 "daily_themes_count": len(checkpoint_state.daily_themes),
-                "plan_stops_count": len(checkpoint_state.plan_stops),
+                "plan_stops_count": len(checkpoint_state.plan_stops)
+                or combined_context["plan_stops_count"],
             }
         instructions.append(
             "Real Room Context:\n"

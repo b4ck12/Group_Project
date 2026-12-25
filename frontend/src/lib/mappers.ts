@@ -220,6 +220,7 @@ export function mapStopDtoToStop(dto: PlanStopResponse): Stop {
       hearts: Array.isArray(c.votes) ? c.votes.length : 0,
     })),
     backupPool: dto.backup_options?.map((b) => ({
+      placeRefId: b.place_ref_id || undefined,
       name: b.place_name,
       address: b.place_ref_id ? `Cách điểm gốc ~${b.distance_km} km` : '',
       reason: `Phương án dự phòng trong bán kính ${b.distance_km} km`,
