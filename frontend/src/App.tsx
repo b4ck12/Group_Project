@@ -2617,7 +2617,34 @@ export function App() {
   };
 
   const handleExportPdf = () => {
-    void exportItineraryPdf(activeTripId, tripTitle);
+    const activeProposal = proposals.find((p) => p.key === selectedProposalKey);
+    const dayThemes = (activeProposal?.daysOverview || [])
+      .map((d) => ({
+        day: d.day,
+        theme: d.title || d.desc || '',
+      }))
+      .filter((d) => d.theme);
+    void exportItineraryPdf({
+      eventId: activeTripId,
+      tripTitle,
+      destination: activeTrip.destination,
+      scope: activeTrip.scope,
+      startDate: activeTrip.startDate,
+      endDate: activeTrip.endDate,
+      duration: activeTrip.duration,
+      versionLabel: planVersionLabel,
+      statusLabel: isFinalLocked ? 'FINALIZED' : planStage.toUpperCase(),
+      targetBudget: prepState.budget || undefined,
+      memberNames: activeTrip.members.map((m) => m.name).filter(Boolean),
+      dayThemes,
+      day1Stops,
+      day2Stops,
+      day3Stops,
+    }).then((result) => {
+      if (result.message) {
+        showNotice(result.message, result.ok ? 'info' : 'error');
+      }
+    });
   };
 
   const appendAndSyncUserMessage = useCallback(

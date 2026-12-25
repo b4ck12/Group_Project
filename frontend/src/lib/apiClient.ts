@@ -829,13 +829,63 @@ export const tripApi = {
     return res.text();
   },
 
-  async fetchExportPdf(eventId: string): Promise<Blob> {
+  async fetchExportPdf(eventId: string, options: { requireStops?: boolean } = {}): Promise<Blob> {
     const token = getAuthToken();
-    const res = await fetch(`${API_BASE}/events/${eventId}/export/pdf`, {
+    const qs = options.requireStops ? '?require_stops=true' : '';
+    const res = await fetch(`${API_BASE}/events/${eventId}/export/pdf${qs}`, {
       credentials: 'include',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) throw new ApiError(res.status, `Export PDF failed (${res.status})`);
+    return res.blob();
+  },
+
+  async fetchExportPdfFromSnapshot(
+    eventId: string,
+    payload: {
+      title?: string;
+      description?: string;
+      destination?: string;
+      scope?: string;
+      start_date?: string;
+      end_date?: string;
+      duration?: string;
+      version_label?: string;
+      status_label?: string;
+      target_budget?: string;
+      member_names?: string[];
+      day_themes?: { day: number; theme: string }[];
+      stops: {
+        day_number: number;
+        order_index: number;
+        time_range?: string;
+        place_name: string;
+        address?: string;
+        category?: string;
+        cost_text?: string;
+        transit_mode?: string;
+        transit_distance_km?: number;
+        transit_duration_minutes?: number;
+        lat?: number;
+        lng?: number;
+        note?: string;
+        change_reason?: string;
+        status?: string;
+        dishes?: string[];
+      }[];
+    }
+  ): Promise<Blob> {
+    const token = getAuthToken();
+    const res = await fetch(`${API_BASE}/events/${eventId}/export/pdf`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new ApiError(res.status, `Export PDF snapshot failed (${res.status})`);
     return res.blob();
   },
 
