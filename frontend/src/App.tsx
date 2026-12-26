@@ -2771,16 +2771,27 @@ export function App() {
 
     if (isLiveRoom) {
       if (activePlanId) {
+        setIsConciergeTyping(true);
+        setAgentLiveStatus('@TripMate AI đang tìm địa điểm phù hợp cho điểm dừng này...');
         tripApi
           .suggestStopCandidate(activeTripId, activePlanId, stopId, {
             place_name: rawFeedback,
             reason: candInput.desc.trim() || undefined,
           })
           .then((res) => {
-            showNotice(res.message || 'Đã gửi gợi ý địa điểm tới máy chủ.', 'info');
+            showNotice(
+              res.message || 'Đã gửi yêu cầu tìm địa điểm thay thế cho @TripMate AI.',
+              'info'
+            );
+            if (res.status === 'QUEUED_FOR_TRIPMATE') {
+              return null;
+            }
+            setIsConciergeTyping(false);
+            setAgentLiveStatus('');
             return tripApi.listPlans(activeTripId);
           })
           .then((plans) => {
+            if (!plans) return;
             const latest = selectActivePlan(plans);
             if (!latest?.stops?.length) return;
             const partitioned = partitionStopsByDay(latest.stops);
@@ -2790,10 +2801,12 @@ export function App() {
             setStopsByDay(partitioned.byDay);
           })
           .catch((err) => {
+            setIsConciergeTyping(false);
+            setAgentLiveStatus('');
             showNotice(
               err instanceof ApiError
-                ? `Không thể thêm địa điểm gợi ý: ${err.message}`
-                : 'Không thể gửi gợi ý địa điểm tới máy chủ.',
+                ? `Không thể gửi đề xuất địa điểm: ${err.message}`
+                : 'Không thể gửi đề xuất địa điểm tới máy chủ.',
               'error'
             );
           });
@@ -3041,12 +3054,17 @@ export function App() {
           })
           .then((res) => {
             showNotice(res.message || `Đã gửi góp ý chủ đề Ngày ${dayNum} tới @TripMate AI.`, 'info');
+            if (res.status === 'QUEUED_FOR_TRIPMATE') {
+              return null;
+            }
             return Promise.all([
               tripApi.listPlans(activeTripId),
               tripApi.getRoomState(activeTripId).catch(() => null),
             ]);
           })
-          .then(([plans, roomStateDto]) => {
+          .then((bundle) => {
+            if (!bundle) return;
+            const [plans, roomStateDto] = bundle;
             const mockTitles = new Set(Object.values(PROPOSALS).map((pr) => pr.title));
             const serverProps = Array.isArray(roomStateDto?.proposals)
               ? (roomStateDto.proposals as unknown as ProposalOption[]).filter(
@@ -3913,6 +3931,7 @@ export function App() {
       day1Stops,
       day2Stops,
       day3Stops,
+      stopsByDay,
     }).then((result) => {
       if (result.message) {
         showNotice(result.message, result.ok ? 'info' : 'error');

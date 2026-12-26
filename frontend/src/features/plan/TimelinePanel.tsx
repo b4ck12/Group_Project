@@ -567,9 +567,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               </div>
 
               {activeMacro.daysOverview.map((dayPlan) => {
-                const selectedOpt =
-                  dayPlan.themeOptions?.find((t) => t.id === dayPlan.selectedThemeId) ||
-                  dayPlan.themeOptions?.[0];
+                const hasThemeOptions = Boolean(
+                  dayPlan.themeOptions && dayPlan.themeOptions.length > 0
+                );
 
                 return (
                   <div
@@ -580,12 +580,14 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                       <span className="text-[11px] font-semibold text-navy block">
                         Ngày {dayPlan.day}
                       </span>
-                      <h4 className="text-[13.5px] font-semibold text-ink truncate">
-                        {selectedOpt ? selectedOpt.themeTitle : dayPlan.title}
-                      </h4>
+                      {!hasThemeOptions && (
+                        <h4 className="text-[13.5px] font-semibold text-ink truncate">
+                          {dayPlan.title}
+                        </h4>
+                      )}
                     </div>
 
-                    {dayPlan.themeOptions && dayPlan.themeOptions.length > 0 ? (
+                    {hasThemeOptions && dayPlan.themeOptions ? (
                       <div className="space-y-1">
                         {dayPlan.themeOptions.map((opt) => {
                           const hasVoted = opt.votes.includes(currentUser);
@@ -1107,13 +1109,40 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                       {index + 1}
                     </span>
                     {stop.time && stop.time !== 'Chưa ấn định' && (
-                      <span className="text-[13px] text-muted shrink-0">
-                        {stop.time.split(/\s*[—-]\s*/)[0]}
+                      <span className="text-[12.5px] font-mono text-muted shrink-0">
+                        {stop.time.replace(/\s*[-—]\s*/, '–')}
                       </span>
                     )}
-                    <h4 className={`text-[13.5px] font-medium truncate ${isSkipped ? 'line-through text-terracotta' : 'text-ink'}`}>
-                      {stop.name}
-                    </h4>
+                    {(() => {
+                      const isVotingWithCandidates =
+                        !stop.isSlotConfirmed &&
+                        !isSkipped &&
+                        !isAdapted &&
+                        Boolean(stop.candidates && stop.candidates.length > 0);
+                      const cleanSlot = stop.slotTitle?.trim() || '';
+                      const showSlotPrefix =
+                        Boolean(cleanSlot) &&
+                        cleanSlot.toLowerCase() !== (stop.name || '').trim().toLowerCase();
+                      if (isVotingWithCandidates) {
+                        return (
+                          <h4 className="text-[13.5px] font-medium truncate text-ink">
+                            {cleanSlot || stop.name}
+                          </h4>
+                        );
+                      }
+                      return (
+                        <h4
+                          className={`text-[13.5px] font-medium truncate ${
+                            isSkipped ? 'line-through text-terracotta' : 'text-ink'
+                          }`}
+                        >
+                          {showSlotPrefix && (
+                            <span className="text-muted font-normal">{cleanSlot} · </span>
+                          )}
+                          {stop.name}
+                        </h4>
+                      );
+                    })()}
                     {isSkipped && (
                       <span className="text-[12px] text-terracotta shrink-0 inline-flex items-center gap-1">
                         <CloudRain className="w-3.5 h-3.5" /> Bỏ qua
@@ -1344,7 +1373,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                           setAddingForStopId(null);
                                         }
                                       }}
-                                      placeholder="Nhập tên quán / địa điểm khác (vd: Quán Gió)..."
+                                      placeholder="Nhập tên quán hoặc góp ý cho @TripMate (vd: tìm cafe view núi, đi chỗ khác)..."
                                       className="flex-1 h-9 px-3 rounded-[8px] bg-pureWhite text-[12.5px] text-ink focus:outline-none focus:ring-1 focus:ring-navy"
                                     />
                                     <button
@@ -1368,7 +1397,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                     </button>
                                   </div>
                                   <p className="text-[11px] text-muted">
-                                    Muốn điều chỉnh lịch theo ý kiến chung (vd: nghỉ trưa, đổi giờ), hãy nhắn @TripMate ở khung chat.
+                                    @TripMate AI sẽ tự tìm địa điểm thực tế phù hợp (địa chỉ, giá, bản đồ) và thêm vào danh sách bình chọn.
                                   </p>
                                 </div>
                               ) : (

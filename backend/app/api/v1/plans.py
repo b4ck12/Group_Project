@@ -3,12 +3,12 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_agents.grounding.geo_clustering import DEFAULT_MAX_RADIUS_KM
-from app.ai_agents.grounding.map_verifier import haversine_km
-from app.ai_agents.persistence import AgentPlanPersistenceService
+from app.ai_agents.grounding.map_verifier import haversine_km, is_valid_place_id
+from app.ai_agents.persistence import _to_vn_aware
 from app.core.database import get_db
 from app.core.redis_events import (
     acquire_curate_next_stop_lock,
@@ -153,6 +153,30 @@ async def generate_plan(
         room_snapshot = await AgentContextLoader.load_room_context(db, event_id, recent_chat_limit=0)
     except Exception:
         room_snapshot = None
+
+    # Issue 67: Block Stage 1 -> Stage 2 transition via /plans/generate until N/N members are ready.
+    if (
+        room_snapshot is not None
+        and not room_snapshot.macro_locked
+        and (room_snapshot.plan_stage or "empty") in ("", "empty")
+        and room_snapshot.group_readiness is not None
+        and room_snapshot.group_readiness.total_members > 0
+        and not room_snapshot.group_readiness.all_members_ready
+    ):
+        unready_names = room_snapshot.group_readiness.unready_member_names
+        try:
+            await db.execute(delete(Plan).where(Plan.id == created_plan.id))
+            await db.commit()
+        except Exception:
+            pass
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Chưa thể tạo hướng đi vì còn {len(unready_names)}/"
+                f"{room_snapshot.group_readiness.total_members} thành viên chưa bấm "
+                f"'Xác nhận sẵn sàng': {', '.join(unready_names)}."
+            ),
+        )
 
     eff_destination = request.destination or (
         room_snapshot.destination if room_snapshot is not None else None
@@ -1006,101 +1030,33 @@ async def suggest_day_theme(
     _member: EventMember = Depends(require_member),
     db: AsyncSession = Depends(get_db),
 ):
-    """Đề xuất thêm lựa chọn chủ đề cho một ngày trong lộ trình mà không ghi đè chủ đề cũ (TASK-319, Issue 45)."""
+    """Gửi góp ý chủ đề Ngày X cho @TripMate AI tạo phương án bình chọn sạch qua `upsert_day_theme_option` (Issue 68)."""
     plan = await _get_plan_in_event(db, event_id, plan_id)
-    roadmap = [dict(r) for r in (plan.macro_roadmap or []) if isinstance(r, dict)]
     day_num = int(payload.day_number)
-    clean_theme = payload.suggested_theme.strip()[:255]
-    clean_mission = (
-        payload.note.strip()[:500]
+    feedback_text = (
+        payload.note.strip()
         if payload.note and payload.note.strip()
-        else f"Chủ đề đề xuất cho Ngày {day_num}: {clean_theme}."
-    )
+        else payload.suggested_theme.strip()
+    )[:500]
+    clean_theme = payload.suggested_theme.strip()[:255]
 
-    updated = False
-    for item in roadmap:
-        if int(item.get("day") or item.get("day_number") or 0) == day_num:
-            opts = [dict(o) for o in (item.get("theme_options") or []) if isinstance(o, dict)]
-            if not opts and item.get("theme"):
-                opts.append(
-                    {
-                        "id": f"ai-d{day_num}-opt1",
-                        "theme_title": str(item["theme"]),
-                        "main_mission": str(
-                            item.get("summary") or f"Lịch trình trọng tâm cho Ngày {day_num}."
-                        ),
-                        "votes": [],
-                        "dislikes": [],
-                    }
-                )
-            next_id = f"ai-d{day_num}-opt{len(opts) + 1}"
-            opts.append(
-                {
-                    "id": next_id,
-                    "theme_title": clean_theme,
-                    "main_mission": clean_mission,
-                    "votes": [],
-                    "dislikes": [],
-                }
-            )
-            item["theme_options"] = opts
-            updated = True
-            break
-    if not updated:
-        roadmap.append(
-            {
-                "day": day_num,
-                "theme": clean_theme,
-                "summary": clean_mission,
-                "theme_options": [
-                    {
-                        "id": f"ai-d{day_num}-opt1",
-                        "theme_title": clean_theme,
-                        "main_mission": clean_mission,
-                        "votes": [],
-                        "dislikes": [],
-                    }
-                ],
-            }
-        )
-    plan.macro_roadmap = list(roadmap)
-    if payload.note:
-        plan.change_summary = payload.note[:500]
-
-    # Best-effort sync into RoomLiveState.proposals_json so Phần 2 updates live across all members
-    synced_proposals: Optional[List[Dict[str, Any]]] = None
-    try:
-        rls_res = await db.execute(
-            select(RoomLiveState).where(RoomLiveState.event_id == event_id)
-        )
-        rls = rls_res.scalar_one_or_none()
-        if rls is not None:
-            existing_props = [
-                dict(p) for p in (rls.proposals_json or []) if isinstance(p, dict) and p.get("key")
-            ]
-            existing_a = next((p for p in existing_props if p.get("key") == "A"), None)
-            rebuilt_a = AgentPlanPersistenceService._build_proposal_from_roadmap(
-                plan, existing_proposal=existing_a
-            )
-            if rebuilt_a is not None:
-                synced_proposals = [rebuilt_a, *[p for p in existing_props if p.get("key") != "A"]]
-                rls.proposals_json = list(synced_proposals)
-                rls.updated_at = datetime.now(timezone.utc)
-    except Exception:
-        pass
-
+    plan.change_summary = feedback_text
     await db.commit()
+
     await enqueue_ai_task(
         event_id=event_id,
-        task_type="MACRO_PLAN",
+        task_type="AGENT_QA",
         payload={
             "event_id": event_id,
             "plan_id": plan.id,
             "user_id": _member.user_id,
             "content": (
-                f"Thành viên vừa thêm lựa chọn chủ đề mới cho Ngày {day_num}: '{clean_theme}'"
-                + (f" ({payload.note})" if payload.note else "")
-                + ". Hãy nhận xét ngắn gọn hoặc bổ sung mô tả nếu cần, KHÔNG ghi đè lựa chọn cũ."
+                f"Thành viên vừa gửi góp ý cho 'Phần 2 · Chủ đề từng ngày' — Ngày {day_num}: "
+                f"\"{feedback_text}\". "
+                f"Hãy dùng công cụ `upsert_day_theme_option` (KHÔNG truyền `replace_option_id`, "
+                f"đặt tiêu đề ngắn gọn, khác biệt với các phương án đã có của Ngày {day_num} và mô tả "
+                f"trọng tâm rõ ràng bằng tiếng Việt) để thêm một lựa chọn chủ đề mới cho Ngày {day_num}, "
+                f"rồi xác nhận ngắn gọn trong chat."
             ),
             "day_number": day_num,
             "suggested_theme": clean_theme,
@@ -1108,16 +1064,6 @@ async def suggest_day_theme(
         },
     )
     try:
-        if synced_proposals is not None:
-            await room_socket_manager.broadcast_event(
-                room_id=event_id,
-                event_type="room:state_updated",
-                user_id="ai_agent",
-                payload={
-                    "event_id": event_id,
-                    "proposals": synced_proposals,
-                },
-            )
         await room_socket_manager.broadcast_event(
             room_id=event_id,
             event_type="plan:updated",
@@ -1134,8 +1080,8 @@ async def suggest_day_theme(
         event_id=event_id,
         plan_id=plan.id,
         target_type="DAY_THEME",
-        status="UPDATED",
-        message=f"Added votable theme option for Day {day_num}.",
+        status="QUEUED_FOR_TRIPMATE",
+        message=f"Đã gửi góp ý chủ đề Ngày {day_num} tới @TripMate AI.",
         created_at=datetime.now(timezone.utc),
     )
 
@@ -1284,6 +1230,88 @@ async def suggest_stop_candidate(
     if not stop:
         raise HTTPException(status_code=404, detail="PlanStop not found in this plan")
 
+    # Issue 68: Direct persistence ONLY when an already-verified external place_ref_id is supplied.
+    # For normal inline user text/feedback (no verified place_ref_id), NEVER persist raw text as a
+    # synthetic `user_cand_*` candidate — route to Worker `AGENT_QA` so @TripMate runs live
+    # `search_places` and adds real grounded options via `add_stop_candidate_option` / `update_open_stop`.
+    raw_place_ref = (payload.place_ref_id or "").strip()
+    has_verified_place_ref = bool(
+        raw_place_ref
+        and is_valid_place_id(raw_place_ref)
+        and not raw_place_ref.lower().startswith("user_")
+    )
+    if not has_verified_place_ref:
+        existing_cand_names = [
+            str(c.get("place_name"))
+            for c in (stop.candidate_options or [])
+            if isinstance(c, dict) and c.get("place_name")
+        ]
+        start_label = (
+            _to_vn_aware(stop.start_time).strftime("%H:%M")
+            if isinstance(stop.start_time, datetime)
+            else ""
+        )
+        end_label = (
+            _to_vn_aware(stop.end_time).strftime("%H:%M")
+            if isinstance(stop.end_time, datetime)
+            else ""
+        )
+        time_window = (
+            f"{start_label}–{end_label}"
+            if start_label and end_label
+            else (start_label or "chưa ấn định")
+        )
+        user_feedback = payload.place_name.strip()
+        if payload.reason and payload.reason.strip():
+            user_feedback = f"{user_feedback} ({payload.reason.strip()})"
+
+        await enqueue_ai_task(
+            event_id=event_id,
+            task_type="AGENT_QA",
+            payload={
+                "event_id": event_id,
+                "plan_id": plan_id,
+                "stop_id": stop.id,
+                "day_number": stop.day_number,
+                "order_index": stop.order_index,
+                "user_id": _member.user_id,
+                "feedback_type": "STOP_CANDIDATE",
+                "content": (
+                    f"Thành viên vừa bấm '+ Đề xuất khác' tại Điểm #{stop.order_index} Ngày {stop.day_number} "
+                    f"(stop_id='{stop.id}', khung giờ {time_window}, địa điểm hiện tại: '{stop.place_name}', "
+                    f"các phương án hiện có: {existing_cand_names or [stop.place_name]}) "
+                    f"với yêu cầu: \"{user_feedback}\". "
+                    f"Hãy gọi `search_places` để tìm 1–2 địa điểm thật phù hợp gần khu vực này "
+                    f"(KHÔNG trùng các phương án hiện có và KHÔNG tự bịa place_id), sau đó gọi "
+                    f"`add_stop_candidate_option` (truyền đúng `stop_id='{stop.id}'`) để thêm phương án "
+                    f"mới vào danh sách bình chọn — hoặc gọi `update_open_stop` nếu người dùng yêu cầu đổi giờ/hoạt động."
+                ),
+            },
+        )
+        try:
+            await room_socket_manager.broadcast_event(
+                room_id=event_id,
+                event_type="plan:updated",
+                user_id=_member.user_id,
+                payload={
+                    "action": "stop_candidate_feedback_queued",
+                    "plan_id": plan_id,
+                    "stop_id": stop_id,
+                    "day_number": stop.day_number,
+                },
+            )
+        except Exception:
+            pass
+        return FeedbackSuggestResponse(
+            event_id=event_id,
+            plan_id=plan_id,
+            target_type="STOP_CANDIDATE",
+            status="QUEUED_FOR_TRIPMATE",
+            message="Đã gửi yêu cầu tìm địa điểm thay thế cho @TripMate AI.",
+            added_candidate_id=None,
+            created_at=datetime.now(timezone.utc),
+        )
+
     cand_id = f"cand_{uuid.uuid4().hex[:8]}"
     options = list(stop.candidate_options or [])
     # Issue 36: Seed the original AI stop as Candidate #1 before adding the first user suggestion
@@ -1311,7 +1339,7 @@ async def suggest_stop_candidate(
         {
             "candidate_id": cand_id,
             "place_name": payload.place_name,
-            "place_ref_id": payload.place_ref_id or f"user_{cand_id}",
+            "place_ref_id": raw_place_ref,
             "category": payload.category.value,
             "address": payload.address,
             "description": payload.reason,

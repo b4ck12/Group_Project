@@ -113,6 +113,7 @@ class PlaceStopDTO(BaseModel):
     end_time: datetime
     duration_minutes: int = Field(..., gt=0)
     place_name: str = Field(..., min_length=1, max_length=255)
+    slot_title: Optional[str] = Field(default=None, max_length=120)
     place_ref_id: str = Field(..., min_length=1, max_length=255)
     address: str = Field(..., min_length=1, max_length=500)
     category: StopCategory
@@ -153,6 +154,12 @@ class PlaceStopDTO(BaseModel):
         Stores AI-specific pricing metadata (`price_level`, `cost_per_person`) inside
         `metadata_` so no grounding attributes are dropped by `core.plan_stops`.
         """
+        metadata_payload: Dict[str, Any] = {
+            "price_level": self.price_level,
+            "cost_per_person": str(self.cost_per_person),
+        }
+        if self.slot_title and self.slot_title.strip():
+            metadata_payload["slot_title"] = self.slot_title.strip()[:120]
         return PlanStopCreate(
             order_index=self.order_index,
             place_name=self.place_name,
@@ -179,10 +186,7 @@ class PlaceStopDTO(BaseModel):
             recommended_dishes=self.recommended_dishes,
             candidate_options=self.candidate_options,
             selected_candidate_id=self.selected_candidate_id,
-            metadata_={
-                "price_level": self.price_level,
-                "cost_per_person": str(self.cost_per_person),
-            },
+            metadata_=metadata_payload,
         )
 
 

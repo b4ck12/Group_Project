@@ -236,6 +236,18 @@ class ActivePlanSnapshot(BaseModel):
     votes_summary: Dict[str, Dict[str, int]] = Field(default_factory=dict)
 
 
+class GroupReadinessContext(BaseModel):
+    """Authoritative Stage 1 member readiness state from RoomLiveState.ready_members_json (Issue 67)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    ready_count: int = 0
+    total_members: int = 0
+    all_members_ready: bool = True
+    unready_member_names: List[str] = Field(default_factory=list)
+    ready_members: Dict[str, bool] = Field(default_factory=dict)
+
+
 class RoomContextSnapshot(BaseModel):
     """Real PostgreSQL truth for an event room (zero fabricated defaults)."""
 
@@ -259,6 +271,7 @@ class RoomContextSnapshot(BaseModel):
     final_locked: bool = False
     group_size: Optional[int] = None
     members: List[RoomMemberContext] = Field(default_factory=list)
+    group_readiness: Optional[GroupReadinessContext] = None
     dietary_preferences: Dict[str, Any] = Field(default_factory=dict)
     prep_state: Dict[str, Any] = Field(default_factory=dict)
     plan_stage: Optional[str] = None
@@ -334,9 +347,10 @@ class AgentContextLoader:
         if dietary_notes_list:
             user_dietary_merged["member_dietary_notes"] = dietary_notes_list
 
-        # 2. RoomLiveState (prep form + stage)
+        # 2. RoomLiveState (prep form + stage + member readiness)
         prep_state: Dict[str, Any] = {}
         plan_stage: Optional[str] = None
+        group_readiness: Optional[GroupReadinessContext] = None
         try:
             rls_res = await db.execute(
                 select(RoomLiveState).where(RoomLiveState.event_id == event_id)
@@ -352,6 +366,37 @@ class AgentContextLoader:
                             cleaned_prep[k] = clean_optional_text(v) if isinstance(v, str) else v
                     prep_state = cleaned_prep
                 plan_stage = rls.plan_stage
+                ready_map_raw = (
+                    dict(rls.ready_members_json)
+                    if isinstance(rls.ready_members_json, dict)
+                    else {}
+                )
+                if members:
+                    ready_count = 0
+                    unready_names: List[str] = []
+                    normalized_ready: Dict[str, bool] = {}
+                    for m in members:
+                        is_ready = bool(ready_map_raw.get(m.user_id, False))
+                        normalized_ready[m.user_id] = is_ready
+                        if is_ready:
+                            ready_count += 1
+                        else:
+                            unready_names.append(m.full_name or "Thành viên")
+                    group_readiness = GroupReadinessContext(
+                        ready_count=ready_count,
+                        total_members=len(members),
+                        all_members_ready=(len(unready_names) == 0),
+                        unready_member_names=unready_names,
+                        ready_members=normalized_ready,
+                    )
+                else:
+                    group_readiness = GroupReadinessContext(
+                        ready_count=0,
+                        total_members=0,
+                        all_members_ready=True,
+                        unready_member_names=[],
+                        ready_members={str(k): bool(v) for k, v in ready_map_raw.items()},
+                    )
         except Exception as exc:
             logger.debug("Skipping RoomLiveState load for %s: %s", event_id, exc)
 
@@ -392,6 +437,8 @@ class AgentContextLoader:
 
                 stops_compact: List[Dict[str, Any]] = []
                 for s in stops_rows:
+                    raw_meta = s.metadata_ if isinstance(s.metadata_, dict) else {}
+                    slot_title_val = clean_optional_text(raw_meta.get("slot_title"))
                     stops_compact.append(
                         {
                             "id": s.id,
@@ -402,6 +449,7 @@ class AgentContextLoader:
                             "start_time": s.start_time.isoformat() if s.start_time else None,
                             "end_time": s.end_time.isoformat() if s.end_time else None,
                             "duration_minutes": s.duration_minutes,
+                            "slot_title": slot_title_val,
                             "place_name": s.place_name,
                             "place_ref_id": s.place_ref_id,
                             "category": s.category.value if s.category else None,
@@ -532,6 +580,7 @@ class AgentContextLoader:
             final_locked=bool(event.final_locked),
             group_size=group_size,
             members=members,
+            group_readiness=group_readiness,
             dietary_preferences=user_dietary_merged,
             prep_state=prep_state,
             plan_stage=plan_stage,
@@ -623,6 +672,8 @@ class AgentContextLoader:
             merged_desires["duration_days"] = snapshot.duration_days
         if snapshot.members:
             merged_desires["members"] = [m.model_dump(mode="json", exclude_none=True) for m in snapshot.members]
+        if snapshot.group_readiness is not None:
+            merged_desires["group_readiness"] = snapshot.group_readiness.model_dump(mode="json")
         if snapshot.recent_messages:
             merged_desires["recent_chat"] = [
                 {
@@ -643,6 +694,7 @@ class AgentContextLoader:
                     "start_time": s.get("start_time"),
                     "end_time": s.get("end_time"),
                     "duration_minutes": s.get("duration_minutes"),
+                    "slot_title": s.get("slot_title"),
                     "place_name": s.get("place_name"),
                     "place_ref_id": s.get("place_ref_id"),
                     "category": s.get("category"),
@@ -728,6 +780,11 @@ class AgentContextLoader:
                                 start_time=start_dt,
                                 end_time=end_dt,
                                 duration_minutes=dur_min,
+                                slot_title=(
+                                    str(row["slot_title"])[:120]
+                                    if isinstance(row.get("slot_title"), str) and row["slot_title"].strip()
+                                    else None
+                                ),
                                 place_name=str(row.get("place_name") or "Điểm dừng")[:255],
                                 place_ref_id=str(row.get("place_ref_id") or row.get("id") or f"stop-{day_n}-{order_i}")[:255],
                                 address=str(row.get("address") or snapshot.destination or "Việt Nam")[:500],

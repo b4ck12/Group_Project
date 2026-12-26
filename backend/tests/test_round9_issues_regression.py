@@ -429,13 +429,13 @@ async def test_issue_64_update_open_stop_reschedules_voting_open_and_rejects_con
                 time_slot="AFTERNOON",
             )
 
-        # 3. Strictly refuse mutating an already-confirmed SELECTED_AFTER_VOTE stop (Stop #1)
+        # 3. Strictly refuse mutating the venue of an already-confirmed SELECTED_AFTER_VOTE stop (Stop #1)
         with pytest.raises(ValueError, match="already confirmed"):
             await update_tool(
                 state,
                 stop_id=ids["stop1_id"],
-                start_time="2026-12-26T08:00:00+07:00",
-                end_time="2026-12-26T10:00:00+07:00",
+                place_name="Điểm thay thế trái phép",
+                place_ref_id="ChIJInvalidVenueChange99",
             )
     finally:
         await engine.dispose()

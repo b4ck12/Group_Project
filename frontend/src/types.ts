@@ -178,6 +178,7 @@ export interface AppSettings {
 export interface Stop {
   id: string;
   name: string;
+  slotTitle?: string;
   time: string;
   category: string;
   categoryTag: string;

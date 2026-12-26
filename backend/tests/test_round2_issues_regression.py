@@ -267,7 +267,11 @@ async def test_issue_36_suggest_stop_candidate_seeds_original_and_broadcasts_ws(
             ) as client:
                 resp = await client.post(
                     f"/api/v1/events/evt_r2_36/plans/{plan.id}/stops/{stop.id}/candidates/suggest",
-                    json={"place_name": "Quán Gió Tam Đảo", "category": "CAFE"},
+                    json={
+                        "place_name": "Quán Gió Tam Đảo",
+                        "place_ref_id": "ChIJQuanGioTamDao36",
+                        "category": "CAFE",
+                    },
                 )
             assert resp.status_code == status.HTTP_200_OK, resp.text
             assert len(stop.candidate_options) == 2

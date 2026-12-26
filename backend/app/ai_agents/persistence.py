@@ -23,10 +23,11 @@ from app.models.enums import (
     TimeSlot,
     TransportMode,
 )
-from app.models.event import Event
+from app.models.event import Event, EventMember
 from app.models.plan import Plan
 from app.models.room_state import RoomLiveState
 from app.models.stop import PlanStop
+from app.models.user import User
 from app.schemas.consensus import CandidateOption, StopAdaptationRequest, StopAdaptationResponse
 from app.services.plan_service import PlanService
 
@@ -421,6 +422,44 @@ class AgentPlanPersistenceService:
         return plan
 
     @staticmethod
+    async def _assert_stage1_group_readiness(
+        db: AsyncSession,
+        event_id: str,
+        rls: RoomLiveState,
+    ) -> None:
+        """Block Stage 1 ('empty') -> Stage 2 ('proposals') transition until N/N members are ready (Issue 67)."""
+        if (rls.plan_stage or "empty") not in ("", "empty"):
+            return
+        member_rows = (
+            await db.execute(
+                select(EventMember, User)
+                .outerjoin(User, EventMember.user_id == User.id)
+                .where(EventMember.event_id == event_id)
+            )
+        ).all()
+        if not member_rows:
+            return
+        ready_map = (
+            rls.ready_members_json
+            if isinstance(rls.ready_members_json, dict)
+            else {}
+        )
+        unready_names = [
+            (getattr(user, "full_name", None) if user is not None else None)
+            or "Thành viên"
+            for em, user in member_rows
+            if not bool(ready_map.get(em.user_id, False))
+        ]
+        if unready_names:
+            names_str = ", ".join(unready_names)
+            raise ValueError(
+                f"Chưa thể tạo hướng đi ở giai đoạn 'Chủ đề & Hướng đi' vì vẫn còn "
+                f"{len(unready_names)}/{len(member_rows)} thành viên chưa bấm "
+                f"'Xác nhận sẵn sàng' ({names_str}). Hãy nhắc thành viên bấm "
+                f"'Xác nhận sẵn sàng' và nhấn 'Gọi @TripMate tìm & tính ngày giờ' trước."
+            )
+
+    @staticmethod
     async def upsert_macro_proposal_in_room(
         db: AsyncSession,
         event_id: str,
@@ -456,6 +495,7 @@ class AgentPlanPersistenceService:
         rls = rls_res.scalar_one_or_none()
         if rls is None:
             raise ValueError(f"RoomLiveState for event '{event_id}' not found.")
+        await AgentPlanPersistenceService._assert_stage1_group_readiness(db, event_id, rls)
 
         proposals: List[Dict[str, Any]] = [
             dict(p) for p in (rls.proposals_json or []) if isinstance(p, dict) and p.get("key")
@@ -665,6 +705,7 @@ class AgentPlanPersistenceService:
         rls = rls_res.scalar_one_or_none()
         if rls is None:
             raise ValueError(f"RoomLiveState for event '{event_id}' not found.")
+        await AgentPlanPersistenceService._assert_stage1_group_readiness(db, event_id, rls)
 
         proposals: List[Dict[str, Any]] = [
             dict(p) for p in (rls.proposals_json or []) if isinstance(p, dict) and p.get("key")
@@ -1185,6 +1226,11 @@ class AgentPlanPersistenceService:
             "stop_id": db_stop.id,
             "day_number": day_num,
             "order_index": db_stop.order_index,
+            "slot_title": (
+                (db_stop.metadata_ or {}).get("slot_title")
+                if isinstance(db_stop.metadata_, dict)
+                else None
+            ),
             "place_name": db_stop.place_name,
             "place_ref_id": db_stop.place_ref_id,
             "start_time": _to_vn_aware(db_stop.start_time).isoformat(timespec="seconds")
@@ -1228,6 +1274,7 @@ class AgentPlanPersistenceService:
         start_time: Optional[datetime] = None,
         end_time: Optional[datetime] = None,
         time_slot: Optional[TimeSlot] = None,
+        slot_title: Optional[str] = None,
         place_name: Optional[str] = None,
         place_ref_id: Optional[str] = None,
         address: Optional[str] = None,
@@ -1320,13 +1367,37 @@ class AgentPlanPersistenceService:
                 "target_place_name, or (day_number, order_index)."
             )
 
-        if target_stop.stop_status != StopStatus.VOTING_OPEN:
+        has_venue_or_candidate_change = any(
+            val is not None
+            for val in (
+                place_name,
+                place_ref_id,
+                address,
+                category,
+                lat,
+                lng,
+                estimated_cost,
+                candidate_options,
+                backup_options,
+            )
+        )
+        # Issue 70: Before final_locked, allow schedule-time/title-only rescheduling on confirmed
+        # SELECTED_AFTER_VOTE stops while preserving SELECTED_AFTER_VOTE and the confirmed venue.
+        # Venue/candidate replacement on confirmed stops remains strictly blocked until reopened.
+        if target_stop.stop_status == StopStatus.SELECTED_AFTER_VOTE:
+            if has_venue_or_candidate_change:
+                raise ValueError(
+                    f"Stop '{target_stop.place_name}' has status '{target_stop.stop_status.value}' "
+                    "and is already confirmed — venue/candidate edits are not allowed via "
+                    "`update_open_stop`. To propose an alternative venue and reopen voting, call "
+                    "`add_stop_candidate_option` or ask the Host to click 'Mở lại chọn' first. "
+                    "Schedule-time-only updates (`start_time`, `end_time`, `time_slot`, `stop_date`, "
+                    "`slot_title`) are allowed while keeping the stop confirmed."
+                )
+        elif target_stop.stop_status != StopStatus.VOTING_OPEN:
             raise ValueError(
                 f"Stop '{target_stop.place_name}' has status '{target_stop.stop_status.value}' "
-                "and is already confirmed — `update_open_stop` only edits unconfirmed `VOTING_OPEN` stops. "
-                "To propose an alternative for a confirmed stop before final lock, call "
-                "`add_stop_candidate_option` (which adds the option and reopens it for voting) or "
-                "ask the Host to click 'Mở lại chọn' first."
+                "and cannot be modified with `update_open_stop`."
             )
 
         other_active = [s for s in all_active_stops if s.id != target_stop.id]
@@ -1372,6 +1443,11 @@ class AgentPlanPersistenceService:
 
         if time_slot is not None:
             target_stop.time_slot = time_slot
+
+        if slot_title is not None and slot_title.strip():
+            next_meta = dict(target_stop.metadata_ or {}) if isinstance(target_stop.metadata_, dict) else {}
+            next_meta["slot_title"] = slot_title.strip()[:120]
+            target_stop.metadata_ = next_meta
 
         venue_changed = False
         if place_name is not None and place_name.strip():
@@ -1436,6 +1512,11 @@ class AgentPlanPersistenceService:
             "stop_id": target_stop.id,
             "day_number": target_day_num,
             "order_index": target_stop.order_index,
+            "slot_title": (
+                (target_stop.metadata_ or {}).get("slot_title")
+                if isinstance(target_stop.metadata_, dict)
+                else None
+            ),
             "place_name": target_stop.place_name,
             "place_ref_id": target_stop.place_ref_id,
             "time_slot": (

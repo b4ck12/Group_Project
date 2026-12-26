@@ -107,6 +107,27 @@ export function formatTransportMode(mode?: string | null): string {
   return TRANSPORT_MODE_LABELS_VI[upper] || mode;
 }
 
+export function deriveFallbackSlotTitle(
+  category?: string | null,
+  timeSlot?: string | null
+): string {
+  const cat = (category || '').trim().toUpperCase();
+  const slot = (timeSlot || '').trim().toUpperCase();
+  if (cat === 'HOTEL') return 'Nhận phòng & nghỉ ngơi';
+  if (cat === 'RESTAURANT') {
+    if (slot === 'MORNING') return 'Ăn sáng địa phương';
+    if (slot === 'AFTERNOON') return 'Ăn trưa đặc sản';
+    if (slot === 'EVENING') return 'Ăn tối cùng nhóm';
+    return 'Ăn uống & thưởng thức';
+  }
+  if (cat === 'CAFE') return 'Cà phê & thư giãn';
+  if (cat === 'ATTRACTION') return 'Tham quan & khám phá';
+  if (cat === 'ENTERTAINMENT') return 'Vui chơi & giải trí';
+  if (cat === 'SHOPPING') return 'Mua sắm đặc sản';
+  if (cat === 'TRANSPORT') return 'Di chuyển chặng';
+  return 'Hoạt động điểm dừng';
+}
+
 export function mapChatDtoToMessage(dto: ChatMessageResponse): ChatMessage {
   const isAi = dto.role === 'AI' || dto.role === 'SYSTEM';
   const meta = dto.metadata || {};
@@ -152,6 +173,9 @@ export function mapStopDtoToStop(dto: PlanStopResponse): Stop {
   const category = dto.category || 'ATTRACTION';
   const photoUrl =
     typeof dto.metadata?.photo_url === 'string' ? dto.metadata.photo_url : undefined;
+  const rawSlotTitle =
+    typeof dto.metadata?.slot_title === 'string' ? dto.metadata.slot_title.trim() : '';
+  const slotTitle = rawSlotTitle || deriveFallbackSlotTitle(category, dto.time_slot);
   const distKm = dto.transit_distance_km ?? 0;
   const status = (dto.stop_status as Stop['status']) || 'VOTING_OPEN';
   const isConfirmed =
@@ -165,6 +189,7 @@ export function mapStopDtoToStop(dto: PlanStopResponse): Stop {
     id: dto.id,
     time: formatTimeRange(dto.start_time, dto.end_time),
     name: dto.place_name,
+    slotTitle,
     category,
     categoryTag: category,
     categoryColor: 'bg-navy text-pureWhite',

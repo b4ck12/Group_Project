@@ -1303,6 +1303,13 @@ def _normalize_single_stop_dict(item: Any) -> Any:
     for enum_key in ("category", "time_slot", "transport_mode", "stop_status"):
         if enum_key in stop_copy:
             stop_copy[enum_key] = _normalize_enum_str(stop_copy.get(enum_key))
+    if "slot_title" in stop_copy:
+        raw_slot_title = stop_copy.get("slot_title")
+        if isinstance(raw_slot_title, str):
+            trimmed_st = raw_slot_title.strip()[:120]
+            stop_copy["slot_title"] = trimmed_st or None
+        elif raw_slot_title is not None:
+            stop_copy["slot_title"] = str(raw_slot_title).strip()[:120] or None
     for cost_key in ("estimated_cost", "cost_per_person", "transit_cost"):
         if cost_key in stop_copy:
             stop_copy[cost_key] = _sanitize_decimal_field(stop_copy.get(cost_key))
@@ -2359,6 +2366,13 @@ def _db_plan_stop_to_dto(
         start_time=start_dt,
         end_time=end_dt,
         duration_minutes=dur_min,
+        slot_title=(
+            str(row.metadata_.get("slot_title")).strip()[:120]
+            if isinstance(row.metadata_, dict)
+            and isinstance(row.metadata_.get("slot_title"), str)
+            and row.metadata_.get("slot_title").strip()
+            else None
+        ),
         place_name=str(row.place_name or "Điểm dừng")[:255],
         place_ref_id=str(row.place_ref_id or row.id)[:255],
         address=str(row.address or destination or "Việt Nam")[:500],
@@ -2537,6 +2551,10 @@ def build_insert_plan_stop_tool(
                     "type": "string",
                     "description": "Explicit +07:00 ISO end timestamp (e.g. '2026-12-26T17:00:00+07:00').",
                 },
+                "slot_title": {
+                    "type": "string",
+                    "description": "Concise 2–6 word Vietnamese activity title for this slot (e.g. 'Tham quan & chụp ảnh', 'Ăn trưa đặc sản', 'Cà phê chiều ngắm mây') — NEVER a venue name.",
+                },
                 "place_name": {"type": "string", "description": "Exact real venue name from search_places."},
                 "place_ref_id": {"type": "string", "description": "Exact real place_id from search_places."},
                 "category": {
@@ -2621,6 +2639,7 @@ def build_insert_plan_stop_tool(
         lat: float,
         lng: float,
         stop_date: Optional[str] = None,
+        slot_title: Optional[str] = None,
         estimated_cost: Optional[Any] = 0,
         note: Optional[str] = None,
         candidate_options: Optional[List[Dict[str, Any]]] = None,
@@ -2679,6 +2698,11 @@ def build_insert_plan_stop_tool(
             start_time=start_dt,
             end_time=end_dt,
             duration_minutes=duration_min,
+            slot_title=(
+                slot_title.strip()[:120]
+                if isinstance(slot_title, str) and slot_title.strip()
+                else None
+            ),
             place_name=place_name.strip()[:255],
             place_ref_id=clean_ref[:255],
             address=address.strip()[:500],
@@ -2830,13 +2854,15 @@ def build_update_open_stop_tool(
         category_aware=True,
     )
     description = (
-        "Reschedule (`start_time`/`end_time`/`time_slot`) and/or replace the venue/category/cost/"
-        "`candidate_options` of an unconfirmed `VOTING_OPEN` stop BEFORE final lock "
-        "(`macro_locked == True` and `final_locked == False`). STRICTLY refuses to mutate "
-        "already-confirmed (`SELECTED_AFTER_VOTE`) stops — use `add_stop_candidate_option` to "
-        "propose alternatives & reopen a confirmed stop instead. Validates +07:00 time guards, "
-        "non-overlap against neighboring stops on the day, trip-wide uniqueness, Tier-2/Tier-3 "
-        "checks, and re-indexes the day `1..N` chronologically."
+        "Reschedule (`start_time`/`end_time`/`time_slot`/`slot_title`) and/or replace the "
+        "venue/category/cost/`candidate_options` of an unconfirmed `VOTING_OPEN` stop BEFORE "
+        "final lock (`macro_locked == True` and `final_locked == False`). On an already-confirmed "
+        "`SELECTED_AFTER_VOTE` stop prior to final lock, ALSO allows schedule-time/title-only "
+        "updates (`start_time`, `end_time`, `time_slot`, `stop_date`, `slot_title`) while keeping "
+        "`SELECTED_AFTER_VOTE` and its confirmed venue untouched (venue/candidate edits on "
+        "confirmed stops remain rejected — use `add_stop_candidate_option` or ask the Host to "
+        "click 'Mở lại chọn'). Validates +07:00 time guards, non-overlap against neighboring "
+        "stops on the day, trip-wide uniqueness, Tier-2/Tier-3 checks, and re-indexes `1..N`."
     )
     tool_def = format_tool_definition(
         name="update_open_stop",
@@ -2862,6 +2888,10 @@ def build_update_open_stop_tool(
                 "end_time": {
                     "type": "string",
                     "description": "Optional updated explicit +07:00 ISO end timestamp (e.g. '2026-12-26T20:30:00+07:00').",
+                },
+                "slot_title": {
+                    "type": "string",
+                    "description": "Optional updated 2–6 word Vietnamese activity title (e.g. 'Check-in nhận phòng', 'Ăn tối địa phương') — NOT a venue name.",
                 },
                 "place_name": {"type": "string", "description": "Optional new real venue name from search_places."},
                 "place_ref_id": {"type": "string", "description": "Optional new real place_id from search_places."},
@@ -2934,6 +2964,7 @@ def build_update_open_stop_tool(
         time_slot: Optional[str] = None,
         start_time: Optional[str] = None,
         end_time: Optional[str] = None,
+        slot_title: Optional[str] = None,
         place_name: Optional[str] = None,
         place_ref_id: Optional[str] = None,
         category: Optional[str] = None,
@@ -2984,11 +3015,34 @@ def build_update_open_stop_tool(
                 "target_place_name, or (day_number, order_index)."
             )
 
-        if target_row.stop_status != StopStatus.VOTING_OPEN:
+        has_venue_or_candidate_change = any(
+            val is not None
+            for val in (
+                place_name,
+                place_ref_id,
+                address,
+                category,
+                lat,
+                lng,
+                estimated_cost,
+                candidate_options,
+                backup_options,
+            )
+        )
+        if target_row.stop_status == StopStatus.SELECTED_AFTER_VOTE:
+            if has_venue_or_candidate_change:
+                raise ValueError(
+                    f"Stop '{target_row.place_name}' is already confirmed ({target_row.stop_status.value}) "
+                    "and venue/candidate changes are blocked via `update_open_stop`. Call "
+                    "`add_stop_candidate_option` to add a new alternative and reopen voting, or ask "
+                    "the Host to click 'Mở lại chọn'. Schedule-time-only adjustments (`start_time`, "
+                    "`end_time`, `time_slot`, `stop_date`, `slot_title`) are allowed while keeping "
+                    "the stop confirmed."
+                )
+        elif target_row.stop_status != StopStatus.VOTING_OPEN:
             raise ValueError(
-                f"Stop '{target_row.place_name}' is already confirmed ({target_row.stop_status.value}) "
-                "and cannot be modified with `update_open_stop`. Call `add_stop_candidate_option` "
-                "to add a new alternative and reopen it for voting, or ask the Host to click 'Mở lại chọn'."
+                f"Stop '{target_row.place_name}' has status ({target_row.stop_status.value}) "
+                "and cannot be modified with `update_open_stop`."
             )
 
         base_dto = _db_plan_stop_to_dto(target_row, destination=state.destination)
@@ -3208,6 +3262,11 @@ def build_update_open_stop_tool(
                 start_time=grounded_dto.start_time,
                 end_time=grounded_dto.end_time,
                 time_slot=grounded_dto.time_slot,
+                slot_title=(
+                    slot_title.strip()[:120]
+                    if isinstance(slot_title, str) and slot_title.strip()
+                    else None
+                ),
                 place_name=grounded_dto.place_name if venue_changed else None,
                 place_ref_id=grounded_dto.place_ref_id if venue_changed else None,
                 address=grounded_dto.address if venue_changed else None,

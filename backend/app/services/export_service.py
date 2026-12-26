@@ -1,6 +1,6 @@
 import asyncio
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from html import escape
 import logging
@@ -26,6 +26,14 @@ logger = logging.getLogger(__name__)
 
 _EXCLUDED_STOP_STATUSES = {StopStatus.REJECTED_IN_VOTE, StopStatus.SKIPPED_ON_TRIP}
 _EXCLUDED_STOP_STATUS_VALUES = {s.value for s in _EXCLUDED_STOP_STATUSES}
+_VN_TIMEZONE = timezone(timedelta(hours=7))
+
+
+def _to_vn_local(dt: datetime) -> datetime:
+    """Convert aware datetime (e.g. Postgres TIMESTAMPTZ in UTC) to Asia/Ho_Chi_Minh (+07:00)."""
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=_VN_TIMEZONE)
+    return dt.astimezone(_VN_TIMEZONE)
 
 # TripMate AI editorial palette
 _NAVY = (18, 48, 92)
@@ -112,10 +120,34 @@ def _slugify_filename(name: str, fallback: str = "itinerary") -> str:
     return (slug[:60] or fallback).strip("-")
 
 
-def _fmt_date(dt: Optional[datetime]) -> str:
+def _fmt_date(dt: Optional[datetime | date]) -> str:
     if dt is None:
         return "Chưa xác định"
+    if isinstance(dt, datetime):
+        return _to_vn_local(dt).strftime("%d/%m/%Y")
     return dt.strftime("%d/%m/%Y")
+
+
+def _resolve_date_range_label(event: Event, active_stops: List[PlanStop]) -> str:
+    if event.start_date is not None and event.end_date is not None:
+        start_str = _fmt_date(event.start_date)
+        end_str = _fmt_date(event.end_date)
+        return start_str if start_str == end_str else f"{start_str} – {end_str}"
+
+    stop_dates: List[date] = []
+    for s in active_stops:
+        if s.stop_date is not None:
+            stop_dates.append(s.stop_date)
+        elif s.start_time is not None:
+            stop_dates.append(_to_vn_local(s.start_time).date())
+    if stop_dates:
+        start_str = min(stop_dates).strftime("%d/%m/%Y")
+        end_str = max(stop_dates).strftime("%d/%m/%Y")
+        return start_str if start_str == end_str else f"{start_str} – {end_str}"
+
+    if event.start_date is not None or event.end_date is not None:
+        return f"{_fmt_date(event.start_date)} – {_fmt_date(event.end_date)}"
+    return "Linh hoạt"
 
 
 def _fmt_date_str(raw: Optional[str], fallback: str = "Chưa xác định") -> str:
@@ -130,9 +162,11 @@ def _fmt_date_str(raw: Optional[str], fallback: str = "Chưa xác định") -> s
 
 def _fmt_time_range(stop: PlanStop) -> str:
     if stop.start_time and stop.end_time:
-        return f"{stop.start_time.strftime('%H:%M')} - {stop.end_time.strftime('%H:%M')}"
+        start_local = _to_vn_local(stop.start_time)
+        end_local = _to_vn_local(stop.end_time)
+        return f"{start_local.strftime('%H:%M')} - {end_local.strftime('%H:%M')}"
     if stop.start_time:
-        return stop.start_time.strftime("%H:%M")
+        return _to_vn_local(stop.start_time).strftime("%H:%M")
     if stop.time_slot:
         return stop.time_slot.value
     return "--:--"
@@ -368,7 +402,11 @@ def _build_export_data_from_db(
                 lat=s.lat,
                 lng=s.lng,
                 place_ref_id=s.place_ref_id,
-                date_label=_fmt_date(s.stop_date) if s.stop_date else None,
+                date_label=(
+                    _fmt_date(s.stop_date)
+                    if s.stop_date
+                    else (_fmt_date(s.start_time) if s.start_time else None)
+                ),
             )
         )
 
@@ -379,7 +417,7 @@ def _build_export_data_from_db(
         description=event.description,
         destination=event.destination or event.location or "Chưa cập nhật",
         scope=scope_text,
-        date_range_label=f"{_fmt_date(event.start_date)} – {_fmt_date(event.end_date)}",
+        date_range_label=_resolve_date_range_label(event, active_stops),
         plan_label=f"{plan.title} (v{plan.version_number} · {plan.status.value})",
         member_names=list(member_names or []) or ["Thành viên phòng"],
         target_budget_label=_fmt_vnd(target_budget) if target_budget is not None else "Chưa đặt hạn mức",
@@ -1039,7 +1077,13 @@ class ExportService:
                 f" &mdash; {escape(theme_by_day[day_num])}" if day_num in theme_by_day else ""
             )
             date_suffix = (
-                f" ({_fmt_date(day_stops[0].stop_date)})" if day_stops[0].stop_date else ""
+                f" ({_fmt_date(day_stops[0].stop_date)})"
+                if day_stops[0].stop_date
+                else (
+                    f" ({_fmt_date(day_stops[0].start_time)})"
+                    if day_stops[0].start_time
+                    else ""
+                )
             )
             rows: List[str] = []
             for idx, s in enumerate(day_stops, start=1):
@@ -1113,7 +1157,7 @@ class ExportService:
             f"{desc_html}"
             f"<div class='meta'>Điểm đến: <strong>{dest_text}</strong> | "
             f"Hình thức: <strong>{scope_text}</strong> | "
-            f"Thời gian: <strong>{_fmt_date(event.start_date)} – {_fmt_date(event.end_date)}</strong><br/>"
+            f"Thời gian: <strong>{escape(_resolve_date_range_label(event, active_stops))}</strong><br/>"
             f"Kế hoạch: <strong>{escape(plan.title)} (v{plan.version_number} · {escape(plan.status.value)})</strong> | "
             f"Thành viên: {members_text}</div>"
             "</div>"

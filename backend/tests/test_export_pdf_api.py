@@ -520,3 +520,62 @@ async def test_api_export_pdf_from_snapshot_endpoint_and_rbac():
     finally:
         app.dependency_overrides.clear()
 
+
+def test_pdf_export_converts_utc_timestamps_to_vietnam_local_and_derives_dates_from_stops():
+    """UTC TIMESTAMPTZ values from Postgres must render in Asia/Ho_Chi_Minh (+07:00), and blank event dates fall back to stop_date."""
+    from app.services.export_service import _build_export_data_from_db
+
+    event = Event(
+        id="evt_tz",
+        name="Đà Lạt 2N1Đ",
+        scope=EventScope.VACATION,
+        destination="Đà Lạt",
+        start_date=None,
+        end_date=None,
+        total_budget=Decimal("6000000"),
+    )
+    plan = _sample_plan(plan_id="pln_tz", event_id="evt_tz")
+    stops = [
+        PlanStop(
+            id="s_morning",
+            plan_id="pln_tz",
+            day_number=1,
+            stop_date=date(2026, 12, 26),
+            time_slot=TimeSlot.MORNING,
+            order_index=1,
+            place_name="Hồ Xuân Hương",
+            category=StopCategory.ATTRACTION,
+            # Stored in Postgres TIMESTAMPTZ as UTC: 00:30Z - 02:15Z == 07:30 - 09:15 (+07:00)
+            start_time=datetime(2026, 12, 26, 0, 30, tzinfo=timezone.utc),
+            end_time=datetime(2026, 12, 26, 2, 15, tzinfo=timezone.utc),
+            stop_status=StopStatus.SELECTED_AFTER_VOTE,
+        ),
+        PlanStop(
+            id="s_dawn",
+            plan_id="pln_tz",
+            day_number=2,
+            stop_date=date(2026, 12, 27),
+            time_slot=TimeSlot.MORNING,
+            order_index=1,
+            place_name="Đồi chè Cầu Đất",
+            category=StopCategory.ATTRACTION,
+            # 22:45Z on Dec 26 == 05:45 (+07:00) on Dec 27!
+            start_time=datetime(2026, 12, 26, 22, 45, tzinfo=timezone.utc),
+            end_time=datetime(2026, 12, 27, 1, 0, tzinfo=timezone.utc),
+            stop_status=StopStatus.SELECTED_AFTER_VOTE,
+        ),
+    ]
+
+    export_data = _build_export_data_from_db(event, plan, stops, member_names=["Host"])
+    assert export_data.date_range_label == "26/12/2026 – 27/12/2026"
+    assert export_data.stops[0].time_range == "07:30 - 09:15"
+    assert export_data.stops[1].time_range == "05:45 - 08:00"
+
+    html_doc = ExportService.build_itinerary_html(event, plan, stops, member_names=["Host"])
+    assert "07:30 - 09:15" in html_doc
+    assert "05:45 - 08:00" in html_doc
+    assert "00:30 - 02:15" not in html_doc
+    assert "22:45 - 01:00" not in html_doc
+    assert "26/12/2026 – 27/12/2026" in html_doc
+
+

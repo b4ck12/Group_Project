@@ -612,6 +612,9 @@ class InputFilterService:
         # Issue 22: In group chat, NEVER auto-trigger AI on casual member-to-member chat
         # (even when awaiting_user_input=True). Only explicit @TripMate/@agent mentions,
         # direct replies to an AI message (reply_to), or explicit UI action message types trigger AI.
+        without_mention = _MENTION_RE.sub("", raw_content).strip()
+        is_bare_mention = has_mention and not _strip_punctuation(_fold_text(without_mention))
+
         if not is_explicit_plan_type and not is_explicit_qa_type:
             if not is_addressed:
                 return InputFilterResult(
@@ -619,6 +622,17 @@ class InputFilterService:
                     should_enqueue_ai=False,
                     effective_message_type=ChatMessageType.CHAT,
                     filter_reason="regular_group_chat",
+                )
+            # Issue 66: Standalone @TripMate / @agent mention routes directly to Worker AGENT_QA
+            # (with full recent_chat + update_trip_facts) instead of falling back to read-only SSE.
+            if is_bare_mention:
+                return cls._build_qa_result(
+                    content=raw_content,
+                    metadata=metadata,
+                    event_context=event_context,
+                    use_event_fallback=use_event_fallback,
+                    reference_date=ref_date,
+                    filter_reason="bare_agent_mention",
                 )
             if _is_noise_or_chitchat(raw_content):
                 return InputFilterResult(
@@ -629,7 +643,7 @@ class InputFilterService:
                 )
 
         if is_explicit_qa_type:
-            if _is_noise_or_chitchat(raw_content):
+            if not is_bare_mention and _is_noise_or_chitchat(raw_content):
                 return InputFilterResult(
                     decision=FilterDecision.PASS_CHAT_ONLY,
                     should_enqueue_ai=False,
@@ -642,6 +656,7 @@ class InputFilterService:
                 event_context=event_context,
                 use_event_fallback=use_event_fallback,
                 reference_date=ref_date,
+                filter_reason="bare_agent_mention" if is_bare_mention else "agent_qa_routed",
             )
 
         # Issue 55 & 56: While macro_locked == True and final_locked == False,
@@ -818,6 +833,7 @@ class InputFilterService:
         event_context: Optional[EventFilterContext],
         use_event_fallback: bool,
         reference_date: date,
+        filter_reason: str = "agent_qa_routed",
     ) -> InputFilterResult:
         destination = _extract_location(
             content=content,
@@ -854,5 +870,5 @@ class InputFilterService:
             missing_fields=[],
             guidance_message=None,
             extracted_context=extracted,
-            filter_reason="agent_qa_routed",
+            filter_reason=filter_reason,
         )
