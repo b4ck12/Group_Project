@@ -390,6 +390,8 @@ class TwoPhaseStateMachine:
         self,
         state: AgentState,
         user_input: Optional[str] = None,
+        *,
+        max_input_length: int = MAX_CHAT_MESSAGE_LENGTH,
     ) -> AgentExecutionResult:
         """Execute the active phase on `state`, respecting step caps and lock invariants."""
         initial_macro_locked = state.macro_locked
@@ -405,7 +407,7 @@ class TwoPhaseStateMachine:
 
         if user_input:
             try:
-                user_input = sanitize_ai_prompt(user_input, max_length=MAX_CHAT_MESSAGE_LENGTH)
+                user_input = sanitize_ai_prompt(user_input, max_length=max_input_length)
             except ValueError as exc:
                 self._enforce_lock_invariants(state, initial_macro_locked, initial_final_locked)
                 return AgentExecutionResult(

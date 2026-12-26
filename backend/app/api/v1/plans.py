@@ -10,6 +10,7 @@ from app.ai_agents.grounding.geo_clustering import DEFAULT_MAX_RADIUS_KM
 from app.ai_agents.grounding.map_verifier import haversine_km, is_valid_place_id
 from app.ai_agents.persistence import _to_vn_aware
 from app.core.database import get_db
+from app.core.sanitization import sanitize_ai_prompt
 from app.core.redis_events import (
     acquire_curate_next_stop_lock,
     enqueue_ai_task,
@@ -980,7 +981,11 @@ async def suggest_macro_option(
 ):
     """Góp ý hướng đi vĩ mô khác để @TripMate bổ sung phương án mới (TASK-319, Issue 45)."""
     plan = await _get_plan_in_event(db, event_id, plan_id)
-    plan.change_summary = payload.feedback[:500]
+    try:
+        clean_feedback = sanitize_ai_prompt(payload.feedback)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    plan.change_summary = clean_feedback[:500]
     await db.commit()
     await enqueue_ai_task(
         event_id=event_id,
@@ -992,7 +997,7 @@ async def suggest_macro_option(
             "content": (
                 f"Người dùng góp ý thêm một hướng đi tổng thể mới (KHÔNG ghi đè hướng A hiện có, "
                 f"hãy dùng công cụ `upsert_macro_proposal` để thêm phương án B/C mới cho nhóm bình chọn): "
-                f"{payload.feedback}"
+                f"{clean_feedback}"
             ),
             "preferred_theme": payload.preferred_theme,
             "feedback_type": "MACRO_OPTION",
@@ -1033,11 +1038,15 @@ async def suggest_day_theme(
     """Gửi góp ý chủ đề Ngày X cho @TripMate AI tạo phương án bình chọn sạch qua `upsert_day_theme_option` (Issue 68)."""
     plan = await _get_plan_in_event(db, event_id, plan_id)
     day_num = int(payload.day_number)
-    feedback_text = (
+    feedback_raw = (
         payload.note.strip()
         if payload.note and payload.note.strip()
         else payload.suggested_theme.strip()
-    )[:500]
+    )
+    try:
+        feedback_text = sanitize_ai_prompt(feedback_raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     clean_theme = payload.suggested_theme.strip()[:255]
 
     plan.change_summary = feedback_text
@@ -1261,9 +1270,13 @@ async def suggest_stop_candidate(
             if start_label and end_label
             else (start_label or "chưa ấn định")
         )
-        user_feedback = payload.place_name.strip()
+        user_feedback_raw = payload.place_name.strip()
         if payload.reason and payload.reason.strip():
-            user_feedback = f"{user_feedback} ({payload.reason.strip()})"
+            user_feedback_raw = f"{user_feedback_raw} ({payload.reason.strip()})"
+        try:
+            user_feedback = sanitize_ai_prompt(user_feedback_raw)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         await enqueue_ai_task(
             event_id=event_id,

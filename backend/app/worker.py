@@ -72,7 +72,7 @@ from app.core.redis_events import (
     publish_room_event,
     release_curate_next_stop_lock,
 )
-from app.core.sanitization import sanitize_ai_prompt
+from app.core.sanitization import MAX_CHAT_MESSAGE_LENGTH, sanitize_ai_prompt
 from app.core.telemetry import (
     extract_trace_context,
     get_tracer,
@@ -609,7 +609,22 @@ class AgentWorkerRuntime:
             }
 
         if kind == "AGENT_QA":
-            clean_content = sanitize_ai_prompt(raw_content)
+            qa_max_length = (
+                2000 if payload.get("feedback_type") else MAX_CHAT_MESSAGE_LENGTH
+            )
+            try:
+                clean_content = sanitize_ai_prompt(raw_content, max_length=qa_max_length)
+            except ValueError as exc:
+                logger.warning(
+                    "AGENT_QA prompt rejected for event_id=%s: %s", event_id, exc
+                )
+                return {
+                    "event_type": "chat:message",
+                    "status": "error",
+                    "execution_status": "error",
+                    "answer": f"Không thể xử lý yêu cầu này: {exc}",
+                    "error_message": str(exc),
+                }
             # Build context from DB + latest checkpoint (including execution metadata) + recent chat.
             qa_state = build_initial_agent_state(event_id, payload)
             last_execution_status: Optional[str] = None
@@ -1201,13 +1216,21 @@ class AgentWorkerRuntime:
 
         effective_user_input = raw_content
         reply_to = payload.get("reply_to") if isinstance(payload.get("reply_to"), dict) else None
+        max_turn_input_length = (
+            2000 if payload.get("feedback_type") else MAX_CHAT_MESSAGE_LENGTH
+        )
         if reply_to and reply_to.get("preview") and raw_content:
             effective_user_input = (
                 f"[Đang trả lời tin nhắn của {reply_to.get('author_name', '@TripMate')}: "
                 f"\"{reply_to['preview']}\"]\n{raw_content}"
             )
+            max_turn_input_length = max(max_turn_input_length, 2000)
 
-        exec_result = await self.state_machine.run(state, user_input=effective_user_input)
+        exec_result = await self.state_machine.run(
+            state,
+            user_input=effective_user_input,
+            max_input_length=max_turn_input_length,
+        )
 
         # Issue 16 & 44: Sync confirmed partial trip facts (update_trip_facts) back to core.events & prep_state
         # and broadcast `room:state_updated` with user_id="ai_agent" so Prep Form updates live.

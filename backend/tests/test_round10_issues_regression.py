@@ -655,3 +655,97 @@ async def test_issue_70_and_71_confirmed_stop_time_reschedule_and_slot_title_rou
         assert "slot_title" in DEFAULT_NEXT_STOP_INSTRUCTIONS
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_issue_68_worker_agent_qa_accepts_long_internal_feedback_prompt():
+    """Server-wrapped STOP_CANDIDATE feedback prompts (>500 chars) execute cleanly in AGENT_QA,
+    while direct user AGENT_QA >500 chars returns a structured error envelope without crashing."""
+    engine, session_factory = await _create_sqlite_session_factory()
+    ev_id = str(uuid.uuid4())
+    try:
+        async with session_factory() as db:
+            db.add_all(
+                [
+                    Event(
+                        id=ev_id,
+                        name="Tam Đảo Feedback",
+                        destination="Tam Đảo",
+                        macro_locked=True,
+                        final_locked=False,
+                    ),
+                    RoomLiveState(
+                        event_id=ev_id,
+                        invite_code="R10FB001",
+                        plan_stage="detailed",
+                        prep_state_json={"dest": "Tam Đảo"},
+                        proposals_json=[],
+                    ),
+                ]
+            )
+            await db.commit()
+
+        class _FakeModel:
+            async def generate(self, request):
+                return LlmResponse(
+                    content=[
+                        Message(
+                            role="assistant",
+                            content="Mình đã tìm thêm phương án mới cho điểm này rồi nhé!",
+                        )
+                    ],
+                    provider="deepseek",
+                    model="deepseek-chat",
+                )
+
+            async def aclose(self):
+                return None
+
+        checkpoint_dal = MagicMock()
+        checkpoint_dal.load_latest_checkpoint = AsyncMock(return_value=None)
+        checkpoint_dal.load_latest_state = AsyncMock(return_value=None)
+
+        runtime = AgentWorkerRuntime(
+            model=_FakeModel(),  # type: ignore[arg-type]
+            checkpoint_dal=checkpoint_dal,
+            session_factory=session_factory,
+        )
+
+        # >500-char system-wrapped STOP_CANDIDATE prompt (exact shape from suggest_stop_candidate)
+        long_internal_prompt = (
+            "Thành viên vừa bấm '+ Đề xuất khác' tại Điểm #1 Ngày 1 "
+            f"(stop_id='{uuid.uuid4()}', khung giờ 09:30–10:45, địa điểm hiện tại: 'Cổng Trời Tam Đảo', "
+            "các phương án hiện có: ['Cổng Trời Tam Đảo', 'Quảng trường Tam Đảo', 'Nhà thờ Tam Đảo']) "
+            "với yêu cầu: \"recommend chỗ khác nữa đi\". "
+            "Hãy gọi `search_places` để tìm 1–2 địa điểm thật phù hợp gần khu vực này "
+            "(KHÔNG trùng các phương án hiện có và KHÔNG tự bịa place_id), sau đó gọi "
+            f"`add_stop_candidate_option` (truyền đúng `stop_id='{uuid.uuid4()}'`) để thêm phương án "
+            "mới vào danh sách bình chọn — hoặc gọi `update_open_stop` nếu người dùng yêu cầu đổi giờ/hoạt động."
+        )
+        assert len(long_internal_prompt) > 500
+
+        res_ok = await runtime.execute_task(
+            event_id=ev_id,
+            task_type="AGENT_QA",
+            payload={
+                "event_id": ev_id,
+                "feedback_type": "STOP_CANDIDATE",
+                "content": long_internal_prompt,
+            },
+        )
+        assert res_ok["status"] == "completed"
+        assert "phương án mới" in (res_ok.get("answer") or "")
+
+        # Direct user chat >500 chars (no feedback_type) returns a clean error envelope, never crashes
+        res_err = await runtime.execute_task(
+            event_id=ev_id,
+            task_type="AGENT_QA",
+            payload={
+                "event_id": ev_id,
+                "content": "a" * 550,
+            },
+        )
+        assert res_err["status"] == "error"
+        assert "500" in (res_err.get("error_message") or "")
+    finally:
+        await engine.dispose()
