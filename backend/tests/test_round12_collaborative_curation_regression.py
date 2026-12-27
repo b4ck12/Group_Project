@@ -305,12 +305,11 @@ async def test_issue_73_curate_next_stop_injects_speaker_attributed_recent_chat(
 
 
 def test_issue_73_stage3_routing_with_zero_open_stops_vs_qa_and_edits():
-    """Stage 3 bare @TripMate and continuation phrases route to CURATE_NEXT_STOP when open_stops == 0, while Q&A/edit stay in AGENT_QA."""
-    ctx_zero_open = EventFilterContext(
+    """Issue 82 supersedes legacy Stage 3 regex routing: all addressed Stage 3 chat mentions route uniformly to AGENT_QA."""
+    ctx_stage3 = EventFilterContext(
         destination="Tam Đảo",
         macro_locked=True,
         final_locked=False,
-        open_stops_count=0,
     )
 
     for prompt in (
@@ -320,17 +319,6 @@ def test_issue_73_stage3_routing_with_zero_open_stops_vs_qa_and_edits():
         "@TripMate sang ngày 2",
         "@TripMate triển nhé",
         "@TripMate tụi mình chốt đi cafe ngắm mây lúc 2h",
-    ):
-        res = InputFilterService.evaluate(
-            content=prompt,
-            message_type=ChatMessageType.CHAT,
-            event_context=ctx_zero_open,
-        )
-        assert res.should_enqueue_ai is True, prompt
-        assert res.task_type == "CURATE_NEXT_STOP", (prompt, res.task_type, res.filter_reason)
-
-    # Explicit Q&A / edit / reschedule / reopen commands MUST stay in AGENT_QA
-    for qa_prompt in (
         "@TripMate thời tiết Tam Đảo ngày mai thế nào?",
         "@TripMate đổi giờ điểm #1 sang 9h giúp mình",
         "@TripMate mở lại điểm #1 để chọn quán khác",
@@ -338,35 +326,22 @@ def test_issue_73_stage3_routing_with_zero_open_stops_vs_qa_and_edits():
         "@TripMate đi xe máy từ đây sang Quán Gió mất bao lâu?",
     ):
         res = InputFilterService.evaluate(
-            content=qa_prompt,
+            content=prompt,
             message_type=ChatMessageType.CHAT,
-            event_context=ctx_zero_open,
+            event_context=ctx_stage3,
         )
-        assert res.should_enqueue_ai is True, qa_prompt
-        assert res.task_type == "AGENT_QA", (qa_prompt, res.task_type, res.filter_reason)
+        assert res.should_enqueue_ai is True, prompt
+        assert res.decision == FilterDecision.ALLOW_AGENT_QA, (prompt, res.decision)
+        assert res.task_type == "AGENT_QA", (prompt, res.task_type, res.filter_reason)
 
     # Casual member-to-member chat without mention NEVER triggers AI
     casual = InputFilterService.evaluate(
         content="ê ăn trưa xong đi cafe ngắm mây lúc 2h nhé",
         message_type=ChatMessageType.CHAT,
-        event_context=ctx_zero_open,
+        event_context=ctx_stage3,
     )
     assert casual.should_enqueue_ai is False
     assert casual.decision == FilterDecision.PASS_CHAT_ONLY
-
-    # When an open voting stop already exists (open_stops_count == 1), bare @TripMate stays AGENT_QA
-    ctx_one_open = EventFilterContext(
-        destination="Tam Đảo",
-        macro_locked=True,
-        final_locked=False,
-        open_stops_count=1,
-    )
-    res_open = InputFilterService.evaluate(
-        content="@TripMate",
-        message_type=ChatMessageType.CHAT,
-        event_context=ctx_one_open,
-    )
-    assert res_open.task_type == "AGENT_QA"
 
 
 # ---------------------------------------------------------------------------

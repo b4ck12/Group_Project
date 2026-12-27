@@ -423,7 +423,7 @@ async def test_issue_56_worker_curate_next_stop_always_broadcasts_failed_on_ask_
 
 
 def test_issue_56_filter_routes_retry_and_next_stop_to_curate_next_stop():
-    """@TripMate thử lại / tìm điểm tiếp theo while macro_locked && !final_locked routes to CURATE_NEXT_STOP."""
+    """Issue 82 supersedes legacy Stage 3 regex routing: chat mentions route to AGENT_QA, casual chat stays PASS_CHAT_ONLY."""
     ev_ctx = EventFilterContext(
         destination="Hải Phòng",
         macro_locked=True,
@@ -434,16 +434,18 @@ def test_issue_56_filter_routes_retry_and_next_stop_to_curate_next_stop():
         message_type=ChatMessageType.CHAT,
         event_context=ev_ctx,
     )
-    assert r_retry.decision == FilterDecision.ALLOW_PLAN_TRIGGER
+    assert r_retry.decision == FilterDecision.ALLOW_AGENT_QA
     assert r_retry.should_enqueue_ai is True
-    assert r_retry.task_type == "CURATE_NEXT_STOP"
+    assert r_retry.task_type == "AGENT_QA"
 
     r_next = InputFilterService.evaluate(
         content="@TripMate tìm điểm tiếp theo cho ngày 1",
         message_type=ChatMessageType.CHAT,
         event_context=ev_ctx,
     )
-    assert r_next.task_type == "CURATE_NEXT_STOP"
+    assert r_next.decision == FilterDecision.ALLOW_AGENT_QA
+    assert r_next.should_enqueue_ai is True
+    assert r_next.task_type == "AGENT_QA"
 
     # Casual member-to-member chat (no mention, no reply_to AI) still NEVER triggers AI!
     r_casual = InputFilterService.evaluate(

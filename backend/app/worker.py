@@ -181,8 +181,9 @@ POST_LOCK_NUDGE_INSTRUCTIONS = (
     "(for example: homestay/hotel check-in if morning arrived without a lodging stop yet, "
     "lunch/afternoon sightseeing/cafe, moving to the next day once evening is done, or clicking "
     "'Khóa lịch' if the itinerary is already complete).\n"
-    "3. Remind naturally that normal chat messages will not interrupt them, and when ready they can "
-    "tag `@TripMate` or click 'Tìm điểm tiếp theo' (or 'Khóa lịch' when complete).\n"
+    "3. Remind naturally that normal chat messages will not interrupt them, they can tag `@TripMate` "
+    "anytime to ask questions or request adding the next stop, or click 'Tìm điểm tiếp theo' "
+    "(or 'Khóa lịch' when complete).\n"
     "STRICT RULES:\n"
     "- Addressing: inspect `group_size` in context. When `group_size == 1`, ALWAYS address the user "
     "as 'bạn' (NEVER say 'cả nhóm' or 'Trưởng nhóm'). When `group_size >= 2`, address as 'cả nhóm' "
@@ -233,6 +234,23 @@ STAGE_2_PROPOSALS_QA_INSTRUCTIONS = (
 
 STAGE_3_DETAILED_QA_INSTRUCTIONS = (
     "CURRENT STAGE: Giai đoạn 3 — Lịch trình chi tiết (`macro_locked == True`, `final_locked == False`).\n"
+    "- INTENT & `recent_chat` FIRST (Issue 82): ALWAYS inspect `recent_chat` first — especially on a "
+    "bare `@TripMate` mention where the user may have forgotten to tag `@TripMate` in the preceding "
+    "message(s) (e.g., asking about weather, places, costs, or distances right before sending "
+    "`@TripMate`).\n"
+    "  * If the user/group is asking a question, checking weather/costs/distances, or brainstorming "
+    "ideas without asking to add a stop to the itinerary, ONLY answer using read-only tools "
+    "(`get_weather`, `search_places`, `get_travel_route`, `get_exchange_rate`, etc.) — NEVER create "
+    "or mutate a `PlanStop`!\n"
+    "  * ONLY call `search_places` + `insert_plan_stop` to add the next `VOTING_OPEN` stop when the "
+    "user/group explicitly asks to add/curate the next stop (e.g., 'tìm điểm tiếp theo', 'lên điểm "
+    "ăn trưa tiếp đi', 'lên lịch chặng tiếp theo') OR clearly finished deciding the next activity in "
+    "`recent_chat` and summoned `@TripMate` to put it onto the timeline. When adding the next "
+    "chronological stop while `open_stops_count == 0`, anchor strictly to `next_slot_target` "
+    "(`target_day`, `target_date`, `min_start_time_vn`, `anchor_stop`, `today_category_counts`, "
+    "`remaining_budget_vnd`), avoid duplicating any venue already in `active_plan_summary.stops`, "
+    "and include a concise 2–6 word Vietnamese activity `slot_title` plus 2–3 real nearby "
+    "`candidate_options`.\n"
     "- AUTHORITATIVE DB TRUTH (Issue 70): ALWAYS take every stop's current `place_name`, `slot_title`, "
     "`start_time`, `end_time`, `stop_status`, and `order_index` strictly from `active_plan_summary.stops` "
     "in Real Room Context — NEVER quote an outdated candidate #1 name or old time from earlier chat turns!\n"
@@ -1050,37 +1068,92 @@ class AgentWorkerRuntime:
             qa_stage, stage_instructions, allowed_write_tools = resolve_qa_stage(qa_state)
             allowed_qa_names = READ_ONLY_QA_TOOL_NAMES | allowed_write_tools
             active_qa_tools = [t for t in self.qa_tools if t.name in allowed_qa_names]
+
+            # Issue 82: Equip Stage 3 AGENT_QA with authoritative open_stops_count & next_slot_target
+            # when open_stops_count == 0 so the LLM can answer questions OR insert the next stop cleanly.
+            stage3_extra: Dict[str, Any] = {}
+            if qa_stage == "stage3_detailed":
+                stage3_active_stops = [
+                    s
+                    for s in qa_state.plan_stops
+                    if s.stop_status
+                    not in (StopStatus.SKIPPED_ON_TRIP, StopStatus.REJECTED_IN_VOTE)
+                ]
+                if stage3_active_stops:
+                    open_stops_count = sum(
+                        1
+                        for s in stage3_active_stops
+                        if s.stop_status
+                        in (StopStatus.VOTING_OPEN, StopStatus.INITIAL_PROPOSED)
+                    )
+                elif isinstance(qa_active_summary, dict) and isinstance(
+                    qa_active_summary.get("stops"), list
+                ):
+                    open_stops_count = sum(
+                        1
+                        for s in qa_active_summary["stops"]
+                        if isinstance(s, dict)
+                        and str(s.get("stop_status") or "").upper()
+                        in (StopStatus.VOTING_OPEN.value, StopStatus.INITIAL_PROPOSED.value)
+                    )
+                else:
+                    open_stops_count = 0
+                stage3_extra["open_stops_count"] = open_stops_count
+                if open_stops_count == 0:
+                    spent_vnd = sum(
+                        (s.estimated_cost + s.transit_cost for s in stage3_active_stops),
+                        Decimal("0"),
+                    )
+                    budget_limit = qa_state.effective_total_budget()
+                    remaining_vnd = (
+                        max(Decimal("0"), budget_limit - spent_vnd)
+                        if budget_limit is not None
+                        else None
+                    )
+                    stage3_extra["next_slot_target"] = _compute_next_slot_target(
+                        qa_state,
+                        stage3_active_stops,
+                        remaining_vnd=remaining_vnd,
+                    )
+                    if qa_state.daily_themes:
+                        stage3_extra["daily_themes"] = [
+                            t.model_dump(mode="json") for t in qa_state.daily_themes
+                        ]
+
+            qa_context_payload: Dict[str, Any] = {
+                "event_id": qa_state.event_id,
+                "qa_stage": qa_stage,
+                "phase": qa_state.phase.value,
+                "macro_locked": qa_state.macro_locked,
+                "final_locked": qa_state.final_locked,
+                "plan_stage": (qa_state.user_desires or {}).get("plan_stage"),
+                "group_readiness": (qa_state.user_desires or {}).get("group_readiness"),
+                "plan_stops_count": resolved_stops_count,
+                "last_execution_status": last_execution_status,
+                "destination": qa_state.destination,
+                "scope": qa_state.scope.value if qa_state.scope else None,
+                "start_date": qa_state.start_date.isoformat() if qa_state.start_date else None,
+                "end_date": qa_state.end_date.isoformat() if qa_state.end_date else None,
+                "duration_days": (qa_state.user_desires or {}).get("duration_days"),
+                "group_size": qa_state.group_size,
+                "members": (qa_state.user_desires or {}).get("members"),
+                "total_budget": str(qa_state.effective_total_budget())
+                if qa_state.effective_total_budget() is not None
+                else None,
+                "origin_city": qa_state.origin_city,
+                "transit_info": qa_state.transit_info.model_dump(mode="json")
+                if qa_state.transit_info
+                else None,
+                "pending_questions": qa_state.pending_questions,
+                "missing_fields": qa_state.missing_fields,
+                "dietary_preferences": qa_state.dietary_preferences,
+                "prep_state": (qa_state.user_desires or {}).get("prep_state"),
+                "active_plan_summary": qa_active_summary,
+            }
+            if stage3_extra:
+                qa_context_payload.update(stage3_extra)
             qa_context_json = json.dumps(
-                {
-                    "event_id": qa_state.event_id,
-                    "qa_stage": qa_stage,
-                    "phase": qa_state.phase.value,
-                    "macro_locked": qa_state.macro_locked,
-                    "final_locked": qa_state.final_locked,
-                    "plan_stage": (qa_state.user_desires or {}).get("plan_stage"),
-                    "group_readiness": (qa_state.user_desires or {}).get("group_readiness"),
-                    "plan_stops_count": resolved_stops_count,
-                    "last_execution_status": last_execution_status,
-                    "destination": qa_state.destination,
-                    "scope": qa_state.scope.value if qa_state.scope else None,
-                    "start_date": qa_state.start_date.isoformat() if qa_state.start_date else None,
-                    "end_date": qa_state.end_date.isoformat() if qa_state.end_date else None,
-                    "duration_days": (qa_state.user_desires or {}).get("duration_days"),
-                    "group_size": qa_state.group_size,
-                    "members": (qa_state.user_desires or {}).get("members"),
-                    "total_budget": str(qa_state.effective_total_budget())
-                    if qa_state.effective_total_budget() is not None
-                    else None,
-                    "origin_city": qa_state.origin_city,
-                    "transit_info": qa_state.transit_info.model_dump(mode="json")
-                    if qa_state.transit_info
-                    else None,
-                    "pending_questions": qa_state.pending_questions,
-                    "missing_fields": qa_state.missing_fields,
-                    "dietary_preferences": qa_state.dietary_preferences,
-                    "prep_state": (qa_state.user_desires or {}).get("prep_state"),
-                    "active_plan_summary": qa_active_summary,
-                },
+                qa_context_payload,
                 ensure_ascii=False,
                 separators=(",", ":"),
             )
