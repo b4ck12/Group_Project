@@ -269,6 +269,21 @@ function formatIsoDate(d: Date): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
+function formatDateRangeForAvailableWindow(startDate?: string, endDate?: string): string {
+  const s = (startDate || '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
+  const [sy, sm, sd] = s.split('-');
+  const e = (endDate || '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(e) || e <= s) {
+    return `${sd}/${sm}/${sy}`;
+  }
+  const [ey, em, ed] = e.split('-');
+  if (sy === ey) {
+    return `${sd}/${sm} – ${ed}/${em}/${ey}`;
+  }
+  return `${sd}/${sm}/${sy} – ${ed}/${em}/${ey}`;
+}
+
 function resolveGeneratePlanDates(
   startDate?: string,
   endDate?: string,
@@ -431,6 +446,8 @@ export function App() {
 
   const [activeScope, setActiveScope] = useState<TripScope>('VACATION');
   const [trips, setTrips] = useState<TripEvent[]>(INITIAL_TRIP_EVENTS);
+  const tripsRef = useRef<TripEvent[]>(trips);
+  tripsRef.current = trips;
   const [, setHasSelectedRoom] = useState<boolean>(false);
   const [isCreatingNewRoom, setIsCreatingNewRoom] = useState<boolean>(false);
   const [blogTripFilter, setBlogTripFilter] = useState<string>('ALL');
@@ -906,34 +923,48 @@ export function App() {
       if (roomStateDto) {
         setReadyMembers(roomStateDto.ready_members || {});
         if (roomStateDto.online_users) setOnlineUserIds(roomStateDto.online_users);
+        const currentTrip = tripsRef.current.find((t) => t.id === roomId);
+        const fallbackWindow = formatDateRangeForAvailableWindow(
+          currentTrip?.startDate,
+          currentTrip?.endDate
+        );
         if (roomStateDto.prep_state && Object.keys(roomStateDto.prep_state).length > 0) {
           const ps = roomStateDto.prep_state as Record<string, unknown>;
-          setPrepState((prev) => ({
-            ...prev,
-            dest: typeof ps.dest === 'string' ? cleanFrontendPlaceholder(ps.dest) : prev.dest,
-            days: typeof ps.days === 'string' ? cleanFrontendPlaceholder(ps.days) : prev.days,
-            availableWindow:
-              typeof ps.availableWindow === 'string' ? ps.availableWindow : prev.availableWindow,
-            budget: typeof ps.budget === 'string' ? ps.budget : prev.budget,
-            budgetMode:
-              ps.budgetMode === 'total' || ps.budgetMode === 'per_person'
-                ? ps.budgetMode
-                : prev.budgetMode,
-            originCity: typeof ps.originCity === 'string' ? ps.originCity : prev.originCity,
-            transitMode:
-              ps.transitMode === 'FLIGHT' ||
-              ps.transitMode === 'TRAIN' ||
-              ps.transitMode === 'INTERCITY_BUS' ||
-              ps.transitMode === 'NONE' ||
-              ps.transitMode === ''
-                ? ps.transitMode
-                : prev.transitMode,
-            isTransitPrebooked:
-              typeof ps.isTransitPrebooked === 'boolean'
-                ? ps.isTransitPrebooked
-                : prev.isTransitPrebooked,
-            theme: typeof ps.theme === 'string' ? ps.theme : prev.theme,
-          }));
+          setPrepState((prev) => {
+            const rawAvail =
+              typeof ps.availableWindow === 'string' && ps.availableWindow.trim()
+                ? ps.availableWindow
+                : prev.availableWindow || fallbackWindow;
+            return {
+              ...prev,
+              dest: typeof ps.dest === 'string' ? cleanFrontendPlaceholder(ps.dest) : prev.dest,
+              days: typeof ps.days === 'string' ? cleanFrontendPlaceholder(ps.days) : prev.days,
+              availableWindow: rawAvail,
+              budget: typeof ps.budget === 'string' ? ps.budget : prev.budget,
+              budgetMode:
+                ps.budgetMode === 'total' || ps.budgetMode === 'per_person'
+                  ? ps.budgetMode
+                  : prev.budgetMode,
+              originCity: typeof ps.originCity === 'string' ? ps.originCity : prev.originCity,
+              transitMode:
+                ps.transitMode === 'FLIGHT' ||
+                ps.transitMode === 'TRAIN' ||
+                ps.transitMode === 'INTERCITY_BUS' ||
+                ps.transitMode === 'NONE' ||
+                ps.transitMode === ''
+                  ? ps.transitMode
+                  : prev.transitMode,
+              isTransitPrebooked:
+                typeof ps.isTransitPrebooked === 'boolean'
+                  ? ps.isTransitPrebooked
+                  : prev.isTransitPrebooked,
+              theme: typeof ps.theme === 'string' ? ps.theme : prev.theme,
+            };
+          });
+        } else if (fallbackWindow) {
+          setPrepState((prev) =>
+            prev.availableWindow ? prev : { ...prev, availableWindow: fallbackWindow }
+          );
         }
         const hasStops = allRealStops.length > 0;
         const hasMacroRoadmap = Boolean(
@@ -1151,10 +1182,23 @@ export function App() {
         const isAiTyping = p.sender === 'concierge' || p.name === '@TripMate';
         if (isAiTyping) {
           const active = Boolean(p.is_typing);
+          const taskType = typeof p.task_type === 'string' ? p.task_type.toUpperCase() : '';
           setIsConciergeTyping(active);
-          setAgentLiveStatus(
-            active ? '@TripMate AI đang xử lý và soạn phản hồi...' : ''
-          );
+          if (taskType === 'CURATE_NEXT_STOP') {
+            if (active) {
+              setPhase2Error(null);
+              setIsPhase2Curating(true);
+            }
+            setAgentLiveStatus(
+              active
+                ? '@TripMate AI đang đọc thảo luận nhóm & tìm điểm dừng tiếp theo...'
+                : ''
+            );
+          } else {
+            setAgentLiveStatus(
+              active ? '@TripMate AI đang xử lý và soạn phản hồi...' : ''
+            );
+          }
         }
         return;
       }
@@ -3466,26 +3510,9 @@ export function App() {
           setDay3Stops(partitioned.day3);
           setStopsByDay(partitioned.byDay);
           setHotelInfo(deriveHotelFromStops(allActive));
-          const hasOtherOpenStop = allActive.some(
-            (s) => !s.isSlotConfirmed && s.status !== 'SKIPPED_ON_TRIP' && s.status !== 'ADAPTED_ON_TRIP'
-          );
-          const sortedDayKeys = Object.keys(partitioned.byDay)
-            .map(Number)
-            .filter((n) => Number.isFinite(n) && (partitioned.byDay[n]?.length || 0) > 0)
-            .sort((a, b) => a - b);
-          const tailDayStops =
-            sortedDayKeys.length > 0 ? partitioned.byDay[sortedDayKeys[sortedDayKeys.length - 1]] || [] : [];
-          const tailStopId = tailDayStops.length > 0 ? tailDayStops[tailDayStops.length - 1]?.id : null;
-          const isTailStop = tailStopId === stopId;
-          if (!hasOtherOpenStop && isTailStop && !isItineraryComplete && !isFinalLocked) {
-            setPhase2Error(null);
-            setIsPhase2Curating(true);
-            setIsConciergeTyping(true);
-            setAgentLiveStatus(
-              '@TripMate AI đang tìm Điểm tiếp theo (bám sát tọa độ điểm vừa chốt)...'
-            );
-          }
-          showNotice('Đã chốt điểm dừng và đồng bộ tới cả nhóm.', 'info');
+          setIsPhase2Curating(false);
+          setPhase2Error(null);
+          showNotice('Đã chốt điểm dừng. Cả nhóm bàn tiếp trong chat rồi gọi @TripMate khi sẵn sàng nhé.', 'info');
         })
         .catch((err) => {
           showNotice(

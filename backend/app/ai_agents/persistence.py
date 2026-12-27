@@ -1674,8 +1674,16 @@ class AgentPlanPersistenceService:
 
         create_dto = new_stop_dto.to_plan_stop_create()
         day_num = int(create_dto.day_number or 1)
-        ensured_candidates = ensure_real_candidate_options(
-            new_stop_dto.model_copy(update={"order_index": next_order_idx})
+        is_confirmed_transport = (
+            new_stop_dto.category == StopCategory.TRANSPORT
+            and new_stop_dto.stop_status == StopStatus.SELECTED_AFTER_VOTE
+        )
+        ensured_candidates = (
+            []
+            if is_confirmed_transport
+            else ensure_real_candidate_options(
+                new_stop_dto.model_copy(update={"order_index": next_order_idx})
+            )
         )
         db_stop = PlanStop(
             id=str(uuid.uuid4()),
@@ -1698,7 +1706,12 @@ class AgentPlanPersistenceService:
             transit_duration_minutes=create_dto.transit_duration_minutes,
             transit_distance_km=create_dto.transit_distance_km,
             transit_cost=create_dto.transit_cost,
-            stop_status=StopStatus.VOTING_OPEN,
+            stop_status=(
+                StopStatus.SELECTED_AFTER_VOTE
+                if is_confirmed_transport
+                else StopStatus.VOTING_OPEN
+            ),
+            locked_at=datetime.now(timezone.utc) if is_confirmed_transport else None,
             is_initial_stop=True,
             is_finalized_stop=False,
             recommended_dishes=[
@@ -1708,7 +1721,9 @@ class AgentPlanPersistenceService:
                 c.model_dump(mode="json") for c in ensured_candidates
             ],
             selected_candidate_id=new_stop_dto.selected_candidate_id,
-            backup_options=[b.model_dump(mode="json") for b in new_stop_dto.backup_options],
+            backup_options=[]
+            if is_confirmed_transport
+            else [b.model_dump(mode="json") for b in new_stop_dto.backup_options],
             note=create_dto.note,
             metadata_=create_dto.metadata_,
         )
@@ -1915,6 +1930,20 @@ class AgentPlanPersistenceService:
         return f"{rounded:,}đ".replace(",", ".")
 
     @staticmethod
+    def _format_available_window_from_dates(
+        start_d: Optional[date],
+        end_d: Optional[date],
+    ) -> Optional[str]:
+        """Format concrete start/end dates into a clean Vietnamese `prep_state.availableWindow` label (Issue 81)."""
+        if start_d is None:
+            return None
+        if end_d is None or end_d <= start_d:
+            return start_d.strftime("%d/%m/%Y")
+        if start_d.year == end_d.year:
+            return f"{start_d.strftime('%d/%m')} – {end_d.strftime('%d/%m/%Y')}"
+        return f"{start_d.strftime('%d/%m/%Y')} – {end_d.strftime('%d/%m/%Y')}"
+
+    @staticmethod
     async def sync_confirmed_facts_to_room(
         db: AsyncSession,
         event_id: str,
@@ -2025,10 +2054,32 @@ class AgentPlanPersistenceService:
                 prep["budgetMode"] = target_budget_mode
                 prep_changed = True
 
+            last_updated = (
+                desires.get("last_updated_facts")
+                if isinstance(desires.get("last_updated_facts"), dict)
+                else {}
+            )
+            dates_updated_without_window = (
+                ("start_date" in last_updated or "end_date" in last_updated)
+                and "available_window" not in last_updated
+            )
             avail = desires.get("available_window")
-            if isinstance(avail, str) and avail.strip() and prep.get("availableWindow") != avail.strip():
-                prep["availableWindow"] = avail.strip()
-                prep_changed = True
+            clean_avail = avail.strip() if isinstance(avail, str) and avail.strip() else ""
+            if clean_avail and not dates_updated_without_window:
+                if prep.get("availableWindow") != clean_avail:
+                    prep["availableWindow"] = clean_avail
+                    prep_changed = True
+            elif state.start_date is not None and (
+                not str(prep.get("availableWindow") or "").strip()
+                or dates_updated_without_window
+            ):
+                derived_window = AgentPlanPersistenceService._format_available_window_from_dates(
+                    state.start_date,
+                    state.end_date,
+                )
+                if derived_window and prep.get("availableWindow") != derived_window:
+                    prep["availableWindow"] = derived_window
+                    prep_changed = True
 
             theme_val = desires.get("theme")
             if isinstance(theme_val, str) and theme_val.strip() and prep.get("theme") != theme_val.strip():

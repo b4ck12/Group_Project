@@ -3,14 +3,16 @@ from typing import Any, Dict, Optional, Tuple
 
 from fastapi import Depends, HTTPException, status
 from redis.asyncio import Redis
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.redis_events import enqueue_ai_task
 from app.models.chat_message import ChatMessage
-from app.models.enums import ChatMessageType, ChatRole
+from app.models.enums import ChatMessageType, ChatRole, StopStatus
 from app.models.event import Event
+from app.models.plan import Plan
+from app.models.stop import PlanStop
 from app.schemas.chat import ChatMessageCreate
 from app.schemas.plan import PlanGenerateRequest
 from app.services.filter_service import (
@@ -20,7 +22,11 @@ from app.services.filter_service import (
     InputFilterService,
 )
 
-def build_event_filter_context(event: Optional[Event]) -> Optional[EventFilterContext]:
+def build_event_filter_context(
+    event: Optional[Event],
+    *,
+    open_stops_count: Optional[int] = None,
+) -> Optional[EventFilterContext]:
     if event is None:
         return None
     start_dt = (
@@ -41,6 +47,7 @@ def build_event_filter_context(event: Optional[Event]) -> Optional[EventFilterCo
         budget_tier=event.budget_tier,
         macro_locked=bool(getattr(event, "macro_locked", False)),
         final_locked=bool(getattr(event, "final_locked", False)),
+        open_stops_count=open_stops_count,
     )
 
 def build_ai_task_payload(
@@ -87,12 +94,15 @@ class GatewayInputFilter:
         awaiting_user_input: bool = False,
         native_clarification: bool = False,
         replied_to_ai: bool = False,
+        open_stops_count: Optional[int] = None,
     ) -> InputFilterResult:
         return InputFilterService.evaluate(
             content=message.content,
             message_type=message.message_type,
             metadata=message.metadata_,
-            event_context=build_event_filter_context(event),
+            event_context=build_event_filter_context(
+                event, open_stops_count=open_stops_count
+            ),
             use_event_fallback=use_event_fallback,
             awaiting_user_input=awaiting_user_input,
             native_clarification=native_clarification,
@@ -226,6 +236,31 @@ async def resolve_reply_to_metadata(
     return normalized, is_ai
 
 
+async def _count_open_voting_stops(db: AsyncSession, event_id: str) -> Optional[int]:
+    """Count open voting stops on the latest active plan so Stage 3 routing knows when open_stops == 0 (Issue 73)."""
+    try:
+        plan_res = await db.execute(
+            select(Plan.id)
+            .where(Plan.event_id == event_id)
+            .order_by(Plan.is_active.desc(), Plan.version_number.desc())
+            .limit(1)
+        )
+        plan_id = plan_res.scalar_one_or_none()
+        if not plan_id:
+            return None
+        cnt_res = await db.execute(
+            select(func.count(PlanStop.id)).where(
+                PlanStop.plan_id == plan_id,
+                PlanStop.stop_status.in_(
+                    [StopStatus.VOTING_OPEN, StopStatus.INITIAL_PROPOSED]
+                ),
+            )
+        )
+        return int(cnt_res.scalar_one() or 0)
+    except Exception:
+        return None
+
+
 async def filter_chat_input(
     event_id: str,
     message: ChatMessageCreate,
@@ -251,10 +286,16 @@ async def filter_chat_input(
         message.metadata_.pop("reply_to", None)
 
     awaiting = await _has_pending_agent_question(db, event_id)
+    open_stops_count: Optional[int] = None
+    if bool(getattr(event, "macro_locked", False)) and not bool(
+        getattr(event, "final_locked", False)
+    ):
+        open_stops_count = await _count_open_voting_stops(db, event_id)
     filter_result = GatewayInputFilter.evaluate_chat_message(
         message,
         event=event,
         awaiting_user_input=awaiting,
         replied_to_ai=replied_to_ai,
+        open_stops_count=open_stops_count,
     )
     return event, filter_result

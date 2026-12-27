@@ -604,7 +604,7 @@ async def test_issue_65_host_reopen_endpoint_pre_and_post_final_lock():
 
 @pytest.mark.asyncio
 async def test_issue_65_tail_only_auto_curation_guard_on_reopened_earlier_stop():
-    """Re-confirming an earlier reopened stop (Stop #1) does NOT enqueue CURATE_NEXT_STOP while Stop #2-#4 exist; locking the tail Stop #4 DOES."""
+    """Re-confirming an earlier reopened stop (Stop #1) does NOT post a next-stop nudge; locking the tail Stop #4 posts a pause-to-discuss nudge (Issues 65, 73)."""
     engine, session_factory, ids = await _setup_duong_lam_room()
     try:
         # Prepare state where Stop #4 is ALREADY confirmed, and Stop #1 was reopened to VOTING_OPEN
@@ -632,25 +632,26 @@ async def test_issue_65_tail_only_auto_curation_guard_on_reopened_earlier_stop()
         app.dependency_overrides[get_db] = _override_get_db
         app.dependency_overrides[require_host] = lambda: host_actor
         try:
-            with (
-                patch("app.api.v1.votes.acquire_curate_next_stop_lock", AsyncMock(return_value=True)),
-                patch("app.api.v1.votes.enqueue_ai_task", AsyncMock(return_value="1-0")) as mock_eq,
-                patch("app.api.v1.votes.room_socket_manager.broadcast_event", AsyncMock()),
-                patch("app.api.v1.plans.room_socket_manager.broadcast_event", AsyncMock()),
-            ):
+            with patch(
+                "app.services.room_socket_manager.room_socket_manager.broadcast_event",
+                AsyncMock(),
+            ) as mock_votes_ws:
                 async with AsyncClient(
                     transport=ASGITransport(app=app),
                     base_url="http://test",
                 ) as client:
-                    # 1. Re-lock earlier Stop #1 -> Stop #2/#3/#4 follow it -> MUST NOT enqueue CURATE_NEXT_STOP
+                    # 1. Re-lock earlier Stop #1 -> Stop #2/#3/#4 follow it -> MUST NOT post tail nudge
                     r_lock1 = await client.post(
                         f"/api/v1/events/{ids['event_id']}/plans/{ids['plan_id']}/stops/{ids['stop1_id']}/lock",
                         json={"candidate_id": "orig-1"},
                     )
                     assert r_lock1.status_code == 200, r_lock1.text
-                    assert mock_eq.await_count == 0
+                    assert not any(
+                        c.kwargs.get("event_type") == "chat:message"
+                        for c in mock_votes_ws.await_args_list
+                    )
 
-                    # 2. Reopen tail Stop #4 and lock it -> Stop #4 IS the latest stop -> MUST enqueue CURATE_NEXT_STOP
+                    # 2. Reopen tail Stop #4 and lock it -> Stop #4 IS the latest stop -> posts pause-to-discuss AI nudge
                     r_reopen4 = await client.post(
                         f"/api/v1/events/{ids['event_id']}/plans/{ids['plan_id']}/stops/{ids['stop4_id']}/reopen"
                     )
@@ -661,8 +662,14 @@ async def test_issue_65_tail_only_auto_curation_guard_on_reopened_earlier_stop()
                         json={"candidate_id": "cand-dinner-1"},
                     )
                     assert r_lock4.status_code == 200, r_lock4.text
-                    mock_eq.assert_awaited_once()
-                    assert mock_eq.call_args.kwargs["task_type"] == "CURATE_NEXT_STOP"
+                    nudge_calls = [
+                        c.kwargs
+                        for c in mock_votes_ws.await_args_list
+                        if c.kwargs.get("event_type") == "chat:message"
+                        and c.kwargs.get("user_id") == "ai_agent"
+                    ]
+                    assert len(nudge_calls) == 1
+                    assert "@TripMate" in (nudge_calls[0]["payload"].get("text") or "")
         finally:
             app.dependency_overrides.clear()
     finally:

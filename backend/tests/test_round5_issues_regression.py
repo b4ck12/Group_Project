@@ -323,20 +323,23 @@ async def test_issue_55_lock_stop_and_curate_next_stop_endpoints():
     app.dependency_overrides[require_member] = lambda: host
     try:
         with (
-            patch("app.api.v1.votes.enqueue_ai_task", AsyncMock(return_value="1-0")) as mock_votes_eq,
             patch("app.api.v1.plans.enqueue_ai_task", AsyncMock(return_value="2-0")) as mock_plans_eq,
             patch("app.services.room_socket_manager.room_socket_manager.broadcast_event", AsyncMock()) as mock_votes_ws,
         ):
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-                # 1. Confirm Stop #1 -> no other open stop -> automatically enqueues CURATE_NEXT_STOP
+                # 1. Confirm Stop #1 -> Round 12 pause-to-discuss: posts AI chat nudge, does NOT auto-enqueue CURATE_NEXT_STOP
                 r_lock = await client.post(
                     f"/api/v1/events/{ev_id}/plans/{plan_id}/stops/{stop_id}/lock",
                     json={"candidate_id": "cand-1"},
                 )
                 assert r_lock.status_code == 200, r_lock.text
-                mock_votes_eq.assert_awaited_once()
-                assert mock_votes_eq.call_args.kwargs["task_type"] == "CURATE_NEXT_STOP"
                 assert any(
+                    c.kwargs.get("event_type") == "chat:message"
+                    and c.kwargs.get("user_id") == "ai_agent"
+                    and "@TripMate" in (c.kwargs.get("payload", {}).get("text") or "")
+                    for c in mock_votes_ws.await_args_list
+                )
+                assert not any(
                     c.kwargs.get("payload", {}).get("action") == "curating_next_stop"
                     for c in mock_votes_ws.await_args_list
                 )

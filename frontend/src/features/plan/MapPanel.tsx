@@ -80,7 +80,15 @@ export const MapPanel: React.FC<MapPanelProps> = ({
   const markersRef = useRef<{ [key: string]: L.Marker }>({});
   const polylineRef = useRef<L.Polyline | null>(null);
 
-  const activeStop = stops.find((s) => s.id === activeStopId) || stops[0];
+  // Issue 74: Keep map focused on destination stops rather than origin-city TRANSPORT milestones
+  const destinationStops = stops.filter(
+    (s) => s.category !== 'TRANSPORT' && hasValidCoords(s.lat, s.lng)
+  );
+  const explicitActive = stops.find((s) => s.id === activeStopId);
+  const activeStop =
+    explicitActive && (explicitActive.category !== 'TRANSPORT' || destinationStops.length === 0)
+      ? explicitActive
+      : destinationStops[0] || stops[0];
 
   // Cleanup Leaflet map instance on unmount to prevent memory leaks / remount errors
   useEffect(() => {
@@ -139,12 +147,19 @@ export const MapPanel: React.FC<MapPanelProps> = ({
     }
 
     const latlngs: L.LatLngExpression[] = [];
+    const hasDestinationStops = stops.some(
+      (s) => s.category !== 'TRANSPORT' && hasValidCoords(s.lat, s.lng)
+    );
 
     stops.forEach((stop, index) => {
       if (hasValidCoords(stop.lat, stop.lng)) {
         const isSkipped = stop.status === 'SKIPPED_ON_TRIP';
         const isAdapted = stop.status === 'ADAPTED_ON_TRIP';
-        if (!isSkipped) {
+        const isIntercityTransport = stop.category === 'TRANSPORT';
+        if (isIntercityTransport && hasDestinationStops) {
+          return;
+        }
+        if (!isSkipped && !isIntercityTransport) {
           latlngs.push([stop.lat, stop.lng]);
         }
 
@@ -273,7 +288,13 @@ export const MapPanel: React.FC<MapPanelProps> = ({
     try {
       map.invalidateSize(false);
       if (stops.length > 0) {
-        const validStops = stops.filter((s) => hasValidCoords(s.lat, s.lng));
+        const destValid = stops.filter(
+          (s) => s.category !== 'TRANSPORT' && hasValidCoords(s.lat, s.lng)
+        );
+        const validStops =
+          destValid.length > 0
+            ? destValid
+            : stops.filter((s) => hasValidCoords(s.lat, s.lng));
         if (validStops.length > 0) {
           if (isMapContainerSized(map)) {
             const bounds = L.latLngBounds(validStops.map((s) => [s.lat, s.lng]));

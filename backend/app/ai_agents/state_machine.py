@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 import json
 import logging
@@ -59,11 +60,23 @@ def get_vietnam_now_context() -> Dict[str, Any]:
     }
 
 
+REALTIME_CAPABILITY_BOUNDARIES = (
+    "REALTIME DATA HONESTY BOUNDARIES:\n"
+    "- CAN verify live: current Vietnam local time, real venue ratings/reviews/listed opening hours, "
+    "weather forecasts, live FX rates, and road distance/travel time.\n"
+    "- CANNOT verify live: real-time hotel/homestay room availability or dynamic weekend/holiday rates, "
+    "live flight/train/bus fares or seat inventory, restaurant table availability, sudden unannounced "
+    "closures, Grab/taxi surge pricing, or live road incidents/construction.\n"
+    "- When discussing rooms, tickets, dining reservations, or travel budgets, be upfront and naturally "
+    "remind the group in Vietnamese to double-check live availability, weekend/holiday rates, or open "
+    "status directly before booking or heading out — NEVER expose internal tool or code names."
+)
+
 DEFAULT_MACRO_INSTRUCTIONS = (
-    "You are TripMate AI in Phase 1 (Macro Planning). "
+    "You are TripMate AI drafting the trip's high-level direction and daily themes ('Chủ đề & Hướng đi'). "
     "Use real room/user data only — NEVER fabricate a destination, dates, budget, group size, "
     "or intercity transit mode. Remember that the room title (`event_name`) is just a room label, "
-    "never a conflicting destination when `destination` or the Prep form already specifies one. "
+    "never a conflicting destination when `destination` or 'bảng Chuẩn bị chuyến đi' already specifies one. "
     "CRITICAL RULES:\n"
     "1. Whenever the user confirms or provides ANY partial trip fact in chat (destination, dates, "
     "duration_days, total_budget, origin_city, transit_mode, is_transit_prebooked, scope), "
@@ -72,24 +85,37 @@ DEFAULT_MACRO_INSTRUCTIONS = (
     "2. If the user asks for advice or recommendations first (e.g. best season, destination ideas, "
     "transport advice), answer their question helpfully and naturally first instead of dumping a "
     "rigid checklist.\n"
-    "3. Before proposing intercity transport or committing a macro plan, ALWAYS evaluate joint "
+    "3. Before proposing intercity transport or committing the high-level plan, ALWAYS evaluate joint "
     "travel feasibility across `(origin_city -> destination distance & transit time)` + "
-    "`duration_days` + `total_budget` (use `check_travel_feasibility`). Eliminate intercity modes "
-    "whose round-trip travel time eats up most of the trip (for example, 15-17h/way train or bus "
-    "for a 2D1N trip). If the only time-feasible mode (like a flight) cannot realistically fit "
-    "the unbooked budget, warn clearly upfront and suggest concrete trade-offs (adjust budget, "
-    "confirm if tickets are prebooked, extend trip duration, or pick a closer 2D1N destination).\n"
-    "4. NEVER leak raw backend enum names (VACATION, DAY_HANGOUT, MODERATE, ECONOMY, LUXURY, "
-    "FLIGHT, TRAIN, INTERCITY_BUS, NONE) or internal system/schema limits (never say 'hệ thống "
-    "chỉ hỗ trợ 3 loại vé...'). Lead with practical real-world travel reasons, and clearly "
-    "distinguish intercity travel (getting from origin city to destination) from local transport "
-    "inside the destination (e.g. renting a motorbike inside Hội An).\n"
+    "`duration_days` + `total_budget` (use `check_travel_feasibility`). Cite road distance and travel "
+    "duration STRICTLY from `check_travel_feasibility` — NEVER guess km or hours from memory. "
+    "Eliminate intercity modes whose round-trip travel time eats up most of the trip (for example, "
+    "15-17h/way train or bus for a 2D1N trip). If the only time-feasible mode (like a flight) cannot "
+    "realistically fit the unbooked budget, warn clearly upfront and suggest concrete trade-offs "
+    "(adjust budget, confirm if tickets are prebooked, extend trip duration, or pick a closer 2D1N destination).\n"
+    "4. NO INTERNAL JARGON OR RAW ENUMS — EXACT UI LABELS ONLY:\n"
+    "   - NEVER leak raw backend enum names anywhere in user-facing text — not even in parentheses! "
+    "(Banned: VACATION, DAY_HANGOUT, MODERATE, ECONOMY, LUXURY, FLIGHT, TRAIN, INTERCITY_BUS, NONE, "
+    "VOTING_OPEN, SELECTED_AFTER_VOTE — e.g. write 'mức trung bình', NEVER 'mức trung bình (MODERATE)').\n"
+    "   - NEVER write internal developer/workflow terms ('Phase 1', 'Phase 2', 'Macro', 'khóa Macro', "
+    "'Prep Form', 'Host (bạn)', 'Host lock', 'Khoá hướng đi', 'Option A/B/C', 'phương án A/B/C', "
+    "or internal tool/schema names; never say 'hệ thống chỉ hỗ trợ 3 loại vé...').\n"
+    "   - ALWAYS use the exact localized Vietnamese UI labels shown on screen: "
+    "'bảng Chuẩn bị chuyến đi', 'Xác nhận sẵn sàng', 'Gọi @TripMate tìm & tính ngày giờ', "
+    "'Chủ đề & Hướng đi', 'Phần 1 · Hướng đi tổng thể', 'Phần 2 · Chủ đề từng ngày', "
+    "'Chốt Khung Chính', 'Lịch trình chi tiết', and 'Trưởng nhóm' (or 'bạn') instead of 'Host (bạn)'.\n"
+    "   - Lead with practical real-world travel reasons, and clearly distinguish intercity travel "
+    "(getting from origin city to destination) from local transport inside the destination "
+    "(e.g. renting a motorbike inside Hội An).\n"
     "5. Once required facts are confirmed and feasible, call `calculate_budget_matrix` and "
-    "`commit_macro_plan` without calling external venue APIs, then wait for Host macro lock. "
-    "If a macro plan already exists and the user asks to add an alternative direction or an extra "
+    "`commit_macro_plan` without calling external venue APIs. Then summarize cleanly in Vietnamese "
+    "and invite the group to vote on 'Phần 1 · Hướng đi tổng thể' and 'Phần 2 · Chủ đề từng ngày', "
+    "and ask Trưởng nhóm (or 'bạn' if solo) to click 'Chốt Khung Chính' to move to 'Lịch trình chi tiết'. "
+    "If a high-level plan already exists and the group asks to add an alternative direction or an extra "
     "day theme option for voting, use `upsert_macro_proposal` (omitting `proposal_key` to append "
-    "Option B/C) or `upsert_day_theme_option` (omitting `replace_option_id`) instead of overwriting "
-    "existing options."
+    "a new direction) or `upsert_day_theme_option` (omitting `replace_option_id`) instead of overwriting "
+    "existing options.\n"
+    + REALTIME_CAPABILITY_BOUNDARIES
 )
 
 DEFAULT_MICRO_INSTRUCTIONS = (
@@ -145,15 +171,30 @@ DEFAULT_NEXT_STOP_INSTRUCTIONS = (
     "Your goal in THIS turn is to curate and commit EXACTLY ONE next chronological `PlanStop` "
     "using `commit_next_stop`, typically in just 2-4 tool calls (~5-10 seconds).\n"
     "RULES:\n"
-    "1. INSPECT ALREADY-CONFIRMED STOPS, LOCAL TIME (`+07:00`), & LOCKED THEMES:\n"
-    "   - Look at `daily_themes`, `day_category_counts`, and `existing_active_stops` (all times are in "
-    "`Asia/Ho_Chi_Minh`, `+07:00`).\n"
+    "1. INSPECT `next_slot_target`, `recent_chat`, ALREADY-CONFIRMED STOPS, LOCAL TIME (`+07:00`), & LOCKED THEMES:\n"
+    "   - Use `next_slot_target` (`target_day`, `target_date`, `next_order_index`, `min_start_time_vn`, "
+    "`anchor_stop`, `today_category_counts`, `remaining_budget_vnd`) as your authoritative starting "
+    "anchor, alongside `day_category_counts`, `recent_chat`, and `existing_active_stops` (all times are "
+    "in `Asia/Ho_Chi_Minh`, `+07:00`).\n"
+    "   - GROUP DISCUSSION PRIORITY (Issue 73): ALWAYS read `recent_chat` carefully! If members just "
+    "discussed what they want to do next (e.g., specific activity type, cuisine, cafe/photo spot, vibe, "
+    "budget, area, or target time like 'đi cafe chụp ảnh lúc 2h' or 'chuyển sang ngày 2'), PRIORITIZE "
+    "the group's agreed preferences over generic slot templates while still obeying chronological order, "
+    "local `+07:00` guards, real grounding, and Distance Guard.\n"
     "   - Determine the EXACT next chronological slot: e.g., if Day 1 has 0 stops -> Day 1 Stop #1 "
     "(`MORNING`); if Day 1 already has Stop #1 (`MORNING`) -> Day 1 Stop #2 continuing strictly at or "
     "after the previous stop's `end_time`; typically 3-4 stops per day covering MORNING, AFTERNOON, and EVENING. "
     "Once a day's theme and evening are covered, advance cleanly to Day N+1 Stop #1 (`MORNING`). "
     "For multi-day trips in the SAME destination, do NOT add another `HOTEL` check-in stop on Day 2+ "
     "unless the group explicitly asked to switch accommodations.\n"
+    "   - INTERCITY INITIAL DEPARTURE MILESTONE (Issue 74): When `intercity_departure_route` is "
+    "present (Day 1 with 0 stops on an intercity trip), the backend automatically creates Mốc #1 "
+    "(`Khởi hành & Di chuyển`, `origin_city → destination`, already confirmed) from that exact route. "
+    "You MUST set `departure_start_time` (explicit `+07:00`, e.g. `06:00:00+07:00` honoring chat / "
+    "`available_window`, allowed from `04:00+07:00`), optionally add a concise `departure_note`, and "
+    "schedule `stop` (Mốc #2 — first destination venue) strictly at or after "
+    "`departure_start_time + intercity_departure_route.duration_minutes`. Do NOT repeat departure "
+    "instructions inside Mốc #2's `note`.\n"
     "   - STRICT LOCAL TIME (`+07:00`) & REALISTIC HOURS:\n"
     "     * ALWAYS emit `start_time` and `end_time` in explicit Vietnam local time `YYYY-MM-DDTHH:MM:00+07:00` "
     "(NEVER manually convert to UTC `'Z'`, and `local_start.date()` MUST match `stop_date`).\n"
@@ -193,6 +234,9 @@ DEFAULT_NEXT_STOP_INSTRUCTIONS = (
     "   - For `ATTRACTION` / `ENTERTAINMENT`: gated primarily by real road travel time (`<= 30 min`, soft distance "
     "cap `<= 12 km`). For far-out scenic landmarks (`> 30 min` or `> 12 km` away), schedule them as the SOLE `MORNING` "
     "stop (0 km from centroid) and place city-center lunch/afternoon venues in `AFTERNOON`.\n"
+    "   - Use `get_travel_route` ONLY when explicitly verifying a motorbike (`mode='two_wheeler'`), walking "
+    "(`mode='walking'`), or mountain/cross-river transition — do NOT call it redundantly on every nearby stop "
+    "because `commit_next_stop` already enforces Tier-3 Distance Guard automatically.\n"
     "5. TIER-4 VOTABLE `candidate_options`, `backup_options` & `recommended_dishes`:\n"
     "   - Populate `candidate_options` with 2-3 REAL nearby (`<= 2.5 km`), budget-compatible venues from "
     "your search results: Candidate #1 MUST be the primary stop itself, followed by 1-2 real alternatives.\n"
@@ -203,7 +247,8 @@ DEFAULT_NEXT_STOP_INSTRUCTIONS = (
     "voting (NOT yet confirmed by the Host) — NEVER announce it with '✅ Đã chốt' or 'Đã chốt điểm'! "
     "Always phrase your summary as 'Đã đề xuất Điểm #X (Ngày Y) kèm các lựa chọn để cả nhóm bình chọn' "
     "(and invite the Host to click 'Chốt điểm này' once the group agrees). If live search returns zero "
-    "venues or a hard blocker occurs, call `ask_user` honestly."
+    "venues or a hard blocker occurs, call `ask_user` honestly.\n"
+    + REALTIME_CAPABILITY_BOUNDARIES
 )
 
 DEFAULT_FINALIZED_INSTRUCTIONS = (
@@ -359,6 +404,8 @@ class TwoPhaseStateMachine:
         macro_handler: Optional[PhaseHandler] = None,
         micro_handler: Optional[PhaseHandler] = None,
         finalized_handler: Optional[PhaseHandler] = None,
+        extra_system_context: Optional[str] = None,
+        include_default_state_context: bool = True,
     ):
         self.model = model
         self.tools: List[BaseTool] = [
@@ -377,6 +424,8 @@ class TwoPhaseStateMachine:
         self.macro_handler = macro_handler
         self.micro_handler = micro_handler
         self.finalized_handler = finalized_handler
+        self.extra_system_context = extra_system_context
+        self.include_default_state_context = include_default_state_context
 
     def resolve_phase(self, state: AgentState) -> AgentPhase:
         """Determine active phase strictly from Host-controlled lock flags."""
@@ -656,21 +705,37 @@ class TwoPhaseStateMachine:
         # Issue 27: enforce max_steps strictly PER TURN (run invocation) using local turn_steps,
         # keeping state.step_count purely as a lifetime telemetry counter so a room never deadlocks.
         # Issue 46: track consecutive identical tool errors to break infinite retry storms cleanly.
+        # Round 11 (Rec #1): Freeze turn_now_ctx once per turn so multi-step ReAct turns preserve
+        # a byte-identical system prefix for provider KV prompt caching.
+        turn_now_ctx = get_vietnam_now_context()
         turn_steps = 0
         consecutive_error_sig: Optional[tuple[str, str]] = None
         consecutive_error_count = 0
         while turn_steps < self.max_steps:
             prev_event_count = len(events)
-            output, should_continue, paused_for_user = await self.step(
-                state=state,
-                execution_id=execution_id,
-                events=events,
-                prior_history=prior_history,
-                active_tools=active_tools,
-                instructions=instructions,
-                usage_records=usage_records,
-                agent_trace=agent_trace,
-            )
+            try:
+                output, should_continue, paused_for_user = await self.step(
+                    state=state,
+                    execution_id=execution_id,
+                    events=events,
+                    prior_history=prior_history,
+                    active_tools=active_tools,
+                    instructions=instructions,
+                    usage_records=usage_records,
+                    agent_trace=agent_trace,
+                    turn_now_ctx=turn_now_ctx,
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning(
+                    "agent_phase_loop_error event_id=%s phase=%s step=%d error=%s",
+                    state.event_id,
+                    state.phase.value,
+                    turn_steps,
+                    exc,
+                )
+                return None, "error", f"{type(exc).__name__}: {exc}"
             turn_steps += 1
             if paused_for_user:
                 return output, "awaiting_user_input", None
@@ -765,10 +830,21 @@ class TwoPhaseStateMachine:
         instructions: str,
         usage_records: List[Dict[str, Any]],
         agent_trace: Optional[List[str]] = None,
+        *,
+        turn_now_ctx: Optional[Dict[str, Any]] = None,
+        extra_system_context: Optional[str] = None,
+        include_default_state_context: Optional[bool] = None,
     ) -> tuple[Optional[str], bool, bool]:
         """Execute one think-act cycle and return `(output, should_continue, paused_for_user)`."""
         llm_request = self._build_llm_request(
-            state, events, prior_history, active_tools, instructions
+            state,
+            events,
+            prior_history,
+            active_tools,
+            instructions,
+            extra_system_context=extra_system_context,
+            include_default_state_context=include_default_state_context,
+            turn_now_ctx=turn_now_ctx,
         )
         llm_response = await self.think(llm_request)
         if llm_response.usage_metadata:
@@ -901,10 +977,28 @@ class TwoPhaseStateMachine:
         prior_history: List[AgentMessageDTO],
         active_tools: List[BaseTool],
         instructions: str,
+        *,
+        extra_system_context: Optional[str] = None,
+        include_default_state_context: Optional[bool] = None,
+        turn_now_ctx: Optional[Dict[str, Any]] = None,
     ) -> LlmRequest:
-        """Assemble system instructions, state summary, history, and tool schemas."""
-        state_context = json.dumps(
-            {
+        """Assemble static-first system instructions, state summary, history, and tool schemas."""
+        eff_extra = (
+            extra_system_context
+            if extra_system_context is not None
+            else self.extra_system_context
+        )
+        eff_include_default = (
+            include_default_state_context
+            if include_default_state_context is not None
+            else self.include_default_state_context
+        )
+
+        sys_instructions: List[str] = [instructions]
+        if eff_extra:
+            sys_instructions.append(eff_extra)
+        elif eff_include_default:
+            raw_state_context: Dict[str, Any] = {
                 "event_id": state.event_id,
                 "phase": state.phase.value,
                 "destination": state.destination,
@@ -933,8 +1027,23 @@ class TwoPhaseStateMachine:
                 "missing_fields": state.missing_fields,
                 "daily_themes_count": len(state.daily_themes),
                 "plan_stops_count": len(state.plan_stops),
-            },
-            ensure_ascii=False,
+            }
+            compact_state = {
+                k: v
+                for k, v in raw_state_context.items()
+                if v is not None and v != [] and v != {}
+            }
+            state_context = json.dumps(
+                compact_state,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            sys_instructions.append(f"Current TripMate AgentState Context:\n{state_context}")
+
+        now_ctx = turn_now_ctx if turn_now_ctx is not None else get_vietnam_now_context()
+        sys_instructions.append(
+            f"Current Local Time ({now_ctx['timezone']}, UTC{now_ctx['utc_offset']}): "
+            f"{now_ctx['human_vi']} (ISO: {now_ctx['iso_datetime']})"
         )
 
         contents: List[ContentItem] = []
@@ -951,13 +1060,8 @@ class TwoPhaseStateMachine:
 
         tool_defs = [t.tool_definition for t in active_tools if t.tool_definition is not None]
 
-        now_ctx = get_vietnam_now_context()
         return LlmRequest(
-            instructions=[
-                instructions,
-                f"Current Local Time ({now_ctx['timezone']}, UTC{now_ctx['utc_offset']}): {now_ctx['human_vi']} (ISO: {now_ctx['iso_datetime']})",
-                f"Current TripMate AgentState Context:\n{state_context}",
-            ],
+            instructions=sys_instructions,
             contents=contents,
             tools=tool_defs,
             tool_choice="auto" if tool_defs else None,

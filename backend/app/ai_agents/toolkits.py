@@ -14,8 +14,10 @@ Provides:
 
 from __future__ import annotations
 
-from datetime import date, datetime, time, timezone
+import asyncio
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+import logging
 import re
 from typing import Any, Callable, Dict, List, Literal, Optional
 import unicodedata
@@ -63,8 +65,10 @@ from app.schemas.consensus import BackupOption, CandidateOption
 from app.services.currency_service import CurrencyService
 from app.services.external_travel_service import ExternalTravelService
 from app.services.places_service import GooglePlacesService
-from app.services.routing_and_reviews_service import GeoMasterService
+from app.services.routing_and_reviews_service import GeoMasterService, _parse_coord_or_text
 from app.services.weather_service import WeatherService
+
+logger = logging.getLogger(__name__)
 
 _INACTIVE_STOP_STATUSES = {StopStatus.SKIPPED_ON_TRIP, StopStatus.REJECTED_IN_VOTE}
 _TIME_SLOT_RANK = {
@@ -167,13 +171,17 @@ def _validate_stop_local_time_guards(
         )
 
     # 3. Local start hour MUST match the declared time_slot window
-    min_m, max_m, label = _TIME_SLOT_LOCAL_WINDOWS[stop.time_slot]
+    # Issue 74: Allow early morning intercity TRANSPORT departures from 04:00 local time.
+    if stop.category == StopCategory.TRANSPORT and stop.time_slot == TimeSlot.MORNING:
+        min_m, max_m, label = (4 * 60, 12 * 60, "04:00–12:00")
+    else:
+        min_m, max_m, label = _TIME_SLOT_LOCAL_WINDOWS[stop.time_slot]
     if not (min_m <= start_minutes <= max_m):
         raise ValueError(
             f"Time-slot mismatch for '{stop.place_name}': local start time "
             f"{local_start.strftime('%H:%M')} (+07:00) does not match time_slot={stop.time_slot.value} "
-            f"(expected {label}). Allowed windows: MORNING 05:00–12:00, AFTERNOON 11:30–18:00, "
-            "EVENING 17:30–23:30. Use explicit '+07:00' timestamps."
+            f"(expected {label}). Allowed windows: MORNING 05:00–12:00 (04:00–12:00 for TRANSPORT), "
+            "AFTERNOON 11:30–18:00, EVENING 17:30–23:30. Use explicit '+07:00' timestamps."
         )
 
     # 4. Same-day stops MUST progress chronologically (start_time >= previous stop's end_time)
@@ -451,7 +459,12 @@ def build_update_trip_facts_tool() -> FunctionTool:
                 },
                 "available_window": {
                     "type": "string",
-                    "description": "User-stated available date/time window (e.g. 'Cuối tuần này', 'T6–CN').",
+                    "description": (
+                        "User-stated available date/time window (e.g. 'Cuối tuần này', 'T6–CN', "
+                        "'Sáng mai đi · 28/12 – 29/12/2026'). When the user mentions concrete dates "
+                        "or departure timing, also pass a concise human-readable `available_window` "
+                        "alongside `start_date`/`end_date`."
+                    ),
                 },
                 "theme": {
                     "type": "string",
@@ -673,18 +686,323 @@ def build_update_trip_facts_tool() -> FunctionTool:
     )
 
 
-def build_check_travel_feasibility_tool() -> FunctionTool:
-    """Evaluate joint feasibility across origin->destination distance, duration_days, and budget (Issue 25)."""
+def _evaluate_travel_feasibility(
+    *,
+    origin_city: str,
+    destination: str,
+    duration_days: int,
+    total_budget_vnd: Optional[float] = None,
+    group_size: int = 2,
+    is_transit_prebooked: bool = False,
+    live_road_km: Optional[float] = None,
+    live_duration_hours: Optional[float] = None,
+    live_duration_minutes: Optional[int] = None,
+    live_route_mode: Optional[str] = None,
+    live_origin_coords: Optional[tuple[float, float]] = None,
+    live_dest_coords: Optional[tuple[float, float]] = None,
+    route_source: str = "haversine_fallback",
+) -> Dict[str, Any]:
+    """Core deterministic travel feasibility evaluator supporting live road routes or Haversine fallback."""
+    origin_coords = _lookup_city_coords(origin_city) or live_origin_coords
+    dest_coords = _lookup_city_coords(destination) or live_dest_coords
 
-    @tool(
-        name="check_travel_feasibility",
-        description=(
-            "Evaluate cross-field travel feasibility across origin_city, destination, "
-            "duration_days, total_budget_vnd, group_size, and is_transit_prebooked. "
-            "Flags impractical intercity modes whose round-trip transit consumes most of the trip "
-            "and warns when unbooked flights cannot realistically fit the stated budget."
-        ),
+    has_live_route = (
+        live_road_km is not None
+        and live_road_km > 0
+        and live_duration_hours is not None
+        and live_duration_hours > 0
     )
+
+    if not has_live_route and (origin_coords is None or dest_coords is None):
+        return {
+            "known_route": False,
+            "route_source": "unavailable",
+            "note": (
+                "Exact coordinates or live road route for one of the cities could not be resolved; "
+                "apply realistic travel-time judgment without guessing exact km numbers."
+            ),
+        }
+
+    if origin_coords is not None and dest_coords is not None:
+        straight_km = haversine_km(
+            origin_coords[0], origin_coords[1], dest_coords[0], dest_coords[1]
+        )
+    else:
+        straight_km = float(live_road_km) / 1.25  # type: ignore[arg-type]
+
+    if has_live_route:
+        road_km = round(float(live_road_km), 1)  # type: ignore[arg-type]
+    else:
+        road_km = round(straight_km * 1.25, 0)
+
+    trip_hours = max(1, duration_days) * 24.0
+
+    # Approximate realistic one-way door-to-door hours, anchored to live road duration when available.
+    flight_one_way_h = round(2.5 + (straight_km / 750.0), 1)
+    train_one_way_h = round(road_km / 52.0, 1)
+    if has_live_route and live_route_mode == "two_wheeler":
+        motorbike_one_way_h = round(float(live_duration_hours), 1)  # type: ignore[arg-type]
+        bus_one_way_h = round(max(float(live_duration_hours) * 0.95, road_km / 48.0), 1)  # type: ignore[arg-type]
+    elif has_live_route and live_route_mode == "driving":
+        bus_one_way_h = round(max(float(live_duration_hours) * 1.1, road_km / 55.0), 1)  # type: ignore[arg-type]
+        motorbike_one_way_h = round(max(float(live_duration_hours) * 1.2, road_km / 42.0), 1)  # type: ignore[arg-type]
+    else:
+        bus_one_way_h = round(road_km / 48.0, 1)
+        motorbike_one_way_h = round(road_km / 42.0, 1)
+
+    mode_analysis: Dict[str, Dict[str, Any]] = {}
+    feasible_modes: List[str] = []
+    warnings: List[str] = []
+    tradeoffs: List[str] = []
+
+    if straight_km < 60:
+        feasible_modes = ["NONE", "INTERCITY_BUS"]
+        local_hours = (
+            round(float(live_duration_hours), 1)  # type: ignore[arg-type]
+            if has_live_route
+            else round(road_km / 40.0, 1)
+        )
+        local_info: Dict[str, Any] = {
+            "feasible": True,
+            "estimated_one_way_hours": local_hours,
+        }
+        if has_live_route and live_duration_minutes is not None:
+            local_info["estimated_one_way_minutes"] = int(live_duration_minutes)
+        mode_analysis["local"] = local_info
+    else:
+        for mode_name, one_way_h in [
+            ("FLIGHT", flight_one_way_h),
+            ("TRAIN", train_one_way_h),
+            ("INTERCITY_BUS", bus_one_way_h),
+            ("MOTORBIKE_INTERCITY", motorbike_one_way_h),
+        ]:
+            if mode_name == "FLIGHT" and straight_km < 220:
+                mode_analysis[mode_name] = {
+                    "feasible": False,
+                    "reason": "Quãng đường ngắn, không cần bay nội địa.",
+                }
+                continue
+            if mode_name == "MOTORBIKE_INTERCITY" and road_km > 250:
+                mode_analysis[mode_name] = {
+                    "feasible": False,
+                    "one_way_hours": one_way_h,
+                    "reason": (
+                        f"Quãng đường ~{int(round(road_km))} km (~{one_way_h} giờ/chiều) quá dài và mệt "
+                        "để tự chạy xe máy liên tỉnh; chỉ nên thuê xe máy di chuyển nội địa tại điểm đến."
+                    ),
+                }
+                continue
+            round_trip_h = round(one_way_h * 2.0, 1)
+            share = round_trip_h / trip_hours
+            is_feasible = share <= 0.45 and not (duration_days <= 2 and one_way_h >= 10.0)
+            mode_entry: Dict[str, Any] = {
+                "feasible": is_feasible,
+                "one_way_hours": one_way_h,
+                "round_trip_hours": round_trip_h,
+                "share_of_trip_hours": round(share, 2),
+            }
+            if (
+                has_live_route
+                and live_duration_minutes is not None
+                and mode_name == "MOTORBIKE_INTERCITY"
+                and live_route_mode == "two_wheeler"
+            ):
+                mode_entry["one_way_minutes"] = int(live_duration_minutes)
+            mode_analysis[mode_name] = mode_entry
+            if is_feasible:
+                feasible_modes.append(mode_name)
+            elif mode_name in {"TRAIN", "INTERCITY_BUS"}:
+                warnings.append(
+                    f"{mode_name}: mất khoảng {one_way_h} giờ/chiều ({round_trip_h} giờ khứ hồi) "
+                    f"cho chuyến {duration_days} ngày — chiếm phần lớn thời gian ở điểm đến."
+                )
+
+    # Budget realism check when FLIGHT is the only time-feasible mode and not prebooked
+    budget_dec = _to_decimal(total_budget_vnd)
+    if (
+        budget_dec is not None
+        and not is_transit_prebooked
+        and feasible_modes == ["FLIGHT"]
+        and straight_km >= 350
+    ):
+        # Conservative realistic domestic Vietnam round-trip flight floor per person (~2.2M VND)
+        est_flight_floor_group = Decimal("2200000") * Decimal(max(1, group_size))
+        if est_flight_floor_group > budget_dec * Decimal("0.55"):
+            warnings.append(
+                f"Nếu chưa đặt vé máy bay, riêng vé khứ hồi cho {group_size} người thường tối thiểu "
+                f"~{int(est_flight_floor_group):,} VNĐ, chiếm hơn nửa tổng ngân sách "
+                f"({int(budget_dec):,} VNĐ) và gần như không đủ chi phí khách sạn + ăn uống."
+            )
+            tradeoffs.extend(
+                [
+                    "Xác nhận xem nhóm đã đặt vé máy bay trước chưa (ngân sách trên chỉ tính chi phí tại điểm đến).",
+                    f"Tăng tổng ngân sách dự kiến nếu bao gồm vé máy bay khứ hồi cho {group_size} người.",
+                    "Kéo dài chuyến đi (ví dụ 3-4 ngày) nếu muốn đi tàu/xe khách tiết kiệm.",
+                    f"Chọn điểm đến gần {origin_city} hơn (cách 2-4 giờ di chuyển) cho lịch trình {duration_days} ngày.",
+                ]
+            )
+
+    result: Dict[str, Any] = {
+        "known_route": True,
+        "route_source": route_source if has_live_route else "haversine_fallback",
+        "origin_city": origin_city,
+        "destination": destination,
+        "estimated_road_distance_km": round(road_km, 1) if has_live_route else int(road_km),
+        "duration_days": duration_days,
+        "feasible_intercity_modes": feasible_modes,
+        "mode_analysis": mode_analysis,
+        "warnings": warnings,
+        "tradeoff_suggestions": tradeoffs,
+        "local_transport_note": (
+            "Phân biệt rõ di chuyển liên tỉnh (từ điểm xuất phát tới điểm đến) và "
+            "di chuyển nội địa (thuê xe máy / taxi / đi bộ trong điểm đến)."
+        ),
+    }
+    if has_live_route and live_duration_minutes is not None:
+        result["estimated_one_way_minutes"] = int(live_duration_minutes)
+        result["route_mode_queried"] = live_route_mode
+    return result
+
+
+class _TravelFeasibilityTool(FunctionTool):
+    """FunctionTool keeping sync `.func(...)` compatibility while using live GeoMasterService in async `execute()`."""
+
+    def __init__(
+        self,
+        func: Callable[..., Any],
+        *,
+        geo_service: Optional[GeoMasterService] = None,
+        name: str = "check_travel_feasibility",
+        description: str = "",
+    ):
+        super().__init__(func=func, name=name, description=description)
+        self._geo_service = geo_service
+
+    async def execute(self, state: AgentState, **kwargs: Any) -> Any:
+        origin_city = str(kwargs.get("origin_city") or "").strip()
+        destination = str(kwargs.get("destination") or "").strip()
+        duration_days = int(kwargs.get("duration_days") or 1)
+        total_budget_vnd = kwargs.get("total_budget_vnd")
+        group_size = int(kwargs.get("group_size") or 2)
+        is_transit_prebooked = bool(kwargs.get("is_transit_prebooked") or False)
+
+        origin_coords = _lookup_city_coords(origin_city)
+        dest_coords = _lookup_city_coords(destination)
+        straight_km = (
+            haversine_km(origin_coords[0], origin_coords[1], dest_coords[0], dest_coords[1])
+            if origin_coords is not None and dest_coords is not None
+            else None
+        )
+
+        # Match Stage 3 intercity mode so Phase 1 Macro and Stage 3 Mốc #1 report consistent road km/duration (Issue 79).
+        desires = state.user_desires or {}
+        prep = desires.get("prep_state") if isinstance(desires.get("prep_state"), dict) else {}
+        t_mode = (
+            state.transit_info.transit_mode
+            if state.transit_info is not None
+            else str(desires.get("transit_mode") or prep.get("transitMode") or "").strip().upper()
+        )
+        note_text = " ".join(
+            str(x)
+            for x in (
+                state.transit_info.carrier_hint if state.transit_info is not None else "",
+                desires.get("transit_note") or "",
+                prep.get("transitNote") or "",
+            )
+            if x
+        ).lower()
+
+        if straight_km is not None and straight_km > 250:
+            route_mode = "driving"
+        elif t_mode == "INTERCITY_BUS" or any(
+            k in note_text for k in ("limousine", "xe khách", "xe khach", "ô tô", "o to", "car", "bus")
+        ):
+            route_mode = "driving"
+        else:
+            route_mode = "two_wheeler"
+
+        live_road_km: Optional[float] = None
+        live_duration_hours: Optional[float] = None
+        live_duration_minutes: Optional[int] = None
+        live_origin_coords: Optional[tuple[float, float]] = None
+        live_dest_coords: Optional[tuple[float, float]] = None
+
+        if origin_city and destination:
+            geo = self._geo_service or GeoMasterService()
+            origin_arg = (
+                f"{origin_coords[0]},{origin_coords[1]}"
+                if origin_coords is not None
+                else origin_city
+            )
+            dest_arg = (
+                f"{dest_coords[0]},{dest_coords[1]}"
+                if dest_coords is not None
+                else destination
+            )
+            near_lat = origin_coords[0] if origin_coords is not None else 21.0285
+            near_lng = origin_coords[1] if origin_coords is not None else 105.8542
+            try:
+                resp = await asyncio.wait_for(
+                    geo.compute_route(
+                        origin_arg,
+                        dest_arg,
+                        mode=route_mode,
+                        near_lat=float(near_lat),
+                        near_lng=float(near_lng),
+                    ),
+                    timeout=3.5,
+                )
+                if (
+                    resp is not None
+                    and resp.distance_km is not None
+                    and resp.duration_minutes is not None
+                    and float(resp.distance_km) > 0
+                    and float(resp.duration_minutes) > 0
+                ):
+                    live_road_km = float(resp.distance_km)
+                    live_duration_minutes = max(1, round(float(resp.duration_minutes)))
+                    live_duration_hours = float(resp.duration_minutes) / 60.0
+                    if resp.origin_coords is not None:
+                        live_origin_coords = (
+                            float(resp.origin_coords[0]),
+                            float(resp.origin_coords[1]),
+                        )
+                    if resp.destination_coords is not None:
+                        live_dest_coords = (
+                            float(resp.destination_coords[0]),
+                            float(resp.destination_coords[1]),
+                        )
+            except Exception as exc:
+                logger.info(
+                    "check_travel_feasibility live route fallback (%s -> %s, mode=%s): %s",
+                    origin_city,
+                    destination,
+                    route_mode,
+                    exc,
+                )
+
+        return _evaluate_travel_feasibility(
+            origin_city=origin_city,
+            destination=destination,
+            duration_days=duration_days,
+            total_budget_vnd=total_budget_vnd,
+            group_size=group_size,
+            is_transit_prebooked=is_transit_prebooked,
+            live_road_km=live_road_km,
+            live_duration_hours=live_duration_hours,
+            live_duration_minutes=live_duration_minutes,
+            live_route_mode=route_mode if live_road_km is not None else None,
+            live_origin_coords=live_origin_coords,
+            live_dest_coords=live_dest_coords,
+            route_source="live_route" if live_road_km is not None else "haversine_fallback",
+        )
+
+
+def build_check_travel_feasibility_tool(
+    geo_service: Optional[GeoMasterService] = None,
+) -> FunctionTool:
+    """Evaluate joint feasibility across origin->destination distance, duration_days, and budget (Issues 25 & 79)."""
+
     def check_travel_feasibility(
         origin_city: str,
         destination: str,
@@ -693,122 +1011,27 @@ def build_check_travel_feasibility_tool() -> FunctionTool:
         group_size: int = 2,
         is_transit_prebooked: bool = False,
     ) -> Dict[str, Any]:
-        origin_coords = _lookup_city_coords(origin_city)
-        dest_coords = _lookup_city_coords(destination)
-        if origin_coords is None or dest_coords is None:
-            return {
-                "known_route": False,
-                "note": (
-                    "Exact coordinates for one of the cities are not in the built-in distance table; "
-                    "apply realistic travel-time judgment before recommending modes."
-                ),
-            }
-
-        straight_km = haversine_km(
-            origin_coords[0], origin_coords[1], dest_coords[0], dest_coords[1]
+        return _evaluate_travel_feasibility(
+            origin_city=origin_city,
+            destination=destination,
+            duration_days=duration_days,
+            total_budget_vnd=total_budget_vnd,
+            group_size=group_size,
+            is_transit_prebooked=is_transit_prebooked,
         )
-        road_km = round(straight_km * 1.25, 0)
-        trip_hours = max(1, duration_days) * 24.0
 
-        # Approximate realistic one-way door-to-door hours
-        flight_one_way_h = round(2.5 + (straight_km / 750.0), 1)
-        train_one_way_h = round(road_km / 52.0, 1)
-        bus_one_way_h = round(road_km / 48.0, 1)
-        motorbike_one_way_h = round(road_km / 42.0, 1)
-
-        mode_analysis: Dict[str, Dict[str, Any]] = {}
-        feasible_modes: List[str] = []
-        warnings: List[str] = []
-        tradeoffs: List[str] = []
-
-        if straight_km < 60:
-            feasible_modes = ["NONE", "INTERCITY_BUS"]
-            mode_analysis["local"] = {
-                "feasible": True,
-                "estimated_one_way_hours": round(road_km / 40.0, 1),
-            }
-        else:
-            for mode_name, one_way_h in [
-                ("FLIGHT", flight_one_way_h),
-                ("TRAIN", train_one_way_h),
-                ("INTERCITY_BUS", bus_one_way_h),
-                ("MOTORBIKE_INTERCITY", motorbike_one_way_h),
-            ]:
-                if mode_name == "FLIGHT" and straight_km < 220:
-                    mode_analysis[mode_name] = {
-                        "feasible": False,
-                        "reason": "Quãng đường ngắn, không cần bay nội địa.",
-                    }
-                    continue
-                if mode_name == "MOTORBIKE_INTERCITY" and road_km > 250:
-                    mode_analysis[mode_name] = {
-                        "feasible": False,
-                        "one_way_hours": one_way_h,
-                        "reason": (
-                            f"Quãng đường ~{int(road_km)} km (~{one_way_h} giờ/chiều) quá dài và mệt "
-                            "để tự chạy xe máy liên tỉnh; chỉ nên thuê xe máy di chuyển nội địa tại điểm đến."
-                        ),
-                    }
-                    continue
-                round_trip_h = round(one_way_h * 2.0, 1)
-                share = round_trip_h / trip_hours
-                is_feasible = share <= 0.45 and not (duration_days <= 2 and one_way_h >= 10.0)
-                mode_analysis[mode_name] = {
-                    "feasible": is_feasible,
-                    "one_way_hours": one_way_h,
-                    "round_trip_hours": round_trip_h,
-                    "share_of_trip_hours": round(share, 2),
-                }
-                if is_feasible:
-                    feasible_modes.append(mode_name)
-                elif mode_name in {"TRAIN", "INTERCITY_BUS"}:
-                    warnings.append(
-                        f"{mode_name}: mất khoảng {one_way_h} giờ/chiều ({round_trip_h} giờ khứ hồi) "
-                        f"cho chuyến {duration_days} ngày — chiếm phần lớn thời gian ở điểm đến."
-                    )
-
-        # Budget realism check when FLIGHT is the only time-feasible mode and not prebooked
-        budget_dec = _to_decimal(total_budget_vnd)
-        if (
-            budget_dec is not None
-            and not is_transit_prebooked
-            and feasible_modes == ["FLIGHT"]
-            and straight_km >= 350
-        ):
-            # Conservative realistic domestic Vietnam round-trip flight floor per person (~2.2M VND)
-            est_flight_floor_group = Decimal("2200000") * Decimal(max(1, group_size))
-            if est_flight_floor_group > budget_dec * Decimal("0.55"):
-                warnings.append(
-                    f"Nếu chưa đặt vé máy bay, riêng vé khứ hồi cho {group_size} người thường tối thiểu "
-                    f"~{int(est_flight_floor_group):,} VNĐ, chiếm hơn nửa tổng ngân sách "
-                    f"({int(budget_dec):,} VNĐ) và gần như không đủ chi phí khách sạn + ăn uống."
-                )
-                tradeoffs.extend(
-                    [
-                        "Xác nhận xem nhóm đã đặt vé máy bay trước chưa (ngân sách trên chỉ tính chi phí tại điểm đến).",
-                        f"Tăng tổng ngân sách dự kiến nếu bao gồm vé máy bay khứ hồi cho {group_size} người.",
-                        "Kéo dài chuyến đi (ví dụ 3-4 ngày) nếu muốn đi tàu/xe khách tiết kiệm.",
-                        f"Chọn điểm đến gần {origin_city} hơn (cách 2-4 giờ di chuyển) cho lịch trình {duration_days} ngày.",
-                    ]
-                )
-
-        return {
-            "known_route": True,
-            "origin_city": origin_city,
-            "destination": destination,
-            "estimated_road_distance_km": int(road_km),
-            "duration_days": duration_days,
-            "feasible_intercity_modes": feasible_modes,
-            "mode_analysis": mode_analysis,
-            "warnings": warnings,
-            "tradeoff_suggestions": tradeoffs,
-            "local_transport_note": (
-                "Phân biệt rõ di chuyển liên tỉnh (từ điểm xuất phát tới điểm đến) và "
-                "di chuyển nội địa (thuê xe máy / taxi / đi bộ trong điểm đến)."
-            ),
-        }
-
-    return check_travel_feasibility
+    return _TravelFeasibilityTool(
+        func=check_travel_feasibility,
+        geo_service=geo_service,
+        name="check_travel_feasibility",
+        description=(
+            "Evaluate cross-field travel feasibility across origin_city, destination, "
+            "duration_days, total_budget_vnd, group_size, and is_transit_prebooked using live "
+            "road routing when available (with automatic Haversine fallback). "
+            "Flags impractical intercity modes whose round-trip transit consumes most of the trip "
+            "and warns when unbooked flights cannot realistically fit the stated budget."
+        ),
+    )
 
 
 def build_get_room_context_tool(
@@ -977,6 +1200,243 @@ def build_commit_macro_plan_tool() -> FunctionTool:
     return FunctionTool(
         func=_commit_macro_plan,
         name="commit_macro_plan",
+        description=description,
+        tool_definition=tool_def,
+    )
+
+
+def _estimate_mode_aware_haversine_route(
+    origin_lat: float,
+    origin_lng: float,
+    dest_lat: float,
+    dest_lng: float,
+    mode: str,
+) -> Dict[str, Any]:
+    """Compute a mode-aware Haversine fallback when live directions fail or time out (Issue 72)."""
+    straight_km = haversine_km(origin_lat, origin_lng, dest_lat, dest_lng)
+    road_km = round(straight_km * 1.25, 2)
+    norm_mode = mode.strip().lower()
+
+    if norm_mode == "walking":
+        duration_min = max(2, round(road_km * 12))
+        transport_mode = TransportMode.WALKING.value
+        est_cost = Decimal("0")
+    elif norm_mode == "bicycling":
+        duration_min = max(3, round((road_km / 15.0) * 60))
+        transport_mode = TransportMode.OTHER.value
+        est_cost = Decimal("0")
+    elif norm_mode == "transit":
+        duration_min = max(10, round((road_km / 20.0) * 60) + 10)
+        transport_mode = TransportMode.BUS.value
+        est_cost = Decimal("10000")
+    elif norm_mode == "two_wheeler":
+        duration_min = max(4, round((road_km / 28.0) * 60) + 2)
+        transport_mode = TransportMode.MOTORBIKE.value
+        est_cost = Decimal(str(max(15000, int(round(road_km * 12000, -3)))))
+    else:
+        duration_min = max(5, round((road_km / 32.0) * 60) + 3)
+        transport_mode = TransportMode.TAXI_GRAB.value
+        est_cost = Decimal(str(max(30000, int(round(road_km * 15000, -3)))))
+
+    hours, mins = divmod(duration_min, 60)
+    dur_text = f"{hours} giờ {mins} phút" if hours else f"{mins} phút"
+    return {
+        "distance_km": road_km,
+        "duration_minutes": duration_min,
+        "duration_text": dur_text,
+        "static_duration_text": dur_text,
+        "summary": "Ước lượng theo khoảng cách đường bộ (dự phòng khi không lấy được chỉ đường trực tiếp)",
+        "transport_mode": transport_mode,
+        "estimated_transit_cost_vnd": str(est_cost),
+        "source": "haversine_fallback",
+    }
+
+
+def build_get_travel_route_tool(
+    geo_service: Optional[GeoMasterService] = None,
+) -> FunctionTool:
+    """Wrap GeoMasterService.compute_route for live mode-specific motorbike/walking/driving directions (Issue 72)."""
+    geo = geo_service or GeoMasterService()
+    description = (
+        "Compute live point-to-point road distance, travel time, and transit estimate between two "
+        "places for a specific travel mode: 'two_wheeler' (motorbike — default for Vietnam), "
+        "'walking', 'driving', 'bicycling', or 'transit'. Whenever coordinates are known from "
+        "room stops or `search_places`, pass `origin_lat`/`origin_lng` and `dest_lat`/`dest_lng` "
+        "to skip geocoding hops and maximize accuracy."
+    )
+    tool_def = format_tool_definition(
+        name="get_travel_route",
+        description=description,
+        parameters={
+            "type": "object",
+            "properties": {
+                "origin": {
+                    "type": "string",
+                    "description": "Origin place name, address, or 'lat,lng' string.",
+                },
+                "destination": {
+                    "type": "string",
+                    "description": "Destination place name, address, or 'lat,lng' string.",
+                },
+                "mode": {
+                    "type": "string",
+                    "enum": ["two_wheeler", "walking", "driving", "bicycling", "transit"],
+                    "description": (
+                        "Travel mode: 'two_wheeler' for motorbike, 'walking' for on-foot, "
+                        "'driving' for car/taxi, 'bicycling' for bicycle, 'transit' for public transit. "
+                        "Defaults to 'two_wheeler'."
+                    ),
+                },
+                "origin_lat": {"type": "number", "description": "Optional origin latitude (skips geocoding)."},
+                "origin_lng": {"type": "number", "description": "Optional origin longitude (skips geocoding)."},
+                "dest_lat": {"type": "number", "description": "Optional destination latitude (skips geocoding)."},
+                "dest_lng": {"type": "number", "description": "Optional destination longitude (skips geocoding)."},
+                "near_lat": {"type": "number", "description": "Optional biasing latitude near the trip area."},
+                "near_lng": {"type": "number", "description": "Optional biasing longitude near the trip area."},
+            },
+            "required": ["origin", "destination"],
+        },
+    )
+
+    async def get_travel_route(
+        origin: str,
+        destination: str,
+        mode: Literal["two_wheeler", "walking", "driving", "bicycling", "transit"] = "two_wheeler",
+        origin_lat: Optional[float] = None,
+        origin_lng: Optional[float] = None,
+        dest_lat: Optional[float] = None,
+        dest_lng: Optional[float] = None,
+        near_lat: Optional[float] = None,
+        near_lng: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        allowed_modes = ("two_wheeler", "walking", "driving", "bicycling", "transit")
+        clean_mode = (mode or "two_wheeler").strip().lower()
+        if clean_mode not in allowed_modes:
+            raise ValueError(
+                f"Invalid mode '{mode}'. Allowed values: {', '.join(allowed_modes)}."
+            )
+
+        clean_origin = (origin or "").strip()
+        clean_dest = (destination or "").strip()
+        if not clean_origin or not clean_dest:
+            raise ValueError("Both 'origin' and 'destination' must be non-empty.")
+
+        # Prefer explicit coordinates to avoid redundant geocoding inside GG_Place.
+        orig_coords: Optional[tuple[float, float]] = None
+        if origin_lat is not None and origin_lng is not None:
+            orig_coords = (float(origin_lat), float(origin_lng))
+        else:
+            parsed_orig = _parse_coord_or_text(clean_origin)
+            if isinstance(parsed_orig, tuple):
+                orig_coords = parsed_orig
+
+        dest_coords: Optional[tuple[float, float]] = None
+        if dest_lat is not None and dest_lng is not None:
+            dest_coords = (float(dest_lat), float(dest_lng))
+        else:
+            parsed_dest = _parse_coord_or_text(clean_dest)
+            if isinstance(parsed_dest, tuple):
+                dest_coords = parsed_dest
+
+        route_origin_arg = (
+            f"{orig_coords[0]},{orig_coords[1]}" if orig_coords is not None else clean_origin
+        )
+        route_dest_arg = (
+            f"{dest_coords[0]},{dest_coords[1]}" if dest_coords is not None else clean_dest
+        )
+
+        eff_near_lat = near_lat
+        eff_near_lng = near_lng
+        if eff_near_lat is None or eff_near_lng is None:
+            if orig_coords is not None and dest_coords is not None:
+                eff_near_lat = (orig_coords[0] + dest_coords[0]) / 2.0
+                eff_near_lng = (orig_coords[1] + dest_coords[1]) / 2.0
+            elif orig_coords is not None:
+                eff_near_lat, eff_near_lng = orig_coords
+            elif dest_coords is not None:
+                eff_near_lat, eff_near_lng = dest_coords
+            else:
+                eff_near_lat, eff_near_lng = 16.0544, 108.2022
+
+        try:
+            resp = await asyncio.wait_for(
+                geo.compute_route(
+                    route_origin_arg,
+                    route_dest_arg,
+                    mode=clean_mode,
+                    near_lat=float(eff_near_lat),
+                    near_lng=float(eff_near_lng),
+                ),
+                timeout=4.0,
+            )
+            if resp.distance_km is not None and resp.duration_minutes is not None:
+                dur_min = max(1, round(float(resp.duration_minutes)))
+                dist_km = max(0.0, round(float(resp.distance_km), 2))
+                transit = resp.transit_estimate
+                return {
+                    "origin": clean_origin,
+                    "destination": clean_dest,
+                    "mode": clean_mode,
+                    "distance_km": dist_km,
+                    "duration_minutes": dur_min,
+                    "duration_text": resp.duration_text or f"{dur_min} phút",
+                    "static_duration_text": resp.static_duration_text,
+                    "summary": resp.summary,
+                    "transport_mode": transit.transport_mode.value,
+                    "estimated_transit_cost_vnd": str(transit.transit_cost),
+                    "source": "gmaps_directions",
+                }
+            logger.warning(
+                "get_travel_route returned empty metrics for %s -> %s (mode=%s); failing open.",
+                route_origin_arg,
+                route_dest_arg,
+                clean_mode,
+            )
+        except Exception as exc:
+            logger.warning(
+                "get_travel_route live lookup failed for %s -> %s (mode=%s): %s; failing open.",
+                route_origin_arg,
+                route_dest_arg,
+                clean_mode,
+                exc,
+            )
+
+        if orig_coords is not None and dest_coords is not None:
+            fallback = _estimate_mode_aware_haversine_route(
+                orig_coords[0],
+                orig_coords[1],
+                dest_coords[0],
+                dest_coords[1],
+                clean_mode,
+            )
+            return {
+                "origin": clean_origin,
+                "destination": clean_dest,
+                "mode": clean_mode,
+                **fallback,
+            }
+
+        return {
+            "origin": clean_origin,
+            "destination": clean_dest,
+            "mode": clean_mode,
+            "distance_km": None,
+            "duration_minutes": None,
+            "duration_text": None,
+            "static_duration_text": None,
+            "summary": None,
+            "transport_mode": None,
+            "estimated_transit_cost_vnd": None,
+            "source": "unavailable",
+            "note": (
+                "Không thể tra cứu trực tiếp tuyến đường từ tên địa điểm này. "
+                "Hãy gọi `search_places` để lấy tọa độ (lat, lng) của điểm đi và điểm đến rồi thử lại."
+            ),
+        }
+
+    return FunctionTool(
+        func=get_travel_route,
+        name="get_travel_route",
         description=description,
         tool_definition=tool_def,
     )
@@ -1225,6 +1685,7 @@ def build_read_only_travel_tools(
         search_tours,
         get_weather,
         get_exchange_rate,
+        build_get_travel_route_tool(geo_service=geo),
     ]
 
 
@@ -1479,7 +1940,107 @@ def build_commit_next_stop_tool(
             s for s in active_existing if s.day_number == draft.stop.day_number
         ]
 
-        next_order_idx = max((s.order_index for s in same_day_active), default=0) + 1
+        # Issue 74: On the very first Day 1 curation of an intercity trip, deterministically
+        # construct Mốc #1 (TRANSPORT, SELECTED_AFTER_VOTE) from the pre-computed live route
+        # so Mốc #1 + Mốc #2 (VOTING_OPEN) persist together in 1 turn.
+        pending_intercity_route = (
+            (state.user_desires or {}).get("pending_intercity_departure_route")
+            if len(active_existing) == 0 and draft.stop.day_number == 1
+            else None
+        )
+        departure_stop: Optional[PlaceStopDTO] = None
+        if isinstance(pending_intercity_route, dict) and pending_intercity_route.get("origin_city"):
+            dep_duration_min = max(15, int(pending_intercity_route.get("duration_minutes") or 60))
+            stop2_start_vn = _to_vn_local(draft.stop.start_time)
+            if draft.departure_start_time is not None:
+                dep_start_vn = _to_vn_local(draft.departure_start_time)
+            else:
+                earliest_allowed = datetime.combine(
+                    draft.stop.stop_date, time(4, 0), tzinfo=VN_TIMEZONE
+                )
+                inferred_start = stop2_start_vn - timedelta(minutes=dep_duration_min)
+                default_start = datetime.combine(
+                    draft.stop.stop_date, time(7, 0), tzinfo=VN_TIMEZONE
+                )
+                dep_start_vn = max(earliest_allowed, min(inferred_start, default_start))
+            dep_end_vn = dep_start_vn + timedelta(minutes=dep_duration_min)
+            if dep_start_vn.hour < 12:
+                dep_slot = TimeSlot.MORNING
+            elif dep_start_vn.hour < 18:
+                dep_slot = TimeSlot.AFTERNOON
+            else:
+                dep_slot = TimeSlot.EVENING
+
+            origin_label = str(pending_intercity_route["origin_city"]).strip()
+            dest_label = str(
+                pending_intercity_route.get("destination") or state.destination or ""
+            ).strip()
+            dist_km_val = float(pending_intercity_route.get("distance_km") or 0.0)
+            dur_text = str(
+                pending_intercity_route.get("duration_text") or f"{dep_duration_min} phút"
+            )
+            raw_tmode = str(pending_intercity_route.get("transport_mode") or "CAR").upper()
+            tmode_enum = (
+                TransportMode(raw_tmode)
+                if raw_tmode in TransportMode._value2member_map_
+                else TransportMode.CAR
+            )
+            raw_olat = pending_intercity_route.get("origin_lat")
+            raw_olng = pending_intercity_route.get("origin_lng")
+            dep_lat = (
+                float(raw_olat)
+                if isinstance(raw_olat, (int, float)) and -90.0 <= float(raw_olat) <= 90.0
+                else draft.stop.lat
+            )
+            dep_lng = (
+                float(raw_olng)
+                if isinstance(raw_olng, (int, float)) and -180.0 <= float(raw_olng) <= 180.0
+                else draft.stop.lng
+            )
+            dep_note = (
+                draft.departure_note.strip()[:500]
+                if isinstance(draft.departure_note, str) and draft.departure_note.strip()
+                else f"Khởi hành từ {origin_label} đi {dest_label} (~{dist_km_val:.1f} km, khoảng {dur_text})."
+            )
+            departure_stop = PlaceStopDTO(
+                day_number=1,
+                stop_date=draft.stop.stop_date,
+                time_slot=dep_slot,
+                order_index=1,
+                start_time=dep_start_vn,
+                end_time=dep_end_vn,
+                duration_minutes=dep_duration_min,
+                slot_title="Khởi hành & Di chuyển",
+                place_name=f"{origin_label} → {dest_label}"[:255],
+                place_ref_id=f"intercity-departure-{state.event_id[:8]}-d1",
+                address=f"{origin_label} → {dest_label}"[:500],
+                category=StopCategory.TRANSPORT,
+                lat=dep_lat,
+                lng=dep_lng,
+                estimated_cost=Decimal("0"),
+                cost_per_person=Decimal("0"),
+                transport_mode=tmode_enum,
+                transit_duration_minutes=dep_duration_min,
+                transit_distance_km=round(dist_km_val, 2),
+                transit_cost=Decimal("0"),
+                stop_status=StopStatus.SELECTED_AFTER_VOTE,
+                is_initial_stop=True,
+                is_finalized_stop=False,
+                candidate_options=[],
+                backup_options=[],
+                note=dep_note,
+            )
+            departure_stop = _validate_stop_local_time_guards(
+                departure_stop,
+                prev_same_day_stop=None,
+                allow_late_night_dining=True,
+            )
+
+        next_order_idx = (
+            2
+            if departure_stop is not None
+            else max((s.order_index for s in same_day_active), default=0) + 1
+        )
         candidate_stop = draft.stop.model_copy(
             update={
                 "order_index": next_order_idx,
@@ -1489,11 +2050,15 @@ def build_commit_next_stop_tool(
             }
         )
 
-        # Issue 61: Deterministic Asia/Ho_Chi_Minh (+07:00) date, time-slot, dining-hour & chronological guards
+        # Issue 61 & 74: Deterministic Asia/Ho_Chi_Minh (+07:00) date, time-slot, dining-hour & chronological guards
         prev_same_day_stop = (
-            max(same_day_active, key=lambda s: (_normalize_sort_dt(s.end_time), s.order_index))
-            if same_day_active
-            else None
+            departure_stop
+            if departure_stop is not None
+            else (
+                max(same_day_active, key=lambda s: (_normalize_sort_dt(s.end_time), s.order_index))
+                if same_day_active
+                else None
+            )
         )
         candidate_stop = _validate_stop_local_time_guards(
             candidate_stop,
@@ -1501,7 +2066,8 @@ def build_commit_next_stop_tool(
             allow_late_night_dining=_user_requested_late_night_dining(state),
         )
 
-        # Tier-2 live map & opening-hours check on THAT 1 stop only
+        # Tier-2 live map & opening-hours check on THAT 1 destination stop only
+        # (Intercity TRANSPORT leg Mốc #1 is grounded by GeoMasterService.compute_route and bypasses destination bounds.)
         ver = await verifier.verify_stop(candidate_stop, destination=state.destination)
         if not ver.is_verified:
             reasons = "; ".join(ver.rejection_reasons) or ver.status.value
@@ -1512,10 +2078,14 @@ def build_commit_next_stop_tool(
             )
         grounded_stop = ver.apply_to_stop(candidate_stop)
 
-        # Tier-3 Distance Guard ONLY against already-confirmed/active stops in the same (day_number, half_day)
+        # Tier-3 Distance Guard ONLY against already-confirmed/active DESTINATION stops in the same (day_number, half_day)
+        # Issue 74: Exclude StopCategory.TRANSPORT intercity stops so Mốc #2 is never rejected for origin_city distance.
         target_bucket = get_half_day_bucket(grounded_stop.time_slot)
         same_half_day_stops = [
-            s for s in same_day_active if get_half_day_bucket(s.time_slot) == target_bucket
+            s
+            for s in same_day_active
+            if s.category != StopCategory.TRANSPORT
+            and get_half_day_bucket(s.time_slot) == target_bucket
         ]
         last_guard_hop = None
         if same_half_day_stops:
@@ -1537,9 +2107,12 @@ def build_commit_next_stop_tool(
             if report.clusters and report.clusters[-1].hops:
                 last_guard_hop = report.clusters[-1].hops[-1]
 
-        # Derive transit hop metrics from immediately preceding active stop on the same day
-        if same_day_active:
-            prev_stop = max(same_day_active, key=lambda s: s.order_index)
+        # Derive transit hop metrics from immediately preceding active DESTINATION stop on the same day
+        same_day_dest_active = [
+            s for s in same_day_active if s.category != StopCategory.TRANSPORT
+        ]
+        if same_day_dest_active:
+            prev_stop = max(same_day_dest_active, key=lambda s: s.order_index)
             if (
                 last_guard_hop is not None
                 and last_guard_hop.from_place_id == prev_stop.place_ref_id
@@ -1554,6 +2127,15 @@ def build_commit_next_stop_tool(
                     "transit_duration_minutes": hop.duration_minutes,
                     "transit_distance_km": hop.road_distance_km,
                     "transit_cost": hop.transit_cost,
+                }
+            )
+        elif departure_stop is not None:
+            # First destination stop right after Mốc #1: intercity leg is already displayed on Mốc #1
+            grounded_stop = grounded_stop.model_copy(
+                update={
+                    "transit_duration_minutes": 0,
+                    "transit_distance_km": 0.0,
+                    "transit_cost": Decimal("0"),
                 }
             )
 
@@ -1601,20 +2183,26 @@ def build_commit_next_stop_tool(
                 f"by {int(overrun):,} VND (>5%). Pick a cheaper real venue or set over_budget_warning."
             )
 
-        # Append this 1 stop cleanly without touching existing confirmed stops
-        state.plan_stops = [*state.plan_stops, grounded_stop]
+        # Append cleanly without touching existing confirmed stops
+        if departure_stop is not None:
+            state.plan_stops = [*state.plan_stops, departure_stop, grounded_stop]
+        else:
+            state.plan_stops = [*state.plan_stops, grounded_stop]
         state.running_cost = new_running_cost
         state.pending_questions = []
         state.missing_fields = []
         state.suggested_options = []
-        state.user_desires = {
+        next_desires = {
             **(state.user_desires or {}),
             "last_curated_stop": grounded_stop.model_dump(mode="json"),
             "is_day_complete": bool(draft.is_day_complete),
             "is_itinerary_complete": bool(draft.is_itinerary_complete),
         }
+        if departure_stop is not None:
+            next_desires["last_curated_departure_stop"] = departure_stop.model_dump(mode="json")
+        state.user_desires = next_desires
         state.messages.append(AgentMessageDTO(role="assistant", content=draft.summary))
-        return {
+        result_payload: Dict[str, Any] = {
             "status": "committed",
             "day_number": grounded_stop.day_number,
             "order_index": grounded_stop.order_index,
@@ -1627,6 +2215,17 @@ def build_commit_next_stop_tool(
             "over_budget_warning": draft.over_budget_warning,
             "summary": draft.summary,
         }
+        if departure_stop is not None:
+            result_payload["departure_stop"] = {
+                "order_index": departure_stop.order_index,
+                "place_name": departure_stop.place_name,
+                "start_time": departure_stop.start_time.isoformat(timespec="seconds"),
+                "end_time": departure_stop.end_time.isoformat(timespec="seconds"),
+                "transport_mode": departure_stop.transport_mode.value,
+                "distance_km": departure_stop.transit_distance_km,
+                "duration_minutes": departure_stop.transit_duration_minutes,
+            }
+        return result_payload
 
     return FunctionTool(
         func=_commit_next_stop,
@@ -2766,12 +3365,16 @@ def build_insert_plan_stop_tool(
             )
         grounded_stop = ver.apply_to_stop(candidate_dto)
 
-        # Tier-3 category-/OSRM-aware Distance Guard against same-(day_number, half_day) neighbors
+        # Tier-3 category-/OSRM-aware Distance Guard against same-(day_number, half_day) DESTINATION neighbors
+        # Issue 74: Exclude StopCategory.TRANSPORT intercity stops from destination clustering.
         target_bucket = get_half_day_bucket(grounded_stop.time_slot)
         same_half_day_neighbors = [
-            s for s in same_day_dtos if get_half_day_bucket(s.time_slot) == target_bucket
+            s
+            for s in same_day_dtos
+            if s.category != StopCategory.TRANSPORT
+            and get_half_day_bucket(s.time_slot) == target_bucket
         ]
-        if same_half_day_neighbors:
+        if grounded_stop.category != StopCategory.TRANSPORT and same_half_day_neighbors:
             ordered_half_day = sorted(
                 [*same_half_day_neighbors, grounded_stop],
                 key=lambda s: _normalize_sort_dt(s.start_time),
@@ -2788,8 +3391,12 @@ def build_insert_plan_stop_tool(
                     f"Same half-day neighbor(s): {anchors_str}. Violations: {violations_text}."
                 )
 
-        # Compute transit metrics from immediately preceding chronological stop on the same day
-        preceding = [s for s in same_day_dtos if _to_vn_local(s.end_time) <= start_dt]
+        # Compute transit metrics from immediately preceding chronological DESTINATION stop on the same day
+        preceding = [
+            s
+            for s in same_day_dtos
+            if s.category != StopCategory.TRANSPORT and _to_vn_local(s.end_time) <= start_dt
+        ]
         if preceding:
             prev_stop = max(preceding, key=lambda s: _to_vn_local(s.end_time))
             hop = await clustering.estimate_hop_metrics_async(prev_stop, grounded_stop)
@@ -3192,10 +3799,13 @@ def build_update_open_stop_tool(
                 )
             grounded_dto = ver.apply_to_stop(merged_dto)
 
-        if venue_changed or time_slot is not None:
+        if (venue_changed or time_slot is not None) and grounded_dto.category != StopCategory.TRANSPORT:
             target_bucket = get_half_day_bucket(grounded_dto.time_slot)
             same_half_day_neighbors = [
-                s for s in other_same_day if get_half_day_bucket(s.time_slot) == target_bucket
+                s
+                for s in other_same_day
+                if s.category != StopCategory.TRANSPORT
+                and get_half_day_bucket(s.time_slot) == target_bucket
             ]
             if same_half_day_neighbors:
                 ordered_half_day = sorted(
@@ -3215,13 +3825,17 @@ def build_update_open_stop_tool(
                         f"Same half-day neighbor(s): {anchors_str}. Violations: {violations_text}."
                     )
 
-        # Recompute transit hop metrics from immediately preceding chronological stop if schedule or venue changed
+        # Recompute transit hop metrics from immediately preceding chronological DESTINATION stop if schedule or venue changed
         updated_tmode: Optional[TransportMode] = None
         updated_tdur: Optional[int] = None
         updated_tdist: Optional[float] = None
         updated_tcost: Optional[Decimal] = None
-        if venue_changed or start_time is not None:
-            preceding = [s for s in other_same_day if _to_vn_local(s.end_time) <= new_start_dt]
+        if (venue_changed or start_time is not None) and grounded_dto.category != StopCategory.TRANSPORT:
+            preceding = [
+                s
+                for s in other_same_day
+                if s.category != StopCategory.TRANSPORT and _to_vn_local(s.end_time) <= new_start_dt
+            ]
             if preceding:
                 prev_stop = max(preceding, key=lambda s: _to_vn_local(s.end_time))
                 hop = await clustering.estimate_hop_metrics_async(prev_stop, grounded_dto)
@@ -3462,15 +4076,16 @@ def build_adapt_finalized_stop_tool(
 def build_macro_toolkit(
     *,
     session_factory: Optional[Callable[[], Any]] = None,
+    geo_service: Optional[GeoMasterService] = None,
 ) -> List[BaseTool]:
-    """Phase 1 toolkit: zero external travel APIs."""
+    """Phase 1 toolkit: zero venue/POI APIs (optional live road feasibility routing)."""
     return [
         build_get_current_time_tool(),
         build_get_room_context_tool(session_factory),
         build_update_trip_facts_tool(),
         build_upsert_macro_proposal_tool(session_factory),
         build_upsert_day_theme_option_tool(session_factory),
-        build_check_travel_feasibility_tool(),
+        build_check_travel_feasibility_tool(geo_service=geo_service),
         build_calculate_budget_matrix_tool(),
         build_ask_user_tool(),
         build_commit_macro_plan_tool(),
@@ -3561,21 +4176,24 @@ def build_finalized_toolkit(
     *,
     session_factory: Optional[Callable[[], Any]] = None,
     places_service: Optional[GooglePlacesService] = None,
+    geo_service: Optional[GeoMasterService] = None,
     weather_service: Optional[WeatherService] = None,
     map_verifier: Optional[MapVerifierService] = None,
     geo_clustering: Optional[GeoClusteringService] = None,
 ) -> List[BaseTool]:
     """Phase 3 toolkit: on-trip weather & nearby indoor adaptation + validating commit."""
     places = places_service or GooglePlacesService()
+    geo = geo_service or GeoMasterService()
     verifier = map_verifier or MapVerifierService(
         places_service=places,
         require_verified_hours=False,
     )
-    clustering = geo_clustering or GeoClusteringService()
+    clustering = geo_clustering or GeoClusteringService(geo_service=geo)
     read_tools = {
         t.name: t
         for t in build_read_only_travel_tools(
             places_service=places,
+            geo_service=geo,
             weather_service=weather_service,
         )
     }
@@ -3585,6 +4203,7 @@ def build_finalized_toolkit(
         read_tools["get_weather"],
         read_tools["search_places"],
         read_tools["get_place_details"],
+        read_tools["get_travel_route"],
         build_verify_place_tool(verifier),
         build_geo_cluster_tool(clustering),
         build_ask_user_tool(),
@@ -3618,6 +4237,7 @@ def build_chat_qa_toolkit(
         read_tools["get_place_reviews"],
         read_tools["get_weather"],
         read_tools["get_exchange_rate"],
+        read_tools["get_travel_route"],
     ]
 
 

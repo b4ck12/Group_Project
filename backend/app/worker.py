@@ -8,7 +8,7 @@ qua Consumer Group, điều phối TwoPhaseStateMachine + Macro/Micro/Adaptive n
 from __future__ import annotations
 
 import asyncio
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import json
 import logging
@@ -21,11 +21,15 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 from opentelemetry.trace import SpanKind
 from redis.asyncio import Redis
 from redis.exceptions import ResponseError
+from sqlalchemy import func, select
 
 from app.ai_agents.context_loader import AgentContextLoader, clean_optional_text
 from app.ai_agents.dal import AgentCheckpointDAL, CheckpointNotFoundError
-from app.ai_agents.grounding.geo_clustering import GeoClusteringService
-from app.ai_agents.grounding.map_verifier import MapVerifierService
+from app.ai_agents.grounding.geo_clustering import (
+    GeoClusteringService,
+    get_half_day_bucket,
+)
+from app.ai_agents.grounding.map_verifier import MapVerifierService, haversine_km
 from app.ai_agents.model_abstraction import (
     LLMModelAbstraction,
     LlmRequest,
@@ -44,11 +48,16 @@ from app.ai_agents.schemas import SingleStopAdaptationOutput
 from app.ai_agents.state import AgentPhase, AgentState, PlaceStopDTO
 from app.ai_agents.state_machine import (
     DEFAULT_NEXT_STOP_INSTRUCTIONS,
+    REALTIME_CAPABILITY_BOUNDARIES,
     VN_TIMEZONE,
+    AgentExecutionResult,
     TwoPhaseStateMachine,
     get_vietnam_now_context,
 )
 from app.ai_agents.toolkits import (
+    _estimate_mode_aware_haversine_route,
+    _lookup_city_coords,
+    _normalize_city_key,
     balance_poi_pool_by_category,
     build_adapt_finalized_stop_tool,
     build_add_stop_candidate_option_tool,
@@ -79,7 +88,23 @@ from app.core.telemetry import (
     setup_telemetry,
     shutdown_telemetry,
 )
-from app.models.enums import BudgetTier, ChatMessageType, EventScope, StopStatus
+from app.api.v1.votes import (
+    _active_stop_chronological_key,
+    build_post_lock_discussion_nudge,
+)
+from app.models.checkpoint import AgentCheckpoint
+from app.models.enums import (
+    BudgetTier,
+    ChatMessageType,
+    EventScope,
+    StopCategory,
+    StopStatus,
+    TimeSlot,
+    TransportMode,
+)
+from app.models.event import Event, EventMember
+from app.models.plan import Plan
+from app.models.stop import PlanStop
 from app.services.metrics_logger import LatencyTracker, MetricsLogger
 
 logger = logging.getLogger(__name__)
@@ -103,6 +128,7 @@ READ_ONLY_QA_TOOL_NAMES = frozenset(
         "get_place_reviews",
         "get_weather",
         "get_exchange_rate",
+        "get_travel_route",
     }
 )
 
@@ -133,8 +159,38 @@ BASE_QA_INSTRUCTIONS = (
     "'Chốt Khung Chính', 'Chốt điểm này', 'Mở lại chọn', 'Khóa lịch'.\n"
     "- Treat `event_name` as the room title, never as a conflicting destination when `destination` "
     "or `prep_state.dest` is already set.\n"
+    "- NEVER guess or cite specific road distances (km) or travel hours between cities or places "
+    "from memory — not even in casual tips, packing advice, or destination summaries! Either call "
+    "`get_travel_route` first (with `mode='two_wheeler'` for motorbike, `mode='walking'` for walking, "
+    "or `mode='driving'` for car/bus, passing `origin_lat`/`origin_lng` and `dest_lat`/`dest_lng` "
+    "whenever coordinates are already available in `active_plan_summary.stops` or `search_places`) "
+    "or omit specific km/hour numbers altogether.\n"
     "- Never fabricate prices, venues, or weather data; if live lookup fails or info is missing, "
-    "say so honestly."
+    "say so honestly.\n"
+    + REALTIME_CAPABILITY_BOUNDARIES
+)
+
+POST_LOCK_NUDGE_INSTRUCTIONS = (
+    "You are TripMate AI, a warm, concise Vietnamese travel planning companion. "
+    "The traveler/group just confirmed ('Chốt điểm này') the latest stop on their itinerary. "
+    "Write EXACTLY 2-3 natural, friendly Vietnamese sentences that:\n"
+    "1. Acknowledge the confirmed winning venue by name and its local HH:MM–HH:MM time cleanly "
+    "(NEVER produce nested double parentheses like '((...))').\n"
+    "2. Suggest the most context-appropriate next step using `same_day_stops`, "
+    "`has_hotel_stop_in_plan`, `daily_themes`, `is_itinerary_complete`, and `recent_chat` "
+    "(for example: homestay/hotel check-in if morning arrived without a lodging stop yet, "
+    "lunch/afternoon sightseeing/cafe, moving to the next day once evening is done, or clicking "
+    "'Khóa lịch' if the itinerary is already complete).\n"
+    "3. Remind naturally that normal chat messages will not interrupt them, and when ready they can "
+    "tag `@TripMate` or click 'Tìm điểm tiếp theo' (or 'Khóa lịch' when complete).\n"
+    "STRICT RULES:\n"
+    "- Addressing: inspect `group_size` in context. When `group_size == 1`, ALWAYS address the user "
+    "as 'bạn' (NEVER say 'cả nhóm' or 'Trưởng nhóm'). When `group_size >= 2`, address as 'cả nhóm' "
+    "(and 'Trưởng nhóm' when mentioning 'Khóa lịch').\n"
+    "- NEVER guess or invent road km, travel durations, venue names, or prices not present in context.\n"
+    "- NEVER leak raw backend enums (VACATION, MODERATE, HOTEL, RESTAURANT, VOTING_OPEN, "
+    "SELECTED_AFTER_VOTE, etc.) or internal jargon ('Phase 2', 'Macro', 'Prep Form', 'Option A/B').\n"
+    "- Keep it concise: 2-3 plain Vietnamese sentences, no bullet lists or essays."
 )
 
 STAGE_1_PREP_QA_INSTRUCTIONS = (
@@ -379,6 +435,268 @@ def build_initial_agent_state(event_id: str, payload: Dict[str, Any]) -> AgentSt
     )
 
 
+def _to_vn_dt(dt: datetime) -> datetime:
+    """Normalize an aware or naive datetime to Asia/Ho_Chi_Minh (+07:00)."""
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=VN_TIMEZONE)
+    return dt.astimezone(VN_TIMEZONE)
+
+
+def _compute_next_slot_target(
+    state: AgentState,
+    active_stops: Sequence[PlaceStopDTO],
+    *,
+    target_day_hint: Optional[int] = None,
+    remaining_vnd: Optional[Decimal] = None,
+) -> Dict[str, Any]:
+    """Deterministically pre-compute authoritative starting anchors for CURATE_NEXT_STOP (Rec #4)."""
+    max_theme_day = max((t.day for t in (state.daily_themes or [])), default=1)
+    span_days = (
+        int((state.end_date - state.start_date).days) + 1
+        if (state.start_date and state.end_date and state.end_date >= state.start_date)
+        else 1
+    )
+    total_days = max(1, max_theme_day, span_days)
+
+    parsed_hint: Optional[int] = None
+    if target_day_hint is not None:
+        try:
+            hint_val = int(target_day_hint)
+            if hint_val >= 1:
+                parsed_hint = hint_val
+        except (TypeError, ValueError):
+            parsed_hint = None
+
+    if parsed_hint is not None:
+        target_day = parsed_hint
+    elif not active_stops:
+        target_day = 1
+    else:
+        latest_day = max(s.day_number for s in active_stops)
+        latest_day_stops = sorted(
+            (s for s in active_stops if s.day_number == latest_day),
+            key=lambda s: (_to_vn_dt(s.start_time), s.order_index),
+        )
+        last_on_latest = latest_day_stops[-1]
+        last_end_vn = _to_vn_dt(last_on_latest.end_time)
+        prev_day_complete = bool((state.user_desires or {}).get("is_day_complete", False))
+        evening_finished = last_on_latest.time_slot == TimeSlot.EVENING and (
+            last_end_vn.hour >= 20 or len(latest_day_stops) >= 3
+        )
+        if latest_day < total_days and (prev_day_complete or evening_finished):
+            target_day = latest_day + 1
+        else:
+            target_day = latest_day
+
+    same_day_stops = sorted(
+        (s for s in active_stops if s.day_number == target_day),
+        key=lambda s: (_to_vn_dt(s.start_time), s.order_index),
+    )
+
+    target_date: Optional[str] = None
+    if state.start_date is not None:
+        target_date = (state.start_date + timedelta(days=target_day - 1)).isoformat()
+    elif same_day_stops and same_day_stops[-1].stop_date is not None:
+        target_date = same_day_stops[-1].stop_date.isoformat()
+    elif active_stops:
+        ref = next((s for s in active_stops if s.stop_date is not None), None)
+        if ref is not None and ref.stop_date is not None:
+            target_date = (ref.stop_date + timedelta(days=target_day - ref.day_number)).isoformat()
+
+    next_order_index = max((s.order_index for s in same_day_stops), default=0) + 1
+    min_start_time_vn: Optional[str] = None
+    anchor_stop: Optional[Dict[str, Any]] = None
+    if same_day_stops:
+        last_stop = same_day_stops[-1]
+        min_start_time_vn = _to_vn_dt(last_stop.end_time).isoformat(timespec="seconds")
+        dest_same_day = [s for s in same_day_stops if s.category != StopCategory.TRANSPORT]
+        if dest_same_day:
+            anchor = dest_same_day[-1]
+            anchor_stop = {
+                "place_name": anchor.place_name,
+                "lat": anchor.lat,
+                "lng": anchor.lng,
+                "time_slot": anchor.time_slot.value,
+                "half_day": get_half_day_bucket(anchor.time_slot),
+            }
+
+    today_category_counts: Dict[str, int] = {}
+    for stop in same_day_stops:
+        cat_key = stop.category.value
+        today_category_counts[cat_key] = today_category_counts.get(cat_key, 0) + 1
+
+    return {
+        "target_day": target_day,
+        "target_date": target_date,
+        "next_order_index": next_order_index,
+        "min_start_time_vn": min_start_time_vn,
+        "anchor_stop": anchor_stop,
+        "today_category_counts": today_category_counts,
+        "remaining_budget_vnd": str(remaining_vnd) if remaining_vnd is not None else None,
+    }
+
+
+def _is_intercity_trip(state: AgentState) -> bool:
+    """Return True when the trip travels from a distinct `origin_city` to `destination` (Issue 74)."""
+    if state.scope == EventScope.DAY_HANGOUT:
+        return False
+    origin = (state.origin_city or "").strip()
+    dest = (state.destination or "").strip()
+    if not origin or not dest:
+        return False
+    norm_origin = _normalize_city_key(origin)
+    norm_dest = _normalize_city_key(dest)
+    if not norm_origin or not norm_dest:
+        return False
+    if norm_origin == norm_dest:
+        return False
+    # Treat "Hà Nội" vs "TP Hà Nội" as same city, but NOT "Hà Nội" vs "Đường Lâm, Sơn Tây, Hà Nội" if distinct?
+    # Guard against exact city aliases ("ha noi" / "hanoi" / "ho chi minh" / "sai gon").
+    o_coords = _lookup_city_coords(origin)
+    d_coords = _lookup_city_coords(dest)
+    if o_coords is not None and d_coords is not None and o_coords == d_coords:
+        return False
+    return True
+
+
+def _resolve_intercity_modes(state: AgentState) -> tuple[str, TransportMode]:
+    """Map room `transit_info` / `transit_note` into `(compute_route_mode, TransportMode)`."""
+    desires = state.user_desires or {}
+    prep = desires.get("prep_state") if isinstance(desires.get("prep_state"), dict) else {}
+    t_mode = (
+        state.transit_info.transit_mode
+        if state.transit_info is not None
+        else str(desires.get("transit_mode") or prep.get("transitMode") or "").strip().upper()
+    )
+    note_text = " ".join(
+        str(x)
+        for x in (
+            state.transit_info.carrier_hint if state.transit_info is not None else "",
+            desires.get("transit_note") or "",
+            prep.get("transitNote") or "",
+        )
+        if x
+    ).lower()
+
+    if t_mode == "FLIGHT":
+        return "driving", TransportMode.FLIGHT
+    if t_mode == "TRAIN":
+        return "transit", TransportMode.TRAIN
+    if t_mode == "INTERCITY_BUS":
+        return "driving", TransportMode.BUS
+    if any(k in note_text for k in ("xe máy", "xe may", "motorbike", "phượt", "phuot", "motor")):
+        return "two_wheeler", TransportMode.MOTORBIKE
+    if any(k in note_text for k in ("limousine", "xe khách", "xe khach", "bus")):
+        return "driving", TransportMode.BUS
+    return "driving", TransportMode.CAR
+
+
+async def _precompute_intercity_departure_route(
+    state: AgentState,
+    *,
+    geo_service: Optional[GeoMasterService] = None,
+) -> Optional[Dict[str, Any]]:
+    """Pre-compute real intercity departure route for Day 1 Mốc #1 with 4.0s fail-open fallback (Issue 74)."""
+    if not _is_intercity_trip(state):
+        return None
+    origin = (state.origin_city or "").strip()
+    dest = (state.destination or "").strip()
+    route_mode, transport_enum = _resolve_intercity_modes(state)
+
+    orig_coords = _lookup_city_coords(origin)
+    dest_coords = _lookup_city_coords(dest)
+
+    # Flights use realistic air distance + check-in/transfer buffer instead of road directions
+    if transport_enum == TransportMode.FLIGHT and orig_coords is not None and dest_coords is not None:
+        air_km = round(haversine_km(orig_coords[0], orig_coords[1], dest_coords[0], dest_coords[1]), 1)
+        flight_min = max(60, round((air_km / 700.0) * 60)) + 90
+        hours, mins = divmod(flight_min, 60)
+        dur_text = f"{hours} giờ {mins} phút" if hours else f"{mins} phút"
+        return {
+            "origin_city": origin,
+            "destination": dest,
+            "route_mode": "flight",
+            "transport_mode": TransportMode.FLIGHT.value,
+            "distance_km": air_km,
+            "duration_minutes": flight_min,
+            "duration_text": dur_text,
+            "origin_lat": orig_coords[0],
+            "origin_lng": orig_coords[1],
+            "dest_lat": dest_coords[0],
+            "dest_lng": dest_coords[1],
+            "source": "flight_estimate",
+        }
+
+    geo = geo_service or GeoMasterService()
+    origin_arg = f"{orig_coords[0]},{orig_coords[1]}" if orig_coords is not None else origin
+    dest_arg = f"{dest_coords[0]},{dest_coords[1]}" if dest_coords is not None else dest
+    near_lat = orig_coords[0] if orig_coords is not None else 21.0285
+    near_lng = orig_coords[1] if orig_coords is not None else 105.8542
+
+    try:
+        resp = await asyncio.wait_for(
+            geo.compute_route(
+                origin_arg,
+                dest_arg,
+                mode=route_mode,
+                near_lat=float(near_lat),
+                near_lng=float(near_lng),
+            ),
+            timeout=4.0,
+        )
+        if resp.distance_km is not None and resp.duration_minutes is not None:
+            dur_min = max(15, round(float(resp.duration_minutes)))
+            dist_km = round(float(resp.distance_km), 2)
+            hours, mins = divmod(dur_min, 60)
+            dur_text = resp.duration_text or (f"{hours} giờ {mins} phút" if hours else f"{mins} phút")
+            return {
+                "origin_city": origin,
+                "destination": dest,
+                "route_mode": route_mode,
+                "transport_mode": transport_enum.value,
+                "distance_km": dist_km,
+                "duration_minutes": dur_min,
+                "duration_text": dur_text,
+                "origin_lat": orig_coords[0] if orig_coords else None,
+                "origin_lng": orig_coords[1] if orig_coords else None,
+                "dest_lat": dest_coords[0] if dest_coords else None,
+                "dest_lng": dest_coords[1] if dest_coords else None,
+                "source": "gmaps_directions",
+            }
+    except Exception as exc:
+        logger.warning(
+            "Intercity compute_route failed for %s -> %s (mode=%s): %s; falling back to Haversine.",
+            origin,
+            dest,
+            route_mode,
+            exc,
+        )
+
+    if orig_coords is not None and dest_coords is not None:
+        fallback = _estimate_mode_aware_haversine_route(
+            orig_coords[0],
+            orig_coords[1],
+            dest_coords[0],
+            dest_coords[1],
+            route_mode,
+        )
+        return {
+            "origin_city": origin,
+            "destination": dest,
+            "route_mode": route_mode,
+            "transport_mode": transport_enum.value,
+            "distance_km": fallback["distance_km"],
+            "duration_minutes": max(15, int(fallback["duration_minutes"])),
+            "duration_text": fallback["duration_text"],
+            "origin_lat": orig_coords[0],
+            "origin_lng": orig_coords[1],
+            "dest_lat": dest_coords[0],
+            "dest_lng": dest_coords[1],
+            "source": "haversine_fallback",
+        }
+    return None
+
+
 def _extract_assistant_text(content: Sequence[Any]) -> str:
     for item in content:
         if isinstance(item, Message) and item.role == "assistant":
@@ -471,10 +789,27 @@ class AgentWorkerRuntime:
         user_id: Optional[str],
     ) -> None:
         total_duration_ms = tracker.finish()
+        input_tokens = sum(int(r.get("input_tokens") or 0) for r in usage_records)
+        cached_input_tokens = sum(int(r.get("cached_input_tokens") or 0) for r in usage_records)
+        output_tokens = sum(int(r.get("output_tokens") or 0) for r in usage_records)
+        cache_hit_ratio_pct = (
+            round((cached_input_tokens / input_tokens) * 100.0, 1) if input_tokens > 0 else 0.0
+        )
+        logger.info(
+            "agent_metrics event_id=%s agent=%s status=%s input_tokens=%d cached_input_tokens=%d "
+            "cache_hit_ratio_pct=%.1f output_tokens=%d ttft_ms=%s total_duration_ms=%d",
+            event_id,
+            agent_name,
+            status,
+            input_tokens,
+            cached_input_tokens,
+            cache_hit_ratio_pct,
+            output_tokens,
+            tracker.ttft_ms,
+            total_duration_ms,
+        )
         if self.session_factory is None:
             return
-        input_tokens = sum(int(r.get("input_tokens") or 0) for r in usage_records)
-        output_tokens = sum(int(r.get("output_tokens") or 0) for r in usage_records)
         try:
             async with self.session_factory() as db_session:
                 await MetricsLogger.log_agent_metrics(
@@ -747,6 +1082,7 @@ class AgentWorkerRuntime:
                     "active_plan_summary": qa_active_summary,
                 },
                 ensure_ascii=False,
+                separators=(",", ":"),
             )
             qa_tool_defs = [
                 t.tool_definition for t in active_qa_tools if t.tool_definition is not None
@@ -758,20 +1094,39 @@ class AgentWorkerRuntime:
             answer_text = ""
             last_provider: Optional[str] = None
             last_model: Optional[str] = None
+            qa_had_error = False
+            qa_error_detail: Optional[str] = None
             for _step in range(8):
-                llm_response = await self.model.generate(
-                    LlmRequest(
-                        instructions=[
-                            f"{BASE_QA_INSTRUCTIONS}\n\n{stage_instructions}",
-                            f"Real Room Context:\n{qa_context_json}",
-                            f"Current Local Time ({now_ctx['timezone']}, UTC{now_ctx['utc_offset']}): "
-                            f"{now_ctx['human_vi']} (ISO: {now_ctx['iso_datetime']})",
-                        ],
-                        contents=qa_contents,
-                        tools=qa_tool_defs,
-                        tool_choice="auto" if qa_tool_defs else None,
+                try:
+                    llm_response = await self.model.generate(
+                        LlmRequest(
+                            instructions=[
+                                f"{BASE_QA_INSTRUCTIONS}\n\n{stage_instructions}",
+                                f"Real Room Context:\n{qa_context_json}",
+                                f"Current Local Time ({now_ctx['timezone']}, UTC{now_ctx['utc_offset']}): "
+                                f"{now_ctx['human_vi']} (ISO: {now_ctx['iso_datetime']})",
+                            ],
+                            contents=qa_contents,
+                            tools=qa_tool_defs,
+                            tool_choice="auto" if qa_tool_defs else None,
+                        )
                     )
-                )
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    qa_had_error = True
+                    qa_error_detail = f"{type(exc).__name__}: {exc}"
+                    logger.warning(
+                        "AGENT_QA model error event_id=%s step=%d: %s",
+                        event_id,
+                        _step,
+                        qa_error_detail,
+                    )
+                    answer_text = (
+                        "Xin lỗi, @TripMate AI đang gặp sự cố kết nối tạm thời nên chưa thể trả lời "
+                        "lượt này. Bạn thử gửi lại sau giây lát giúp mình nhé!"
+                    )
+                    break
                 last_provider = llm_response.provider
                 last_model = llm_response.model
                 if llm_response.usage_metadata:
@@ -873,35 +1228,44 @@ class AgentWorkerRuntime:
             # Issue 45: Broadcast any live proposal / day-theme / stop-candidate mutations
             await self._flush_room_ui_broadcasts(event_id, qa_state)
 
+            qa_reply_metadata: Dict[str, Any] = {
+                "provider": last_provider,
+                "model": last_model,
+                "agentTrace": qa_trace,
+            }
+            if qa_had_error:
+                qa_reply_metadata["execution_status"] = "error"
+                if qa_error_detail:
+                    qa_reply_metadata["technical_error"] = qa_error_detail[:300]
+
             saved_msg = await self._persist_with_session(
                 event_id,
                 lambda db: self.plan_persistence.persist_agent_chat_reply(  # type: ignore[union-attr]
                     db,
                     event_id,
                     answer_text,
-                    metadata={
-                        "provider": last_provider,
-                        "model": last_model,
-                        "agentTrace": qa_trace,
-                    },
+                    metadata=qa_reply_metadata,
                 ),
             )
             await self._record_metrics(
                 agent_name="tripmate_qa",
                 usage_records=usage,
                 tracker=tracker,
-                status="SUCCESS",
+                status="ERROR" if qa_had_error else "SUCCESS",
                 event_id=event_id,
                 user_id=user_id,
             )
             qa_result: Dict[str, Any] = {
                 "event_type": "chat:message",
-                "status": "completed",
+                "status": "error" if qa_had_error else "completed",
                 "answer": answer_text,
                 "provider": last_provider,
                 "model": last_model,
                 "agentTrace": qa_trace,
             }
+            if qa_had_error:
+                qa_result["execution_status"] = "error"
+                qa_result["error_message"] = qa_error_detail
             if saved_msg is not None and getattr(saved_msg, "id", None):
                 qa_result["chat_message_id"] = saved_msg.id
                 qa_result["message_id"] = saved_msg.id
@@ -1116,6 +1480,15 @@ class AgentWorkerRuntime:
                 adapt_result["chat_message_id"] = saved_adapt_msg.id
                 adapt_result["message_id"] = saved_adapt_msg.id
             return adapt_result
+
+        if kind == "POST_LOCK_NUDGE":
+            return await self._execute_post_lock_nudge(
+                event_id=event_id,
+                plan_id=plan_id,
+                locked_stop_id=str(payload.get("locked_stop_id") or "").strip(),
+                user_id=user_id,
+                tracker=tracker,
+            )
 
         if kind == "CURATE_NEXT_STOP":
             try:
@@ -1505,6 +1878,8 @@ class AgentWorkerRuntime:
 
         cleaned_desires = dict(state.user_desires or {})
         cleaned_desires.pop("last_curated_stop", None)
+        cleaned_desires.pop("last_curated_departure_stop", None)
+        cleaned_desires.pop("pending_intercity_departure_route", None)
         state = state.model_copy(
             update={
                 "macro_locked": True,
@@ -1519,6 +1894,20 @@ class AgentWorkerRuntime:
             for s in state.plan_stops
             if s.stop_status not in (StopStatus.SKIPPED_ON_TRIP, StopStatus.REJECTED_IN_VOTE)
         ]
+
+        # Issue 74: Pre-compute real intercity departure route on Day 1 (0 stops) for intercity trips
+        intercity_departure_route: Optional[Dict[str, Any]] = None
+        if len(active_stops) == 0 and _is_intercity_trip(state):
+            intercity_departure_route = await _precompute_intercity_departure_route(state)
+            if intercity_departure_route is not None:
+                state = state.model_copy(
+                    update={
+                        "user_desires": {
+                            **(state.user_desires or {}),
+                            "pending_intercity_departure_route": intercity_departure_route,
+                        }
+                    }
+                )
         used_place_ids = {s.place_ref_id for s in active_stops if s.place_ref_id}
         spent_vnd = sum(
             (s.estimated_cost + s.transit_cost for s in active_stops),
@@ -1555,8 +1944,35 @@ class AgentWorkerRuntime:
             day_bucket = day_category_counts.setdefault(day_key, {})
             day_bucket[cat_key] = day_bucket.get(cat_key, 0) + 1
 
+        target_day_hint = payload.get("target_day")
+        next_slot_target = _compute_next_slot_target(
+            state,
+            active_stops,
+            target_day_hint=target_day_hint,
+            remaining_vnd=remaining_vnd,
+        )
+
+        # Issue 73: Inject speaker-attributed recent_chat (last 15 messages) so CURATE_NEXT_STOP
+        # honors explicit group discussion that happened while paused between stops.
+        raw_recent_chat = (state.user_desires or {}).get("recent_chat")
+        formatted_recent_chat: List[str] = []
+        if isinstance(raw_recent_chat, list):
+            for item in raw_recent_chat[-15:]:
+                if not isinstance(item, dict) or not item.get("content"):
+                    continue
+                role_upper = str(item.get("role") or "").upper()
+                author = str(item.get("author") or "").strip()
+                if role_upper == "AI":
+                    speaker = "@TripMate"
+                elif author and author.upper() not in ("USER", "AI", "SYSTEM"):
+                    speaker = author
+                else:
+                    speaker = "Thành viên"
+                formatted_recent_chat.append(f"[{speaker}]: {str(item['content']).strip()}")
+
         curate_context = {
             "destination": state.destination,
+            "origin_city": state.origin_city,
             "start_date": state.start_date.isoformat() if state.start_date else None,
             "end_date": state.end_date.isoformat() if state.end_date else None,
             "group_size": state.group_size,
@@ -1566,6 +1982,9 @@ class AgentWorkerRuntime:
             "dietary_preferences": state.dietary_preferences,
             "daily_themes": [t.model_dump(mode="json") for t in state.daily_themes],
             "day_category_counts": day_category_counts,
+            "next_slot_target": next_slot_target,
+            "intercity_departure_route": intercity_departure_route,
+            "recent_chat": formatted_recent_chat,
             "existing_active_stops": [
                 {
                     "day_number": s.day_number,
@@ -1595,7 +2014,6 @@ class AgentWorkerRuntime:
             "cached_poi_pool_count": len(compact_cached_pool),
             "cached_poi_pool": compact_cached_pool,
         }
-        target_day_hint = payload.get("target_day")
         user_note_hint = raw_content.strip()
         short_prompt_parts = [
             "Hãy tuyển chọn & kiểm chứng đúng 1 điểm dừng tiếp theo theo thứ tự thời gian và gọi `commit_next_stop`."
@@ -1605,29 +2023,69 @@ class AgentWorkerRuntime:
         if user_note_hint:
             short_prompt_parts.append(f"Ghi chú: {user_note_hint[:240]}")
         curate_prompt = " ".join(short_prompt_parts)[:480]
-        progressive_instructions = (
-            DEFAULT_NEXT_STOP_INSTRUCTIONS
-            + "\n\nCURRENT PROGRESSIVE CURATION STATE (authoritative DB truth):\n"
-            + json.dumps(curate_context, ensure_ascii=False)
+        curate_context_block = (
+            "CURRENT PROGRESSIVE CURATION STATE (authoritative DB truth):\n"
+            + json.dumps(curate_context, ensure_ascii=False, separators=(",", ":"))
         )
 
-        if self._custom_state_machine:
-            exec_result = await self.state_machine.run(state, user_input=curate_prompt)
-        else:
-            next_stop_sm = TwoPhaseStateMachine(
-                model=self.model,
-                tools=build_next_stop_toolkit(session_factory=self.session_factory),
-                micro_instructions=progressive_instructions,
-                max_steps=self.state_machine.max_steps,
+        try:
+            if self._custom_state_machine:
+                exec_result = await self.state_machine.run(state, user_input=curate_prompt)
+            else:
+                next_stop_sm = TwoPhaseStateMachine(
+                    model=self.model,
+                    tools=build_next_stop_toolkit(session_factory=self.session_factory),
+                    micro_instructions=DEFAULT_NEXT_STOP_INSTRUCTIONS,
+                    extra_system_context=curate_context_block,
+                    include_default_state_context=False,
+                    max_steps=self.state_machine.max_steps,
+                )
+                exec_result = await next_stop_sm.run(state, user_input=curate_prompt)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.exception("CURATE_NEXT_STOP execution error event_id=%s", event_id)
+            exec_result = AgentExecutionResult(
+                state=state,
+                output=None,
+                status="error",
+                error_message=f"{type(exc).__name__}: {exc}",
+                events=[],
+                usage_records=[],
+                agent_trace=[],
             )
-            exec_result = await next_stop_sm.run(state, user_input=curate_prompt)
 
         trace_list = list(exec_result.agent_trace)
         usage_records = list(exec_result.usage_records)
         raw_new_stop = (exec_result.state.user_desires or {}).get("last_curated_stop")
+        raw_dep_stop = (exec_result.state.user_desires or {}).get("last_curated_departure_stop")
 
         if isinstance(raw_new_stop, dict):
             new_stop_dto = PlaceStopDTO.model_validate(raw_new_stop)
+            persisted_plan_id = plan_id
+            persisted_stop_id: Optional[str] = None
+            persisted_departure_stop_id: Optional[str] = None
+
+            # Issue 74: Persist Mốc #1 (intercity TRANSPORT milestone, SELECTED_AFTER_VOTE) FIRST
+            if isinstance(raw_dep_stop, dict):
+                dep_stop_dto = PlaceStopDTO.model_validate(raw_dep_stop)
+                dep_pair = await self._persist_with_session(
+                    event_id,
+                    lambda db: self.plan_persistence.append_curated_stop_to_plan(  # type: ignore[union-attr]
+                        db,
+                        event_id,
+                        exec_result.state,
+                        dep_stop_dto,
+                        plan_id=persisted_plan_id,
+                    ),
+                )
+                if dep_pair is not None:
+                    saved_dep_plan, saved_dep_stop = dep_pair
+                    if getattr(saved_dep_plan, "id", None):
+                        persisted_plan_id = saved_dep_plan.id
+                    if getattr(saved_dep_stop, "id", None):
+                        persisted_departure_stop_id = saved_dep_stop.id
+
             persisted_pair = await self._persist_with_session(
                 event_id,
                 lambda db: self.plan_persistence.append_curated_stop_to_plan(  # type: ignore[union-attr]
@@ -1635,11 +2093,9 @@ class AgentWorkerRuntime:
                     event_id,
                     exec_result.state,
                     new_stop_dto,
-                    plan_id=plan_id,
+                    plan_id=persisted_plan_id,
                 ),
             )
-            persisted_plan_id = plan_id
-            persisted_stop_id: Optional[str] = None
             if persisted_pair is not None:
                 saved_plan, saved_stop = persisted_pair
                 if getattr(saved_plan, "id", None):
@@ -1653,6 +2109,8 @@ class AgentWorkerRuntime:
             )
             post_desires = dict(exec_result.state.user_desires or {})
             post_desires.pop("last_curated_stop", None)
+            post_desires.pop("last_curated_departure_stop", None)
+            post_desires.pop("pending_intercity_departure_route", None)
             exec_result.state.user_desires = post_desires
 
             record = await self.checkpoint_dal.save_checkpoint(
@@ -1723,6 +2181,8 @@ class AgentWorkerRuntime:
                 stop_curated_result["plan_id"] = persisted_plan_id
             if persisted_stop_id is not None:
                 stop_curated_result["stop_id"] = persisted_stop_id
+            if persisted_departure_stop_id is not None:
+                stop_curated_result["departure_stop_id"] = persisted_departure_stop_id
             if saved_reply is not None and getattr(saved_reply, "id", None):
                 stop_curated_result["chat_message_id"] = saved_reply.id
                 stop_curated_result["message_id"] = saved_reply.id
@@ -1740,28 +2200,34 @@ class AgentWorkerRuntime:
         )
         failure_text = (
             exec_result.pending_question
-            or (exec_result.output.strip() if isinstance(exec_result.output, str) and exec_result.output.strip() else None)
-            or exec_result.error_message
             or (
-                "Không thể hoàn tất tìm kiếm điểm dừng tiếp theo trong lượt này. "
-                "Bạn có thể nhấn 'Thử tìm lại điểm này' hoặc nhắn `@TripMate thử lại` nhé!"
+                exec_result.output.strip()
+                if isinstance(exec_result.output, str) and exec_result.output.strip()
+                else None
+            )
+            or (
+                "Xin lỗi, @TripMate AI gặp sự cố kết nối tạm thời khi tìm điểm dừng tiếp theo. "
+                "Bạn có thể nhấn 'Thử tìm lại điểm này' hoặc nhắn `@TripMate thử lại` giúp mình nhé!"
             )
         )
+        fail_metadata: Dict[str, Any] = {
+            "phase": AgentPhase.MICRO_CURATION.value,
+            "execution_status": exec_result.status,
+            "awaiting_user_input": exec_result.status == "awaiting_user_input",
+            "missing_fields": list(exec_result.missing_fields),
+            "suggested_options": list(exec_result.suggested_options),
+            "checkpoint_version": record.version,
+            "agentTrace": trace_list,
+        }
+        if exec_result.error_message:
+            fail_metadata["technical_error"] = str(exec_result.error_message)[:300]
         saved_fail_msg = await self._persist_with_session(
             event_id,
             lambda db: self.plan_persistence.persist_agent_chat_reply(  # type: ignore[union-attr]
                 db,
                 event_id,
                 failure_text,
-                metadata={
-                    "phase": AgentPhase.MICRO_CURATION.value,
-                    "execution_status": exec_result.status,
-                    "awaiting_user_input": exec_result.status == "awaiting_user_input",
-                    "missing_fields": list(exec_result.missing_fields),
-                    "suggested_options": list(exec_result.suggested_options),
-                    "checkpoint_version": record.version,
-                    "agentTrace": trace_list,
-                },
+                metadata=fail_metadata,
             ),
         )
         await self._record_metrics(
@@ -1802,6 +2268,341 @@ class AgentWorkerRuntime:
             fail_chat_res["chat_message_id"] = saved_fail_msg.id
             fail_chat_res["message_id"] = saved_fail_msg.id
         return fail_chat_res
+
+    async def _check_post_lock_nudge_freshness(
+        self,
+        *,
+        event_id: str,
+        plan_id: str,
+        locked_stop_id: str,
+        include_context: bool = False,
+    ) -> Optional[Dict[str, Any]]:
+        """Verify that `locked_stop_id` is still the unlocked tail stop with zero open voting stops (Issue 80)."""
+        if self.session_factory is None or not plan_id or not locked_stop_id:
+            return None
+        try:
+            async with self.session_factory() as db:
+                ev_res = await db.execute(select(Event).where(Event.id == event_id))
+                event = ev_res.scalar_one_or_none()
+                if not isinstance(event, Event) or not event.macro_locked or event.final_locked:
+                    return None
+
+                open_res = await db.execute(
+                    select(PlanStop.id)
+                    .where(
+                        PlanStop.plan_id == plan_id,
+                        PlanStop.stop_status.in_(
+                            [StopStatus.VOTING_OPEN, StopStatus.INITIAL_PROPOSED]
+                        ),
+                    )
+                    .limit(1)
+                )
+                if open_res.scalar_one_or_none() is not None:
+                    return None
+
+                active_res = await db.execute(
+                    select(PlanStop).where(
+                        PlanStop.plan_id == plan_id,
+                        PlanStop.stop_status.not_in(
+                            [StopStatus.SKIPPED_ON_TRIP, StopStatus.REJECTED_IN_VOTE]
+                        ),
+                    )
+                )
+                active_stops = list(active_res.scalars().all())
+                if not active_stops:
+                    return None
+                latest_stop = max(active_stops, key=_active_stop_chronological_key)
+                if latest_stop.id != locked_stop_id:
+                    return None
+
+                if not include_context:
+                    return {"fresh": True}
+
+                plan_res = await db.execute(select(Plan).where(Plan.id == plan_id))
+                plan = plan_res.scalar_one_or_none()
+                macro_roadmap = plan.macro_roadmap if plan is not None else None
+
+                member_count_res = await db.execute(
+                    select(func.count(EventMember.id)).where(EventMember.event_id == event_id)
+                )
+                member_count = int(member_count_res.scalar() or 0)
+                group_size = member_count if member_count > 0 else 1
+
+                is_itinerary_complete = False
+                ckpt_res = await db.execute(
+                    select(AgentCheckpoint.state_payload)
+                    .where(
+                        AgentCheckpoint.event_id == event_id,
+                        AgentCheckpoint.is_latest.is_(True),
+                    )
+                    .limit(1)
+                )
+                ckpt_payload = ckpt_res.scalar_one_or_none()
+                if isinstance(ckpt_payload, dict):
+                    desires = ckpt_payload.get("user_desires")
+                    if isinstance(desires, dict) and desires.get("is_itinerary_complete") is True:
+                        is_itinerary_complete = True
+                    if member_count == 0 and ckpt_payload.get("group_size"):
+                        try:
+                            group_size = max(1, int(ckpt_payload["group_size"]))
+                        except (TypeError, ValueError):
+                            pass
+
+                recent_chat: List[str] = []
+                try:
+                    snapshot = await AgentContextLoader.load_room_context(db, event_id)
+                    if snapshot is not None:
+                        if member_count == 0 and snapshot.members:
+                            group_size = len(snapshot.members)
+                        for msg in snapshot.recent_messages[-5:]:
+                            if not msg.content:
+                                continue
+                            if msg.role.upper() == "AI":
+                                speaker = "@TripMate"
+                            else:
+                                author = (msg.author_name or "").strip()
+                                speaker = (
+                                    author
+                                    if author and author.upper() not in ("USER", "AI", "SYSTEM")
+                                    else "Thành viên"
+                                )
+                            recent_chat.append(f"[{speaker}]: {msg.content.strip()[:260]}")
+                except Exception as exc:
+                    logger.debug("POST_LOCK_NUDGE recent_chat load skipped for %s: %s", event_id, exc)
+
+                return {
+                    "fresh": True,
+                    "event": event,
+                    "locked_stop": latest_stop,
+                    "active_stops": active_stops,
+                    "macro_roadmap": macro_roadmap,
+                    "group_size": group_size,
+                    "is_itinerary_complete": is_itinerary_complete,
+                    "recent_chat": recent_chat,
+                }
+        except Exception as exc:
+            logger.warning("POST_LOCK_NUDGE freshness check failed for %s: %s", event_id, exc)
+            return None
+
+    async def _execute_post_lock_nudge(
+        self,
+        *,
+        event_id: str,
+        plan_id: Optional[str],
+        locked_stop_id: str,
+        user_id: Optional[str],
+        tracker: LatencyTracker,
+    ) -> Dict[str, Any]:
+        """Generate a lightweight single-turn zero-tool Vietnamese post-lock nudge (Issue 80)."""
+        if not plan_id or not locked_stop_id:
+            return {
+                "event_type": "ai:post_lock_nudge:skipped",
+                "status": "skipped",
+                "skip_publish": True,
+                "reason": "missing_ids",
+            }
+
+        # Check #1 (before LLM): abort with 0 tokens if stale/finalized/new open stop exists
+        snap = await self._check_post_lock_nudge_freshness(
+            event_id=event_id,
+            plan_id=plan_id,
+            locked_stop_id=locked_stop_id,
+            include_context=True,
+        )
+        if snap is None:
+            return {
+                "event_type": "ai:post_lock_nudge:skipped",
+                "status": "skipped",
+                "skip_publish": True,
+                "reason": "stale_before_llm",
+            }
+
+        locked_stop: PlanStop = snap["locked_stop"]
+        active_stops: List[PlanStop] = snap["active_stops"]
+        macro_roadmap = snap["macro_roadmap"]
+        group_size: int = snap["group_size"]
+        is_itinerary_complete: bool = snap["is_itinerary_complete"]
+        event: Event = snap["event"]
+
+        def _fmt_hhmm(dt: Optional[datetime]) -> Optional[str]:
+            if not isinstance(dt, datetime):
+                return None
+            aware = dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+            return aware.astimezone(VN_TIMEZONE).strftime("%H:%M")
+
+        locked_day = int(getattr(locked_stop, "day_number", 1) or 1)
+        same_day_stops = sorted(
+            [s for s in active_stops if int(getattr(s, "day_number", 1) or 1) == locked_day],
+            key=_active_stop_chronological_key,
+        )
+        has_hotel_stop = any(
+            getattr(s, "category", None) == StopCategory.HOTEL for s in active_stops
+        )
+        locked_meta = getattr(locked_stop, "metadata_", None) or {}
+        locked_slot_title = (
+            locked_meta.get("slot_title") if isinstance(locked_meta, dict) else None
+        )
+
+        compact_themes: List[Dict[str, Any]] = []
+        if isinstance(macro_roadmap, list):
+            for idx, item in enumerate(macro_roadmap, start=1):
+                if not isinstance(item, dict):
+                    continue
+                compact_themes.append(
+                    {
+                        "day": item.get("day") or item.get("day_number") or idx,
+                        "theme": item.get("theme") or item.get("theme_title") or item.get("title"),
+                        "main_mission": item.get("main_mission") or item.get("desc"),
+                    }
+                )
+
+        nudge_context = {
+            "destination": event.destination,
+            "group_size": group_size,
+            "is_itinerary_complete": is_itinerary_complete,
+            "has_hotel_stop_in_plan": has_hotel_stop,
+            "locked_stop": {
+                "day_number": locked_day,
+                "order_index": locked_stop.order_index,
+                "place_name": locked_stop.place_name,
+                "slot_title": locked_slot_title,
+                "category": locked_stop.category.value if locked_stop.category else None,
+                "time_slot": locked_stop.time_slot.value if locked_stop.time_slot else None,
+                "start_time_vn": _fmt_hhmm(locked_stop.start_time),
+                "end_time_vn": _fmt_hhmm(locked_stop.end_time),
+            },
+            "same_day_stops": [
+                {
+                    "order_index": s.order_index,
+                    "place_name": s.place_name,
+                    "slot_title": (
+                        (getattr(s, "metadata_", None) or {}).get("slot_title")
+                        if isinstance(getattr(s, "metadata_", None), dict)
+                        else None
+                    ),
+                    "category": s.category.value if s.category else None,
+                    "start_time_vn": _fmt_hhmm(s.start_time),
+                    "end_time_vn": _fmt_hhmm(s.end_time),
+                }
+                for s in same_day_stops
+            ],
+            "daily_themes": compact_themes,
+            "recent_chat": snap["recent_chat"],
+        }
+        ctx_json = json.dumps(nudge_context, ensure_ascii=False, separators=(",", ":"))
+
+        usage_records: List[Dict[str, Any]] = []
+        last_provider: Optional[str] = None
+        last_model: Optional[str] = None
+        llm_failed = False
+        used_fallback = False
+        nudge_text = ""
+
+        try:
+            llm_response = await self.model.generate(
+                LlmRequest(
+                    instructions=[
+                        POST_LOCK_NUDGE_INSTRUCTIONS,
+                        f"Post-Lock Context:\n{ctx_json}",
+                    ],
+                    contents=[
+                        Message(
+                            role="user",
+                            content="Hãy viết lời nhắc ngắn gọn sau khi chốt điểm dừng vừa rồi.",
+                        )
+                    ],
+                    tools=[],
+                    max_tokens=512,
+                )
+            )
+            last_provider = llm_response.provider
+            last_model = llm_response.model
+            if llm_response.usage_metadata:
+                usage_records.append(llm_response.usage_metadata)
+            nudge_text = _extract_assistant_text(llm_response.content).strip()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            llm_failed = True
+            logger.warning(
+                "POST_LOCK_NUDGE LLM error (falling back to template) event_id=%s: %s",
+                event_id,
+                exc,
+            )
+
+        if not nudge_text:
+            used_fallback = True
+            nudge_text = build_post_lock_discussion_nudge(
+                locked_stop,
+                macro_roadmap=macro_roadmap,
+                is_itinerary_complete=is_itinerary_complete,
+                group_size=group_size,
+            )
+
+        # Check #2 (after LLM, before persisting/broadcasting): abort if user moved on while LLM ran
+        still_fresh = await self._check_post_lock_nudge_freshness(
+            event_id=event_id,
+            plan_id=plan_id,
+            locked_stop_id=locked_stop_id,
+            include_context=False,
+        )
+        if still_fresh is None:
+            await self._record_metrics(
+                agent_name="tripmate_post_lock_nudge",
+                usage_records=usage_records,
+                tracker=tracker,
+                status="SUCCESS",
+                event_id=event_id,
+                user_id=user_id,
+            )
+            return {
+                "event_type": "ai:post_lock_nudge:skipped",
+                "status": "skipped",
+                "skip_publish": True,
+                "reason": "stale_after_llm",
+            }
+
+        saved_msg = await self._persist_with_session(
+            event_id,
+            lambda db: self.plan_persistence.persist_agent_chat_reply(  # type: ignore[union-attr]
+                db,
+                event_id,
+                nudge_text,
+                message_type=ChatMessageType.CHAT,
+                metadata={
+                    "author_name": "@TripMate",
+                    "post_lock_nudge": True,
+                    "plan_id": plan_id,
+                    "stop_id": locked_stop_id,
+                    "provider": last_provider,
+                    "model": last_model,
+                    "used_fallback_template": used_fallback,
+                },
+            ),
+        )
+        await self._record_metrics(
+            agent_name="tripmate_post_lock_nudge",
+            usage_records=usage_records,
+            tracker=tracker,
+            status="ERROR" if llm_failed else "SUCCESS",
+            event_id=event_id,
+            user_id=user_id,
+        )
+        res: Dict[str, Any] = {
+            "event_type": "chat:message",
+            "status": "completed",
+            "answer": nudge_text,
+            "post_lock_nudge": True,
+            "plan_id": plan_id,
+            "stop_id": locked_stop_id,
+            "provider": last_provider,
+            "model": last_model,
+            "used_fallback_template": used_fallback,
+        }
+        if saved_msg is not None and getattr(saved_msg, "id", None):
+            res["chat_message_id"] = saved_msg.id
+            res["message_id"] = saved_msg.id
+        return res
 
     async def aclose(self) -> None:
         """Close underlying async LLM clients cleanly."""
@@ -1892,6 +2693,73 @@ async def process_stream_entry(
                     task_type=task_type,
                     payload=payload,
                 )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.exception(
+                    "Unhandled exception in worker task=%s event_id=%s entry_id=%s",
+                    task_type,
+                    event_id,
+                    entry_id,
+                )
+                kind_upper = (task_type or "").strip().upper()
+                fallback_msg = (
+                    "Xin lỗi, @TripMate AI gặp sự cố tạm thời khi tìm điểm dừng tiếp theo. "
+                    "Bạn có thể nhấn 'Thử tìm lại điểm này' hoặc nhắn `@TripMate thử lại` giúp mình nhé!"
+                    if kind_upper in ("CURATE_NEXT_STOP", "MICRO_CURATION")
+                    else (
+                        "Xin lỗi, @TripMate AI đang gặp sự cố kết nối tạm thời nên chưa thể hoàn tất lượt này. "
+                        "Bạn thử gửi lại sau giây lát giúp mình nhé!"
+                    )
+                )
+                tech_err = f"{type(exc).__name__}: {str(exc)[:300]}"
+                saved_err_msg = None
+                if (
+                    hasattr(runtime, "_persist_with_session")
+                    and getattr(runtime, "plan_persistence", None) is not None
+                ):
+                    saved_err_msg = await runtime._persist_with_session(
+                        event_id,
+                        lambda db: runtime.plan_persistence.persist_agent_chat_reply(  # type: ignore[union-attr]
+                            db,
+                            event_id,
+                            fallback_msg,
+                            metadata={
+                                "execution_status": "error",
+                                "task_type": task_type,
+                                "technical_error": tech_err,
+                            },
+                        ),
+                    )
+                if kind_upper in ("CURATE_NEXT_STOP", "MICRO_CURATION"):
+                    fail_action = (
+                        "curate_stop_failed"
+                        if kind_upper == "CURATE_NEXT_STOP"
+                        else "micro_curation_failed"
+                    )
+                    await publish_room_event(
+                        room_id=event_id,
+                        event_type="plan:updated",
+                        user_id="ai_agent",
+                        payload={
+                            "action": fail_action,
+                            "phase": AgentPhase.MICRO_CURATION.value,
+                            "execution_status": "error",
+                            "plan_id": payload.get("plan_id"),
+                            "error_message": fallback_msg,
+                        },
+                        redis_client=redis_client,
+                    )
+                agent_result = {
+                    "event_type": "chat:message",
+                    "status": "error",
+                    "execution_status": "error",
+                    "answer": fallback_msg,
+                    "error_message": f"{type(exc).__name__}: {exc}",
+                }
+                if saved_err_msg is not None and getattr(saved_err_msg, "id", None):
+                    agent_result["chat_message_id"] = saved_err_msg.id
+                    agent_result["message_id"] = saved_err_msg.id
             finally:
                 if should_broadcast_typing:
                     await publish_room_event(
@@ -1908,10 +2776,20 @@ async def process_stream_entry(
             result_envelope["agent_result"] = agent_result
             publish_event_type = str(agent_result.get("event_type") or publish_event_type)
 
-        if event_id:
+        agent_result_obj = result_envelope.get("agent_result")
+        skip_publish = bool(
+            isinstance(agent_result_obj, dict) and agent_result_obj.get("skip_publish")
+        )
+        if event_id and not skip_publish:
+            pub_user_id = (
+                "ai_agent"
+                if isinstance(agent_result_obj, dict) and agent_result_obj.get("post_lock_nudge")
+                else None
+            )
             await publish_room_event(
                 room_id=event_id,
                 event_type=publish_event_type,
+                user_id=pub_user_id,
                 payload=result_envelope,
                 redis_client=redis_client,
             )

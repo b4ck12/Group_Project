@@ -1069,6 +1069,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           {stops.map((stop, index) => {
             const isSkipped = stop.status === 'SKIPPED_ON_TRIP';
             const isAdapted = stop.status === 'ADAPTED_ON_TRIP';
+            const isTransportMilestone =
+              stop.category === 'TRANSPORT' &&
+              stop.isSlotConfirmed &&
+              (!stop.candidates || stop.candidates.length === 0);
             const isPendingVote = !stop.isSlotConfirmed && !isSkipped && !isAdapted;
             const isExpanded = showAllPlanDetails
               ? true
@@ -1223,9 +1227,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     )}
 
                     {/* Candidates List: Default = ONLY Name + Like/Dislike icons. Click row = Full details (photo, price, address, review)! */}
-                    {((stop.candidates && stop.candidates.length > 0) ||
-                      onAddCustomCandidate ||
-                      (stop.isSlotConfirmed && isLiveRoom && !isFinalLocked && activeRole === 'host' && onReopenStop)) &&
+                    {!isTransportMilestone &&
+                      ((stop.candidates && stop.candidates.length > 0) ||
+                        onAddCustomCandidate ||
+                        (stop.isSlotConfirmed && isLiveRoom && !isFinalLocked && activeRole === 'host' && onReopenStop)) &&
                       !isSkipped &&
                       !isAdapted && (
                       <div className="space-y-1.5 pt-1">
@@ -1435,9 +1440,14 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     )}
 
                     {/* Backup Pool & Menu — strictly inside expanded stop view */}
-                    {(((stop.backupPool || stop.backupOption) && !isSkipped) || (stop.dishes && stop.dishes.length > 0)) && (
+                    {((!isTransportMilestone &&
+                      ((stop.backupPool && stop.backupPool.length > 0) || stop.backupOption) &&
+                      !isSkipped) ||
+                      (stop.dishes && stop.dishes.length > 0)) && (
                       <div className="flex flex-wrap items-center gap-2 pt-1">
-                        {(stop.backupPool || stop.backupOption) && !isSkipped && (
+                        {!isTransportMilestone &&
+                          ((stop.backupPool && stop.backupPool.length > 0) || stop.backupOption) &&
+                          !isSkipped && (
                           <button
                             type="button"
                             onClick={() => onOpenBackupModal(stop)}
@@ -1476,7 +1486,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     : `@TripMate AI đang tìm Điểm #${totalAllStops + 1} (bám sát tọa độ điểm vừa chốt)...`}
                 </p>
                 <p className="text-[12px] text-muted leading-relaxed">
-                  Xác thực bản đồ thật, khoảng cách cụm ≤ 2.5km và chuẩn bị 2–3 lựa chọn để nhóm bình chọn.
+                  {totalAllStops === 0
+                    ? 'Tính chặng khởi hành (nếu đi liên tỉnh), xác thực bản đồ thật theo thời gian di chuyển và chuẩn bị 2–3 lựa chọn để nhóm bình chọn.'
+                    : 'Xác thực bản đồ thật, tối ưu thời gian di chuyển theo nhóm điểm và chuẩn bị 2–3 lựa chọn để nhóm bình chọn.'}
                 </p>
               </div>
             </div>
@@ -1526,8 +1538,8 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               <div className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[12px] text-graphite">
                   {isItineraryComplete
-                    ? 'Lịch trình đã đủ các chặng chính. Bạn có thể thêm điểm dừng hoặc khóa lịch.'
-                    : 'Đã chốt các điểm hiện tại. Tìm tiếp điểm dừng kế tiếp hoặc khóa lịch khi đủ ý.'}
+                    ? 'Lịch trình đã đủ các chặng chính. Cả nhóm có thể bàn thêm rồi gọi @TripMate hoặc khóa lịch.'
+                    : 'Đã chốt điểm vừa rồi. Cả nhóm bàn thoải mái trong chat rồi tag @TripMate hoặc bấm "Tìm điểm tiếp theo" nhé.'}
                 </p>
                 <div className="flex items-center gap-2 shrink-0">
                   <button

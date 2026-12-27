@@ -22,6 +22,7 @@ class EventFilterContext(BaseModel):
     budget_tier: Optional[BudgetTier] = None
     macro_locked: bool = False
     final_locked: bool = False
+    open_stops_count: Optional[int] = None
 
 class ExtractedPlanningContext(BaseModel):
     destination: Optional[str] = None
@@ -125,7 +126,21 @@ _CURATE_NEXT_OR_RETRY_RE = re.compile(
     r"\b(?:"
     r"thu lai|tim lai|retry|"
     r"(?:tao|tim|goi y|len|them)\s+(?:giup\s+(?:minh|nhom)\s+)?(?:diem|tram|dia diem)\s+(?:tiep theo|ke tiep|moi)|"
-    r"diem tiep theo|tram tiep theo|tiep tuc tim|next stop|curate next"
+    r"diem tiep theo|tram tiep theo|tiep tuc tim|next stop|curate next|"
+    r"tim tiep|len tiep|chang tiep theo|buoc tiep theo|trien di|trien nhe|len di|"
+    r"goi y tiep|di tiep di|sang ngay(?:\s+\d+)?|tiep di|tiep nhe"
+    r")\b"
+)
+
+_STAGE3_QA_OR_EDIT_RE = re.compile(
+    r"\b(?:"
+    r"thoi tiet|troi mua|mua khong|nhiet do|weather|"
+    r"bao nhieu|chi phi|tong tien|ngan sach|ty gia|budget|cost|exchange|"
+    r"cach bao xa|mat bao lau|may phut|bao xa|quang duong|distance|how long|"
+    r"doi gio|chuyen gio|lui gio|day gio|doi moc|chinh gio|reschedule|"
+    r"mo lai|reopen|doi diem|thay diem|xoa diem|bo diem|"
+    r"them lua chon|them phuong an|them quan vao|chen them|"
+    r"gio mo cua|dong cua|may gio|hom nay ngay may|review|danh gia|o dau"
     r")\b"
 )
 
@@ -614,6 +629,16 @@ class InputFilterService:
         # direct replies to an AI message (reply_to), or explicit UI action message types trigger AI.
         without_mention = _MENTION_RE.sub("", raw_content).strip()
         is_bare_mention = has_mention and not _strip_punctuation(_fold_text(without_mention))
+        is_progressive_phase2 = bool(
+            event_context is not None
+            and event_context.macro_locked
+            and not event_context.final_locked
+        )
+        has_zero_open_stops = bool(
+            is_progressive_phase2
+            and event_context is not None
+            and event_context.open_stops_count == 0
+        )
 
         if not is_explicit_plan_type and not is_explicit_qa_type:
             if not is_addressed:
@@ -622,6 +647,23 @@ class InputFilterService:
                     should_enqueue_ai=False,
                     effective_message_type=ChatMessageType.CHAT,
                     filter_reason="regular_group_chat",
+                )
+            # Issue 73: In Stage 3 (macro_locked && !final_locked) with 0 open voting stops,
+            # a bare @TripMate mention summons CURATE_NEXT_STOP to read the group's recent discussion
+            # and propose the next stop immediately.
+            if is_bare_mention and has_zero_open_stops:
+                return InputFilterResult(
+                    decision=FilterDecision.ALLOW_PLAN_TRIGGER,
+                    should_enqueue_ai=True,
+                    effective_message_type=ChatMessageType.AGENT_TRIGGER,
+                    task_type="CURATE_NEXT_STOP",
+                    missing_fields=[],
+                    guidance_message=None,
+                    extracted_context=ExtractedPlanningContext(
+                        destination=event_context.destination if event_context else None,
+                        budget_tier=_parse_budget_tier(metadata, event_context),
+                    ),
+                    filter_reason="stage3_bare_mention_curate_next",
                 )
             # Issue 66: Standalone @TripMate / @agent mention routes directly to Worker AGENT_QA
             # (with full recent_chat + update_trip_facts) instead of falling back to read-only SSE.
@@ -659,32 +701,44 @@ class InputFilterService:
                 filter_reason="bare_agent_mention" if is_bare_mention else "agent_qa_routed",
             )
 
-        # Issue 55 & 56: While macro_locked == True and final_locked == False,
-        # route explicit retry / next-stop requests directly to CURATE_NEXT_STOP
-        # so existing confirmed stops are preserved and never wiped.
-        is_progressive_phase2 = bool(
-            event_context is not None
-            and event_context.macro_locked
-            and not event_context.final_locked
-        )
-        if (
-            is_progressive_phase2
-            and (is_addressed or is_explicit_plan_type)
-            and bool(_CURATE_NEXT_OR_RETRY_RE.search(folded))
-        ):
-            return InputFilterResult(
-                decision=FilterDecision.ALLOW_PLAN_TRIGGER,
-                should_enqueue_ai=True,
-                effective_message_type=ChatMessageType.AGENT_TRIGGER,
-                task_type="CURATE_NEXT_STOP",
-                missing_fields=[],
-                guidance_message=None,
-                extracted_context=ExtractedPlanningContext(
-                    destination=event_context.destination if event_context else None,
-                    budget_tier=_parse_budget_tier(metadata, event_context),
-                ),
-                filter_reason="curate_next_stop_or_retry",
-            )
+        # Issues 55, 56, 73: While macro_locked == True and final_locked == False,
+        # route explicit retry / next-stop continuation requests (or non-Q&A/non-edit prompts
+        # when 0 open stops remain) directly to CURATE_NEXT_STOP so existing confirmed stops
+        # are preserved and the group's recent discussion guides the next stop.
+        if is_progressive_phase2 and (is_addressed or is_explicit_plan_type):
+            if bool(_CURATE_NEXT_OR_RETRY_RE.search(folded)):
+                return InputFilterResult(
+                    decision=FilterDecision.ALLOW_PLAN_TRIGGER,
+                    should_enqueue_ai=True,
+                    effective_message_type=ChatMessageType.AGENT_TRIGGER,
+                    task_type="CURATE_NEXT_STOP",
+                    missing_fields=[],
+                    guidance_message=None,
+                    extracted_context=ExtractedPlanningContext(
+                        destination=event_context.destination if event_context else None,
+                        budget_tier=_parse_budget_tier(metadata, event_context),
+                    ),
+                    filter_reason="curate_next_stop_or_retry",
+                )
+            if (
+                has_zero_open_stops
+                and "?" not in raw_content
+                and not has_qa_hint
+                and not bool(_STAGE3_QA_OR_EDIT_RE.search(folded))
+            ):
+                return InputFilterResult(
+                    decision=FilterDecision.ALLOW_PLAN_TRIGGER,
+                    should_enqueue_ai=True,
+                    effective_message_type=ChatMessageType.AGENT_TRIGGER,
+                    task_type="CURATE_NEXT_STOP",
+                    missing_fields=[],
+                    guidance_message=None,
+                    extracted_context=ExtractedPlanningContext(
+                        destination=event_context.destination if event_context else None,
+                        budget_tier=_parse_budget_tier(metadata, event_context),
+                    ),
+                    filter_reason="stage3_post_discussion_curate_next",
+                )
 
         # When paused on `ask_user` AND explicitly addressed (@TripMate / reply to AI / UI action):
         # - Issue 12: If the user asks a pure Q&A question (`?` or Q&A hint without plan command),

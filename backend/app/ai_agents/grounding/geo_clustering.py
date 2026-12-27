@@ -124,11 +124,14 @@ def _derive_osrm_transit_fields(
     distance_km: float,
     duration_minutes: float,
 ) -> Tuple[TransportMode, int, Decimal]:
-    """Derive transport mode, rounded duration, and VND fare from OSRM metrics."""
+    """Derive transport mode, rounded duration, and VND fare from OSRM driving matrix metrics."""
     dist = max(0.0, round(float(distance_km), 2))
     dur = max(1, round(float(duration_minutes)))
     if dist <= 0.8:
-        return TransportMode.WALKING, dur, Decimal("0")
+        # OSRM table queries use the driving profile; derive realistic ~5 km/h walking duration
+        # instead of keeping a 1-2 min car driving time for pedestrian hops (Issue 72).
+        walk_dur = max(2, round(dist * 12))
+        return TransportMode.WALKING, walk_dur, Decimal("0")
     if dist <= 5.0:
         raw_cost = max(15000, int(round(dist * 12000, -3)))
         return TransportMode.MOTORBIKE, dur, Decimal(str(raw_cost))
@@ -884,7 +887,8 @@ def build_geo_cluster_tool(service: Optional[GeoClusteringService] = None) -> Fu
             "Check whether a candidate venue lies within the Tier-3 Distance Guard "
             "(dining/cafe/shopping <= 2.5 km & <= 20 min; sightseeing ATTRACTION/ENTERTAINMENT "
             "<= 30 min road time & <= 12 km soft cap when category-aware) from an anchor coordinate, "
-            "returning road distance, estimated/OSRM duration, transport mode, and VND fare."
+            "returning road distance, estimated/OSRM/mode-specific duration, transport mode, and VND fare. "
+            "Pass `travel_mode` ('two_wheeler' or 'walking') when you need mode-specific live directions."
         ),
     )
     async def evaluate_distance_guard(
@@ -895,6 +899,7 @@ def build_geo_cluster_tool(service: Optional[GeoClusteringService] = None) -> Fu
         target_category: Optional[str] = None,
         max_radius_km: Optional[float] = None,
         max_transit_minutes: Optional[int] = None,
+        travel_mode: Optional[Literal["driving", "two_wheeler", "walking"]] = None,
     ) -> Dict[str, Any]:
         parsed_cat: Optional[StopCategory] = None
         if isinstance(target_category, str) and target_category.strip():
@@ -921,8 +926,56 @@ def build_geo_cluster_tool(service: Optional[GeoClusteringService] = None) -> Fu
         transport_mode: str
         transit_cost: Decimal
 
-        osrm_used = False
-        if cluster_service.geo_service is not None:
+        resolved_live = False
+        normalized_travel_mode = (
+            travel_mode.strip().lower()
+            if isinstance(travel_mode, str) and travel_mode.strip()
+            else None
+        )
+        if (
+            normalized_travel_mode in ("two_wheeler", "walking")
+            and cluster_service.geo_service is not None
+            and hasattr(cluster_service.geo_service, "compute_route")
+        ):
+            try:
+                route_resp = await asyncio.wait_for(
+                    cluster_service.geo_service.compute_route(
+                        f"{anchor_lat},{anchor_lng}",
+                        f"{target_lat},{target_lng}",
+                        mode=normalized_travel_mode,
+                        near_lat=(anchor_lat + target_lat) / 2.0,
+                        near_lng=(anchor_lng + target_lng) / 2.0,
+                    ),
+                    timeout=4.0,
+                )
+                if (
+                    getattr(route_resp, "distance_km", None) is not None
+                    and getattr(route_resp, "duration_minutes", None) is not None
+                ):
+                    road_km = max(0.0, round(float(route_resp.distance_km), 2))
+                    duration_min = max(1, round(float(route_resp.duration_minutes)))
+                    transit_est = getattr(route_resp, "transit_estimate", None)
+                    if transit_est is not None:
+                        transport_mode = transit_est.transport_mode.value
+                        transit_cost = transit_est.transit_cost
+                    elif normalized_travel_mode == "walking":
+                        transport_mode = TransportMode.WALKING.value
+                        transit_cost = Decimal("0")
+                    else:
+                        transport_mode = TransportMode.MOTORBIKE.value
+                        transit_cost = Decimal(
+                            str(max(15000, int(round(road_km * 12000, -3))))
+                        )
+                    source = "gmaps_directions"
+                    resolved_live = True
+            except Exception as exc:
+                logger.warning(
+                    "evaluate_distance_guard mode-specific compute_route(%s) failed (%s); falling back to OSRM/Haversine.",
+                    normalized_travel_mode,
+                    exc,
+                )
+
+        if not resolved_live and cluster_service.geo_service is not None:
             coords = [f"{anchor_lat},{anchor_lng}", f"{target_lat},{target_lng}"]
             req = RouteMatrixRequest(
                 origins=[coords[0]],
@@ -955,16 +1008,25 @@ def build_geo_cluster_tool(service: Optional[GeoClusteringService] = None) -> Fu
                     transport_mode = mode_enum.value
                     raw_prov = str(getattr(resp, "provider", "osrm") or "osrm").strip().lower()
                     source = "google_routes" if raw_prov == "google_routes" else "osrm"
-                    osrm_used = True
+                    resolved_live = True
             except Exception as exc:
                 logger.warning("evaluate_distance_guard OSRM lookup failed (%s); using Haversine.", exc)
 
-        if not osrm_used:
+        if not resolved_live:
             est = estimate_transit_between_coords(anchor_lat, anchor_lng, target_lat, target_lng)
             road_km = est.transit_distance_km
-            duration_min = est.transit_duration_minutes
-            transport_mode = est.transport_mode.value
-            transit_cost = est.transit_cost
+            if normalized_travel_mode == "walking":
+                duration_min = max(2, round(road_km * 12))
+                transport_mode = TransportMode.WALKING.value
+                transit_cost = Decimal("0")
+            elif normalized_travel_mode == "two_wheeler":
+                duration_min = max(4, round((road_km / 28.0) * 60) + 2)
+                transport_mode = TransportMode.MOTORBIKE.value
+                transit_cost = Decimal(str(max(15000, int(round(road_km * 12000, -3)))))
+            else:
+                duration_min = est.transit_duration_minutes
+                transport_mode = est.transport_mode.value
+                transit_cost = est.transit_cost
 
         within_guard = straight_km <= radius_limit and duration_min <= duration_limit
         return {

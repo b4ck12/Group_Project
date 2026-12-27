@@ -1,19 +1,19 @@
-from datetime import datetime, timezone
-from typing import List, Optional, Tuple
-from fastapi import APIRouter, Depends, BackgroundTasks
-from sqlalchemy import select
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional, Tuple
+import uuid
+
+from fastapi import APIRouter, BackgroundTasks, Depends
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.dependencies import get_event_membership, require_host, require_member
 from app.core.database import get_db
-from app.core.redis_events import (
-    acquire_curate_next_stop_lock,
-    enqueue_ai_task,
-    release_curate_next_stop_lock,
-)
+from app.core.redis_events import enqueue_ai_task
+from app.models.chat_message import ChatMessage
 from app.models.checkpoint import AgentCheckpoint
-from app.models.enums import StopStatus
+from app.models.enums import ChatMessageType, ChatRole, StopStatus, TimeSlot
 from app.models.event import Event, EventMember
+from app.models.plan import Plan
 from app.models.stop import PlanStop
 from app.schemas.consensus import (
     AutoLockPlanStopsResponse,
@@ -22,11 +22,13 @@ from app.schemas.consensus import (
     StopVoteResponse,
 )
 from app.schemas.vote import PlanVoteResponse
-from app.services.vote_service import VoteService
 from app.services.notification_service import NotificationService
 from app.services.room_socket_manager import room_socket_manager
+from app.services.vote_service import VoteService
 
 router = APIRouter(tags=["votes"])
+
+_VN_TZ = timezone(timedelta(hours=7))
 
 
 def _active_stop_chronological_key(stop: PlanStop) -> Tuple[int, Tuple[int, float], int]:
@@ -43,20 +45,179 @@ def _active_stop_chronological_key(stop: PlanStop) -> Tuple[int, Tuple[int, floa
     )
 
 
-async def _maybe_enqueue_next_stop_curation(
+def _to_vn_time_str(dt: Optional[datetime]) -> Optional[str]:
+    if not isinstance(dt, datetime):
+        return None
+    aware = dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    return aware.astimezone(_VN_TZ).strftime("%H:%M")
+
+
+def _extract_roadmap_day_theme(
+    macro_roadmap: Any, day_number: int
+) -> Tuple[Optional[str], int]:
+    """Return `(theme_title_for_day, total_days_in_roadmap)` from `Plan.macro_roadmap`."""
+    if not isinstance(macro_roadmap, list) or not macro_roadmap:
+        return None, day_number
+    matched_theme: Optional[str] = None
+    max_day = day_number
+    for idx, item in enumerate(macro_roadmap, start=1):
+        if not isinstance(item, dict):
+            continue
+        try:
+            d_num = int(item.get("day") or item.get("day_number") or idx)
+        except (TypeError, ValueError):
+            d_num = idx
+        if d_num > max_day:
+            max_day = d_num
+        if d_num == day_number:
+            raw_theme = item.get("theme") or item.get("theme_title") or item.get("title")
+            if isinstance(raw_theme, str) and raw_theme.strip():
+                matched_theme = raw_theme.strip()
+    return matched_theme, max_day
+
+
+def build_post_lock_discussion_nudge(
+    locked_stop: PlanStop,
+    *,
+    macro_roadmap: Any = None,
+    is_itinerary_complete: bool = False,
+    group_size: Optional[int] = None,
+) -> str:
+    """Build a deterministic fail-open Vietnamese post-lock reminder respecting solo vs group size (Issues 73, 80)."""
+    day_num = int(getattr(locked_stop, "day_number", 1) or 1)
+    place_name = str(getattr(locked_stop, "place_name", "") or "điểm dừng vừa chọn").strip()
+    start_str = _to_vn_time_str(getattr(locked_stop, "start_time", None))
+    end_str = _to_vn_time_str(getattr(locked_stop, "end_time", None))
+    if start_str and end_str:
+        time_label = f"{start_str}–{end_str}, Ngày {day_num}"
+    elif start_str:
+        time_label = f"lúc {start_str}, Ngày {day_num}"
+    else:
+        time_label = f"Ngày {day_num}"
+
+    cur_theme, total_days = _extract_roadmap_day_theme(macro_roadmap, day_num)
+    next_theme, _ = _extract_roadmap_day_theme(macro_roadmap, day_num + 1)
+    has_next_day = day_num < total_days
+    is_solo = group_size == 1
+
+    end_dt = getattr(locked_stop, "end_time", None)
+    end_minutes: Optional[int] = None
+    if isinstance(end_dt, datetime):
+        end_vn = (
+            end_dt if end_dt.tzinfo is not None else end_dt.replace(tzinfo=timezone.utc)
+        ).astimezone(_VN_TZ)
+        end_minutes = end_vn.hour * 60 + end_vn.minute
+
+    slot = getattr(locked_stop, "time_slot", None)
+    is_evening = slot == TimeSlot.EVENING or (end_minutes is not None and end_minutes >= 18 * 60)
+    is_late_afternoon = (
+        not is_evening
+        and (
+            (end_minutes is not None and 14 * 60 + 30 <= end_minutes < 18 * 60)
+            or slot == TimeSlot.AFTERNOON
+            and end_minutes is None
+        )
+    )
+    is_midday = (
+        not is_evening
+        and not is_late_afternoon
+        and (
+            (end_minutes is not None and 11 * 60 + 30 <= end_minutes < 14 * 60 + 30)
+            or slot == TimeSlot.AFTERNOON
+        )
+    )
+
+    if is_itinerary_complete or (is_evening and not has_next_day):
+        if is_solo:
+            return (
+                f"Đã chốt **{place_name}** ({time_label})! "
+                "Các chặng chính của chuyến đi đã tương đối đầy đủ rồi. "
+                "Bạn cứ ghi chú thêm trong chat nếu muốn ghé thêm chỗ nào "
+                "(nhắn bình thường mình sẽ không chen ngang) rồi tag **@TripMate** hoặc bấm **Tìm điểm tiếp theo**, "
+                "còn nếu đã ưng ý thì bạn có thể bấm **Khóa lịch** nhé!"
+            )
+        return (
+            f"Đã chốt **{place_name}** ({time_label})! "
+            "Các chặng chính của chuyến đi đã tương đối đầy đủ rồi. "
+            "Cả nhóm cứ bàn thêm trong chat nếu muốn ghé thêm chỗ nào "
+            "(nhắn bình thường mình sẽ không chen ngang) rồi tag **@TripMate** hoặc bấm **Tìm điểm tiếp theo**, "
+            "còn nếu đã ưng ý thì Trưởng nhóm có thể bấm **Khóa lịch** nhé!"
+        )
+
+    if is_evening and has_next_day:
+        next_day_hint = (
+            f"Ngày {day_num + 1} · {next_theme}"
+            if next_theme
+            else f"Ngày {day_num + 1}"
+        )
+        if is_solo:
+            return (
+                f"Đã chốt **{place_name}** ({time_label})! "
+                f"Bạn cứ cân nhắc xem tối nay muốn dạo chơi/cafe thêm hay chuyển sang lên lịch **{next_day_hint}** luôn "
+                "(nhắn bình thường mình sẽ không chen ngang). Khi sẵn sàng nhớ tag **@TripMate** hoặc bấm **Tìm điểm tiếp theo** nhé!"
+            )
+        return (
+            f"Đã chốt **{place_name}** ({time_label})! "
+            f"Cả nhóm cứ bàn thoải mái trong chat xem tối nay muốn dạo chơi/cafe thêm hay chuyển sang lên lịch **{next_day_hint}** luôn "
+            "(nhắn bình thường mình sẽ không chen ngang). Bàn xong nhớ tag **@TripMate** hoặc bấm **Tìm điểm tiếp theo** nhé!"
+        )
+
+    if is_late_afternoon:
+        theme_hint = f" theo chủ đề *{cur_theme}*" if cur_theme else ""
+        if is_solo:
+            return (
+                f"Đã chốt **{place_name}** ({time_label})! "
+                f"Bạn cứ nghĩ thêm xem chiều muộn muốn ghé đâu hay ăn tối món gì{theme_hint} "
+                "(nhắn bình thường mình sẽ không chen ngang). Khi sẵn sàng nhớ tag **@TripMate** hoặc bấm **Tìm điểm tiếp theo** nhé!"
+            )
+        return (
+            f"Đã chốt **{place_name}** ({time_label})! "
+            f"Cả nhóm cứ bàn thoải mái trong chat xem chiều muộn muốn ghé thêm đâu hay đi ăn tối món gì{theme_hint} "
+            "(nhắn bình thường mình sẽ không chen ngang). Thống nhất xong nhớ tag **@TripMate** hoặc bấm **Tìm điểm tiếp theo** nhé!"
+        )
+
+    if is_midday:
+        theme_hint = f" theo chủ đề *{cur_theme}*" if cur_theme else ""
+        if is_solo:
+            return (
+                f"Đã chốt **{place_name}** ({time_label})! "
+                f"Bạn cứ cân nhắc xem buổi chiều muốn tham quan, check-in hay tìm quán cafe chill{theme_hint} "
+                "(nhắn bình thường mình sẽ không chen ngang). Khi sẵn sàng nhớ tag **@TripMate** hoặc bấm **Tìm điểm tiếp theo** nhé!"
+            )
+        return (
+            f"Đã chốt **{place_name}** ({time_label})! "
+            f"Cả nhóm cứ bàn thoải mái trong chat xem buổi chiều muốn đi tham quan, check-in hay tìm quán cafe chill{theme_hint} "
+            "(nhắn bình thường mình sẽ không chen ngang). Bàn xong nhớ tag **@TripMate** hoặc bấm **Tìm điểm tiếp theo** nhé!"
+        )
+
+    theme_hint = f" · {cur_theme}" if cur_theme else ""
+    if is_solo:
+        return (
+            f"Đã chốt **{place_name}** ({time_label}{theme_hint})! "
+            "Bạn cứ ghi chú trong chat nếu muốn ưu tiên chặng tiếp theo như nhận phòng, tham quan hay ăn trưa "
+            "(nhắn bình thường mình sẽ không chen ngang). Khi sẵn sàng nhớ tag **@TripMate** hoặc bấm **Tìm điểm tiếp theo** nhé!"
+        )
+    return (
+        f"Đã chốt **{place_name}** ({time_label}{theme_hint})! "
+        "Cả nhóm cứ bàn thoải mái trong chat xem tiếp theo muốn nhận phòng, ghé điểm buổi sáng hay ăn trưa món gì "
+        "(nhắn bình thường mình sẽ không chen ngang). Bàn xong nhớ tag **@TripMate** hoặc bấm **Tìm điểm tiếp theo** nhé!"
+    )
+
+
+async def _maybe_post_post_lock_discussion_nudge(
     db: AsyncSession,
     *,
     event_id: str,
     plan_id: str,
-    actor_user_id: str,
-    previous_stop_id: str,
-) -> bool:
-    """Enqueue progressive `CURATE_NEXT_STOP` after confirming the tail stop when no pending stops remain (Issues 55, 65)."""
+    locked_stop_id: str,
+    user_id: Optional[str] = None,
+) -> Optional[ChatMessage]:
+    """Enqueue lightweight single-turn POST_LOCK_NUDGE worker task on tail stop lock, failing open to template (Issues 73, 80)."""
     try:
         ev_res = await db.execute(select(Event).where(Event.id == event_id))
         event = ev_res.scalar_one_or_none()
         if not isinstance(event, Event) or not event.macro_locked or event.final_locked:
-            return False
+            return None
 
         open_res = await db.execute(
             select(PlanStop.id)
@@ -69,10 +230,9 @@ async def _maybe_enqueue_next_stop_curation(
             .limit(1)
         )
         if open_res.scalar_one_or_none() is not None:
-            return False
+            return None
 
-        # Issue 65: Tail-only auto-curation guard — do NOT auto-enqueue CURATE_NEXT_STOP when
-        # re-confirming an earlier reopened stop that already has subsequent active stops after it.
+        # Tail-only guard (Issue 65): do NOT post a next-stop nudge when re-locking an earlier reopened stop
         active_stops_res = await db.execute(
             select(PlanStop).where(
                 PlanStop.plan_id == plan_id,
@@ -82,11 +242,37 @@ async def _maybe_enqueue_next_stop_curation(
             )
         )
         active_stops = list(active_stops_res.scalars().all())
-        if active_stops:
-            latest_stop = max(active_stops, key=_active_stop_chronological_key)
-            if latest_stop.id != previous_stop_id:
-                return False
+        if not active_stops:
+            return None
+        latest_stop = max(active_stops, key=_active_stop_chronological_key)
+        if latest_stop.id != locked_stop_id:
+            return None
 
+        # Issue 80: Prefer lightweight single-turn AI worker task for natural context-aware nudge
+        entry_id = await enqueue_ai_task(
+            event_id=event_id,
+            task_type="POST_LOCK_NUDGE",
+            payload={
+                "plan_id": plan_id,
+                "locked_stop_id": locked_stop_id,
+                "user_id": user_id,
+            },
+        )
+        if entry_id is not None:
+            return None
+
+        # Fail-open fallback when Redis is unavailable (e.g., offline unit tests or transient Redis outage)
+        plan_res = await db.execute(select(Plan).where(Plan.id == plan_id))
+        plan = plan_res.scalar_one_or_none()
+        macro_roadmap = plan.macro_roadmap if plan is not None else None
+
+        member_count_res = await db.execute(
+            select(func.count(EventMember.id)).where(EventMember.event_id == event_id)
+        )
+        member_count = int(member_count_res.scalar() or 0)
+        resolved_group_size = member_count if member_count > 0 else None
+
+        is_itinerary_complete = False
         ckpt_res = await db.execute(
             select(AgentCheckpoint.state_payload)
             .where(
@@ -99,43 +285,52 @@ async def _maybe_enqueue_next_stop_curation(
         if isinstance(ckpt_payload, dict):
             desires = ckpt_payload.get("user_desires")
             if isinstance(desires, dict) and desires.get("is_itinerary_complete") is True:
-                return False
+                is_itinerary_complete = True
 
-        # Issue 60: Prevent duplicate concurrent CURATE_NEXT_STOP tasks for the same plan
-        acquired = await acquire_curate_next_stop_lock(event_id, plan_id)
-        if not acquired:
-            return False
+        nudge_text = build_post_lock_discussion_nudge(
+            latest_stop,
+            macro_roadmap=macro_roadmap,
+            is_itinerary_complete=is_itinerary_complete,
+            group_size=resolved_group_size,
+        )
+        now = datetime.now(timezone.utc)
+        ai_msg = ChatMessage(
+            id=str(uuid.uuid4()),
+            event_id=event_id,
+            user_id=None,
+            role=ChatRole.AI,
+            message_type=ChatMessageType.CHAT,
+            content=nudge_text,
+            metadata_={
+                "author_name": "@TripMate",
+                "post_lock_nudge": True,
+                "plan_id": plan_id,
+                "stop_id": locked_stop_id,
+            },
+            created_at=now,
+        )
+        db.add(ai_msg)
+        await db.commit()
 
-        try:
-            await enqueue_ai_task(
-                event_id=event_id,
-                task_type="CURATE_NEXT_STOP",
-                payload={
-                    "event_id": event_id,
-                    "plan_id": plan_id,
-                    "user_id": actor_user_id,
-                    "destination": event.destination or event.name,
-                    "macro_locked": True,
-                    "final_locked": False,
-                    "previous_locked_stop_id": previous_stop_id,
-                },
-            )
-        except Exception:
-            await release_curate_next_stop_lock(event_id, plan_id)
-            raise
+        chat_payload: Dict[str, Any] = {
+            "id": ai_msg.id,
+            "client_msg_id": ai_msg.id,
+            "sender": "concierge",
+            "name": "@TripMate",
+            "text": nudge_text,
+            "time": now.astimezone(_VN_TZ).strftime("%H:%M"),
+            "created_at": now.isoformat(),
+            "message_type": ChatMessageType.CHAT.value,
+        }
         await room_socket_manager.broadcast_event(
             room_id=event_id,
-            event_type="plan:updated",
+            event_type="chat:message",
             user_id="ai_agent",
-            payload={
-                "action": "curating_next_stop",
-                "plan_id": plan_id,
-                "previous_stop_id": previous_stop_id,
-            },
+            payload=chat_payload,
         )
-        return True
+        return ai_msg
     except Exception:
-        return False
+        return None
 
 
 @router.post(
@@ -177,12 +372,12 @@ async def vote_stop_candidate(
         result.stop_status == StopStatus.SELECTED_AFTER_VOTE
         and result.next_unlocked_stop_id is None
     ):
-        await _maybe_enqueue_next_stop_curation(
+        await _maybe_post_post_lock_discussion_nudge(
             db,
             event_id=event_id,
             plan_id=plan_id,
-            actor_user_id=member.user_id,
-            previous_stop_id=stop_id,
+            locked_stop_id=stop_id,
+            user_id=member.user_id,
         )
     return result
 
@@ -200,7 +395,7 @@ async def lock_stop_selection(
     _host: EventMember = Depends(require_host),
     db: AsyncSession = Depends(get_db),
 ):
-    """Host locks the winning candidate for a stop and unlocks the next stop (TASK-305)."""
+    """Host locks the winning candidate for a stop and pauses for group discussion (TASK-305, Issue 73)."""
     result = await VoteService.lock_stop_selection(
         db=db,
         event_id=event_id,
@@ -232,12 +427,12 @@ async def lock_stop_selection(
             exclude_user_id=_host.user_id,
         )
     else:
-        await _maybe_enqueue_next_stop_curation(
+        await _maybe_post_post_lock_discussion_nudge(
             db,
             event_id=event_id,
             plan_id=plan_id,
-            actor_user_id=_host.user_id,
-            previous_stop_id=stop_id,
+            locked_stop_id=stop_id,
+            user_id=_host.user_id,
         )
     return result
 
