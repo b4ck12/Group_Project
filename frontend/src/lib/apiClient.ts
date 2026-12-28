@@ -852,6 +852,9 @@ export const tripApi = {
         category: string;
         estimated_cost: number;
         distance_km: number;
+        address?: string | null;
+        lat?: number | null;
+        lng?: number | null;
       }[];
       needs_clarification: boolean;
       clarification_question?: string | null;
@@ -878,10 +881,10 @@ export const tripApi = {
         locked_at?: string | null;
         created_at: string;
       }[];
-      initial_stops: { place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
-      finalized_stops: { place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
-      ongoing_stops: { place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
-      rejected_or_skipped_stops: { place_name: string; change_reason?: string | null; stop_status: string }[];
+      initial_stops: { day_number?: number | null; place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
+      finalized_stops: { day_number?: number | null; place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
+      ongoing_stops: { day_number?: number | null; place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
+      rejected_or_skipped_stops: { day_number?: number | null; place_name: string; change_reason?: string | null; stop_status: string }[];
     }>(`/events/${eventId}/plans/${planId}/history`);
   },
 

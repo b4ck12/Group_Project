@@ -5,10 +5,12 @@ Plan Service for TASK-306 & TASK-307:
 Owner: Ta Quang Huy (Backend Core Dev & Two-Stage Consensus Architect).
 """
 
+import asyncio
+import os
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from fastapi import HTTPException
 from sqlalchemy import func, select, update
@@ -200,6 +202,7 @@ class PlanService:
         stop_id: str,
         request: StopAdaptationRequest,
         actor_user_id: Optional[str] = None,
+        places_svc: Optional[Any] = None,
     ) -> StopAdaptationResponse:
         """
         Thích ứng lịch trình thực tế (TASK-307):
@@ -210,7 +213,8 @@ class PlanService:
         """
         # 1. Kiểm tra Event & Plan tồn tại (chống IDOR)
         event_res = await db.execute(select(Event).where(Event.id == event_id))
-        if not event_res.scalar_one_or_none():
+        event = event_res.scalar_one_or_none()
+        if not event:
             raise HTTPException(status_code=404, detail="Event room not found")
 
         plan_res = await db.execute(
@@ -309,6 +313,165 @@ class PlanService:
                 )
             )
         ]
+
+        # Resolve true coordinates & address for the replacement venue so map pins & Google Maps links update
+        def _clean_addr(val: Optional[str]) -> Optional[str]:
+            if not isinstance(val, str):
+                return None
+            cleaned = val.strip()
+            if not cleaned or cleaned.lower().startswith("cách điểm gốc"):
+                return None
+            return cleaned
+
+        def _valid_coord(lat_v: Any, lng_v: Any) -> bool:
+            try:
+                lf, gf = float(lat_v), float(lng_v)
+            except (TypeError, ValueError):
+                return False
+            return abs(lf) <= 90.0 and abs(gf) <= 180.0 and not (lf == 0.0 and gf == 0.0)
+
+        same_venue = (
+            (request.new_place_name or "").strip().lower()
+            == (target_old_stop.place_name or "").strip().lower()
+        )
+        resolved_address = _clean_addr(request.address)
+        resolved_lat = request.lat if _valid_coord(request.lat, request.lng) else None
+        resolved_lng = request.lng if _valid_coord(request.lat, request.lng) else None
+
+        # Discard stale coordinates if caller accidentally passed the old venue's exact coordinates for a different venue
+        if (
+            not same_venue
+            and resolved_lat is not None
+            and resolved_lng is not None
+            and target_old_stop.lat is not None
+            and target_old_stop.lng is not None
+            and abs(float(resolved_lat) - float(target_old_stop.lat)) < 1e-6
+            and abs(float(resolved_lng) - float(target_old_stop.lng)) < 1e-6
+        ):
+            resolved_lat = None
+            resolved_lng = None
+
+        # Match against stored backup_options & candidate_options first
+        req_ref = (request.new_place_ref_id or "").strip()
+        req_name_low = (request.new_place_name or "").strip().lower()
+        for pool in (existing_backups, list(target_old_stop.candidate_options or [])):
+            if resolved_address and resolved_lat is not None and resolved_lng is not None:
+                break
+            for item in pool:
+                if not isinstance(item, dict):
+                    continue
+                item_ref = str(item.get("place_ref_id") or "").strip()
+                item_name = str(item.get("place_name") or "").strip().lower()
+                if (req_ref and item_ref == req_ref) or (req_name_low and item_name == req_name_low):
+                    if not resolved_address:
+                        resolved_address = _clean_addr(item.get("address"))
+                    if (resolved_lat is None or resolved_lng is None) and _valid_coord(
+                        item.get("lat"), item.get("lng")
+                    ):
+                        resolved_lat = float(item["lat"])
+                        resolved_lng = float(item["lng"])
+                    break
+
+        # Best-effort Places lookup (supports both official Google Places API key AND keyless GGMapsWebAdapter)
+        def _is_places_provider_ready(svc: Any) -> bool:
+            if svc is None:
+                return False
+            # Never make live network calls during unit tests unless a mock/fake service is explicitly injected
+            if os.getenv("PYTEST_CURRENT_TEST") and type(svc).__name__ == "GooglePlacesService":
+                return False
+            raw_key = getattr(svc, "api_key", None)
+            has_key = isinstance(raw_key, str) and bool(raw_key.strip()) and not raw_key.strip().lower().startswith(
+                ("your_", "your-", "<", "replace_", "changeme", "placeholder")
+            )
+            return bool(
+                has_key
+                or getattr(svc, "use_web_client", False)
+                or getattr(svc, "web_fallback_enabled", False)
+            )
+
+        resolved_place_ref_id = request.new_place_ref_id
+        if _is_places_provider_ready(places_svc) and (
+            resolved_lat is None or resolved_lng is None or not resolved_address
+        ):
+            looks_like_place_id = bool(
+                req_ref
+                and not req_ref.startswith("user_")
+                and req_ref.lower() != req_name_low
+                and (" " not in req_ref)
+            )
+            if looks_like_place_id and hasattr(places_svc, "get_place_details"):
+                try:
+                    details = await asyncio.wait_for(
+                        places_svc.get_place_details(req_ref), timeout=10.0
+                    )
+                    if details is not None:
+                        if not resolved_address:
+                            resolved_address = _clean_addr(getattr(details, "address", None))
+                        if (resolved_lat is None or resolved_lng is None) and _valid_coord(
+                            getattr(details, "lat", None), getattr(details, "lng", None)
+                        ):
+                            resolved_lat = float(details.lat)
+                            resolved_lng = float(details.lng)
+                except Exception:
+                    pass
+
+            if (resolved_lat is None or resolved_lng is None or not resolved_address) and hasattr(
+                places_svc, "search_places"
+            ):
+                dest_hint = (event.destination or event.location or "").strip()
+                search_kw = (
+                    f"{request.new_place_name} {dest_hint}".strip()
+                    if dest_hint and dest_hint.lower() not in req_name_low
+                    else request.new_place_name.strip()
+                )
+                search_attempts = [
+                    {
+                        "keyword": search_kw,
+                        "lat": float(target_old_stop.lat) if target_old_stop.lat is not None else None,
+                        "lng": float(target_old_stop.lng) if target_old_stop.lng is not None else None,
+                        "radius": 20000,
+                    },
+                    {"keyword": search_kw},
+                ]
+                for kwargs in search_attempts:
+                    try:
+                        search_res = await asyncio.wait_for(
+                            places_svc.search_places(**kwargs), timeout=10.0
+                        )
+                        results_list = list(getattr(search_res, "results", None) or [])
+                        # Prefer first result with valid coordinates
+                        best_poi = next(
+                            (
+                                p
+                                for p in results_list
+                                if _valid_coord(getattr(p, "lat", None), getattr(p, "lng", None))
+                            ),
+                            results_list[0] if results_list else None,
+                        )
+                        if best_poi is not None:
+                            if not resolved_address:
+                                resolved_address = _clean_addr(getattr(best_poi, "address", None))
+                            if (resolved_lat is None or resolved_lng is None) and _valid_coord(
+                                getattr(best_poi, "lat", None), getattr(best_poi, "lng", None)
+                            ):
+                                resolved_lat = float(best_poi.lat)
+                                resolved_lng = float(best_poi.lng)
+                            best_pid = getattr(best_poi, "place_id", None)
+                            if (not looks_like_place_id) and isinstance(best_pid, str) and best_pid.strip():
+                                resolved_place_ref_id = best_pid.strip()
+                            if resolved_lat is not None and resolved_lng is not None:
+                                break
+                    except Exception:
+                        continue
+
+        if same_venue:
+            if not resolved_address:
+                resolved_address = target_old_stop.address
+            if resolved_lat is None:
+                resolved_lat = target_old_stop.lat
+            if resolved_lng is None:
+                resolved_lng = target_old_stop.lng
+
         new_stop = PlanStop(
             id=new_stop_id,
             plan_id=target_plan_id,
@@ -317,10 +480,10 @@ class PlanService:
             time_slot=target_old_stop.time_slot,
             order_index=target_old_stop.order_index,
             place_name=request.new_place_name,
-            place_ref_id=request.new_place_ref_id,
-            address=request.address or target_old_stop.address,
-            lat=request.lat if request.lat is not None else target_old_stop.lat,
-            lng=request.lng if request.lng is not None else target_old_stop.lng,
+            place_ref_id=resolved_place_ref_id,
+            address=resolved_address,
+            lat=resolved_lat,
+            lng=resolved_lng,
             category=request.category or target_old_stop.category,
             start_time=target_old_stop.start_time,
             end_time=target_old_stop.end_time,

@@ -759,11 +759,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={onOpenHistory}
-              className="h-[40px] lg:h-[60px] px-1.5 text-[13px] font-medium text-muted hover:text-ink transition-colors inline-flex items-center gap-1.5 shrink-0"
+              className="h-8 px-2.5 rounded-[8px] border border-transparent hover:border-[#dfd7c9] hover:bg-canvas text-[12.5px] font-medium text-graphite hover:text-ink transition-colors inline-flex items-center gap-1.5 shrink-0"
               title="Lịch sử thay đổi lịch trình"
             >
-              <History className="w-3.5 h-3.5" />
-              <span className="hidden xl:inline">{t('nav.history')}</span>
+              <History className="w-3.5 h-3.5 text-navy" />
+              <span className="hidden md:inline">{t('nav.history')}</span>
             </button>
           )}
 
@@ -771,11 +771,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={onOpenInvite}
-              className="h-[40px] lg:h-[60px] px-1.5 text-[13px] font-medium text-muted hover:text-ink transition-colors inline-flex items-center gap-1.5 shrink-0"
+              className="h-8 px-2.5 rounded-[8px] bg-navy/10 hover:bg-navy text-navy hover:text-pureWhite border border-navy/20 text-[12.5px] font-medium transition-colors inline-flex items-center gap-1.5 shrink-0"
               title="Quản lý phòng, thành viên & mời bạn"
             >
               <Users className="w-3.5 h-3.5" />
-              <span className="hidden xl:inline">{t('nav.manage')}</span>
+              <span className="hidden sm:inline">{t('nav.manage')}</span>
               {activeRole === 'host' && pendingRequestCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-terracotta text-pureWhite text-[10px] font-semibold">
                   {pendingRequestCount}

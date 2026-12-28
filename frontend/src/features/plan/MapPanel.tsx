@@ -201,22 +201,30 @@ export const MapPanel: React.FC<MapPanelProps> = ({
           iconAnchor: [14, 14],
         });
 
-        const marker = L.marker([stop.lat, stop.lng], { icon: customIcon })
+        const marker = L.marker([stop.lat, stop.lng], {
+          icon: customIcon,
+          zIndexOffset: isSkipped ? -100 : isActive ? 500 : isAdapted ? 200 : 100,
+        })
           .addTo(map)
           .on('click', () => {
             setActiveStopId(stop.id);
           });
 
-        const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-          `${stop.name} ${stop.address || ''}`.trim()
-        )}`;
+        const cleanAddress =
+          stop.address && !stop.address.trim().toLowerCase().startsWith('cách điểm gốc')
+            ? stop.address.trim()
+            : '';
+        const gmapsQuery = `${stop.name} ${cleanAddress}`.trim();
+        const gmapsUrl = gmapsQuery
+          ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(gmapsQuery)}`
+          : `https://www.google.com/maps/search/?api=1&query=${stop.lat.toFixed(6)},${stop.lng.toFixed(6)}`;
         const badgeNote = isSkipped
           ? `<div style="font-size:10px;font-weight:700;color:#bf5431;">${escapeHtml(
-              locale === 'en' ? 'Skipped · 15:30 Rain' : 'Đã bỏ qua · Mưa 15:30'
+              locale === 'en' ? 'Replaced / Skipped' : 'Đã thay thế / Bỏ qua'
             )}</div>`
           : isAdapted
           ? `<div style="font-size:10px;font-weight:700;color:#264e41;">${escapeHtml(
-              locale === 'en' ? 'Indoor Swap (v3)' : 'Đổi trong nhà (v3)'
+              locale === 'en' ? 'Replaced Stop (v3)' : 'Điểm thay thế (v3)'
             )}</div>`
           : '';
 

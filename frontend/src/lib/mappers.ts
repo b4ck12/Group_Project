@@ -244,15 +244,42 @@ export function mapStopDtoToStop(dto: PlanStopResponse): Stop {
       votes: Array.isArray(c.votes) ? c.votes.map(String) : [],
       hearts: Array.isArray(c.votes) ? c.votes.length : 0,
     })),
-    backupPool: dto.backup_options?.map((b) => ({
-      placeRefId: b.place_ref_id || undefined,
-      name: b.place_name,
-      address: b.place_ref_id ? `Cách điểm gốc ~${b.distance_km} km` : '',
-      reason: `Phương án dự phòng trong bán kính ${b.distance_km} km`,
-      lat: typeof dto.lat === 'number' && Number.isFinite(dto.lat) ? dto.lat : 0,
-      lng: typeof dto.lng === 'number' && Number.isFinite(dto.lng) ? dto.lng : 0,
-      cost: formatCostVnd(b.estimated_cost),
-    })),
+    backupPool: dto.backup_options?.map((b) => {
+      const matchedCandidate = dto.candidate_options?.find(
+        (c) =>
+          (b.place_ref_id && c.place_ref_id === b.place_ref_id) ||
+          c.place_name.trim().toLowerCase() === b.place_name.trim().toLowerCase()
+      );
+      const rawAddress = (b.address || matchedCandidate?.address || '').trim();
+      const rawLat =
+        typeof b.lat === 'number' && Number.isFinite(b.lat) && b.lat !== 0
+          ? b.lat
+          : typeof matchedCandidate?.lat === 'number' &&
+              Number.isFinite(matchedCandidate.lat) &&
+              matchedCandidate.lat !== 0
+            ? matchedCandidate.lat
+            : 0;
+      const rawLng =
+        typeof b.lng === 'number' && Number.isFinite(b.lng) && b.lng !== 0
+          ? b.lng
+          : typeof matchedCandidate?.lng === 'number' &&
+              Number.isFinite(matchedCandidate.lng) &&
+              matchedCandidate.lng !== 0
+            ? matchedCandidate.lng
+            : 0;
+      return {
+        placeRefId: b.place_ref_id || undefined,
+        name: b.place_name,
+        address: rawAddress,
+        reason:
+          typeof b.distance_km === 'number' && b.distance_km > 0
+            ? `Phương án dự phòng · Cách điểm gốc ~${b.distance_km} km`
+            : 'Phương án dự phòng gần khu vực này',
+        lat: rawLat,
+        lng: rawLng,
+        cost: formatCostVnd(b.estimated_cost),
+      };
+    }),
   };
 }
 

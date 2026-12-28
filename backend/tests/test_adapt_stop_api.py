@@ -336,3 +336,207 @@ async def test_adapt_stop_rejected_when_plan_is_voting(sample_event, member_acto
             assert resp.status_code == status.HTTP_400_BAD_REQUEST
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_adapt_stop_uses_backup_coords_and_discards_stale_old_coords(
+    sample_event, member_actor
+):
+    """Adapting a stop resolves new lat/lng/address from backup_options and never copies stale old address."""
+    v3_plan = Plan(
+        id="pln_v3_geo",
+        event_id=sample_event.id,
+        version_number=3,
+        title="Lịch trình Đà Nẵng",
+        status=PlanStatus.ONGOING,
+        is_active=True,
+    )
+    old_stop = PlanStop(
+        id="s3_geo",
+        plan_id=v3_plan.id,
+        day_number=1,
+        order_index=1,
+        place_name="Bãi biển Mỹ Khê",
+        place_ref_id="ChIJ_old",
+        address="Võ Nguyên Giáp, Sơn Trà, Đà Nẵng",
+        lat=16.0595,
+        lng=108.2465,
+        stop_status=StopStatus.ONGOING_ACTIVE,
+        backup_options=[
+            {
+                "option_index": 2,
+                "place_name": "Bảo tàng Điêu khắc Chăm",
+                "place_ref_id": "ChIJ_cham_museum",
+                "category": "ATTRACTION",
+                "estimated_cost": 60000.0,
+                "distance_km": 2.1,
+                "address": "Số 2 Đường 2 Tháng 9, Hải Châu, Đà Nẵng",
+                "lat": 16.0609,
+                "lng": 108.2237,
+            }
+        ],
+    )
+
+    mock_db = MagicMock()
+    mock_db.add = MagicMock()
+    mock_db.flush = AsyncMock()
+    mock_db.commit = AsyncMock()
+
+    event_res = MagicMock()
+    event_res.scalar_one_or_none.return_value = sample_event
+    plan_res = MagicMock()
+    plan_res.scalar_one_or_none.return_value = v3_plan
+    stop_res = MagicMock()
+    stop_res.scalar_one_or_none.return_value = old_stop
+    mock_db.execute = AsyncMock(side_effect=[event_res, plan_res, stop_res])
+
+    async def override_get_db():
+        yield mock_db
+
+    async def override_require_member():
+        return member_actor
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[require_member] = override_require_member
+
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+            headers={"X-User-Id": member_actor.user_id},
+        ) as client:
+            # Simulate legacy frontend sending stale old coords + fake distance address
+            resp = await client.post(
+                f"/api/v1/events/{sample_event.id}/plans/{v3_plan.id}/stops/{old_stop.id}/adapt",
+                json={
+                    "new_place_name": "Bảo tàng Điêu khắc Chăm",
+                    "new_place_ref_id": "ChIJ_cham_museum",
+                    "change_reason": "Mưa lớn",
+                    "address": "Cách điểm gốc ~2.1 km",
+                    "lat": 16.0595,
+                    "lng": 108.2465,
+                },
+            )
+            assert resp.status_code == status.HTTP_200_OK, resp.text
+            added_stop = mock_db.add.call_args_list[0].args[0]
+            assert isinstance(added_stop, PlanStop)
+            assert added_stop.address == "Số 2 Đường 2 Tháng 9, Hải Châu, Đà Nẵng"
+            assert added_stop.lat == pytest.approx(16.0609)
+            assert added_stop.lng == pytest.approx(108.2237)
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_adapt_stop_geocodes_via_keyless_web_places_when_backup_lacks_coords(
+    sample_event, member_actor
+):
+    """When backup_options lack lat/lng (legacy DB stops), keyless GGMapsWebAdapter resolves real coordinates."""
+    from types import SimpleNamespace
+    from app.api.v1.plans import get_places_service
+
+    v3_plan = Plan(
+        id="pln_v3_web_geo",
+        event_id=sample_event.id,
+        version_number=3,
+        title="Lịch trình Hải Phòng",
+        status=PlanStatus.ONGOING,
+        is_active=True,
+    )
+    old_stop = PlanStop(
+        id="s3_web",
+        plan_id=v3_plan.id,
+        day_number=1,
+        order_index=1,
+        place_name="Tách Coffee",
+        place_ref_id="ChIJ_old_cafe",
+        address="Tam Bạc, Hải Phòng",
+        lat=20.8580,
+        lng=106.6780,
+        stop_status=StopStatus.ONGOING_ACTIVE,
+        backup_options=[
+            {
+                "option_index": 2,
+                "place_name": "Moonlight coffee",
+                "place_ref_id": "Moonlight coffee",
+                "category": "CAFE",
+                "estimated_cost": 80000.0,
+                "distance_km": 1.07,
+            }
+        ],
+    )
+
+    mock_db = MagicMock()
+    mock_db.add = MagicMock()
+    mock_db.flush = AsyncMock()
+    mock_db.commit = AsyncMock()
+
+    event_res = MagicMock()
+    event_res.scalar_one_or_none.return_value = Event(
+        id=sample_event.id,
+        name="Chuyến đi Hải Phòng",
+        destination="Hải Phòng",
+        macro_locked=True,
+        final_locked=True,
+    )
+    plan_res = MagicMock()
+    plan_res.scalar_one_or_none.return_value = v3_plan
+    stop_res = MagicMock()
+    stop_res.scalar_one_or_none.return_value = old_stop
+    mock_db.execute = AsyncMock(side_effect=[event_res, plan_res, stop_res])
+
+    fake_places = SimpleNamespace(
+        api_key="",
+        use_web_client=True,
+        web_fallback_enabled=True,
+        search_places=AsyncMock(
+            return_value=SimpleNamespace(
+                results=[
+                    SimpleNamespace(
+                        place_id="ChIJ_moonlight_hp",
+                        name="Moonlight coffee",
+                        address="42 Trần Quang Khải, Hồng Bàng, Hải Phòng",
+                        lat=20.8615,
+                        lng=106.6821,
+                    )
+                ]
+            )
+        ),
+    )
+
+    async def override_get_db():
+        yield mock_db
+
+    async def override_require_member():
+        return member_actor
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[require_member] = override_require_member
+    app.dependency_overrides[get_places_service] = lambda: fake_places
+
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+            headers={"X-User-Id": member_actor.user_id},
+        ) as client:
+            resp = await client.post(
+                f"/api/v1/events/{sample_event.id}/plans/{v3_plan.id}/stops/{old_stop.id}/adapt",
+                json={
+                    "new_place_name": "Moonlight coffee",
+                    "new_place_ref_id": "Moonlight coffee",
+                    "change_reason": "Đổi sang quán dự phòng",
+                },
+            )
+            assert resp.status_code == status.HTTP_200_OK, resp.text
+            fake_places.search_places.assert_awaited_once()
+            added_stop = mock_db.add.call_args_list[0].args[0]
+            assert isinstance(added_stop, PlanStop)
+            assert added_stop.address == "42 Trần Quang Khải, Hồng Bàng, Hải Phòng"
+            assert added_stop.lat == pytest.approx(20.8615)
+            assert added_stop.lng == pytest.approx(106.6821)
+            assert added_stop.place_ref_id == "ChIJ_moonlight_hp"
+    finally:
+        app.dependency_overrides.clear()
+
+

@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from html import escape
 import logging
+import math
 import os
 from pathlib import Path
 import re
@@ -199,8 +200,164 @@ def _parse_vnd_text(raw: Optional[str]) -> Decimal:
         return Decimal("0")
 
 
+def _is_valid_geo_coord(lat: Optional[float], lng: Optional[float]) -> bool:
+    if lat is None or lng is None:
+        return False
+    try:
+        lat_f = float(lat)
+        lng_f = float(lng)
+    except (TypeError, ValueError):
+        return False
+    if not (math.isfinite(lat_f) and math.isfinite(lng_f)):
+        return False
+    if abs(lat_f) > 90.0 or abs(lng_f) > 180.0:
+        return False
+    return not (lat_f == 0.0 and lng_f == 0.0)
+
+
+def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    earth_radius_km = 6371.0
+    dlat = math.radians(lat2 - lat1)
+    dlng = math.radians(lng2 - lng1)
+    a = (
+        math.sin(dlat / 2.0) ** 2
+        + math.cos(math.radians(lat1))
+        * math.cos(math.radians(lat2))
+        * math.sin(dlng / 2.0) ** 2
+    )
+    return 2.0 * earth_radius_km * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+
+
+def _is_intercity_transport_stop(stop: object) -> bool:
+    cat = getattr(stop, "category_label", None)
+    if cat is None:
+        raw_cat = getattr(stop, "category", None)
+        cat = raw_cat.value if hasattr(raw_cat, "value") else str(raw_cat or "")
+    if str(cat).upper() == "TRANSPORT":
+        return True
+    name = str(getattr(stop, "place_name", "") or "")
+    return "→" in name or "->" in name
+
+
+def _partition_map_stops(stops: Iterable[object]) -> Tuple[List[object], List[object]]:
+    """Separate local destination stops from long-distance origin/transit outliers (e.g. flights)."""
+    geo_stops = [
+        s for s in stops if _is_valid_geo_coord(getattr(s, "lat", None), getattr(s, "lng", None))
+    ]
+    if len(geo_stops) <= 1:
+        return geo_stops, []
+
+    anchors = [s for s in geo_stops if not _is_intercity_transport_stop(s)] or geo_stops
+    sorted_lats = sorted(float(getattr(s, "lat")) for s in anchors)
+    sorted_lngs = sorted(float(getattr(s, "lng")) for s in anchors)
+    mid = len(anchors) // 2
+    med_lat = sorted_lats[mid]
+    med_lng = sorted_lngs[mid]
+
+    local_stops: List[object] = []
+    long_distance_stops: List[object] = []
+    for s in geo_stops:
+        dist_km = _haversine_km(float(getattr(s, "lat")), float(getattr(s, "lng")), med_lat, med_lng)
+        if (_is_intercity_transport_stop(s) and dist_km > 40.0) or dist_km > 80.0:
+            long_distance_stops.append(s)
+        else:
+            local_stops.append(s)
+
+    if not local_stops:
+        return geo_stops, []
+    return local_stops, long_distance_stops
+
+
+def _project_and_spread_points(
+    stops: List[object],
+    x_min: float,
+    x_max: float,
+    y_min: float,
+    y_max: float,
+    min_pin_dist: float,
+) -> Tuple[List[Tuple[float, float, int, str, bool]], float]:
+    """Project lat/lng into canvas bounds with aspect preservation and pin anti-overlap repulsion."""
+    if not stops:
+        return [], 0.0
+
+    lats = [float(getattr(s, "lat")) for s in stops]
+    lngs = [float(getattr(s, "lng")) for s in stops]
+    med_lat = sorted(lats)[len(lats) // 2]
+    cos_lat = max(0.2, math.cos(math.radians(med_lat)))
+
+    # Compute local bounding diagonal in km for scale indicator
+    max_span_km = _haversine_km(min(lats), min(lngs), max(lats), max(lngs))
+
+    raw_xs = [lng * cos_lat for lng in lngs]
+    raw_ys = lats
+    min_x, max_x = min(raw_xs), max(raw_xs)
+    min_y, max_y = min(raw_ys), max(raw_ys)
+    span_x = max_x - min_x
+    span_y = max_y - min_y
+
+    box_w = max(1.0, x_max - x_min)
+    box_h = max(1.0, y_max - y_min)
+
+    coords: List[List[float]] = []
+    if span_x < 1e-6 and span_y < 1e-6:
+        cx = (x_min + x_max) / 2.0
+        cy = (y_min + y_max) / 2.0
+        for i in range(len(stops)):
+            offset = (i - (len(stops) - 1) / 2.0) * min_pin_dist
+            coords.append([max(x_min, min(x_max, cx + offset)), cy])
+    else:
+        # Preserve aspect ratio gently while avoiding extreme vertical/horizontal flattening
+        scale = min(
+            box_w / span_x if span_x >= 1e-6 else box_w,
+            box_h / span_y if span_y >= 1e-6 else box_h,
+        )
+        used_w = span_x * scale
+        used_h = span_y * scale
+        off_x = x_min + (box_w - used_w) / 2.0
+        off_y = y_min + (box_h - used_h) / 2.0
+        for rx, ry in zip(raw_xs, raw_ys):
+            px = off_x + (rx - min_x) * scale if span_x >= 1e-6 else (x_min + x_max) / 2.0
+            # Higher latitude -> closer to y_min (top)
+            py = off_y + used_h - (ry - min_y) * scale if span_y >= 1e-6 else (y_min + y_max) / 2.0
+            coords.append([px, py])
+
+    # Deterministic iterative repulsion so nearby stops never stack on top of each other
+    n = len(coords)
+    if n > 1 and min_pin_dist > 0:
+        for _ in range(30):
+            moved = False
+            for i in range(n):
+                for j in range(i + 1, n):
+                    dx = coords[j][0] - coords[i][0]
+                    dy = coords[j][1] - coords[i][1]
+                    dist = math.hypot(dx, dy)
+                    if dist < min_pin_dist:
+                        moved = True
+                        if dist < 1e-4:
+                            angle = (i + j) * 0.785398  # 45 deg deterministic fan-out
+                            ux, uy = math.cos(angle), math.sin(angle)
+                        else:
+                            ux, uy = dx / dist, dy / dist
+                        push = (min_pin_dist - dist) * 0.52
+                        coords[i][0] = max(x_min, min(x_max, coords[i][0] - ux * push))
+                        coords[i][1] = max(y_min, min(y_max, coords[i][1] - uy * push))
+                        coords[j][0] = max(x_min, min(x_max, coords[j][0] + ux * push))
+                        coords[j][1] = max(y_min, min(y_max, coords[j][1] + uy * push))
+            if not moved:
+                break
+
+    result: List[Tuple[float, float, int, str, bool]] = []
+    for idx, (s, (px, py)) in enumerate(zip(stops, coords), start=1):
+        is_adapted = bool(
+            getattr(s, "is_adapted", False)
+            or getattr(s, "stop_status", None) == StopStatus.ADAPTED_ON_TRIP
+        )
+        result.append((px, py, idx, str(getattr(s, "place_name", "") or ""), is_adapted))
+    return result, max_span_km
+
+
 def _build_google_maps_stop_url(stop: PlanStop) -> Optional[str]:
-    if stop.lat is not None and stop.lng is not None:
+    if _is_valid_geo_coord(stop.lat, stop.lng):
         base = f"https://www.google.com/maps/search/?api=1&query={stop.lat:.6f},{stop.lng:.6f}"
         if stop.place_ref_id and not stop.place_ref_id.startswith("user_"):
             return f"{base}&query_place_id={quote(stop.place_ref_id)}"
@@ -212,7 +369,7 @@ def _build_google_maps_stop_url(stop: PlanStop) -> Optional[str]:
 
 
 def _build_stop_row_map_url(stop: _ExportStopRow) -> Optional[str]:
-    if stop.lat is not None and stop.lng is not None:
+    if _is_valid_geo_coord(stop.lat, stop.lng):
         base = f"https://www.google.com/maps/search/?api=1&query={stop.lat:.6f},{stop.lng:.6f}"
         if stop.place_ref_id and not stop.place_ref_id.startswith("user_"):
             return f"{base}&query_place_id={quote(stop.place_ref_id)}"
@@ -224,7 +381,8 @@ def _build_stop_row_map_url(stop: _ExportStopRow) -> Optional[str]:
 
 
 def _build_google_maps_route_url(stops: Iterable[PlanStop]) -> Optional[str]:
-    coords = [f"{s.lat:.6f},{s.lng:.6f}" for s in stops if s.lat is not None and s.lng is not None]
+    local_stops, _ = _partition_map_stops(stops)
+    coords = [f"{float(getattr(s, 'lat')):.6f},{float(getattr(s, 'lng')):.6f}" for s in local_stops]
     if len(coords) < 2:
         return None
     origin = coords[0]
@@ -237,7 +395,8 @@ def _build_google_maps_route_url(stops: Iterable[PlanStop]) -> Optional[str]:
 
 
 def _build_route_url_from_rows(stops: Iterable[_ExportStopRow]) -> Optional[str]:
-    coords = [f"{s.lat:.6f},{s.lng:.6f}" for s in stops if s.lat is not None and s.lng is not None]
+    local_stops, _ = _partition_map_stops(stops)
+    coords = [f"{float(getattr(s, 'lat')):.6f},{float(getattr(s, 'lng')):.6f}" for s in local_stops]
     if len(coords) < 2:
         return None
     origin = coords[0]
@@ -250,47 +409,52 @@ def _build_route_url_from_rows(stops: Iterable[_ExportStopRow]) -> Optional[str]
 
 
 def _build_inline_route_svg(stops: List[PlanStop]) -> str:
-    geo_stops = [s for s in stops if s.lat is not None and s.lng is not None]
-    if not geo_stops:
+    local_stops, long_distance_stops = _partition_map_stops(stops)
+    if not local_stops:
         return "<p class='muted'>Chưa có tọa độ GPS cho các điểm dừng để vẽ sơ đồ tuyến đường.</p>"
 
-    width, height, pad = 540, 145, 28
-    lats = [float(s.lat) for s in geo_stops]
-    lngs = [float(s.lng) for s in geo_stops]
-    min_lat, max_lat = min(lats), max(lats)
-    min_lng, max_lng = min(lngs), max(lngs)
-    lat_span = (max_lat - min_lat) or 0.01
-    lng_span = (max_lng - min_lng) or 0.01
+    width, height, pad = 540, 155, 28
+    points, span_km = _project_and_spread_points(
+        local_stops,
+        x_min=pad,
+        x_max=width - pad,
+        y_min=pad,
+        y_max=height - pad,
+        min_pin_dist=25.0,
+    )
 
-    points: List[Tuple[float, float, int, str]] = []
-    for idx, stop in enumerate(geo_stops, start=1):
-        x = pad + ((float(stop.lng) - min_lng) / lng_span) * (width - 2 * pad)
-        # Higher latitude goes toward the top of the SVG canvas
-        y = height - pad - ((float(stop.lat) - min_lat) / lat_span) * (height - 2 * pad)
-        points.append((x, y, idx, stop.place_name))
-
-    polyline_pts = " ".join(f"{x:.1f},{y:.1f}" for x, y, _, _ in points)
+    polyline_pts = " ".join(f"{x:.1f},{y:.1f}" for x, y, _, _, _ in points)
     markers = []
     legend_items = []
-    for x, y, idx, name in points:
+    for x, y, idx, name, is_adapted in points:
+        fill = "#264e41" if is_adapted else "#12305c"
         markers.append(
-            f"<circle cx='{x:.1f}' cy='{y:.1f}' r='10' fill='#2563eb' stroke='#ffffff' stroke-width='2'/>"
+            f"<circle cx='{x:.1f}' cy='{y:.1f}' r='10' fill='{fill}' stroke='#ffffff' stroke-width='2'/>"
             f"<text x='{x:.1f}' y='{y + 3.2:.1f}' font-size='9.5' font-weight='bold' fill='#ffffff' text-anchor='middle'>{idx}</text>"
         )
         legend_items.append(
             f"<span class='map-legend-item'>"
-            f"<span class='map-pin-badge'>{idx}</span>{escape(name)}</span>"
+            f"<span class='map-pin-badge' style='background:{fill};'>{idx}</span>{escape(name)}</span>"
         )
 
+    scale_label = f"Nội vùng ~{span_km:.1f} km" if span_km >= 0.3 else "Cùng khu vực"
     svg_block = (
         f"<svg width='{width}' height='{height}' viewBox='0 0 {width} {height}' "
         "xmlns='http://www.w3.org/2000/svg' "
         "style='width:100%;max-width:100%;height:auto;display:block;background:#ffffff;border:1px solid #e2e8f0;border-radius:6px;'>"
+        f"<text x='{width - 10}' y='15' font-size='9' fill='#64748b' text-anchor='end'>{escape(scale_label)} · N ↑</text>"
         f"<polyline fill='none' stroke='#93c5fd' stroke-width='2.5' stroke-dasharray='5,4' points='{polyline_pts}'/>"
         + "".join(markers)
         + "</svg>"
     )
-    return f"{svg_block}<div class='map-legend'>{''.join(legend_items)}</div>"
+    transit_note = ""
+    if long_distance_stops:
+        names = ", ".join(escape(str(getattr(s, "place_name", ""))) for s in long_distance_stops)
+        transit_note = (
+            f"<p class='muted' style='margin:5px 0 0;'>"
+            f"Chặng di chuyển liên vùng (ngoài khung bản đồ nội vùng): {names}</p>"
+        )
+    return f"{svg_block}{transit_note}<div class='map-legend'>{''.join(legend_items)}</div>"
 
 
 def _resolve_unicode_font_paths() -> Tuple[Optional[str], Optional[str], Optional[str]]:
@@ -686,13 +850,14 @@ def _render_pdf_with_fpdf_sync(data: _ItineraryExportData) -> bytes:
 
     # --- Vector Route Map Diagram ---
     draw_section_title("Bản Đồ Sơ Lược & Lộ Trình GPS")
-    geo_stops = [s for s in data.stops if s.lat is not None and s.lng is not None]
-    if geo_stops:
+    local_geo_stops, long_distance_stops = _partition_map_stops(data.stops)
+    if local_geo_stops:
         map_x = pdf.l_margin
         map_y = pdf.get_y()
-        map_h = 42.0
-        pad_x = 12.0
-        pad_y = 8.5
+        map_h = 48.0
+        pad_x = 14.0
+        pad_top = 10.5
+        pad_bottom = 8.5
 
         pdf.set_fill_color(*_WHITE)
         pdf.set_draw_color(*_BORDER)
@@ -708,42 +873,65 @@ def _render_pdf_with_fpdf_sync(data: _ItineraryExportData) -> bytes:
             pdf.line(map_x + 2, gy, map_x + content_w - 2, gy)
             pdf.line(gx, map_y + 2, gx, map_y + map_h - 2)
 
-        lats = [float(s.lat) for s in geo_stops]
-        lngs = [float(s.lng) for s in geo_stops]
-        min_lat, max_lat = min(lats), max(lats)
-        min_lng, max_lng = min(lngs), max(lngs)
+        pts, span_km = _project_and_spread_points(
+            local_geo_stops,
+            x_min=map_x + pad_x,
+            x_max=map_x + content_w - pad_x,
+            y_min=map_y + pad_top,
+            y_max=map_y + map_h - pad_bottom,
+            min_pin_dist=7.5,
+        )
 
-        pts: List[Tuple[float, float, int, str]] = []
-        for idx, s in enumerate(geo_stops, start=1):
-            x_frac = 0.5 if max_lng == min_lng else (float(s.lng) - min_lng) / (max_lng - min_lng)
-            y_frac = 0.5 if max_lat == min_lat else (float(s.lat) - min_lat) / (max_lat - min_lat)
-            px = map_x + pad_x + x_frac * (content_w - 2 * pad_x)
-            py = map_y + map_h - pad_y - y_frac * (map_h - 2 * pad_y)
-            pts.append((px, py, idx, s.place_name))
+        # Map header caption: destination zone span + North compass
+        scale_text = (
+            f"Khu vực điểm đến · Phạm vi ~{span_km:.1f} km  |  Hướng Bắc (N ↑)"
+            if span_km >= 0.3
+            else "Khu vực điểm đến · Các điểm liền kề  |  Hướng Bắc (N ↑)"
+        )
+        pdf.set_xy(map_x + 3.0, map_y + 1.6)
+        pdf.set_font(font_family, "", 6.8)
+        pdf.set_text_color(*_MUTED)
+        pdf.cell(content_w - 6.0, 3.8, txt(scale_text), align="R")
 
         # Dashed connector path
         pdf.set_draw_color(*_NAVY_LIGHT)
-        pdf.set_line_width(0.7)
+        pdf.set_line_width(0.75)
         pdf.set_dash_pattern(dash=2.0, gap=1.5)
         for i in range(len(pts) - 1):
             pdf.line(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1])
         pdf.set_dash_pattern()
 
-        # Numbered pin markers
-        radius = 2.8
-        for px, py, idx, _name in pts:
-            pdf.set_fill_color(*_NAVY)
+        # Numbered pin markers (moss green for adapted stops, terracotta for start/end highlight, navy standard)
+        radius = 3.0
+        for px, py, idx, _name, is_adapted in pts:
+            pin_fill = (38, 78, 65) if is_adapted else _NAVY
+            pdf.set_fill_color(*pin_fill)
             pdf.set_draw_color(*_WHITE)
-            pdf.set_line_width(0.5)
+            pdf.set_line_width(0.55)
             pdf.ellipse(px - radius, py - radius, radius * 2, radius * 2, style="DF")
             pdf.set_font(font_family, "B", 6.8)
             pdf.set_text_color(*_WHITE)
             pdf.set_xy(px - radius, py - radius)
             pdf.cell(radius * 2, radius * 2, str(idx), align="C")
 
-        pdf.set_xy(map_x, map_y + map_h + 2.2)
+        pdf.set_xy(map_x, map_y + map_h + 2.0)
 
-        # Compact legend (2 stops per row)
+        if long_distance_stops:
+            transit_names = ", ".join(
+                str(getattr(s, "place_name", "") or "").strip() for s in long_distance_stops
+            )
+            pdf.set_font(font_family, "I", 7.3)
+            pdf.set_text_color(*_MUTED)
+            pdf.multi_cell(
+                content_w,
+                4.2,
+                txt(f"Chặng di chuyển liên vùng (tách riêng khỏi sơ đồ nội vùng): {transit_names}"),
+                new_x="LMARGIN",
+                new_y="NEXT",
+            )
+            pdf.ln(0.8)
+
+        # Compact legend (2 stops per row, matching exact plotted pin numbers)
         legend_cols = 2
         legend_col_w = content_w / legend_cols
         pdf.set_font(font_family, "", 7.6)
@@ -753,9 +941,10 @@ def _render_pdf_with_fpdf_sync(data: _ItineraryExportData) -> bytes:
                 pdf.add_page()
             row_items = pts[i : i + legend_cols]
             ry = pdf.get_y()
-            for col_idx, (_, _, num, name) in enumerate(row_items):
+            for col_idx, (_, _, num, name, is_adapted) in enumerate(row_items):
                 lx = map_x + col_idx * legend_col_w
-                pdf.set_fill_color(*_NAVY)
+                pin_fill = (38, 78, 65) if is_adapted else _NAVY
+                pdf.set_fill_color(*pin_fill)
                 pdf.ellipse(lx + 0.5, ry + 0.7, 3.6, 3.6, style="F")
                 pdf.set_xy(lx + 0.5, ry + 0.7)
                 pdf.set_font(font_family, "B", 6.0)
@@ -776,7 +965,7 @@ def _render_pdf_with_fpdf_sync(data: _ItineraryExportData) -> bytes:
             pdf.cell(
                 content_w,
                 5.2,
-                txt("Mở toàn bộ lộ trình trên Google Maps ->"),
+                txt("Mở toàn bộ lộ trình nội vùng trên Google Maps ->"),
                 link=route_url,
                 new_x="LMARGIN",
                 new_y="NEXT",

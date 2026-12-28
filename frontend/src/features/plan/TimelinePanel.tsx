@@ -30,9 +30,23 @@ import type { PaneHeaderContext } from '../../components/workspaceDockUtils';
 import { useTranslation } from '../../i18n/context.ts';
 import { PrepStageView } from './PrepStageView';
 
-function getGoogleMapsUrl(name: string, address?: string): string {
-  const query = [name, address].filter(Boolean).join(', ');
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+function getGoogleMapsUrl(name: string, address?: string, lat?: number, lng?: number): string {
+  const cleanAddress =
+    address && !address.trim().toLowerCase().startsWith('cách điểm gốc') ? address.trim() : '';
+  const query = [name, cleanAddress].filter(Boolean).join(', ');
+  if (query) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+  }
+  if (
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    (lat !== 0 || lng !== 0)
+  ) {
+    return `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
+  }
+  return 'https://www.google.com/maps';
 }
 
 interface TimelinePanelProps {
@@ -838,21 +852,40 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         </div>
       )}
 
-      {/* Compact Export / Rain Status strip ONLY when finalized/locked */}
-      {isFinalLocked && (
-        <div className="px-4 py-2 border-b border-ash bg-moss/5 flex flex-wrap items-center justify-between gap-2 text-[12px] shrink-0">
-          <span className="font-medium text-moss flex items-center gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>
-              {planVersionLabel.includes('Bản 3') ||
-              planVersionLabel.includes('v3') ||
-              planVersionLabel.includes('Đang thích ứng') ||
-              planVersionLabel.includes('mưa')
-                ? isLiveRoom
-                  ? planVersionLabel || 'Bản 3 · Đang thích ứng'
-                  : 'Đã cập nhật điểm trú mưa 15:30'
-                : 'Đã khóa lịch trình cuối'}
-            </span>
+      {/* Compact Export / Status strip — available both when locked AND while editing once stops exist */}
+      {(isFinalLocked || totalAllStops > 0) && (
+        <div
+          className={`px-4 py-2 border-b border-ash flex flex-wrap items-center justify-between gap-2 text-[12px] shrink-0 ${
+            isFinalLocked ? 'bg-moss/5' : 'bg-canvas/70'
+          }`}
+        >
+          <span
+            className={`font-medium flex items-center gap-1.5 ${
+              isFinalLocked ? 'text-moss' : 'text-graphite'
+            }`}
+          >
+            {isFinalLocked ? (
+              <>
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>
+                  {planVersionLabel.includes('Bản 3') ||
+                  planVersionLabel.includes('v3') ||
+                  planVersionLabel.includes('Đang thích ứng') ||
+                  planVersionLabel.includes('mưa')
+                    ? isLiveRoom
+                      ? planVersionLabel || 'Bản 3 · Đang thích ứng'
+                      : 'Đã cập nhật điểm trú mưa 15:30'
+                    : 'Đã khóa lịch trình cuối'}
+                </span>
+              </>
+            ) : (
+              <>
+                <Layers className="w-3.5 h-3.5 text-navy" />
+                <span>
+                  {planVersionLabel || 'Bản nháp'} · {totalAllStops} điểm dừng (có thể xuất PDF bất cứ lúc nào)
+                </span>
+              </>
+            )}
           </span>
           <div className="flex items-center gap-2">
             {onExportPdf && (
@@ -1202,11 +1235,11 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                       </div>
                     )}
 
-                    {isAdapted && stop.address && (
+                    {isAdapted && (
                       <p className="text-[12.5px] text-graphite inline-flex items-center gap-1.5 flex-wrap">
-                        <span>{stop.address}</span>
+                        {stop.address && <span>{stop.address}</span>}
                         <a
-                          href={getGoogleMapsUrl(stop.name, stop.address)}
+                          href={getGoogleMapsUrl(stop.name, stop.address, stop.lat, stop.lng)}
                           target="_blank"
                           rel="noopener noreferrer"
                           onClick={(e) => e.stopPropagation()}

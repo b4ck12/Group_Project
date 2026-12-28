@@ -24,6 +24,9 @@ class BackupOption(BaseModel):
     category: StopCategory
     estimated_cost: float
     distance_km: float
+    address: Optional[str] = None
+    lat: Optional[float] = None
+    lng: Optional[float] = None
 
     model_config = ConfigDict(from_attributes=True)
 
