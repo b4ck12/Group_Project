@@ -132,9 +132,9 @@ async def generate_plan(
     if request.destination and request.start_date and request.end_date:
         plan_title = f"{request.destination} ({request.start_date.isoformat()} - {request.end_date.isoformat()})"
     elif request.destination:
-        plan_title = f"{request.destination} (AI Draft)"
+        plan_title = f"{request.destination} · Khung lịch trình"
     else:
-        plan_title = "AI Itinerary Draft"
+        plan_title = "Khung lịch trình chuyến đi"
 
     created_plan = await PlanService.create_plan_version(
         db=db,

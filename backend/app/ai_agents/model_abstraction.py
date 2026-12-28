@@ -120,9 +120,106 @@ def _serialize_tool_content(content: List[Any]) -> str:
     if isinstance(value, BaseModel):
         return value.model_dump_json()
     try:
-        return json.dumps(value, ensure_ascii=False, default=str)
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
     except TypeError:
         return str(value)
+
+
+def _approx_tokens(char_count: int) -> int:
+    """Fast deterministic token approximation (~4 chars/token) for per-step attribution."""
+    return (char_count + 3) // 4 if char_count > 0 else 0
+
+
+def estimate_request_token_attribution(request: LlmRequest) -> Dict[str, int]:
+    """Break down an LlmRequest into approximate char and token sizes across 5 buckets (Issue 86)."""
+    tools_chars = (
+        len(json.dumps(request.tools, ensure_ascii=False, separators=(",", ":")))
+        if request.tools
+        else 0
+    )
+    system_prompt_chars = len(request.instructions[0]) if request.instructions else 0
+    room_context_chars = (
+        sum(len(part) for part in request.instructions[1:])
+        if len(request.instructions) > 1
+        else 0
+    )
+
+    chat_history_chars = 0
+    tool_results_chars = 0
+    for item in request.contents:
+        if isinstance(item, Message):
+            chat_history_chars += len(item.content or "")
+            if item.reasoning_content:
+                chat_history_chars += len(item.reasoning_content)
+        elif isinstance(item, ToolCall):
+            args_str = (
+                item.raw_arguments
+                if item.raw_arguments is not None
+                else json.dumps(item.arguments, ensure_ascii=False, separators=(",", ":"))
+            )
+            tool_results_chars += len(item.name) + len(args_str)
+            if item.reasoning_content:
+                tool_results_chars += len(item.reasoning_content)
+        elif isinstance(item, ToolResult):
+            tool_results_chars += len(item.name) + len(_serialize_tool_content(item.content))
+
+    total_chars = (
+        tools_chars
+        + system_prompt_chars
+        + room_context_chars
+        + chat_history_chars
+        + tool_results_chars
+    )
+    return {
+        "tools_chars": tools_chars,
+        "tools_tokens": _approx_tokens(tools_chars),
+        "system_prompt_chars": system_prompt_chars,
+        "system_prompt_tokens": _approx_tokens(system_prompt_chars),
+        "room_context_chars": room_context_chars,
+        "room_context_tokens": _approx_tokens(room_context_chars),
+        "chat_history_chars": chat_history_chars,
+        "chat_history_tokens": _approx_tokens(chat_history_chars),
+        "tool_results_chars": tool_results_chars,
+        "tool_results_tokens": _approx_tokens(tool_results_chars),
+        "total_chars": total_chars,
+        "total_est_tokens": _approx_tokens(total_chars),
+    }
+
+
+def log_step_token_attribution(
+    *,
+    event_id: str,
+    agent_name: str,
+    step: int,
+    request: LlmRequest,
+    usage_metadata: Optional[Dict[str, Any]] = None,
+) -> Dict[str, int]:
+    """Emit observability-only per-step token attribution alongside provider cache stats (Issue 86)."""
+    attr = estimate_request_token_attribution(request)
+    usage = usage_metadata or {}
+    input_tokens = int(usage.get("input_tokens") or 0)
+    cached_input_tokens = int(usage.get("cached_input_tokens") or 0)
+    uncached_input_tokens = max(0, input_tokens - cached_input_tokens)
+    output_tokens = int(usage.get("output_tokens") or 0)
+    logger.info(
+        "agent_step_tokens event_id=%s agent=%s step=%d "
+        "est_total=%d est_tools=%d est_system=%d est_context=%d est_history=%d est_tool_results=%d "
+        "input_tokens=%d cached_input_tokens=%d uncached_input_tokens=%d output_tokens=%d",
+        event_id,
+        agent_name,
+        step,
+        attr["total_est_tokens"],
+        attr["tools_tokens"],
+        attr["system_prompt_tokens"],
+        attr["room_context_tokens"],
+        attr["chat_history_tokens"],
+        attr["tool_results_tokens"],
+        input_tokens,
+        cached_input_tokens,
+        uncached_input_tokens,
+        output_tokens,
+    )
+    return attr
 
 
 def _provider_supports_reasoning_content(provider: LLMProviderConfig) -> bool:

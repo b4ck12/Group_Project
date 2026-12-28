@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 import sys
 from typing import Any, Awaitable, Callable, Dict, List, Optional
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlsplit
 
 import httpx
 import pybreaker
@@ -98,13 +98,44 @@ def _resolve_hotel_dates(
     return tomorrow.isoformat(), (tomorrow + timedelta(days=1)).isoformat(), True
 
 
-def _serialize_hotel_listing(item: Any) -> Dict[str, Any]:
-    """Convert a hotel_api.HotelListing into a compact token-efficient dict."""
-    entry: Dict[str, Any] = {
-        "provider": getattr(item, "provider", None),
-        "hotel_id": getattr(item, "hotel_id", None),
-        "name": getattr(item, "name", None),
-    }
+_QUERY_DRIVEN_URL_PATH_MARKERS = (
+    "/search",
+    "/searchresults",
+    "/travel/hotels",
+    "/hotel-search",
+    "/hotels/list",
+    "/result",
+)
+
+
+def _compact_booking_url(raw_url: str) -> str:
+    """Strip long OTA tracking query strings (>120 chars) on direct property pages (Issue 88).
+
+    Preserves query strings on query-driven search endpoints (e.g., `/search?text=...`)
+    so fallback search deep links never break into bare homepage links.
+    """
+    url = str(raw_url or "").strip()
+    if len(url) > 120 and "?" in url:
+        path_lower = urlsplit(url).path.lower()
+        if any(marker in path_lower for marker in _QUERY_DRIVEN_URL_PATH_MARKERS):
+            return url
+        return url.split("?", 1)[0]
+    return url
+
+
+def _serialize_hotel_listing(
+    item: Any,
+    *,
+    include_booking_url: bool = True,
+) -> Dict[str, Any]:
+    """Convert a hotel_api.HotelListing into a compact token-efficient dict (Issue 88)."""
+    entry: Dict[str, Any] = {}
+    if getattr(item, "provider", None):
+        entry["provider"] = item.provider
+    if getattr(item, "hotel_id", None):
+        entry["hotel_id"] = item.hotel_id
+    if getattr(item, "name", None):
+        entry["name"] = item.name
     if getattr(item, "address", None):
         entry["address"] = item.address
     if getattr(item, "latitude", None) is not None and getattr(item, "longitude", None) is not None:
@@ -118,14 +149,18 @@ def _serialize_hotel_listing(item: Any) -> Dict[str, Any]:
             entry["rating_scale"] = item.rating_scale
     if getattr(item, "review_count", None) is not None:
         entry["review_count"] = item.review_count
-    entry["price_per_night"] = getattr(item, "price_per_night", None)
-    entry["total_price"] = getattr(item, "total_price", None)
-    entry["currency"] = getattr(item, "currency", "VND") or "VND"
-    entry["is_available"] = getattr(item, "is_available", None)
+    if getattr(item, "price_per_night", None) is not None:
+        entry["price_per_night"] = item.price_per_night
+    if getattr(item, "total_price", None) is not None:
+        entry["total_price"] = item.total_price
+    if "price_per_night" in entry or "total_price" in entry:
+        entry["currency"] = getattr(item, "currency", "VND") or "VND"
+    if getattr(item, "is_available", None) is not None:
+        entry["is_available"] = item.is_available
     if getattr(item, "available_rooms", None) is not None:
         entry["available_rooms"] = item.available_rooms
-    if getattr(item, "booking_url", None):
-        entry["booking_url"] = item.booking_url
+    if include_booking_url and getattr(item, "booking_url", None):
+        entry["booking_url"] = _compact_booking_url(item.booking_url)
     if getattr(item, "phone", None):
         entry["phone"] = item.phone
     if getattr(item, "website", None):
@@ -488,40 +523,31 @@ class ExternalTravelService:
             }
 
         hotels_out: List[Dict[str, Any]] = []
-        for item in resp.hotels[: max(1, min(10, limit))]:
+        for idx, item in enumerate(resp.hotels[: max(1, min(10, limit))]):
             nightly = float(item.estimated_nightly_vnd) if item.estimated_nightly_vnd is not None else None
-            hotels_out.append(
-                {
-                    "provider": "google_places",
-                    "hotel_id": item.place.place_id,
-                    "place_id": item.place.place_id,
-                    "name": item.place.name,
-                    "address": item.place.address,
-                    "lat": item.place.lat,
-                    "lng": item.place.lng,
-                    "rating": item.place.rating,
-                    "rating_scale": 5.0 if item.place.rating is not None else None,
-                    "review_count": item.place.user_ratings_total,
-                    "stars": item.stars,
-                    "price_per_night": nightly,
-                    "total_price": None,
-                    "currency": item.currency,
-                    "is_available": None,
-                    "available_rooms": None,
-                    "booking_url": item.provider_links[0].booking_url if item.provider_links else "",
-                    "provider_links": [
-                        {
-                            "provider": link.provider,
-                            "booking_url": link.booking_url,
-                            "price_vnd": str(link.estimated_price_vnd)
-                            if link.estimated_price_vnd is not None
-                            else None,
-                            "is_live_price": link.is_live_price,
-                        }
-                        for link in item.provider_links[:4]
-                    ],
-                }
-            )
+            entry: Dict[str, Any] = {
+                "provider": "google_places",
+                "hotel_id": item.place.place_id,
+                "place_id": item.place.place_id,
+                "name": item.place.name,
+                "price_per_night": nightly,
+                "currency": item.currency,
+            }
+            if item.place.address:
+                entry["address"] = item.place.address
+            if item.place.lat is not None and item.place.lng is not None:
+                entry["lat"] = item.place.lat
+                entry["lng"] = item.place.lng
+            if item.place.rating is not None:
+                entry["rating"] = item.place.rating
+                entry["rating_scale"] = 5.0
+            if item.place.user_ratings_total is not None:
+                entry["review_count"] = item.place.user_ratings_total
+            if item.stars:
+                entry["stars"] = item.stars
+            if idx < 3 and item.provider_links:
+                entry["booking_url"] = _compact_booking_url(item.provider_links[0].booking_url)
+            hotels_out.append(entry)
         return {
             "source": "places_fallback",
             "total": len(hotels_out),
@@ -679,7 +705,10 @@ class ExternalTravelService:
                 fallback_reason=f"hotel_api_error: {type(exc).__name__}",
             )
 
-        serialized = [_serialize_hotel_listing(it) for it in (listings or [])[:eff_limit]]
+        serialized = [
+            _serialize_hotel_listing(it, include_booking_url=(idx < 3))
+            for idx, it in enumerate((listings or [])[:eff_limit])
+        ]
         if not serialized:
             return await self._fallback_places_hotels_dict(
                 destination=clean_dest,

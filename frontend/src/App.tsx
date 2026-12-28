@@ -248,10 +248,15 @@ function buildMacroProposalFromRoadmap(
       ? `${Math.round(numericBudget).toLocaleString('vi-VN')}đ`
       : budgetLabel;
 
+  const rawExistingTitle = (existingProposal?.title || '').replace(/\s*\(AI Draft\)\s*/gi, '').trim();
+  const rawPlanTitle = (plan.title || '').replace(/\s*\(AI Draft\)\s*/gi, '').trim();
   return {
     key: 'A',
-    title: plan.title || (destination ? `${destination} · Lộ trình đề xuất bởi @TripMate AI` : 'Lộ trình đề xuất bởi @TripMate AI'),
-    tag: 'TripMate AI · Macro Plan',
+    title:
+      rawExistingTitle ||
+      rawPlanTitle ||
+      (destination ? `${destination} · Lộ trình đề xuất` : 'Lộ trình đề xuất'),
+    tag: existingProposal?.tag || 'TripMate AI · Đề xuất',
     estCost: totalBudget || 'Theo ngân sách nhóm',
     vibe: `${roadmap.length} ngày · Đã kiểm duyệt ngân sách & nhịp độ`,
     stopsCount: Math.max(roadmap.length * 3, 3),

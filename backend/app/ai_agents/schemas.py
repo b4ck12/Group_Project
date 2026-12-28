@@ -123,6 +123,11 @@ class MacroDraftOutput(BaseModel):
     duration_days: int = Field(..., ge=1, le=30)
     scope: EventScope
     budget_tier: BudgetTier
+    title: Optional[str] = Field(
+        default=None,
+        max_length=200,
+        description="Concise Vietnamese direction title for Phần 1 · Hướng đi tổng thể (no '(AI Draft)' suffix).",
+    )
     summary: str = Field(..., min_length=1, max_length=1000)
     transit_info: TransitInfoDTO
     budget_breakdown: BudgetBreakdownDTO

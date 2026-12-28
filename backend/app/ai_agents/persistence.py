@@ -252,11 +252,16 @@ class AgentPlanPersistenceService:
         )
         next_version = int(max_res.scalar_one_or_none() or 0) + 1
         now = datetime.now(timezone.utc)
+        explicit_title = str((state.user_desires or {}).get("macro_plan_title") or "").strip()
+        fallback_title = (
+            explicit_title
+            or (f"{state.destination} · Khung lịch trình" if state.destination else "Khung lịch trình chuyến đi")
+        )
         new_plan = Plan(
             id=str(uuid.uuid4()),
             event_id=event_id,
             version_number=next_version,
-            title=f"{state.destination} Itinerary" if state.destination else "AI Itinerary Draft",
+            title=fallback_title[:200],
             status=PlanStatus.INITIAL,
             is_ai_generated=True,
             is_active=True,
@@ -349,12 +354,16 @@ class AgentPlanPersistenceService:
             budget_str = AgentPlanPersistenceService._format_vnd_compact(
                 Decimal(str(plan.total_budget))
             )
+        clean_existing_title = (
+            str((existing_proposal or {}).get("title") or "").replace("(AI Draft)", "").strip()
+        )
+        clean_plan_title = str(plan.title or "").replace("(AI Draft)", "").strip()
         return {
             "key": "A",
-            "title": (existing_proposal or {}).get("title")
-            or plan.title
-            or (f"{destination} · Lộ trình đề xuất bởi @TripMate AI" if destination else "Lộ trình đề xuất bởi @TripMate AI"),
-            "tag": (existing_proposal or {}).get("tag") or "TripMate AI · Macro Plan",
+            "title": clean_existing_title
+            or clean_plan_title
+            or (f"{destination} · Lộ trình đề xuất" if destination else "Lộ trình đề xuất"),
+            "tag": (existing_proposal or {}).get("tag") or "TripMate AI · Đề xuất",
             "estCost": (existing_proposal or {}).get("estCost") or budget_str,
             "vibe": (existing_proposal or {}).get("vibe")
             or f"{len(days_overview)} ngày · Đã kiểm duyệt ngân sách & nhịp độ",
@@ -392,6 +401,27 @@ class AgentPlanPersistenceService:
             roadmap_items.append(dumped)
         plan.macro_roadmap = roadmap_items
         plan.is_ai_generated = True
+        explicit_macro_title = str((state.user_desires or {}).get("macro_plan_title") or "").strip()
+        current_title = str(plan.title or "").strip()
+        is_generic_title = (
+            not current_title
+            or "(AI Draft)" in current_title
+            or current_title in ("AI Itinerary Draft", "Khung lịch trình chuyến đi")
+            or current_title.endswith("· Khung lịch trình")
+            or current_title.endswith(" Itinerary")
+        )
+        if explicit_macro_title:
+            plan.title = explicit_macro_title[:200]
+        elif is_generic_title and state.daily_themes:
+            first_theme = str(state.daily_themes[0].theme or "").strip()
+            if first_theme:
+                dest_prefix = str(state.destination or "").strip()
+                if dest_prefix and dest_prefix.lower() not in first_theme.lower():
+                    plan.title = f"{dest_prefix} · {first_theme}"[:200]
+                else:
+                    plan.title = first_theme[:200]
+        elif "(AI Draft)" in current_title:
+            plan.title = current_title.replace("(AI Draft)", "").strip() or "Khung lịch trình chuyến đi"
         if state.budget_breakdown is not None:
             plan.total_budget = float(state.budget_breakdown.total_budget)
         elif state.running_cost > Decimal("0"):

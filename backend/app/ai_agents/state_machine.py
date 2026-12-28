@@ -12,6 +12,7 @@ import uuid
 
 from pydantic import BaseModel, Field
 
+from app.ai_agents.context_loader import compact_chat_history_messages
 from app.ai_agents.model_abstraction import (
     AgentEvent,
     ContentItem,
@@ -21,6 +22,7 @@ from app.ai_agents.model_abstraction import (
     Message,
     ToolCall,
     ToolResult,
+    log_step_token_attribution,
 )
 from app.ai_agents.state import AgentMessageDTO, AgentPhase, AgentState
 from app.ai_agents.tools import BaseTool, FunctionTool, format_tool_definition
@@ -409,6 +411,7 @@ class TwoPhaseStateMachine:
         finalized_handler: Optional[PhaseHandler] = None,
         extra_system_context: Optional[str] = None,
         include_default_state_context: bool = True,
+        agent_name: Optional[str] = None,
     ):
         self.model = model
         self.tools: List[BaseTool] = [
@@ -429,6 +432,7 @@ class TwoPhaseStateMachine:
         self.finalized_handler = finalized_handler
         self.extra_system_context = extra_system_context
         self.include_default_state_context = include_default_state_context
+        self.agent_name = agent_name
 
     def resolve_phase(self, state: AgentState) -> AgentPhase:
         """Determine active phase strictly from Host-controlled lock flags."""
@@ -727,6 +731,7 @@ class TwoPhaseStateMachine:
                     usage_records=usage_records,
                     agent_trace=agent_trace,
                     turn_now_ctx=turn_now_ctx,
+                    step_index=turn_steps + 1,
                 )
             except asyncio.CancelledError:
                 raise
@@ -837,6 +842,7 @@ class TwoPhaseStateMachine:
         turn_now_ctx: Optional[Dict[str, Any]] = None,
         extra_system_context: Optional[str] = None,
         include_default_state_context: Optional[bool] = None,
+        step_index: Optional[int] = None,
     ) -> tuple[Optional[str], bool, bool]:
         """Execute one think-act cycle and return `(output, should_continue, paused_for_user)`."""
         llm_request = self._build_llm_request(
@@ -852,6 +858,13 @@ class TwoPhaseStateMachine:
         llm_response = await self.think(llm_request)
         if llm_response.usage_metadata:
             usage_records.append(llm_response.usage_metadata)
+        log_step_token_attribution(
+            event_id=state.event_id,
+            agent_name=self.agent_name or f"tripmate_{state.phase.value.lower()}",
+            step=step_index if step_index is not None else (state.step_count + 1),
+            request=llm_request,
+            usage_metadata=llm_response.usage_metadata,
+        )
 
         events.append(
             AgentEvent(
@@ -1023,8 +1036,9 @@ class TwoPhaseStateMachine:
                 "dietary_preferences": state.dietary_preferences,
                 "recent_chat": [
                     f"[{item.get('author') or item.get('role')}]: {item.get('content')}"
-                    for item in ((state.user_desires or {}).get("recent_chat") or [])[-8:]
-                    if isinstance(item, dict) and item.get("content")
+                    for item in compact_chat_history_messages(
+                        ((state.user_desires or {}).get("recent_chat") or [])[-8:]
+                    )
                 ],
                 "pending_questions": state.pending_questions,
                 "missing_fields": state.missing_fields,
@@ -1050,16 +1064,29 @@ class TwoPhaseStateMachine:
         )
 
         contents: List[ContentItem] = []
-        for msg in prior_history:
-            if msg.role in ("system", "user", "assistant"):
-                contents.append(Message(role=msg.role, content=msg.content))
+        if prior_history:
+            compacted_prior = compact_chat_history_messages(
+                [
+                    {"role": msg.role, "content": msg.content}
+                    for msg in prior_history
+                    if msg.role in ("system", "user", "assistant")
+                ]
+            )
+            for item in compacted_prior:
+                contents.append(Message(role=item["role"], content=item["content"]))
         if events:
             for ev in events:
                 contents.extend(ev.content)
         elif not prior_history:
-            for msg in state.messages:
-                if msg.role in ("system", "user", "assistant"):
-                    contents.append(Message(role=msg.role, content=msg.content))
+            compacted_state_msgs = compact_chat_history_messages(
+                [
+                    {"role": msg.role, "content": msg.content}
+                    for msg in state.messages
+                    if msg.role in ("system", "user", "assistant")
+                ]
+            )
+            for item in compacted_state_msgs:
+                contents.append(Message(role=item["role"], content=item["content"]))
 
         tool_defs = [t.tool_definition for t in active_tools if t.tool_definition is not None]
 

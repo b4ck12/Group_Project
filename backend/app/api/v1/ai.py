@@ -16,6 +16,7 @@ from app.ai_agents.context_loader import (
     AgentContextLoader,
     RoomContextSnapshot,
     clean_optional_text,
+    compact_chat_history_messages,
 )
 from app.ai_agents.dal import AgentCheckpointDAL, CheckpointRecord
 from app.ai_agents.model_abstraction import (
@@ -142,7 +143,9 @@ async def chat_stream(
     contents: List[ContentItem] = []
 
     if snapshot is not None:
-        combined_context: Dict[str, Any] = snapshot.to_compact_dict()
+        combined_context: Dict[str, Any] = snapshot.to_compact_dict(
+            include_recent_messages=False
+        )
         combined_context["plan_stops_count"] = (
             len(snapshot.active_plan.stops) if snapshot.active_plan is not None else 0
         )
@@ -178,15 +181,26 @@ async def chat_stream(
             "Real Room Context:\n"
             + json.dumps(combined_context, ensure_ascii=False)
         )
-        for msg in snapshot.recent_messages[-10:]:
-            if msg.content:
-                role_str = "assistant" if msg.role.upper() == "AI" else "user"
-                msg_text = msg.content
-                if role_str == "user" and msg.author_name:
-                    author = msg.author_name.strip()
-                    if author and author.upper() not in ("USER", "AI", "SYSTEM"):
-                        msg_text = f"[{author}]: {msg_text}"
-                contents.append(Message(role=role_str, content=msg_text))
+        compacted_stream_msgs = compact_chat_history_messages(
+            [
+                {
+                    "role": msg.role,
+                    "author_name": msg.author_name,
+                    "content": msg.content,
+                }
+                for msg in snapshot.recent_messages[-10:]
+                if msg.content
+            ]
+        )
+        for msg in compacted_stream_msgs:
+            role_str = "assistant" if str(msg.get("role") or "").upper() == "AI" else "user"
+            msg_text = str(msg["content"])
+            author_name = msg.get("author_name")
+            if role_str == "user" and author_name:
+                author = str(author_name).strip()
+                if author and author.upper() not in ("USER", "AI", "SYSTEM"):
+                    msg_text = f"[{author}]: {msg_text}"
+            contents.append(Message(role=role_str, content=msg_text))
     else:
         clean_dest = clean_optional_text(destination)
         if clean_dest or event_id:

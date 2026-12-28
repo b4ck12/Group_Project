@@ -11,7 +11,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import logging
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
@@ -248,6 +248,89 @@ class GroupReadinessContext(BaseModel):
     ready_members: Dict[str, bool] = Field(default_factory=dict)
 
 
+_PRIOR_ASSISTANT_KEEP_RECENT = 2
+_PRIOR_ASSISTANT_MAX_CHARS = 350
+
+_COMPACT_STOP_FIELDS = (
+    "id",
+    "day_number",
+    "order_index",
+    "time_slot",
+    "start_time",
+    "end_time",
+    "slot_title",
+    "place_name",
+    "place_ref_id",
+    "category",
+    "lat",
+    "lng",
+    "estimated_cost",
+    "stop_status",
+    "selected_candidate_id",
+)
+
+
+def compact_active_stop_dict(stop: Dict[str, Any]) -> Dict[str, Any]:
+    """Keep essential non-null stop fields for LLM context (Issue 87)."""
+    out: Dict[str, Any] = {}
+    for key in _COMPACT_STOP_FIELDS:
+        val = stop.get(key)
+        if val is not None and val != "":
+            out[key] = val
+    if "start_time" not in out and stop.get("stop_date"):
+        out["stop_date"] = stop["stop_date"]
+    return out
+
+
+def compact_chat_history_messages(
+    messages: Sequence[Dict[str, Any]],
+    *,
+    keep_recent_assistant: int = _PRIOR_ASSISTANT_KEEP_RECENT,
+    max_old_assistant_chars: int = _PRIOR_ASSISTANT_MAX_CHARS,
+) -> List[Dict[str, Any]]:
+    """Keep ALL user messages verbatim; truncate assistant replies older than the last 2 (Issue 89)."""
+    items = [dict(m) for m in messages if isinstance(m, dict) and m.get("content")]
+    assistant_indices = [
+        idx
+        for idx, item in enumerate(items)
+        if str(item.get("role") or "").strip().upper() in ("AI", "ASSISTANT")
+    ]
+    verbatim_assistant_indices = (
+        set(assistant_indices[-keep_recent_assistant:])
+        if keep_recent_assistant > 0
+        else set()
+    )
+    compacted: List[Dict[str, Any]] = []
+    for idx, item in enumerate(items):
+        if idx in assistant_indices and idx not in verbatim_assistant_indices:
+            text = str(item["content"]).strip()
+            if len(text) > max_old_assistant_chars:
+                item["content"] = text[:max_old_assistant_chars].rstrip() + "… [rút gọn]"
+        compacted.append(item)
+    return compacted
+
+
+def _compact_macro_roadmap(
+    roadmap: List[Dict[str, Any]],
+    *,
+    macro_locked: bool,
+) -> List[Dict[str, Any]]:
+    """Drop unselected themeOptions/votes once macro_locked=True (Issue 87)."""
+    if not macro_locked:
+        return roadmap
+    compacted: List[Dict[str, Any]] = []
+    for item in roadmap:
+        if not isinstance(item, dict):
+            continue
+        slim: Dict[str, Any] = {}
+        for k in ("day", "theme", "summary"):
+            if item.get(k) is not None and item.get(k) != "":
+                slim[k] = item[k]
+        if slim:
+            compacted.append(slim)
+    return compacted
+
+
 class RoomContextSnapshot(BaseModel):
     """Real PostgreSQL truth for an event room (zero fabricated defaults)."""
 
@@ -278,9 +361,62 @@ class RoomContextSnapshot(BaseModel):
     active_plan: Optional[ActivePlanSnapshot] = None
     recent_messages: List[RoomChatHistoryItem] = Field(default_factory=list)
 
-    def to_compact_dict(self) -> Dict[str, Any]:
-        """Compact JSON-safe view suitable for LLM tool results and prompt context."""
-        return self.model_dump(mode="json", exclude_none=True)
+    def to_compact_dict(
+        self,
+        *,
+        include_recent_messages: bool = True,
+        compact_active_plan: bool = True,
+    ) -> Dict[str, Any]:
+        """Compact JSON-safe view suitable for LLM tool results and prompt context (Issues 87, 89)."""
+        data = self.model_dump(mode="json", exclude_none=True)
+        if not include_recent_messages:
+            data.pop("recent_messages", None)
+        elif isinstance(data.get("recent_messages"), list):
+            data["recent_messages"] = compact_chat_history_messages(data["recent_messages"])
+
+        for empty_key in ("dietary_preferences", "prep_state"):
+            if data.get(empty_key) == {}:
+                data.pop(empty_key, None)
+
+        if isinstance(data.get("group_readiness"), dict):
+            gr = dict(data["group_readiness"])
+            if gr.get("all_members_ready"):
+                gr.pop("ready_members", None)
+            data["group_readiness"] = gr
+
+        if compact_active_plan and isinstance(data.get("active_plan"), dict):
+            ap = dict(data["active_plan"])
+            raw_stops = ap.get("stops")
+            open_stop_ids: set[str] = set()
+            if isinstance(raw_stops, list):
+                active_stops: List[Dict[str, Any]] = []
+                for s in raw_stops:
+                    if not isinstance(s, dict):
+                        continue
+                    st_val = str(s.get("stop_status") or "").upper()
+                    if st_val in ("REJECTED_IN_VOTE", "SKIPPED_ON_TRIP"):
+                        continue
+                    if st_val in ("VOTING_OPEN", "INITIAL_PROPOSED") and s.get("id"):
+                        open_stop_ids.add(str(s["id"]))
+                    active_stops.append(compact_active_stop_dict(s))
+                ap["stops"] = active_stops
+
+            if isinstance(ap.get("macro_roadmap"), list):
+                ap["macro_roadmap"] = _compact_macro_roadmap(
+                    ap["macro_roadmap"],
+                    macro_locked=bool(self.macro_locked),
+                )
+
+            raw_votes = ap.get("votes_summary")
+            if isinstance(raw_votes, dict):
+                open_votes = {k: v for k, v in raw_votes.items() if str(k) in open_stop_ids}
+                if open_votes:
+                    ap["votes_summary"] = open_votes
+                else:
+                    ap.pop("votes_summary", None)
+            data["active_plan"] = ap
+
+        return data
 
 
 class AgentContextLoader:
@@ -684,44 +820,39 @@ class AgentContextLoader:
                 for m in snapshot.recent_messages
             ]
         if snapshot.active_plan is not None:
-            active_stops_compact = [
-                {
-                    "id": s.get("id"),
-                    "day_number": s.get("day_number"),
-                    "stop_date": s.get("stop_date"),
-                    "order_index": s.get("order_index"),
-                    "time_slot": s.get("time_slot"),
-                    "start_time": s.get("start_time"),
-                    "end_time": s.get("end_time"),
-                    "duration_minutes": s.get("duration_minutes"),
-                    "slot_title": s.get("slot_title"),
-                    "place_name": s.get("place_name"),
-                    "place_ref_id": s.get("place_ref_id"),
-                    "category": s.get("category"),
-                    "address": s.get("address"),
-                    "lat": s.get("lat"),
-                    "lng": s.get("lng"),
-                    "estimated_cost": s.get("estimated_cost"),
-                    "stop_status": s.get("stop_status"),
-                    "selected_candidate_id": s.get("selected_candidate_id"),
-                }
+            active_stop_rows = [
+                s
                 for s in snapshot.active_plan.stops
                 if s.get("stop_status") not in ("REJECTED_IN_VOTE", "SKIPPED_ON_TRIP")
             ]
-            merged_desires["active_plan_summary"] = {
+            active_stops_compact = [compact_active_stop_dict(s) for s in active_stop_rows]
+            open_stop_ids = {
+                str(s.get("id"))
+                for s in active_stop_rows
+                if str(s.get("stop_status") or "").upper() in ("VOTING_OPEN", "INITIAL_PROPOSED")
+                and s.get("id")
+            }
+            active_summary_dict: Dict[str, Any] = {
                 "plan_id": snapshot.active_plan.plan_id,
                 "version_number": snapshot.active_plan.version_number,
                 "status": snapshot.active_plan.status,
                 "stops_count": len(active_stops_compact),
                 "stops": active_stops_compact,
-                "votes_summary": snapshot.active_plan.votes_summary,
             }
+            open_votes = {
+                k: v
+                for k, v in (snapshot.active_plan.votes_summary or {}).items()
+                if str(k) in open_stop_ids
+            }
+            if open_votes:
+                active_summary_dict["votes_summary"] = open_votes
+            merged_desires["active_plan_summary"] = active_summary_dict
             # Issue 55: Keep AgentState.plan_stops synchronized with authoritative DB PlanStops
             # (especially winning candidate GPS/cost/status after Host locks a stop!)
-            if active_stops_compact:
+            if active_stop_rows:
                 synced_dtos: List[PlaceStopDTO] = []
                 base_date = snapshot.start_date or state.start_date or date.today()
-                for row in active_stops_compact:
+                for row in active_stop_rows:
                     try:
                         day_n = max(1, int(row.get("day_number") or 1))
                         order_i = max(1, int(row.get("order_index") or 1))

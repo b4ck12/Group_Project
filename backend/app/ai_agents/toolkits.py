@@ -1116,7 +1116,7 @@ def build_get_room_context_tool(
             async with session_factory() as db_session:
                 snapshot = await AgentContextLoader.load_room_context(db_session, state.event_id)
                 if snapshot is not None:
-                    data = snapshot.to_compact_dict()
+                    data = snapshot.to_compact_dict(include_recent_messages=False)
                     data["missing_macro_fields"] = state.get_missing_macro_fields()
                     return data
         return {
@@ -1248,6 +1248,10 @@ def build_commit_macro_plan_tool() -> FunctionTool:
         state.budget_breakdown = draft.budget_breakdown
         state.daily_themes = draft.daily_themes
         state.running_cost = state.recalculate_running_cost()
+        if draft.title and draft.title.strip():
+            desires = dict(state.user_desires or {})
+            desires["macro_plan_title"] = draft.title.strip()[:200]
+            state.user_desires = desires
         state.pending_questions = []
         state.missing_fields = []
         state.suggested_options = []
@@ -1729,8 +1733,9 @@ def build_read_only_travel_tools(
             "'ENTERTAINMENT', 'SHOPPING') matching the upcoming stop slot. "
             "Supports coordinate-radius nearby mode: pass `center_lat`, `center_lng`, and optional "
             "`radius_meters` (default 2000m) to find venues directly around a confirmed stop. "
-            "Returns compact verified records with place_id, coordinates, rating, price_level, "
-            "and live parsed price when available. Raises an error if the upstream provider fails."
+            "Returns up to 8 compact verified records with place_id, coordinates, rating, price_level, "
+            "and live parsed price when available (set `include_hours=True` only if weekday hours are "
+            "needed). Raises an error if the upstream provider fails."
         ),
     )
     async def search_places(
@@ -1744,6 +1749,7 @@ def build_read_only_travel_tools(
         center_lng: Optional[float] = None,
         radius_meters: Optional[int] = None,
         open_now: Optional[bool] = None,
+        include_hours: bool = False,
     ) -> Dict[str, Any]:
         eff_lat = center_lat if center_lat is not None else lat
         eff_lng = center_lng if center_lng is not None else lng
@@ -1773,12 +1779,15 @@ def build_read_only_travel_tools(
                 open_now=bool(open_now) if open_now is not None else False,
             )
         items: List[Dict[str, Any]] = []
-        for poi in resp.results[:12]:
-            compact = poi.to_llm_compact_dict()
+        for poi in resp.results[:8]:
+            raw_compact = poi.to_llm_compact_dict()
+            compact = {
+                k: v for k, v in raw_compact.items() if v is not None and v != ""
+            }
             meta = poi.metadata or {}
             if meta.get("parsed_price_vnd"):
                 compact["live_price_vnd"] = str(meta["parsed_price_vnd"])
-            if meta.get("weekday_hours"):
+            if include_hours and meta.get("weekday_hours"):
                 compact["weekday_hours"] = meta["weekday_hours"]
             if meta.get("indoor") is not None:
                 compact["indoor"] = bool(meta["indoor"])
@@ -1802,14 +1811,10 @@ def build_read_only_travel_tools(
                 cached_entry: Dict[str, Any] = {
                     "place_id": pid,
                     "name": item.get("name"),
-                    "address": item.get("address"),
-                    "lat": item.get("lat"),
-                    "lng": item.get("lng"),
-                    "rating": item.get("rating"),
-                    "price_level": item.get("price_level"),
                 }
-                if item.get("live_price_vnd"):
-                    cached_entry["live_price_vnd"] = item["live_price_vnd"]
+                for ck in ("address", "lat", "lng", "rating", "price_level", "live_price_vnd"):
+                    if item.get(ck) is not None and item.get(ck) != "":
+                        cached_entry[ck] = item[ck]
                 inferred_cat = norm_search_cat or (
                     str(item.get("category")).strip().upper()
                     if item.get("category")
@@ -1825,16 +1830,16 @@ def build_read_only_travel_tools(
             )
             state.user_desires = desires
 
-        return {
+        result_payload: Dict[str, Any] = {
             "provider": resp.provider,
             "total": len(items),
             "results": items,
-            "note": (
-                "No venues matched this query. Try broadening search terms or call `ask_user`."
-                if not items
-                else None
-            ),
         }
+        if not items:
+            result_payload["note"] = (
+                "No venues matched this query. Try broadening search terms or call `ask_user`."
+            )
+        return result_payload
 
     @tool(
         name="get_place_details",
@@ -1916,28 +1921,31 @@ def build_read_only_travel_tools(
             guests=max(1, guests),
         )
         hotels_out: List[Dict[str, Any]] = []
-        for item in resp.hotels[:8]:
-            hotels_out.append(
-                {
-                    "place": item.place.to_llm_compact_dict(),
-                    "live_nightly_vnd": str(item.estimated_nightly_vnd)
-                    if item.estimated_nightly_vnd is not None
-                    else None,
-                    "stars": item.stars,
-                    "amenities": item.amenities,
-                    "provider_links": [
-                        {
-                            "provider": link.provider,
-                            "booking_url": link.booking_url,
-                            "price_vnd": str(link.estimated_price_vnd)
+        for idx, item in enumerate(resp.hotels[:8]):
+            hotel_entry: Dict[str, Any] = {
+                "place": item.place.to_llm_compact_dict(),
+            }
+            if item.estimated_nightly_vnd is not None:
+                hotel_entry["live_nightly_vnd"] = str(item.estimated_nightly_vnd)
+            if item.stars:
+                hotel_entry["stars"] = item.stars
+            if item.amenities:
+                hotel_entry["amenities"] = item.amenities
+            if idx < 3 and item.provider_links:
+                hotel_entry["provider_links"] = [
+                    {
+                        "provider": link.provider,
+                        "booking_url": link.booking_url,
+                        **(
+                            {"price_vnd": str(link.estimated_price_vnd)}
                             if link.estimated_price_vnd is not None
-                            else None,
-                            "is_live_price": link.is_live_price,
-                        }
-                        for link in item.provider_links[:4]
-                    ],
-                }
-            )
+                            else {}
+                        ),
+                        "is_live_price": link.is_live_price,
+                    }
+                    for link in item.provider_links[:2]
+                ]
+            hotels_out.append(hotel_entry)
         return {"total": len(hotels_out), "hotels": hotels_out}
 
     @tool(

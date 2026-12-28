@@ -23,7 +23,11 @@ from redis.asyncio import Redis
 from redis.exceptions import ResponseError
 from sqlalchemy import func, select
 
-from app.ai_agents.context_loader import AgentContextLoader, clean_optional_text
+from app.ai_agents.context_loader import (
+    AgentContextLoader,
+    clean_optional_text,
+    compact_chat_history_messages,
+)
 from app.ai_agents.dal import AgentCheckpointDAL, CheckpointNotFoundError
 from app.ai_agents.grounding.geo_clustering import (
     GeoClusteringService,
@@ -36,6 +40,7 @@ from app.ai_agents.model_abstraction import (
     Message,
     ToolCall,
     ToolResult,
+    log_step_token_attribution,
 )
 from app.ai_agents.nodes.adaptive_replanner import (
     AdaptationTrigger,
@@ -1068,15 +1073,14 @@ class AgentWorkerRuntime:
             qa_contents: List[Any] = []
             recent_chat = (qa_state.user_desires or {}).get("recent_chat")
             if isinstance(recent_chat, list):
-                for item in recent_chat[-10:]:
-                    if isinstance(item, dict) and item.get("content"):
-                        role_str = "assistant" if str(item.get("role")).upper() == "AI" else "user"
-                        msg_text = str(item["content"])
-                        if role_str == "user":
-                            author = str(item.get("author") or "").strip()
-                            if author and author.upper() not in ("USER", "AI", "SYSTEM"):
-                                msg_text = f"[{author}]: {msg_text}"
-                        qa_contents.append(Message(role=role_str, content=msg_text))
+                for item in compact_chat_history_messages(recent_chat[-10:]):
+                    role_str = "assistant" if str(item.get("role")).upper() == "AI" else "user"
+                    msg_text = str(item["content"])
+                    if role_str == "user":
+                        author = str(item.get("author") or "").strip()
+                        if author and author.upper() not in ("USER", "AI", "SYSTEM"):
+                            msg_text = f"[{author}]: {msg_text}"
+                    qa_contents.append(Message(role=role_str, content=msg_text))
 
             reply_to = payload.get("reply_to") if isinstance(payload.get("reply_to"), dict) else None
             speaker_name = str(
@@ -1240,20 +1244,19 @@ class AgentWorkerRuntime:
             qa_had_error = False
             qa_error_detail: Optional[str] = None
             for _step in range(8):
+                qa_request = LlmRequest(
+                    instructions=[
+                        f"{BASE_QA_INSTRUCTIONS}\n\n{stage_instructions}",
+                        f"Real Room Context:\n{qa_context_json}",
+                        f"Current Local Time ({now_ctx['timezone']}, UTC{now_ctx['utc_offset']}): "
+                        f"{now_ctx['human_vi']} (ISO: {now_ctx['iso_datetime']})",
+                    ],
+                    contents=qa_contents,
+                    tools=qa_tool_defs,
+                    tool_choice="auto" if qa_tool_defs else None,
+                )
                 try:
-                    llm_response = await self.model.generate(
-                        LlmRequest(
-                            instructions=[
-                                f"{BASE_QA_INSTRUCTIONS}\n\n{stage_instructions}",
-                                f"Real Room Context:\n{qa_context_json}",
-                                f"Current Local Time ({now_ctx['timezone']}, UTC{now_ctx['utc_offset']}): "
-                                f"{now_ctx['human_vi']} (ISO: {now_ctx['iso_datetime']})",
-                            ],
-                            contents=qa_contents,
-                            tools=qa_tool_defs,
-                            tool_choice="auto" if qa_tool_defs else None,
-                        )
-                    )
+                    llm_response = await self.model.generate(qa_request)
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
@@ -1274,6 +1277,13 @@ class AgentWorkerRuntime:
                 last_model = llm_response.model
                 if llm_response.usage_metadata:
                     usage.append(llm_response.usage_metadata)
+                log_step_token_attribution(
+                    event_id=event_id,
+                    agent_name="tripmate_qa",
+                    step=_step + 1,
+                    request=qa_request,
+                    usage_metadata=llm_response.usage_metadata,
+                )
 
                 tool_calls = [c for c in llm_response.content if isinstance(c, ToolCall)]
                 if not tool_calls:
@@ -2095,14 +2105,12 @@ class AgentWorkerRuntime:
             remaining_vnd=remaining_vnd,
         )
 
-        # Issue 73: Inject speaker-attributed recent_chat (last 15 messages) so CURATE_NEXT_STOP
-        # honors explicit group discussion that happened while paused between stops.
+        # Issue 73 & Issue 89: Inject speaker-attributed recent_chat (last 15 messages) so CURATE_NEXT_STOP
+        # honors explicit group discussion while truncating verbose assistant replies older than the last 2.
         raw_recent_chat = (state.user_desires or {}).get("recent_chat")
         formatted_recent_chat: List[str] = []
         if isinstance(raw_recent_chat, list):
-            for item in raw_recent_chat[-15:]:
-                if not isinstance(item, dict) or not item.get("content"):
-                    continue
+            for item in compact_chat_history_messages(raw_recent_chat[-15:]):
                 role_upper = str(item.get("role") or "").upper()
                 author = str(item.get("author") or "").strip()
                 if role_upper == "AI":
@@ -2182,6 +2190,7 @@ class AgentWorkerRuntime:
                     extra_system_context=curate_context_block,
                     include_default_state_context=False,
                     max_steps=self.state_machine.max_steps,
+                    agent_name="tripmate_curate_next_stop",
                 )
                 exec_result = await next_stop_sm.run(state, user_input=curate_prompt)
         except asyncio.CancelledError:
