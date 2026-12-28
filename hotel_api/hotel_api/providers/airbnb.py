@@ -64,19 +64,68 @@ class AirbnbProvider(BaseProvider):
 
     def search(self, query: SearchQuery) -> list[HotelListing]:
         dest_slug = quote(query.destination.strip().replace(" ", "-"))
-        params = {
+        base_params = {
             "checkin": query.check_in,
             "checkout": query.check_out,
             "adults": query.adults,
             "children": query.children,
         }
-        url = f"{self.BASE_URL}/s/{dest_slug}/homes?{urlencode(params)}"
-        resp = self.http.get(
-            url,
-            headers={"Accept": "text/html,application/xhtml+xml"},
-        )
+        base_url = f"{self.BASE_URL}/s/{dest_slug}/homes?{urlencode(base_params)}"
+        resp = self.http.get(base_url, headers={"Accept": "text/html,application/xhtml+xml"})
         resp.raise_for_status()
-        return self.parse_search_html(resp.text, query)[: query.limit]
+
+        collected: list[HotelListing] = []
+        seen_ids: set[str] = set()
+        for it in self.parse_search_html(resp.text, query):
+            if it.hotel_id not in seen_ids:
+                seen_ids.add(it.hotel_id)
+                collected.append(it)
+
+        need_more = query.fetch_all or query.limit is None or len(collected) < query.limit
+        if need_more and (query.max_pages is None or query.max_pages > 1):
+            cursors = self._extract_page_cursors(resp.text)
+            cursor_slice = cursors[1:] if query.max_pages is None else cursors[1 : query.max_pages]
+            for cursor in cursor_slice:
+                if query.limit is not None and len(collected) >= query.limit:
+                    break
+                page_url = f"{base_url}&pagination_search=true&cursor={quote(cursor)}"
+                r_page = self.http.get(page_url, headers={"Accept": "text/html,application/xhtml+xml"})
+                if r_page.status_code != 200:
+                    break
+                batch = self.parse_search_html(r_page.text, query)
+                if not batch:
+                    break
+                added = 0
+                for it in batch:
+                    if it.hotel_id not in seen_ids:
+                        seen_ids.add(it.hotel_id)
+                        collected.append(it)
+                        added += 1
+                if added == 0:
+                    break
+
+        return collected[: query.limit] if query.limit is not None else collected
+
+    @staticmethod
+    def _extract_page_cursors(html: str) -> list[str]:
+        m = re.search(r'id="data-deferred-state-0"[^>]*>(.*?)</script>', html, re.S)
+        if not m:
+            return []
+        try:
+            state = json.loads(m.group(1))
+        except json.JSONDecodeError:
+            return []
+        for entry in state.get("niobeClientData") or []:
+            if isinstance(entry, list) and len(entry) >= 2 and str(entry[0]).startswith("StaysSearch:"):
+                return (
+                    ((((entry[1] or {}).get("data") or {}).get("presentation") or {})
+                     .get("staysSearch", {})
+                     .get("results", {})
+                     .get("paginationInfo") or {})
+                    .get("pageCursors")
+                    or []
+                )
+        return []
 
     @classmethod
     def parse_search_html(cls, html: str, query: SearchQuery) -> list[HotelListing]:

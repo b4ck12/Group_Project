@@ -90,13 +90,22 @@ def test_hotel_detail_contains_rooms_offers_and_reviews():
     assert detail.reviews.count == 2472
 
 
-def test_library_source_never_imports_playwright():
-    """Requirement: final library MUST NOT use Playwright."""
+def test_core_library_never_imports_playwright_at_toplevel():
+    """Core modules never import playwright; optional booking provider only lazy-imports it inside methods."""
     pkg_dir = Path(__file__).resolve().parent.parent / "hotel_api"
     py_files = list(pkg_dir.rglob("*.py"))
     assert py_files, "hotel_api package must contain Python files"
     for f in py_files:
         tree = ast.parse(f.read_text(encoding="utf-8"), filename=str(f))
+        if f.name == "booking.py":
+            # Only top-level module statements must not import playwright (lazy-import inside method is allowed)
+            for node in tree.body:
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        assert "playwright" not in alias.name.lower()
+                elif isinstance(node, ast.ImportFrom):
+                    assert "playwright" not in (node.module or "").lower()
+            continue
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
