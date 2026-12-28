@@ -45,8 +45,9 @@ router = APIRouter(prefix="/ai", tags=["ai"])
 DEFAULT_STREAM_INSTRUCTIONS = (
     "You are TripMate AI, a concise, friendly Vietnam & ASEAN group travel assistant. "
     "Use the real room context, latest agent checkpoint state, and read-only live tools "
-    "(`get_current_time`, `get_room_context`, `search_places`, `get_place_details`, "
-    "`get_place_reviews`, `get_weather`, `get_exchange_rate`, `get_travel_route`) to answer "
+    "(`get_current_time`, `get_room_context`, `list_checklist_items`, `search_places`, "
+    "`get_place_details`, `get_place_reviews`, `search_hotels`, `inspect_hotel`, `search_flights`, "
+    "`get_weather`, `get_exchange_rate`, `get_travel_route`) to answer "
     "questions accurately without modifying the itinerary.\n"
     "RULES:\n"
     "- Answer general or simple questions (such as current time or weather) directly and concisely; "

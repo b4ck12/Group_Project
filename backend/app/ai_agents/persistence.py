@@ -14,6 +14,7 @@ from app.ai_agents.grounding.map_verifier import is_valid_place_id
 from app.ai_agents.schemas import SingleStopAdaptationOutput
 from app.ai_agents.state import AgentState, PlaceStopDTO
 from app.models.chat_message import ChatMessage
+from app.models.checklist import ChecklistItem
 from app.models.enums import (
     ChatMessageType,
     ChatRole,
@@ -2098,6 +2099,130 @@ class AgentPlanPersistenceService:
             await db.commit()
             return updated_prep if updated_prep is not None else {}
         return None
+
+    @staticmethod
+    async def list_checklist_items_in_room(
+        db: AsyncSession,
+        event_id: str,
+    ) -> List[Dict[str, Any]]:
+        """List all persisted checklist items for a room ordered by created_at ascending (Issue 85)."""
+        ev_res = await db.execute(select(Event.id).where(Event.id == event_id))
+        if ev_res.scalar_one_or_none() is None:
+            raise ValueError(f"Event room '{event_id}' not found.")
+        res = await db.execute(
+            select(ChecklistItem)
+            .where(ChecklistItem.event_id == event_id)
+            .order_by(ChecklistItem.created_at.asc())
+        )
+        items = list(res.scalars().all())
+        return [
+            {
+                "id": item.id,
+                "title": item.title,
+                "category": item.category or "Chung",
+                "is_checked": bool(item.is_checked),
+                "assigned_to_user_id": item.assigned_to_user_id,
+            }
+            for item in items
+        ]
+
+    @staticmethod
+    async def upsert_checklist_items_in_room(
+        db: AsyncSession,
+        event_id: str,
+        items: Sequence[Dict[str, Any]],
+        *,
+        actor_user_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Create or update checklist items in `core.checklist_items` with normalized-title deduplication (Issue 85)."""
+        ev_res = await db.execute(select(Event.id).where(Event.id == event_id))
+        if ev_res.scalar_one_or_none() is None:
+            raise ValueError(f"Event room '{event_id}' not found.")
+        if not items:
+            raise ValueError("items must contain at least one checklist item.")
+
+        existing_res = await db.execute(
+            select(ChecklistItem)
+            .where(ChecklistItem.event_id == event_id)
+            .order_by(ChecklistItem.created_at.asc())
+        )
+        existing_items = list(existing_res.scalars().all())
+        by_norm_title: Dict[str, ChecklistItem] = {
+            " ".join(it.title.lower().split()): it for it in existing_items if it.title
+        }
+
+        created: List[Dict[str, Any]] = []
+        updated: List[Dict[str, Any]] = []
+        skipped_duplicates: List[str] = []
+
+        for raw in items[:30]:
+            if not isinstance(raw, dict):
+                continue
+            raw_title = str(raw.get("title") or "").strip()
+            if not raw_title:
+                continue
+            clean_title = raw_title[:255]
+            norm_key = " ".join(clean_title.lower().split())
+            raw_cat = raw.get("category")
+            clean_cat = (
+                str(raw_cat).strip()[:100]
+                if isinstance(raw_cat, str) and raw_cat.strip()
+                else None
+            )
+            raw_checked = raw.get("is_checked")
+
+            existing = by_norm_title.get(norm_key)
+            if existing is not None:
+                mutated = False
+                if isinstance(raw_checked, bool) and bool(existing.is_checked) != raw_checked:
+                    existing.is_checked = raw_checked
+                    mutated = True
+                if clean_cat and (existing.category or "") != clean_cat:
+                    existing.category = clean_cat
+                    mutated = True
+                if mutated:
+                    updated.append(
+                        {
+                            "id": existing.id,
+                            "title": existing.title,
+                            "category": existing.category or "Chung",
+                            "is_checked": bool(existing.is_checked),
+                        }
+                    )
+                else:
+                    skipped_duplicates.append(existing.title)
+                continue
+
+            new_item = ChecklistItem(
+                id=str(uuid.uuid4()),
+                event_id=event_id,
+                title=clean_title,
+                category=clean_cat or "Chung",
+                is_checked=bool(raw_checked) if isinstance(raw_checked, bool) else False,
+                assigned_to_user_id=None,
+                created_by_id=actor_user_id,
+                created_at=datetime.now(timezone.utc),
+            )
+            db.add(new_item)
+            by_norm_title[norm_key] = new_item
+            created.append(
+                {
+                    "id": new_item.id,
+                    "title": new_item.title,
+                    "category": new_item.category or "Chung",
+                    "is_checked": bool(new_item.is_checked),
+                }
+            )
+
+        if created or updated:
+            await db.commit()
+
+        return {
+            "created": created,
+            "updated": updated,
+            "skipped_duplicates": skipped_duplicates,
+            "total_items": len(by_norm_title),
+        }
 
     @staticmethod
     async def persist_agent_chat_reply(

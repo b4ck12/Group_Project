@@ -72,6 +72,12 @@ class Settings(BaseSettings):
     ROUTE_MATRIX_TIMEOUT: float = 3.5  # Fast fail-open timeout before Haversine fallback
     ROUTES_CACHE_TTL: int = 1800  # 30 phút cho chỉ đường giao thông thực tế
     REVIEWS_CACHE_TTL: int = 21600  # 6 giờ cho đánh giá địa điểm
+    HOTEL_API_ENABLED: bool = True
+    HOTEL_API_TIMEOUT: float = 10.0
+    HOTEL_API_CACHE_TTL: int = 1200  # 20 phút cho giá & phòng trống khách sạn thực tế
+    FLIGHT_API_ENABLED: bool = True
+    FLIGHT_API_TIMEOUT: float = 10.0
+    FLIGHT_API_CACHE_TTL: int = 1200  # 20 phút cho giá & lịch bay thực tế
     CIRCUIT_BREAKER_FAIL_MAX: int = 3
     CIRCUIT_BREAKER_RESET_TIMEOUT: int = 60
     MAPBOX_ACCESS_TOKEN: str = ""

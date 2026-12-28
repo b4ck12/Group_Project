@@ -64,6 +64,7 @@ from app.models.stop import PlanStop
 from app.schemas.consensus import BackupOption, CandidateOption
 from app.services.currency_service import CurrencyService
 from app.services.external_travel_service import ExternalTravelService
+from app.services.flight_service import FlightService, resolve_airport_iata
 from app.services.places_service import GooglePlacesService
 from app.services.routing_and_reviews_service import GeoMasterService, _parse_coord_or_text
 from app.services.weather_service import WeatherService
@@ -872,11 +873,13 @@ class _TravelFeasibilityTool(FunctionTool):
         func: Callable[..., Any],
         *,
         geo_service: Optional[GeoMasterService] = None,
+        flight_service: Optional[FlightService] = None,
         name: str = "check_travel_feasibility",
         description: str = "",
     ):
         super().__init__(func=func, name=name, description=description)
         self._geo_service = geo_service
+        self._flight_service = flight_service
 
     async def execute(self, state: AgentState, **kwargs: Any) -> Any:
         origin_city = str(kwargs.get("origin_city") or "").strip()
@@ -981,7 +984,7 @@ class _TravelFeasibilityTool(FunctionTool):
                     exc,
                 )
 
-        return _evaluate_travel_feasibility(
+        res = _evaluate_travel_feasibility(
             origin_city=origin_city,
             destination=destination,
             duration_days=duration_days,
@@ -997,11 +1000,71 @@ class _TravelFeasibilityTool(FunctionTool):
             route_source="live_route" if live_road_km is not None else "haversine_fallback",
         )
 
+        # Issue 84: Fail-open live flight fare/duration snapshot when FLIGHT is feasible and dates + IATA resolve.
+        if (
+            "FLIGHT" in (res.get("feasible_intercity_modes") or [])
+            and state.start_date is not None
+            and origin_city
+            and destination
+        ):
+            orig_iata = resolve_airport_iata(origin_city)
+            dest_iata = resolve_airport_iata(destination)
+            if orig_iata and dest_iata and orig_iata != dest_iata:
+                f_svc = self._flight_service or FlightService()
+                ret_iso = (
+                    state.end_date.isoformat()
+                    if state.end_date is not None and state.end_date > state.start_date
+                    else None
+                )
+                try:
+                    flight_snap = await asyncio.wait_for(
+                        f_svc.search_flights(
+                            orig_iata,
+                            dest_iata,
+                            state.start_date.isoformat(),
+                            return_date=ret_iso,
+                            currency="VND",
+                            adults=1,
+                            limit=3,
+                            timeout=3.5,
+                        ),
+                        timeout=4.0,
+                    )
+                    if flight_snap.get("available") and flight_snap.get("flights"):
+                        top_flight = flight_snap["flights"][0]
+                        res["live_flight_snapshot"] = {
+                            "origin_iata": orig_iata,
+                            "destination_iata": dest_iata,
+                            "departure_date": state.start_date.isoformat(),
+                            "return_date": ret_iso,
+                            "lowest_price_per_person": flight_snap.get("lowest_price"),
+                            "currency": flight_snap.get("currency", "VND"),
+                            "sample_flight": {
+                                "airlines": top_flight.get("airlines"),
+                                "flight_numbers": top_flight.get("flight_numbers"),
+                                "departure_time": top_flight.get("departure_time"),
+                                "arrival_time": top_flight.get("arrival_time"),
+                                "duration_minutes": top_flight.get("duration_minutes"),
+                                "duration_text": top_flight.get("duration_text"),
+                                "price": top_flight.get("price"),
+                            },
+                            "source": "plane_ticket",
+                        }
+                except Exception as exc:
+                    logger.info(
+                        "check_travel_feasibility live flight snapshot skipped (%s -> %s): %s",
+                        orig_iata,
+                        dest_iata,
+                        exc,
+                    )
+        return res
+
 
 def build_check_travel_feasibility_tool(
     geo_service: Optional[GeoMasterService] = None,
+    flight_service: Optional[FlightService] = None,
 ) -> FunctionTool:
-    """Evaluate joint feasibility across origin->destination distance, duration_days, and budget (Issues 25 & 79)."""
+    """Evaluate joint feasibility across origin->destination distance, duration_days, and budget (Issues 25, 79, 84)."""
 
     def check_travel_feasibility(
         origin_city: str,
@@ -1023,11 +1086,12 @@ def build_check_travel_feasibility_tool(
     return _TravelFeasibilityTool(
         func=check_travel_feasibility,
         geo_service=geo_service,
+        flight_service=flight_service,
         name="check_travel_feasibility",
         description=(
             "Evaluate cross-field travel feasibility across origin_city, destination, "
             "duration_days, total_budget_vnd, group_size, and is_transit_prebooked using live "
-            "road routing when available (with automatic Haversine fallback). "
+            "road routing and live flight fare snapshots when available (with automatic Haversine fallback). "
             "Flags impractical intercity modes whose round-trip transit consumes most of the trip "
             "and warns when unbooked flights cannot realistically fit the stated budget."
         ),
@@ -1442,6 +1506,204 @@ def build_get_travel_route_tool(
     )
 
 
+def build_search_flights_tool(
+    flight_service: Optional[FlightService] = None,
+) -> FunctionTool:
+    """Read-only live flight search tool wrapping plane_ticket (Issue 84)."""
+    flights = flight_service or FlightService()
+    description = (
+        "Search live flight schedules, durations, fares (default VND), and booking links via "
+        "Google Flights / Kiwi (plus optional Vietnam Airlines official fare matrix for round-trip). "
+        "Accepts either Vietnam/ASEAN city names (e.g. 'Hà Nội', 'Đà Nẵng', 'Phú Quốc', 'Đà Lạt') "
+        "or 3-letter IATA airport codes ('HAN', 'SGN', 'DAD', 'DLI', 'PQC', 'CXR'). "
+        "Fails open honestly if no live flights can be retrieved; never fabricates prices."
+    )
+    tool_def = format_tool_definition(
+        name="search_flights",
+        description=description,
+        parameters={
+            "type": "object",
+            "properties": {
+                "origin": {
+                    "type": "string",
+                    "description": "Origin city name or 3-letter IATA airport code (e.g. 'Hà Nội' or 'HAN').",
+                },
+                "destination": {
+                    "type": "string",
+                    "description": "Destination city name or 3-letter IATA airport code (e.g. 'Đà Nẵng' or 'DAD').",
+                },
+                "departure_date": {
+                    "type": "string",
+                    "description": "Departure date in YYYY-MM-DD format.",
+                },
+                "return_date": {
+                    "type": "string",
+                    "description": "Optional return date in YYYY-MM-DD format for round-trip fares.",
+                },
+                "currency": {
+                    "type": "string",
+                    "description": "Currency code (default 'VND').",
+                },
+                "adults": {
+                    "type": "integer",
+                    "description": "Number of adult passengers (default 1).",
+                },
+                "nonstop": {
+                    "type": "boolean",
+                    "description": "If true, prefer direct nonstop flights.",
+                },
+                "airline_filter": {
+                    "type": "string",
+                    "description": "Optional airline name/code filter (e.g. 'Vietnam Airlines', 'VietJet', 'VN').",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Max flight options to return (1-10, default 5).",
+                },
+                "include_vna_matrix": {
+                    "type": "boolean",
+                    "description": "Optional: when return_date is set, also query Vietnam Airlines official round-trip fare matrix.",
+                },
+            },
+            "required": ["origin", "destination", "departure_date"],
+        },
+    )
+
+    async def search_flights(
+        origin: str,
+        destination: str,
+        departure_date: str,
+        return_date: Optional[str] = None,
+        currency: str = "VND",
+        adults: int = 1,
+        nonstop: bool = False,
+        airline_filter: Optional[str] = None,
+        limit: int = 5,
+        include_vna_matrix: bool = False,
+    ) -> Dict[str, Any]:
+        return await flights.search_flights(
+            origin=origin,
+            destination=destination,
+            departure_date=departure_date,
+            return_date=return_date,
+            currency=currency,
+            adults=max(1, int(adults)),
+            nonstop=bool(nonstop),
+            airline_filter=airline_filter,
+            limit=max(1, min(10, int(limit))),
+            include_vna_matrix=bool(include_vna_matrix),
+        )
+
+    return FunctionTool(
+        func=search_flights,
+        name="search_flights",
+        description=description,
+        tool_definition=tool_def,
+    )
+
+
+def build_list_checklist_items_tool(
+    session_factory: Optional[Callable[[], Any]] = None,
+) -> FunctionTool:
+    """Read-only tool listing the room's shared packing & prep checklist items (Issue 85)."""
+
+    @tool(
+        name="list_checklist_items",
+        description=(
+            "List all current items in the room's shared Checklist tab (title, category, is_checked). "
+            "Use this to check what the group has already added before suggesting or adding new items."
+        ),
+    )
+    async def list_checklist_items(state: AgentState) -> Dict[str, Any]:
+        if session_factory is None:
+            return {"total": 0, "items": [], "note": "Checklist database session unavailable."}
+        async with session_factory() as db_session:
+            items = await AgentPlanPersistenceService.list_checklist_items_in_room(
+                db_session,
+                state.event_id,
+            )
+        return {"total": len(items), "items": items}
+
+    return list_checklist_items
+
+
+def build_upsert_checklist_items_tool(
+    session_factory: Optional[Callable[[], Any]] = None,
+) -> FunctionTool:
+    """Guarded tool adding or updating items in the room's shared Checklist tab with live WS sync (Issue 85)."""
+    description = (
+        "Add new packing/prep items or update checked status (`is_checked`) in the room's shared "
+        "Checklist tab (`core.checklist_items`). Automatically deduplicates by normalized item title "
+        "and refreshes the Checklist UI live for all room members without F5."
+    )
+    tool_def = format_tool_definition(
+        name="upsert_checklist_items",
+        description=description,
+        parameters={
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 30,
+                    "description": "List of checklist items to create or update.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "title": {
+                                "type": "string",
+                                "description": "Concise Vietnamese item name (e.g. 'Áo khoác giữ ấm', 'Giấy tờ xe & GPLX').",
+                            },
+                            "category": {
+                                "type": "string",
+                                "description": "Optional category (e.g. 'Trang phục', 'Giấy tờ', 'Di chuyển', 'Y tế', 'Chung').",
+                            },
+                            "is_checked": {
+                                "type": "boolean",
+                                "description": "Optional checked state (defaults to false for new items).",
+                            },
+                        },
+                        "required": ["title"],
+                    },
+                }
+            },
+            "required": ["items"],
+        },
+    )
+
+    async def upsert_checklist_items(
+        state: AgentState,
+        items: List[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        if session_factory is None:
+            raise ValueError("Database session_factory is required to persist checklist items.")
+        async with session_factory() as db_session:
+            res = await AgentPlanPersistenceService.upsert_checklist_items_in_room(
+                db_session,
+                state.event_id,
+                items=items,
+            )
+        if res.get("created") or res.get("updated"):
+            _queue_room_ui_broadcast(
+                state,
+                "checklist:updated",
+                {
+                    "action": "ai_upserted",
+                    "created_count": len(res.get("created") or []),
+                    "updated_count": len(res.get("updated") or []),
+                    "total_items": res.get("total_items", 0),
+                },
+            )
+        return {"status": "ok", **res}
+
+    return FunctionTool(
+        func=upsert_checklist_items,
+        name="upsert_checklist_items",
+        description=description,
+        tool_definition=tool_def,
+    )
+
+
 def build_read_only_travel_tools(
     *,
     places_service: Optional[GooglePlacesService] = None,
@@ -1449,6 +1711,7 @@ def build_read_only_travel_tools(
     geo_service: Optional[GeoMasterService] = None,
     weather_service: Optional[WeatherService] = None,
     currency_service: Optional[CurrencyService] = None,
+    flight_service: Optional[FlightService] = None,
 ) -> List[BaseTool]:
     """Build read-only live grounding tools (errors propagate honestly as ToolResult errors)."""
     places = places_service or GooglePlacesService()
@@ -1456,6 +1719,7 @@ def build_read_only_travel_tools(
     geo = geo_service or GeoMasterService()
     weather = weather_service or WeatherService()
     currency = currency_service or CurrencyService()
+    flights = flight_service or FlightService()
 
     @tool(
         name="search_places",
@@ -1463,27 +1727,51 @@ def build_read_only_travel_tools(
             "Search real venues/restaurants/cafes/attractions/hotels via Google Places / GG_Place. "
             "ALWAYS pass an explicit `category` ('ATTRACTION', 'RESTAURANT', 'CAFE', 'HOTEL', "
             "'ENTERTAINMENT', 'SHOPPING') matching the upcoming stop slot. "
+            "Supports coordinate-radius nearby mode: pass `center_lat`, `center_lng`, and optional "
+            "`radius_meters` (default 2000m) to find venues directly around a confirmed stop. "
             "Returns compact verified records with place_id, coordinates, rating, price_level, "
             "and live parsed price when available. Raises an error if the upstream provider fails."
         ),
     )
     async def search_places(
         state: AgentState,
-        query: str,
+        query: str = "",
         category: Optional[str] = None,
         lat: Optional[float] = None,
         lng: Optional[float] = None,
         radius_m: Optional[int] = None,
+        center_lat: Optional[float] = None,
+        center_lng: Optional[float] = None,
+        radius_meters: Optional[int] = None,
         open_now: Optional[bool] = None,
     ) -> Dict[str, Any]:
-        resp = await places.search_places(
-            keyword=query,
-            category=category,
-            lat=lat,
-            lng=lng,
-            radius=radius_m or 5000,
-            open_now=bool(open_now) if open_now is not None else False,
-        )
+        eff_lat = center_lat if center_lat is not None else lat
+        eff_lng = center_lng if center_lng is not None else lng
+        eff_radius = radius_meters or radius_m or (2000 if center_lat is not None else 5000)
+
+        nearby_fn = getattr(places, "search_nearby", None)
+        if (
+            center_lat is not None
+            and center_lng is not None
+            and callable(nearby_fn)
+        ):
+            resp = await nearby_fn(
+                lat=float(center_lat),
+                lng=float(center_lng),
+                radius=int(eff_radius),
+                category=category,
+                keyword=query or None,
+                open_now=bool(open_now) if open_now is not None else None,
+            )
+        else:
+            resp = await places.search_places(
+                keyword=query or (category or "point of interest"),
+                category=category,
+                lat=eff_lat,
+                lng=eff_lng,
+                radius=int(eff_radius),
+                open_now=bool(open_now) if open_now is not None else False,
+            )
         items: List[Dict[str, Any]] = []
         for poi in resp.results[:12]:
             compact = poi.to_llm_compact_dict()
@@ -1580,8 +1868,11 @@ def build_read_only_travel_tools(
     @tool(
         name="search_hotels",
         description=(
-            "Search real lodging listings for a destination with live prices (when available) "
-            "and OTA booking deep links. Prices are null when no live quote exists."
+            "Search live hotels, resorts, homestays, and villas via Agoda / Google Hotels / Airbnb "
+            "(failing open to Google Places if OTA lookup is unavailable). Returns live nightly/total "
+            "prices, room availability snapshots, GPS coordinates, and direct booking links. "
+            "Use `homestay_only=True` or `property_type='homestay'` to include Airbnb listings, and "
+            "`center_lat`/`center_lng`/`max_distance_km` to filter near a confirmed stop."
         ),
     )
     async def search_hotels(
@@ -1589,7 +1880,35 @@ def build_read_only_travel_tools(
         checkin: Optional[str] = None,
         checkout: Optional[str] = None,
         guests: int = 2,
+        rooms: int = 1,
+        max_price_vnd: Optional[float] = None,
+        min_rating: Optional[float] = None,
+        available_only: bool = False,
+        keyword: Optional[str] = None,
+        homestay_only: bool = False,
+        property_type: Optional[str] = None,
+        center_lat: Optional[float] = None,
+        center_lng: Optional[float] = None,
+        max_distance_km: Optional[float] = None,
     ) -> Dict[str, Any]:
+        live_fn = getattr(travel, "search_hotels_live", None)
+        if callable(live_fn):
+            return await live_fn(
+                destination=destination,
+                checkin=checkin,
+                checkout=checkout,
+                guests=max(1, guests),
+                rooms=max(1, rooms),
+                max_price_vnd=max_price_vnd,
+                min_rating=min_rating,
+                available_only=bool(available_only),
+                keyword=keyword,
+                homestay_only=bool(homestay_only),
+                property_type=property_type,
+                center_lat=center_lat,
+                center_lng=center_lng,
+                max_distance_km=max_distance_km,
+            )
         resp = await travel.search_hotels(
             query=destination,
             checkin=checkin,
@@ -1620,6 +1939,41 @@ def build_read_only_travel_tools(
                 }
             )
         return {"total": len(hotels_out), "hotels": hotels_out}
+
+    @tool(
+        name="inspect_hotel",
+        description=(
+            "Inspect a specific hotel/homestay to fetch live room types, remaining available room "
+            "counts, nightly/total prices, breakfast & refundable flags, contact phone, official "
+            "website, multi-OTA booking links, and compact guest reviews. Pass `agoda_hotel_id` "
+            "(from `search_hotels`) or `hotel_name` + `destination`."
+        ),
+    )
+    async def inspect_hotel(
+        agoda_hotel_id: Optional[str] = None,
+        hotel_name: Optional[str] = None,
+        destination: str = "",
+        check_in: Optional[str] = None,
+        check_out: Optional[str] = None,
+        adults: int = 2,
+        rooms: int = 1,
+    ) -> Dict[str, Any]:
+        inspect_fn = getattr(travel, "inspect_hotel", None)
+        if not callable(inspect_fn):
+            return {
+                "found": False,
+                "source": "unavailable",
+                "note": "Hotel detail inspection is unavailable in this runtime.",
+            }
+        return await inspect_fn(
+            agoda_hotel_id=agoda_hotel_id,
+            hotel_name=hotel_name,
+            destination=destination,
+            check_in=check_in,
+            check_out=check_out,
+            adults=max(1, int(adults)),
+            rooms=max(1, int(rooms)),
+        )
 
     @tool(
         name="search_tours",
@@ -1682,6 +2036,8 @@ def build_read_only_travel_tools(
         get_place_details,
         get_place_reviews,
         search_hotels,
+        inspect_hotel,
+        build_search_flights_tool(flight_service=flights),
         search_tours,
         get_weather,
         get_exchange_rate,
@@ -4077,15 +4433,20 @@ def build_macro_toolkit(
     *,
     session_factory: Optional[Callable[[], Any]] = None,
     geo_service: Optional[GeoMasterService] = None,
+    flight_service: Optional[FlightService] = None,
 ) -> List[BaseTool]:
-    """Phase 1 toolkit: zero venue/POI APIs (optional live road feasibility routing)."""
+    """Phase 1 toolkit: zero venue/POI APIs (optional live road & flight feasibility lookup)."""
     return [
         build_get_current_time_tool(),
         build_get_room_context_tool(session_factory),
         build_update_trip_facts_tool(),
         build_upsert_macro_proposal_tool(session_factory),
         build_upsert_day_theme_option_tool(session_factory),
-        build_check_travel_feasibility_tool(geo_service=geo_service),
+        build_check_travel_feasibility_tool(
+            geo_service=geo_service,
+            flight_service=flight_service,
+        ),
+        build_search_flights_tool(flight_service=flight_service),
         build_calculate_budget_matrix_tool(),
         build_ask_user_tool(),
         build_commit_macro_plan_tool(),
@@ -4100,6 +4461,7 @@ def build_micro_toolkit(
     geo_service: Optional[GeoMasterService] = None,
     weather_service: Optional[WeatherService] = None,
     currency_service: Optional[CurrencyService] = None,
+    flight_service: Optional[FlightService] = None,
     map_verifier: Optional[MapVerifierService] = None,
     geo_clustering: Optional[GeoClusteringService] = None,
 ) -> List[BaseTool]:
@@ -4123,6 +4485,7 @@ def build_micro_toolkit(
             geo_service=geo,
             weather_service=weather_service,
             currency_service=currency_service,
+            flight_service=flight_service,
         ),
         build_verify_place_tool(verifier),
         build_geo_cluster_tool(clustering),
@@ -4141,6 +4504,7 @@ def build_next_stop_toolkit(
     geo_service: Optional[GeoMasterService] = None,
     weather_service: Optional[WeatherService] = None,
     currency_service: Optional[CurrencyService] = None,
+    flight_service: Optional[FlightService] = None,
     map_verifier: Optional[MapVerifierService] = None,
     geo_clustering: Optional[GeoClusteringService] = None,
 ) -> List[BaseTool]:
@@ -4164,6 +4528,7 @@ def build_next_stop_toolkit(
             geo_service=geo,
             weather_service=weather_service,
             currency_service=currency_service,
+            flight_service=flight_service,
         ),
         build_verify_place_tool(verifier),
         build_geo_cluster_tool(clustering),
@@ -4215,26 +4580,34 @@ def build_chat_qa_toolkit(
     *,
     session_factory: Optional[Callable[[], Any]] = None,
     places_service: Optional[GooglePlacesService] = None,
+    travel_service: Optional[ExternalTravelService] = None,
     geo_service: Optional[GeoMasterService] = None,
     weather_service: Optional[WeatherService] = None,
     currency_service: Optional[CurrencyService] = None,
+    flight_service: Optional[FlightService] = None,
 ) -> List[BaseTool]:
     """Read-only toolkit for conversational @TripMate Q&A (zero plan mutation)."""
     read_tools = {
         t.name: t
         for t in build_read_only_travel_tools(
             places_service=places_service,
+            travel_service=travel_service,
             geo_service=geo_service,
             weather_service=weather_service,
             currency_service=currency_service,
+            flight_service=flight_service,
         )
     }
     return [
         build_get_current_time_tool(),
         build_get_room_context_tool(session_factory),
+        build_list_checklist_items_tool(session_factory),
         read_tools["search_places"],
         read_tools["get_place_details"],
         read_tools["get_place_reviews"],
+        read_tools["search_hotels"],
+        read_tools["inspect_hotel"],
+        read_tools["search_flights"],
         read_tools["get_weather"],
         read_tools["get_exchange_rate"],
         read_tools["get_travel_route"],

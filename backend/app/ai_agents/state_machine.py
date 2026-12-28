@@ -63,13 +63,16 @@ def get_vietnam_now_context() -> Dict[str, Any]:
 REALTIME_CAPABILITY_BOUNDARIES = (
     "REALTIME DATA HONESTY BOUNDARIES:\n"
     "- CAN verify live: current Vietnam local time, real venue ratings/reviews/listed opening hours, "
-    "weather forecasts, live FX rates, and road distance/travel time.\n"
-    "- CANNOT verify live: real-time hotel/homestay room availability or dynamic weekend/holiday rates, "
-    "live flight/train/bus fares or seat inventory, restaurant table availability, sudden unannounced "
-    "closures, Grab/taxi surge pricing, or live road incidents/construction.\n"
-    "- When discussing rooms, tickets, dining reservations, or travel budgets, be upfront and naturally "
-    "remind the group in Vietnamese to double-check live availability, weekend/holiday rates, or open "
-    "status directly before booking or heading out — NEVER expose internal tool or code names."
+    "weather forecasts, live FX rates, road distance/travel time, live OTA hotel/homestay price & "
+    "room-availability snapshots (plus room types & contact info when available), and live flight "
+    "schedules/fare snapshots.\n"
+    "- CANNOT verify live: property-specific check-in/check-out clock policies (e.g. 14:00/12:00), "
+    "structured hotel amenities not returned by search, restaurant table availability, sudden "
+    "unannounced closures, Grab/taxi surge pricing, or live road incidents/construction.\n"
+    "- Live OTA room rates/availability and flight fares are point-in-time snapshots that fluctuate "
+    "until booked/ticketed — always naturally remind the group in Vietnamese to double-check live "
+    "rates, policies, and open status via the booking link or contact phone before paying or heading "
+    "out, and NEVER expose internal tool or code names."
 )
 
 DEFAULT_MACRO_INSTRUCTIONS = (

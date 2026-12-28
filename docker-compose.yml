@@ -42,7 +42,7 @@ services:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/travel_ai
       DIRECT_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/travel_ai
       REDIS_URL: redis://redis:6379/0
-      PYTHONPATH: /app:/GG_Place
+      PYTHONPATH: /app:/GG_Place:/hotel_api:/plane_ticket/src
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -53,6 +53,8 @@ services:
     volumes:
       - ./backend:/app
       - ./GG_Place:/GG_Place:ro
+      - ./hotel_api:/hotel_api:ro
+      - ./plane_ticket:/plane_ticket:ro
     healthcheck:
       test:
         - CMD
@@ -77,7 +79,7 @@ services:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/travel_ai
       DIRECT_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/travel_ai
       REDIS_URL: redis://redis:6379/0
-      PYTHONPATH: /app:/GG_Place
+      PYTHONPATH: /app:/GG_Place:/hotel_api:/plane_ticket/src
     depends_on:
       postgres:
         condition: service_healthy
@@ -86,6 +88,8 @@ services:
     volumes:
       - ./backend:/app
       - ./GG_Place:/GG_Place:ro
+      - ./hotel_api:/hotel_api:ro
+      - ./plane_ticket:/plane_ticket:ro
 
 volumes:
   postgres_data:

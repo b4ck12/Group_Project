@@ -1,6 +1,10 @@
 import asyncio
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+import importlib
 import logging
+from pathlib import Path
+import sys
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 from urllib.parse import quote_plus
 
@@ -16,6 +20,7 @@ from app.schemas.place import (
     TourActivityItem,
     TourSearchResponse,
 )
+from app.services import cache_service
 from app.services.places_service import (
     GooglePlacesService,
     PlacesUpstreamError,
@@ -23,6 +28,184 @@ from app.services.places_service import (
 )
 
 logger = logging.getLogger(__name__)
+
+_VN_TZ = timezone(timedelta(hours=7))
+
+
+def _ensure_hotel_api_importable() -> tuple[Optional[Any], Optional[Any], Optional[Any]]:
+    """Import HotelClient, SearchQuery, SearchFilter from hotel_api with graceful fallback."""
+    try:
+        from hotel_api import HotelClient, SearchFilter, SearchQuery
+
+        return HotelClient, SearchQuery, SearchFilter
+    except ImportError:
+        candidates = [
+            Path(__file__).resolve().parents[3] / "hotel_api",
+            Path("/hotel_api"),
+        ]
+        for candidate in candidates:
+            if candidate.is_dir() and str(candidate) not in sys.path:
+                sys.path.insert(0, str(candidate))
+        try:
+            mod = importlib.import_module("hotel_api")
+            return mod.HotelClient, mod.SearchQuery, mod.SearchFilter
+        except ImportError as exc:
+            logger.info("hotel_api package not importable (failing open to Places): %s", exc)
+            return None, None, None
+
+
+HotelClient, HotelSearchQuery, HotelSearchFilter = _ensure_hotel_api_importable()
+
+
+def create_hotel_api_breaker(
+    fail_max: int = settings.CIRCUIT_BREAKER_FAIL_MAX,
+    reset_timeout: int = settings.CIRCUIT_BREAKER_RESET_TIMEOUT,
+) -> pybreaker.CircuitBreaker:
+    """Create an isolated PyBreaker instance for hotel_api requests."""
+    return pybreaker.CircuitBreaker(
+        fail_max=fail_max,
+        reset_timeout=reset_timeout,
+        name="hotel_api_breaker",
+    )
+
+
+hotel_api_breaker = create_hotel_api_breaker()
+
+
+def _resolve_hotel_dates(
+    checkin: Optional[str],
+    checkout: Optional[str],
+) -> tuple[Optional[str], Optional[str], bool]:
+    """Return valid (check_in, check_out, dates_assumed) ISO strings for hotel_api queries."""
+    ci_raw = (checkin or "").strip()
+    co_raw = (checkout or "").strip()
+    if ci_raw and co_raw:
+        try:
+            ci_d = datetime.strptime(ci_raw[:10], "%Y-%m-%d").date()
+            co_d = datetime.strptime(co_raw[:10], "%Y-%m-%d").date()
+            if co_d > ci_d:
+                return ci_d.isoformat(), co_d.isoformat(), False
+        except ValueError:
+            pass
+    if ci_raw and not co_raw:
+        try:
+            ci_d = datetime.strptime(ci_raw[:10], "%Y-%m-%d").date()
+            return ci_d.isoformat(), (ci_d + timedelta(days=1)).isoformat(), True
+        except ValueError:
+            pass
+    today_vn = datetime.now(_VN_TZ).date()
+    tomorrow = today_vn + timedelta(days=1)
+    return tomorrow.isoformat(), (tomorrow + timedelta(days=1)).isoformat(), True
+
+
+def _serialize_hotel_listing(item: Any) -> Dict[str, Any]:
+    """Convert a hotel_api.HotelListing into a compact token-efficient dict."""
+    entry: Dict[str, Any] = {
+        "provider": getattr(item, "provider", None),
+        "hotel_id": getattr(item, "hotel_id", None),
+        "name": getattr(item, "name", None),
+    }
+    if getattr(item, "address", None):
+        entry["address"] = item.address
+    if getattr(item, "latitude", None) is not None and getattr(item, "longitude", None) is not None:
+        entry["lat"] = item.latitude
+        entry["lng"] = item.longitude
+    if getattr(item, "star_rating", None) is not None:
+        entry["star_rating"] = item.star_rating
+    if getattr(item, "rating", None) is not None:
+        entry["rating"] = item.rating
+        if getattr(item, "rating_scale", None) is not None:
+            entry["rating_scale"] = item.rating_scale
+    if getattr(item, "review_count", None) is not None:
+        entry["review_count"] = item.review_count
+    entry["price_per_night"] = getattr(item, "price_per_night", None)
+    entry["total_price"] = getattr(item, "total_price", None)
+    entry["currency"] = getattr(item, "currency", "VND") or "VND"
+    entry["is_available"] = getattr(item, "is_available", None)
+    if getattr(item, "available_rooms", None) is not None:
+        entry["available_rooms"] = item.available_rooms
+    if getattr(item, "booking_url", None):
+        entry["booking_url"] = item.booking_url
+    if getattr(item, "phone", None):
+        entry["phone"] = item.phone
+    if getattr(item, "website", None):
+        entry["website"] = item.website
+    return entry
+
+
+def _serialize_hotel_detail(detail: Any, *, max_reviews: int = 5) -> Dict[str, Any]:
+    """Convert a hotel_api.HotelDetail into a compact dict for LLM responses."""
+    rooms_out: List[Dict[str, Any]] = []
+    for rm in (getattr(detail, "rooms", None) or [])[:8]:
+        rooms_out.append(
+            {
+                "name": getattr(rm, "name", None),
+                "available_rooms": getattr(rm, "available_rooms", None),
+                "is_available": getattr(rm, "is_available", None),
+                "price_per_night": getattr(rm, "price_per_night", None),
+                "total_price": getattr(rm, "total_price", None),
+                "currency": getattr(rm, "currency", "VND") or "VND",
+                "breakfast_included": getattr(rm, "breakfast_included", None),
+                "refundable": getattr(rm, "refundable", None),
+            }
+        )
+
+    offers_out: List[Dict[str, Any]] = []
+    for offer in (getattr(detail, "booking_offers", None) or [])[:6]:
+        offers_out.append(
+            {
+                "partner": getattr(offer, "partner", None),
+                "url": getattr(offer, "url", None),
+                "price": getattr(offer, "price", None),
+                "currency": getattr(offer, "currency", "VND") or "VND",
+            }
+        )
+
+    reviews_out: Optional[Dict[str, Any]] = None
+    raw_reviews = getattr(detail, "reviews", None)
+    if raw_reviews is not None:
+        rev_items: List[Dict[str, Any]] = []
+        for rev in (getattr(raw_reviews, "items", None) or [])[: max(1, min(5, max_reviews))]:
+            text = str(getattr(rev, "text", "") or "").strip()
+            if not text:
+                continue
+            rev_items.append(
+                {
+                    "source": getattr(rev, "source", None),
+                    "author": getattr(rev, "author", None),
+                    "rating": getattr(rev, "rating", None),
+                    "scale": getattr(rev, "scale", None),
+                    "date": getattr(rev, "date", None),
+                    "text": text[:220],
+                }
+            )
+        reviews_out = {
+            "score": getattr(raw_reviews, "score", None),
+            "scale": getattr(raw_reviews, "scale", None),
+            "count": getattr(raw_reviews, "count", None),
+            "highlights": list(getattr(raw_reviews, "highlights", None) or [])[:3],
+            "items": rev_items,
+        }
+
+    return {
+        "found": True,
+        "source": "hotel_api",
+        "provider": getattr(detail, "provider", None),
+        "hotel_id": getattr(detail, "hotel_id", None),
+        "name": getattr(detail, "name", None),
+        "address": getattr(detail, "address", None),
+        "phone": getattr(detail, "phone", None),
+        "website": getattr(detail, "website", None),
+        "booking_url": getattr(detail, "booking_url", "") or "",
+        "rooms": rooms_out,
+        "booking_offers": offers_out,
+        "reviews": reviews_out,
+        "note": (
+            "Giá phòng và số phòng trống là ảnh chụp thời điểm hiện tại từ OTA; "
+            "giờ nhận/trả phòng cụ thể và tiện nghi chi tiết chưa xác minh trực tiếp — "
+            "nên kiểm tra lại qua link đặt phòng hoặc số điện thoại trước khi đặt."
+        ),
+    }
 
 CustomScraperCallable = Callable[
     [POIItem, Optional[str], Optional[str], int],
@@ -237,9 +420,455 @@ class ExternalTravelService:
         self,
         places_service: Optional[GooglePlacesService] = None,
         custom_scraper_fn: Optional[CustomScraperCallable] = None,
+        hotel_client: Optional[Any] = None,
+        hotel_breaker: Optional[pybreaker.CircuitBreaker] = None,
+        use_hotel_api: Optional[bool] = None,
     ):
         self.places_service = places_service or GooglePlacesService()
         self.custom_scraper_fn = custom_scraper_fn
+        self._hotel_client = hotel_client
+        self.hotel_breaker = hotel_breaker or hotel_api_breaker
+        self.use_hotel_api = bool(
+            settings.HOTEL_API_ENABLED if use_hotel_api is None else use_hotel_api
+        )
+
+    def _get_hotel_client(self) -> Optional[Any]:
+        """Lazily initialize HotelClient when hotel_api is enabled and importable."""
+        if self._hotel_client is not None:
+            return self._hotel_client
+        if not self.use_hotel_api or HotelClient is None:
+            return None
+        self._hotel_client = HotelClient(timeout=settings.HOTEL_API_TIMEOUT)
+        return self._hotel_client
+
+    async def _fallback_places_hotels_dict(
+        self,
+        *,
+        destination: str,
+        checkin: Optional[str],
+        checkout: Optional[str],
+        guests: int,
+        min_rating: Optional[float],
+        center_lat: Optional[float],
+        center_lng: Optional[float],
+        max_distance_km: Optional[float],
+        limit: int,
+        fallback_reason: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Fail-open fallback to Google Places / GG_Place lodging search (never fabricates rates)."""
+        radius_m = (
+            max(500, min(50000, int(round(max_distance_km * 1000))))
+            if max_distance_km is not None and max_distance_km > 0
+            else 10000
+        )
+        places_min_rating = (
+            round(min_rating / 2.0, 2)
+            if min_rating is not None and min_rating > 5.0
+            else min_rating
+        )
+        try:
+            resp = await self.search_hotels(
+                query=destination,
+                lat=center_lat,
+                lng=center_lng,
+                radius=radius_m,
+                min_rating=places_min_rating,
+                checkin=checkin,
+                checkout=checkout,
+                guests=max(1, guests),
+            )
+        except Exception as exc:
+            logger.warning("Places fallback hotel search failed for %s: %s", destination, exc)
+            return {
+                "source": "unavailable",
+                "total": 0,
+                "hotels": [],
+                "fallback_reason": fallback_reason or str(exc),
+                "note": "Không thể tra cứu danh sách khách sạn lúc này.",
+            }
+
+        hotels_out: List[Dict[str, Any]] = []
+        for item in resp.hotels[: max(1, min(10, limit))]:
+            nightly = float(item.estimated_nightly_vnd) if item.estimated_nightly_vnd is not None else None
+            hotels_out.append(
+                {
+                    "provider": "google_places",
+                    "hotel_id": item.place.place_id,
+                    "place_id": item.place.place_id,
+                    "name": item.place.name,
+                    "address": item.place.address,
+                    "lat": item.place.lat,
+                    "lng": item.place.lng,
+                    "rating": item.place.rating,
+                    "rating_scale": 5.0 if item.place.rating is not None else None,
+                    "review_count": item.place.user_ratings_total,
+                    "stars": item.stars,
+                    "price_per_night": nightly,
+                    "total_price": None,
+                    "currency": item.currency,
+                    "is_available": None,
+                    "available_rooms": None,
+                    "booking_url": item.provider_links[0].booking_url if item.provider_links else "",
+                    "provider_links": [
+                        {
+                            "provider": link.provider,
+                            "booking_url": link.booking_url,
+                            "price_vnd": str(link.estimated_price_vnd)
+                            if link.estimated_price_vnd is not None
+                            else None,
+                            "is_live_price": link.is_live_price,
+                        }
+                        for link in item.provider_links[:4]
+                    ],
+                }
+            )
+        return {
+            "source": "places_fallback",
+            "total": len(hotels_out),
+            "hotels": hotels_out,
+            "fallback_reason": fallback_reason,
+            "note": (
+                "Đang dùng dữ liệu địa điểm dự phòng (chưa có báo giá phòng/trạng thái trống trực tiếp "
+                "từ OTA); vui lòng kiểm tra giá và phòng trống qua link đặt phòng."
+            ),
+        }
+
+    async def search_hotels_live(
+        self,
+        destination: str,
+        *,
+        checkin: Optional[str] = None,
+        checkout: Optional[str] = None,
+        guests: int = 2,
+        rooms: int = 1,
+        max_price_vnd: Optional[float] = None,
+        min_rating: Optional[float] = None,
+        available_only: bool = False,
+        keyword: Optional[str] = None,
+        homestay_only: bool = False,
+        property_type: Optional[str] = None,
+        center_lat: Optional[float] = None,
+        center_lng: Optional[float] = None,
+        max_distance_km: Optional[float] = None,
+        limit: int = 8,
+        timeout: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Search live hotels/homestays via hotel_api (Agoda/Google Hotels/Airbnb) with fail-open Places fallback."""
+        clean_dest = (destination or "").strip()
+        if not clean_dest:
+            raise ValueError("destination must be a non-empty string.")
+
+        eff_guests = max(1, min(16, int(guests)))
+        eff_rooms = max(1, min(8, int(rooms)))
+        eff_limit = max(1, min(10, int(limit)))
+        eff_timeout = float(timeout if timeout is not None else settings.HOTEL_API_TIMEOUT)
+        eff_ci, eff_co, dates_assumed = _resolve_hotel_dates(checkin, checkout)
+
+        prop_lower = (property_type or "").strip().lower()
+        want_airbnb = bool(homestay_only) or any(
+            tok in prop_lower
+            for tok in ("homestay", "villa", "apartment", "bungalow", "căn hộ", "biệt thự", "airbnb")
+        )
+        providers = ["airbnb", "agoda", "google_hotels"] if want_airbnb else ["agoda", "google_hotels"]
+
+        # Normalize rating to hotel_api's 10-point scale (e.g. 4.2/5 -> 8.4/10).
+        norm_min_rating: Optional[float] = None
+        if min_rating is not None:
+            r_val = float(min_rating)
+            if r_val > 0:
+                norm_min_rating = round(r_val * 2.0, 2) if r_val <= 5.0 else min(10.0, r_val)
+
+        clean_kw = (keyword or "").strip() or None
+        if clean_kw is None and prop_lower and not homestay_only and prop_lower not in ("hotel", "khách sạn"):
+            clean_kw = prop_lower
+
+        cache = cache_service._get_active_cache()
+        cache_key = cache_service.build_cache_key(
+            "hotel_api_search",
+            dest=clean_dest.lower(),
+            ci=eff_ci,
+            co=eff_co,
+            adults=eff_guests,
+            rooms=eff_rooms,
+            providers=",".join(providers),
+            max_price=int(max_price_vnd) if max_price_vnd is not None else None,
+            min_rating=norm_min_rating,
+            avail=available_only,
+            kw=clean_kw.lower() if clean_kw else None,
+            clat=round(center_lat, 3) if center_lat is not None else None,
+            clng=round(center_lng, 3) if center_lng is not None else None,
+            dist=round(max_distance_km, 2) if max_distance_km is not None else None,
+            limit=eff_limit,
+        )
+        try:
+            cached = await cache.get(cache_key)
+            if isinstance(cached, dict) and cached.get("hotels"):
+                return {**cached, "cached": True}
+        except Exception as exc:
+            logger.debug("Hotel cache read skipped: %s", exc)
+
+        client = self._get_hotel_client()
+        if client is None or HotelSearchQuery is None or HotelSearchFilter is None:
+            return await self._fallback_places_hotels_dict(
+                destination=clean_dest,
+                checkin=checkin,
+                checkout=checkout,
+                guests=eff_guests,
+                min_rating=min_rating,
+                center_lat=center_lat,
+                center_lng=center_lng,
+                max_distance_km=max_distance_km,
+                limit=eff_limit,
+                fallback_reason="hotel_api_unavailable",
+            )
+
+        filter_kwargs: Dict[str, Any] = {}
+        if max_price_vnd is not None and max_price_vnd > 0:
+            filter_kwargs["max_price"] = float(max_price_vnd)
+        if norm_min_rating is not None:
+            filter_kwargs["min_rating"] = norm_min_rating
+        if available_only:
+            filter_kwargs["available_only"] = True
+        if clean_kw:
+            filter_kwargs["keyword"] = clean_kw
+        if center_lat is not None and center_lng is not None and max_distance_km is not None and max_distance_km > 0:
+            filter_kwargs["center_lat"] = float(center_lat)
+            filter_kwargs["center_lon"] = float(center_lng)
+            filter_kwargs["max_distance_km"] = float(max_distance_km)
+
+        search_filter = HotelSearchFilter(**filter_kwargs) if filter_kwargs else None
+        query_obj = HotelSearchQuery(
+            destination=clean_dest,
+            check_in=eff_ci,
+            check_out=eff_co,
+            adults=eff_guests,
+            rooms=eff_rooms,
+            currency="VND",
+            locale="vi-vn",
+            limit=10,
+            max_pages=1,
+            sort_by="price_asc" if max_price_vnd is not None else "default",
+            filters=search_filter,
+        )
+
+        async def _run_hotel_search() -> List[Any]:
+            return await asyncio.to_thread(client.search, query_obj, providers=providers)
+
+        try:
+            listings = await call_with_breaker(
+                self.hotel_breaker,
+                _run_hotel_search,
+                timeout=eff_timeout,
+            )
+        except Exception as exc:
+            logger.warning(
+                "hotel_api search failed for '%s' (%s); failing open to Places search.",
+                clean_dest,
+                exc,
+            )
+            return await self._fallback_places_hotels_dict(
+                destination=clean_dest,
+                checkin=checkin,
+                checkout=checkout,
+                guests=eff_guests,
+                min_rating=min_rating,
+                center_lat=center_lat,
+                center_lng=center_lng,
+                max_distance_km=max_distance_km,
+                limit=eff_limit,
+                fallback_reason=f"hotel_api_error: {type(exc).__name__}",
+            )
+
+        serialized = [_serialize_hotel_listing(it) for it in (listings or [])[:eff_limit]]
+        if not serialized:
+            return await self._fallback_places_hotels_dict(
+                destination=clean_dest,
+                checkin=checkin,
+                checkout=checkout,
+                guests=eff_guests,
+                min_rating=min_rating,
+                center_lat=center_lat,
+                center_lng=center_lng,
+                max_distance_km=max_distance_km,
+                limit=eff_limit,
+                fallback_reason="hotel_api_empty",
+            )
+
+        payload: Dict[str, Any] = {
+            "source": "hotel_api",
+            "providers_queried": providers,
+            "destination": clean_dest,
+            "check_in": eff_ci,
+            "check_out": eff_co,
+            "dates_assumed": dates_assumed,
+            "guests": eff_guests,
+            "rooms": eff_rooms,
+            "total": len(serialized),
+            "hotels": serialized,
+            "note": (
+                "Giá và phòng trống là ảnh chụp thời điểm hiện tại từ OTA; "
+                "cần xác nhận lại qua link đặt phòng trước khi chốt. "
+                "Với kết quả từ Agoda, có thể gọi `inspect_hotel` với `agoda_hotel_id` để xem chi tiết loại phòng, số phòng còn trống và SĐT."
+            ),
+        }
+        try:
+            await cache.set(cache_key, payload, ttl=settings.HOTEL_API_CACHE_TTL)
+        except Exception as exc:
+            logger.debug("Hotel cache write skipped: %s", exc)
+        return payload
+
+    async def inspect_hotel(
+        self,
+        *,
+        agoda_hotel_id: Optional[str] = None,
+        hotel_name: Optional[str] = None,
+        destination: str = "",
+        check_in: Optional[str] = None,
+        check_out: Optional[str] = None,
+        adults: int = 2,
+        rooms: int = 1,
+        max_reviews: int = 5,
+        timeout: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Fetch live room-type offers, remaining counts, contact phone/website, OTA links, and reviews."""
+        clean_id = (agoda_hotel_id or "").strip() or None
+        clean_name = (hotel_name or "").strip() or None
+        clean_dest = (destination or "").strip()
+        if not clean_id and not clean_name:
+            raise ValueError("Provide either `agoda_hotel_id` or `hotel_name`.")
+
+        eff_adults = max(1, min(16, int(adults)))
+        eff_rooms = max(1, min(8, int(rooms)))
+        eff_timeout = float(timeout if timeout is not None else settings.HOTEL_API_TIMEOUT)
+        eff_ci, eff_co, dates_assumed = _resolve_hotel_dates(check_in, check_out)
+
+        cache = cache_service._get_active_cache()
+        cache_key = cache_service.build_cache_key(
+            "hotel_api_inspect",
+            aid=clean_id,
+            name=clean_name.lower() if clean_name else None,
+            dest=clean_dest.lower() if clean_dest else None,
+            ci=eff_ci,
+            co=eff_co,
+            adults=eff_adults,
+            rooms=eff_rooms,
+        )
+        try:
+            cached = await cache.get(cache_key)
+            if isinstance(cached, dict) and cached.get("found"):
+                return {**cached, "cached": True}
+        except Exception as exc:
+            logger.debug("Hotel inspect cache read skipped: %s", exc)
+
+        client = self._get_hotel_client()
+        if client is None:
+            return {
+                "found": False,
+                "source": "unavailable",
+                "note": "Dịch vụ tra cứu chi tiết phòng khách sạn hiện không khả dụng.",
+            }
+
+        def _sync_inspect() -> Optional[Any]:
+            if clean_id:
+                return client.inspect_hotel(
+                    clean_id,
+                    destination=clean_dest,
+                    check_in=eff_ci,
+                    check_out=eff_co,
+                    adults=eff_adults,
+                    rooms=eff_rooms,
+                    locale="vi-vn",
+                )
+            # Lookup by hotel_name: Google Hotels contact + optional Agoda room offers
+            contact = client.find_contact(clean_name or "", destination=clean_dest, locale="vi-vn")
+            if HotelSearchQuery is not None and HotelSearchFilter is not None and clean_name:
+                try:
+                    agoda_matches = client.search(
+                        HotelSearchQuery(
+                            destination=clean_dest or clean_name,
+                            check_in=eff_ci,
+                            check_out=eff_co,
+                            adults=eff_adults,
+                            rooms=eff_rooms,
+                            currency="VND",
+                            locale="vi-vn",
+                            limit=5,
+                            max_pages=1,
+                            filters=HotelSearchFilter(keyword=clean_name),
+                        ),
+                        providers=["agoda"],
+                    )
+                    if agoda_matches:
+                        top_id = str(agoda_matches[0].hotel_id)
+                        rooms_list = client.get_rooms(
+                            top_id,
+                            check_in=eff_ci,
+                            check_out=eff_co,
+                            adults=eff_adults,
+                            rooms=eff_rooms,
+                            currency="VND",
+                            locale="vi-vn",
+                        )
+                        if contact is not None:
+                            contact.rooms = rooms_list or contact.rooms
+                            if not contact.hotel_id:
+                                contact.hotel_id = top_id
+                        elif rooms_list:
+                            return client.inspect_hotel(
+                                top_id,
+                                destination=clean_dest,
+                                check_in=eff_ci,
+                                check_out=eff_co,
+                                adults=eff_adults,
+                                rooms=eff_rooms,
+                                locale="vi-vn",
+                            )
+                except Exception:
+                    pass
+            return contact
+
+        async def _run_inspect() -> Optional[Any]:
+            return await asyncio.to_thread(_sync_inspect)
+
+        try:
+            detail = await call_with_breaker(
+                self.hotel_breaker,
+                _run_inspect,
+                timeout=eff_timeout,
+            )
+        except Exception as exc:
+            logger.warning(
+                "hotel_api inspect failed (id=%s, name=%s): %s",
+                clean_id,
+                clean_name,
+                exc,
+            )
+            return {
+                "found": False,
+                "source": "unavailable",
+                "error": type(exc).__name__,
+                "note": (
+                    "Không thể lấy chi tiết loại phòng/liên hệ trực tiếp lúc này; "
+                    "bạn có thể kiểm tra trực tiếp qua link đặt phòng."
+                ),
+            }
+
+        if detail is None:
+            return {
+                "found": False,
+                "source": "hotel_api",
+                "note": "Không tìm thấy thông tin chi tiết khách sạn khớp với tên/mã đã cung cấp.",
+            }
+
+        result = _serialize_hotel_detail(detail, max_reviews=max_reviews)
+        result["check_in"] = eff_ci
+        result["check_out"] = eff_co
+        result["dates_assumed"] = dates_assumed
+        try:
+            await cache.set(cache_key, result, ttl=settings.HOTEL_API_CACHE_TTL)
+        except Exception as exc:
+            logger.debug("Hotel inspect cache write skipped: %s", exc)
+        return result
 
     async def enrich_hotel_item_async(
         self,

@@ -418,6 +418,76 @@ class GooglePlacesService(BaseTravelProvider):
         )
         return PlaceSearchResponse.model_validate(data)
 
+    @cache_response(ttl=settings.CACHE_DEFAULT_TTL, prefix="places_nearby")
+    async def _search_nearby_cached(
+        self,
+        lat: float,
+        lng: float,
+        radius: int = 2000,
+        category: Optional[str] = None,
+        open_now: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        """Cached coordinate-radius nearby lookup via GG_Place.search_nearby or official locationBias."""
+        if self.use_web_client:
+            web_result = await call_with_breaker(
+                self.breaker,
+                self.web_adapter.search_nearby,
+                lat=lat,
+                lng=lng,
+                radius=radius,
+                category=category,
+                open_now=open_now,
+                timeout=settings.GMAPS_WEB_TIMEOUT,
+            )
+            return web_result.model_dump(mode="json")
+
+        return await self._search_places_cached(
+            keyword=category or "point of interest",
+            category=category,
+            lat=lat,
+            lng=lng,
+            radius=radius,
+            open_now=open_now,
+        )
+
+    async def search_nearby(
+        self,
+        *,
+        lat: float,
+        lng: float,
+        radius: int = 2000,
+        category: Optional[str] = None,
+        keyword: Optional[str] = None,
+        open_now: Optional[bool] = None,
+    ) -> PlaceSearchResponse:
+        """Search POIs within radius meters around (lat, lng), routing generic queries to GG_Place.search_nearby."""
+        clean_kw = (keyword or "").strip()
+        is_generic_kw = (
+            not clean_kw
+            or clean_kw.lower() in {"nearby", "gần đây", "gan day", "around", "xung quanh"}
+            or (
+                isinstance(category, str)
+                and clean_kw.lower() == category.strip().lower()
+            )
+        )
+        if not is_generic_kw:
+            return await self.search_places(
+                keyword=clean_kw,
+                category=category,
+                lat=lat,
+                lng=lng,
+                radius=radius,
+                open_now=open_now,
+            )
+        data = await self._search_nearby_cached(
+            lat=lat,
+            lng=lng,
+            radius=radius,
+            category=category,
+            open_now=open_now,
+        )
+        return PlaceSearchResponse.model_validate(data)
+
     @cache_response(ttl=settings.CACHE_DEFAULT_TTL, prefix="place_details")
     async def _get_place_details_cached(self, place_id: str) -> Dict[str, Any]:
         """Internal cached place details query returning a serialized dictionary."""

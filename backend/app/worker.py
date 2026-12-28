@@ -69,9 +69,11 @@ from app.ai_agents.toolkits import (
     build_next_stop_toolkit,
     build_update_open_stop_tool,
     build_update_trip_facts_tool,
+    build_upsert_checklist_items_tool,
     build_upsert_day_theme_option_tool,
     build_upsert_macro_proposal_tool,
 )
+from app.services.flight_service import FlightService, resolve_airport_iata
 from app.services.routing_and_reviews_service import GeoMasterService
 from app.core.database import AsyncSessionLocal
 from app.core.http_client import close_http_client, init_http_client
@@ -123,12 +125,22 @@ READ_ONLY_QA_TOOL_NAMES = frozenset(
     {
         "get_current_time",
         "get_room_context",
+        "list_checklist_items",
         "search_places",
         "get_place_details",
         "get_place_reviews",
+        "search_hotels",
+        "inspect_hotel",
+        "search_flights",
         "get_weather",
         "get_exchange_rate",
         "get_travel_route",
+    }
+)
+
+SHARED_QA_ROOM_WRITE_TOOL_NAMES = frozenset(
+    {
+        "upsert_checklist_items",
     }
 )
 
@@ -148,8 +160,12 @@ BASE_QA_INSTRUCTIONS = (
     "`last_execution_status`. NEVER say a macro plan is 'waiting to be locked' when `macro_locked` "
     "is already True!\n"
     "- STRICT HONESTY: NEVER claim that you updated, saved, or persisted any trip fact, macro "
-    "proposal, day theme, stop candidate, stop schedule, or on-trip stop adaptation unless the "
-    "corresponding write tool was ACTUALLY called and returned success in this turn.\n"
+    "proposal, day theme, stop candidate, stop schedule, checklist item, or on-trip stop adaptation "
+    "unless the corresponding write tool was ACTUALLY called and returned success in this turn.\n"
+    "- CHECKLIST & LIVE LOOKUPS: You can read (`list_checklist_items`) and add/check packing & prep "
+    "items in the room's 'Checklist' tab (`upsert_checklist_items`) whenever the group asks, search "
+    "live hotel/homestay rates & room availability (`search_hotels` / `inspect_hotel`), and check "
+    "live flight fares & schedules (`search_flights`).\n"
     "- NO INTERNAL JARGON: NEVER leak internal developer terms ('Prep Form', 'Option A/B/C', "
     "'Option A', raw enum names like VACATION, DAY_HANGOUT, MODERATE, ECONOMY, LUXURY, FLIGHT, "
     "TRAIN, INTERCITY_BUS, NONE, VOTING_OPEN, SELECTED_AFTER_VOTE, or internal tool/schema names). "
@@ -613,8 +629,9 @@ async def _precompute_intercity_departure_route(
     state: AgentState,
     *,
     geo_service: Optional[GeoMasterService] = None,
+    flight_service: Optional[FlightService] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Pre-compute real intercity departure route for Day 1 Mốc #1 with 4.0s fail-open fallback (Issue 74)."""
+    """Pre-compute real intercity departure route for Day 1 Mốc #1 with 4.0s fail-open fallback (Issues 74, 84)."""
     if not _is_intercity_trip(state):
         return None
     origin = (state.origin_city or "").strip()
@@ -624,13 +641,58 @@ async def _precompute_intercity_departure_route(
     orig_coords = _lookup_city_coords(origin)
     dest_coords = _lookup_city_coords(dest)
 
-    # Flights use realistic air distance + check-in/transfer buffer instead of road directions
+    # Flights use live flight schedule duration/fare snapshot (fail-open) or air distance + check-in buffer
     if transport_enum == TransportMode.FLIGHT and orig_coords is not None and dest_coords is not None:
         air_km = round(haversine_km(orig_coords[0], orig_coords[1], dest_coords[0], dest_coords[1]), 1)
         flight_min = max(60, round((air_km / 700.0) * 60)) + 90
+        source = "flight_estimate"
+        sample_flight: Optional[Dict[str, Any]] = None
+
+        if state.start_date is not None:
+            orig_iata = resolve_airport_iata(origin)
+            dest_iata = resolve_airport_iata(dest)
+            if orig_iata and dest_iata and orig_iata != dest_iata:
+                f_svc = flight_service or FlightService()
+                try:
+                    flight_snap = await asyncio.wait_for(
+                        f_svc.search_flights(
+                            orig_iata,
+                            dest_iata,
+                            state.start_date.isoformat(),
+                            currency="VND",
+                            adults=1,
+                            limit=3,
+                            timeout=3.5,
+                        ),
+                        timeout=4.0,
+                    )
+                    flights_list = flight_snap.get("flights") if isinstance(flight_snap, dict) else None
+                    if flight_snap.get("available") and flights_list:
+                        top = flights_list[0]
+                        live_dur = top.get("duration_minutes")
+                        if isinstance(live_dur, (int, float)) and live_dur > 0:
+                            flight_min = max(60, int(round(live_dur))) + 90
+                            source = "live_flight_schedule"
+                        sample_flight = {
+                            "airlines": top.get("airlines"),
+                            "flight_numbers": top.get("flight_numbers"),
+                            "departure_time": top.get("departure_time"),
+                            "arrival_time": top.get("arrival_time"),
+                            "duration_minutes": live_dur,
+                            "price": top.get("price"),
+                            "currency": top.get("currency", "VND"),
+                        }
+                except Exception as exc:
+                    logger.info(
+                        "Intercity live flight lookup skipped for %s -> %s: %s",
+                        orig_iata,
+                        dest_iata,
+                        exc,
+                    )
+
         hours, mins = divmod(flight_min, 60)
         dur_text = f"{hours} giờ {mins} phút" if hours else f"{mins} phút"
-        return {
+        out: Dict[str, Any] = {
             "origin_city": origin,
             "destination": dest,
             "route_mode": "flight",
@@ -642,8 +704,11 @@ async def _precompute_intercity_departure_route(
             "origin_lng": orig_coords[1],
             "dest_lat": dest_coords[0],
             "dest_lng": dest_coords[1],
-            "source": "flight_estimate",
+            "source": source,
         }
+        if sample_flight is not None:
+            out["sample_flight"] = sample_flight
+        return out
 
     geo = geo_service or GeoMasterService()
     origin_arg = f"{orig_coords[0]},{orig_coords[1]}" if orig_coords is not None else origin
@@ -766,6 +831,7 @@ class AgentWorkerRuntime:
         )
         self.qa_tools = [
             *build_chat_qa_toolkit(session_factory=session_factory),
+            build_upsert_checklist_items_tool(session_factory),
             build_update_trip_facts_tool(),
             build_upsert_macro_proposal_tool(session_factory),
             build_upsert_day_theme_option_tool(session_factory),
@@ -1066,7 +1132,11 @@ class AgentWorkerRuntime:
             )
             now_ctx = get_vietnam_now_context()
             qa_stage, stage_instructions, allowed_write_tools = resolve_qa_stage(qa_state)
-            allowed_qa_names = READ_ONLY_QA_TOOL_NAMES | allowed_write_tools
+            allowed_qa_names = (
+                READ_ONLY_QA_TOOL_NAMES
+                | SHARED_QA_ROOM_WRITE_TOOL_NAMES
+                | allowed_write_tools
+            )
             active_qa_tools = [t for t in self.qa_tools if t.name in allowed_qa_names]
 
             # Issue 82: Equip Stage 3 AGENT_QA with authoritative open_stops_count & next_slot_target
