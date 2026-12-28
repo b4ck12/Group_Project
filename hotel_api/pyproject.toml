@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hotel-api"
+version = "0.1.0"
+description = "Lightweight, modular, Playwright-free hotel search library (Google Hotels, Agoda, Airbnb, Trip.com) with prices, room availability, booking links, contact phone numbers, and real guest reviews."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "curl_cffi>=0.7.0",
+    "pydantic>=2.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["hotel_api*"]
+
+[tool.setuptools.package-data]
+"hotel_api.providers" = ["*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-v"
+markers = [
+    "live: tests that hit real hotel websites over the network",
+]

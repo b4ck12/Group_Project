@@ -1,0 +1,176 @@
+"""Unified Pydantic v2 data models for hotel search, details, rooms, booking links, and reviews."""
+from __future__ import annotations
+
+import datetime as dt
+from typing import Any, Callable, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
+
+SortOption = Literal["default", "price_asc", "price_desc", "rating_desc", "reviews_desc", "stars_desc"]
+
+
+class SearchFilter(BaseModel):
+    """Comprehensive filter criteria for hotel search results."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    min_price: Optional[float] = Field(default=None, ge=0, description="Minimum price per night")
+    max_price: Optional[float] = Field(default=None, ge=0, description="Maximum price per night")
+    min_total_price: Optional[float] = Field(default=None, ge=0)
+    max_total_price: Optional[float] = Field(default=None, ge=0)
+    min_stars: Optional[float] = Field(default=None, ge=0, le=5)
+    max_stars: Optional[float] = Field(default=None, ge=0, le=5)
+    min_rating: Optional[float] = Field(
+        default=None,
+        ge=0,
+        le=10,
+        description="Minimum review score normalized to 10-point scale (e.g. 8.0 = >=8/10 or >=4/5)",
+    )
+    min_reviews: Optional[int] = Field(default=None, ge=0, description="Minimum number of guest reviews")
+    available_only: bool = Field(default=False, description="Only include hotels confirmed available")
+    min_available_rooms: Optional[int] = Field(default=None, ge=1)
+    keyword: Optional[str] = Field(default=None, description="Substring match on hotel name or address")
+    exclude_keywords: list[str] = Field(default_factory=list, description="Exclude hotels matching these words")
+    center_lat: Optional[float] = Field(default=None, ge=-90, le=90, description="Reference latitude for radius filter")
+    center_lon: Optional[float] = Field(default=None, ge=-180, le=180, description="Reference longitude for radius filter")
+    max_distance_km: Optional[float] = Field(default=None, gt=0, description="Maximum distance in km from (center_lat, center_lon)")
+    custom_filter: Optional[Callable[[Any], bool]] = Field(
+        default=None,
+        exclude=True,
+        description="Custom Python predicate receiving a HotelListing and returning True to keep",
+    )
+
+
+class RoomFilter(BaseModel):
+    """Filter criteria for individual room offers."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    available_only: bool = False
+    breakfast_only: bool = False
+    refundable_only: bool = False
+    max_price: Optional[float] = Field(default=None, ge=0)
+    keyword: Optional[str] = None
+    custom_filter: Optional[Callable[[Any], bool]] = Field(default=None, exclude=True)
+
+
+class SearchQuery(BaseModel):
+    """Normalized search request accepted by all providers."""
+
+    destination: str = Field(..., min_length=1, description="City or area name (e.g. 'Da Nang', 'Hanoi')")
+    check_in: str = Field(..., description="Check-in date in YYYY-MM-DD format")
+    check_out: str = Field(..., description="Check-out date in YYYY-MM-DD format")
+    adults: int = Field(default=2, ge=1, le=16)
+    children: int = Field(default=0, ge=0, le=10)
+    rooms: int = Field(default=1, ge=1, le=8)
+    currency: str = Field(default="VND")
+    locale: str = Field(default="vi-vn")
+    page: int = Field(default=1, ge=1, le=20)
+    limit: int = Field(default=20, ge=1, le=500, description="Target max results per provider (auto-paginates when supported)")
+    max_pages: int = Field(default=5, ge=1, le=20, description="Max pages to fetch when auto-paginating for large limit or strict filters")
+    sort_by: SortOption = Field(default="default")
+    filters: Optional[SearchFilter] = None
+
+    @model_validator(mode="after")
+    def _validate_dates(self) -> "SearchQuery":
+        ci = dt.date.fromisoformat(self.check_in)
+        co = dt.date.fromisoformat(self.check_out)
+        if co <= ci:
+            raise ValueError("check_out must be strictly after check_in")
+        return self
+
+    @computed_field
+    @property
+    def nights(self) -> int:
+        ci = dt.date.fromisoformat(self.check_in)
+        co = dt.date.fromisoformat(self.check_out)
+        return (co - ci).days
+
+
+class RoomOffer(BaseModel):
+    """Individual room type & availability/pricing info."""
+
+    name: Optional[str] = None
+    available_rooms: Optional[int] = None
+    is_available: Optional[bool] = None
+    price_per_night: Optional[float] = None
+    total_price: Optional[float] = None
+    currency: str = "VND"
+    refundable: Optional[bool] = None
+    breakfast_included: Optional[bool] = None
+
+
+class BookingOffer(BaseModel):
+    """Booking link and optional price from a specific OTA partner or official site."""
+
+    partner: str
+    url: str
+    price: Optional[float] = None
+    currency: str = "VND"
+
+
+class ReviewItem(BaseModel):
+    """Single guest review from Google Maps, Agoda, Tripadvisor, Airbnb, etc."""
+
+    source: Optional[str] = None
+    author: Optional[str] = None
+    author_url: Optional[str] = None
+    rating: Optional[float] = None
+    scale: Optional[float] = None
+    date: Optional[str] = None
+    title: Optional[str] = None
+    room_type: Optional[str] = None
+    text: str
+
+
+class ReviewSummary(BaseModel):
+    """Aggregated review score, count, highlights, and sample reviews."""
+
+    score: Optional[float] = None
+    scale: float = 5.0
+    count: Optional[int] = None
+    highlights: list[str] = Field(default_factory=list)
+    items: list[ReviewItem] = Field(default_factory=list)
+
+
+class HotelListing(BaseModel):
+    """Unified search result item returned by every provider."""
+
+    provider: str
+    hotel_id: str
+    name: str
+    address: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    star_rating: Optional[float] = None
+    price_per_night: Optional[float] = None
+    total_price: Optional[float] = None
+    original_price: Optional[float] = None
+    currency: str = "VND"
+    is_available: Optional[bool] = None
+    available_rooms: Optional[int] = None
+    booking_url: str = ""
+    phone: Optional[str] = None
+    website: Optional[str] = None
+    rating: Optional[float] = None
+    rating_scale: Optional[float] = None
+    review_count: Optional[int] = None
+    image_url: Optional[str] = None
+    raw: Optional[dict[str, Any]] = Field(default=None, exclude=True)
+
+
+class HotelDetail(BaseModel):
+    """Rich hotel detail including contact phone, official website, rooms, OTA booking links, and reviews."""
+
+    provider: str
+    hotel_id: str
+    name: str
+    address: Optional[str] = None
+    phone: Optional[str] = None
+    website: Optional[str] = None
+    booking_url: str = ""
+    booking_offers: list[BookingOffer] = Field(default_factory=list)
+    rooms: list[RoomOffer] = Field(default_factory=list)
+    reviews: Optional[ReviewSummary] = None
+    amenities: list[str] = Field(default_factory=list)
+    raw: Optional[dict[str, Any]] = Field(default=None, exclude=True)
