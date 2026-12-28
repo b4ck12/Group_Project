@@ -769,10 +769,38 @@ export const WorkspaceDock: React.FC<WorkspaceDockProps> = ({
   const allHiddenAndNoneFloating = layout.columns.length === 0 && floatingIds.length === 0;
 
   return (
-    <div
-      ref={containerRef}
-      className="relative flex-1 min-h-0 w-full flex bg-pureWhite overflow-hidden select-none"
-    >
+    <div className="flex-1 min-h-0 w-full flex flex-col bg-pureWhite overflow-hidden select-none">
+      {/* NON-OVERLAPPING TOP RESTORE BAR WHEN PANES ARE HIDDEN (Issue 9) */}
+      {layout.hiddenIds.length > 0 && !allHiddenAndNoneFloating && (
+        <div className="shrink-0 border-b border-[#dfd7c9] bg-canvas/95 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="text-muted shrink-0">Đang ẩn:</span>
+            {layout.hiddenIds.map((id) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => handleRestorePane(id)}
+                className="px-2 py-0.5 rounded-full bg-pureWhite border border-[#dfd7c9] text-navy font-medium hover:bg-surface inline-flex items-center gap-1 transition-colors"
+              >
+                <Eye className="w-3 h-3" />
+                <span>{PANE_LABELS[id]}</span>
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => onChangeLayout(createDefaultWorkspaceLayout())}
+            className="text-ink font-medium hover:text-navy shrink-0 underline underline-offset-2"
+          >
+            Khôi phục 3 cột
+          </button>
+        </div>
+      )}
+
+      <div
+        ref={containerRef}
+        className="relative flex-1 min-h-0 w-full flex bg-pureWhite overflow-hidden select-none"
+      >
       {/* DOCKED SPLIT COLUMNS */}
       {layout.columns.map((col, colIdx) => (
         <React.Fragment key={col.id}>
@@ -1035,31 +1063,6 @@ export const WorkspaceDock: React.FC<WorkspaceDockProps> = ({
         );
       })}
 
-      {/* QUIET RESTORE PILL ONLY WHEN PANES ARE HIDDEN */}
-      {layout.hiddenIds.length > 0 && !allHiddenAndNoneFloating && (
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-40 bg-pureWhite border border-[#dfd7c9] rounded-full px-3.5 py-1.5 shadow-md flex items-center gap-2.5 text-[12px]">
-          <span className="text-muted">Đang ẩn:</span>
-          {layout.hiddenIds.map((id) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => handleRestorePane(id)}
-              className="text-navy font-medium hover:underline inline-flex items-center gap-1"
-            >
-              <Eye className="w-3 h-3" />
-              <span>{PANE_LABELS[id]}</span>
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() => onChangeLayout(createDefaultWorkspaceLayout())}
-            className="pl-2 border-l border-ash text-ink font-medium hover:text-navy"
-          >
-            Khôi phục 3 cột
-          </button>
-        </div>
-      )}
-
       {/* DRAG CURSOR INDICATOR */}
       {draggingPane && dragPointer && (
         <div
@@ -1069,6 +1072,7 @@ export const WorkspaceDock: React.FC<WorkspaceDockProps> = ({
           {PANE_LABELS[draggingPane]}
         </div>
       )}
+      </div>
     </div>
   );
 };

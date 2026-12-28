@@ -9,9 +9,10 @@ import uuid
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai_agents.context_loader import clean_optional_text, parse_budget_text_vnd
 from app.core.config import settings
 from app.core.database import get_db
 from app.api.v1.dependencies import get_current_user_id, get_event_membership, require_member
@@ -226,6 +227,32 @@ async def update_room_state(
         merged_prep = dict(state.prep_state_json or {})
         merged_prep.update(payload.prep_state)
         state.prep_state_json = merged_prep
+
+        # Sync authoritative destination and budget from Prep form to core.events (Issues 11 & 18)
+        if event is not None:
+            if "dest" in payload.prep_state:
+                cleaned_dest = clean_optional_text(merged_prep.get("dest"))
+                if cleaned_dest:
+                    event.destination = cleaned_dest[:255]
+                elif str(payload.prep_state.get("dest") or "").strip() == "":
+                    event.destination = None
+
+            if "budget" in payload.prep_state or "budgetMode" in payload.prep_state:
+                raw_budget = merged_prep.get("budget")
+                if raw_budget is None or str(raw_budget).strip() == "":
+                    event.total_budget = None
+                else:
+                    member_count_res = await db.execute(
+                        select(func.count(EventMember.id)).where(EventMember.event_id == event_id)
+                    )
+                    member_count = int(member_count_res.scalar_one_or_none() or 0) or None
+                    parsed_budget = parse_budget_text_vnd(
+                        raw_budget,
+                        group_size=member_count,
+                        budget_mode=clean_optional_text(merged_prep.get("budgetMode")),
+                    )
+                    if parsed_budget is not None:
+                        event.total_budget = float(parsed_budget)
 
     if payload.proposals is not None:
         state.proposals_json = list(payload.proposals)

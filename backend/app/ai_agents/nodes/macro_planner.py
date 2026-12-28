@@ -51,26 +51,26 @@ def _to_decimal(raw_value: Any) -> Optional[Decimal]:
         return None
 
 
-def _infer_duration_days(state: AgentState) -> int:
+def _infer_duration_days(state: AgentState) -> Optional[int]:
     if state.start_date and state.end_date and state.end_date >= state.start_date:
         return max(1, (state.end_date - state.start_date).days + 1)
     if state.scope == EventScope.DAY_HANGOUT:
         return 1
-    return max(1, len(state.daily_themes)) if state.daily_themes else 3
+    raw_duration = (state.user_desires or {}).get("duration_days")
+    if raw_duration is not None:
+        try:
+            parsed = int(raw_duration)
+            if 1 <= parsed <= 30:
+                return parsed
+        except (TypeError, ValueError):
+            pass
+    if state.daily_themes:
+        return len(state.daily_themes)
+    return None
 
 
-def _infer_total_budget(state: AgentState) -> Decimal:
-    if state.budget_breakdown is not None:
-        return state.budget_breakdown.total_budget
-    desires = state.user_desires or {}
-    for key in ("total_budget", "max_budget_vnd", "budget"):
-        parsed = _to_decimal(desires.get(key))
-        if parsed is not None and parsed > Decimal("0"):
-            return parsed
-    # Sensible default fallback based on tier, group size, and duration
-    days = _infer_duration_days(state)
-    per_person_day = Decimal("1000000")
-    return per_person_day * Decimal(state.group_size) * Decimal(days)
+def _infer_total_budget(state: AgentState) -> Optional[Decimal]:
+    return state.effective_total_budget()
 
 
 class MacroPlannerNode:
@@ -88,11 +88,13 @@ class MacroPlannerNode:
         self.last_usage_records: List[Dict[str, Any]] = []
 
     def _build_baseline_guidance(self, state: AgentState) -> Dict[str, Any]:
-        """Compute deterministic budget baseline so LLM numbers align with matrix rules."""
+        """Compute deterministic budget baseline ONLY from real user/DB inputs (zero guessing)."""
         duration_days = _infer_duration_days(state)
         total_budget = _infer_total_budget(state)
+        desires = state.user_desires or {}
 
-        transit_mode: Literal["FLIGHT", "TRAIN", "INTERCITY_BUS", "NONE"]
+        transit_mode: Optional[Literal["FLIGHT", "TRAIN", "INTERCITY_BUS", "NONE"]] = None
+        is_prebooked: Optional[bool] = None
         if state.transit_info is not None:
             transit_mode = state.transit_info.transit_mode
             is_prebooked = state.transit_info.is_prebooked
@@ -100,33 +102,61 @@ class MacroPlannerNode:
             transit_mode = "NONE"
             is_prebooked = True
         else:
-            transit_mode = "FLIGHT"
-            is_prebooked = bool(state.user_desires.get("is_transit_prebooked", False))
+            raw_mode = desires.get("transit_mode")
+            if isinstance(raw_mode, str) and raw_mode.upper() in (
+                "FLIGHT",
+                "TRAIN",
+                "INTERCITY_BUS",
+                "NONE",
+            ):
+                transit_mode = raw_mode.upper()  # type: ignore[assignment]
+            if desires.get("is_transit_prebooked") is not None:
+                is_prebooked = bool(desires.get("is_transit_prebooked"))
+                if is_prebooked and transit_mode is None:
+                    transit_mode = "NONE"
 
-        baseline_breakdown = build_budget_breakdown(
-            total_budget=total_budget,
-            scope=state.scope,
-            transit_mode=transit_mode,
-            is_transit_prebooked=is_prebooked,
+        baseline_breakdown_dict: Optional[Dict[str, Any]] = None
+        suggested_tier: Optional[str] = (
+            state.budget_tier.value if state.budget_tier is not None else None
         )
-        daily_per_person = (
-            baseline_breakdown.land_budget
-            / Decimal(max(1, state.group_size))
-            / Decimal(max(1, duration_days))
-        )
-        suggested_tier = classify_budget_tier(daily_per_person)
+        if (
+            total_budget is not None
+            and state.scope is not None
+            and (
+                state.scope == EventScope.DAY_HANGOUT
+                or transit_mode is not None
+                or is_prebooked is True
+            )
+        ):
+            baseline_breakdown = build_budget_breakdown(
+                total_budget=total_budget,
+                scope=state.scope,
+                transit_mode=transit_mode or "NONE",
+                is_transit_prebooked=bool(is_prebooked),
+            )
+            baseline_breakdown_dict = baseline_breakdown.model_dump(mode="json")
+            if state.group_size and duration_days:
+                daily_per_person = (
+                    baseline_breakdown.land_budget
+                    / Decimal(max(1, state.group_size))
+                    / Decimal(max(1, duration_days))
+                )
+                suggested_tier = classify_budget_tier(daily_per_person).value
 
         return {
             "destination": state.destination,
-            "scope": state.scope.value,
+            "scope": state.scope.value if state.scope else None,
             "duration_days": duration_days,
             "start_date": state.start_date.isoformat() if state.start_date else None,
             "end_date": state.end_date.isoformat() if state.end_date else None,
             "group_size": state.group_size,
-            "suggested_budget_tier": suggested_tier.value,
+            "total_budget": str(total_budget) if total_budget is not None else None,
+            "origin_city": state.origin_city,
+            "suggested_budget_tier": suggested_tier,
             "suggested_transit_mode": transit_mode,
-            "is_transit_prebooked": baseline_breakdown.is_transit_prebooked,
-            "baseline_budget_breakdown": baseline_breakdown.model_dump(mode="json"),
+            "is_transit_prebooked": is_prebooked,
+            "baseline_budget_breakdown": baseline_breakdown_dict,
+            "missing_fields": state.get_missing_macro_fields(),
             "user_desires": state.user_desires,
             "dietary_preferences": state.dietary_preferences,
         }

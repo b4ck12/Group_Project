@@ -39,6 +39,30 @@ function escapeHtml(raw: string): string {
     .replace(/'/g, '&#39;');
 }
 
+const DEFAULT_VIETNAM_CENTER: [number, number] = [16.0, 106.5];
+const DEFAULT_VIETNAM_ZOOM = 5;
+
+function hasValidCoords(lat?: number | null, lng?: number | null): boolean {
+  return (
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    Math.abs(lat) <= 90 &&
+    Math.abs(lng) <= 180 &&
+    (lat !== 0 || lng !== 0)
+  );
+}
+
+function isMapContainerSized(map: L.Map): boolean {
+  try {
+    const size = map.getSize();
+    return Number.isFinite(size.x) && Number.isFinite(size.y) && size.x > 0 && size.y > 0;
+  } catch {
+    return false;
+  }
+}
+
 export const MapPanel: React.FC<MapPanelProps> = ({
   stops,
   activeStopId,
@@ -56,7 +80,15 @@ export const MapPanel: React.FC<MapPanelProps> = ({
   const markersRef = useRef<{ [key: string]: L.Marker }>({});
   const polylineRef = useRef<L.Polyline | null>(null);
 
-  const activeStop = stops.find((s) => s.id === activeStopId) || stops[0];
+  // Issue 74: Keep map focused on destination stops rather than origin-city TRANSPORT milestones
+  const destinationStops = stops.filter(
+    (s) => s.category !== 'TRANSPORT' && hasValidCoords(s.lat, s.lng)
+  );
+  const explicitActive = stops.find((s) => s.id === activeStopId);
+  const activeStop =
+    explicitActive && (explicitActive.category !== 'TRANSPORT' || destinationStops.length === 0)
+      ? explicitActive
+      : destinationStops[0] || stops[0];
 
   // Cleanup Leaflet map instance on unmount to prevent memory leaks / remount errors
   useEffect(() => {
@@ -77,8 +109,8 @@ export const MapPanel: React.FC<MapPanelProps> = ({
 
     if (!mapInstanceRef.current) {
       mapInstanceRef.current = L.map(mapContainerRef.current, {
-        center: [15.8801, 108.338],
-        zoom: 13,
+        center: DEFAULT_VIETNAM_CENTER,
+        zoom: DEFAULT_VIETNAM_ZOOM,
         zoomControl: false,
       });
     }
@@ -100,7 +132,11 @@ export const MapPanel: React.FC<MapPanelProps> = ({
     if (!map || !mapContainerRef.current) return;
 
     const ro = new ResizeObserver(() => {
-      map.invalidateSize();
+      try {
+        map.invalidateSize(false);
+      } catch {
+        // Ignore resize callbacks on detached containers
+      }
     });
     ro.observe(mapContainerRef.current);
 
@@ -111,12 +147,19 @@ export const MapPanel: React.FC<MapPanelProps> = ({
     }
 
     const latlngs: L.LatLngExpression[] = [];
+    const hasDestinationStops = stops.some(
+      (s) => s.category !== 'TRANSPORT' && hasValidCoords(s.lat, s.lng)
+    );
 
     stops.forEach((stop, index) => {
-      if (stop.lat && stop.lng) {
+      if (hasValidCoords(stop.lat, stop.lng)) {
         const isSkipped = stop.status === 'SKIPPED_ON_TRIP';
         const isAdapted = stop.status === 'ADAPTED_ON_TRIP';
-        if (!isSkipped) {
+        const isIntercityTransport = stop.category === 'TRANSPORT';
+        if (isIntercityTransport && hasDestinationStops) {
+          return;
+        }
+        if (!isSkipped && !isIntercityTransport) {
           latlngs.push([stop.lat, stop.lng]);
         }
 
@@ -198,6 +241,12 @@ export const MapPanel: React.FC<MapPanelProps> = ({
         opacity: 0.85,
         dashArray: '6, 8',
       }).addTo(map);
+    } else if (latlngs.length === 0) {
+      try {
+        map.setView(DEFAULT_VIETNAM_CENTER, DEFAULT_VIETNAM_ZOOM, { animate: false });
+      } catch {
+        // Ignore if map is hidden/unmounted
+      }
     }
 
     return () => {
@@ -210,26 +259,55 @@ export const MapPanel: React.FC<MapPanelProps> = ({
   const resolvedActiveId = activeStop?.id;
 
   useEffect(() => {
-    if (mapInstanceRef.current && activeLat && activeLng && resolvedActiveId) {
-      mapInstanceRef.current.flyTo([activeLat, activeLng], 14, {
-        duration: 0.75,
-      });
-      const marker = markersRef.current[resolvedActiveId];
-      if (marker) {
-        marker.openPopup();
+    const map = mapInstanceRef.current;
+    if (!map || !hasValidCoords(activeLat, activeLng) || !resolvedActiveId) return;
+    try {
+      map.invalidateSize(false);
+      if (isMapContainerSized(map)) {
+        map.flyTo([activeLat!, activeLng!], 14, {
+          duration: 0.75,
+        });
+        const marker = markersRef.current[resolvedActiveId];
+        if (marker) {
+          marker.openPopup();
+        }
+      } else {
+        // Hidden/0x0 container: setView never divides by container size (prevents Leaflet NaN crash)
+        map.setView([activeLat!, activeLng!], 14, { animate: false });
       }
+    } catch {
+      // Guard against Leaflet throwing on zero-sized or transitional containers
     }
   }, [activeLat, activeLng, resolvedActiveId]);
 
   const handleZoomIn = () => mapInstanceRef.current?.zoomIn();
   const handleZoomOut = () => mapInstanceRef.current?.zoomOut();
   const handleResetView = () => {
-    if (mapInstanceRef.current && stops.length > 0) {
-      const validStops = stops.filter((s) => s.lat && s.lng);
-      if (validStops.length > 0) {
-        const bounds = L.latLngBounds(validStops.map((s) => [s.lat, s.lng]));
-        mapInstanceRef.current.fitBounds(bounds, { padding: [40, 40] });
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    try {
+      map.invalidateSize(false);
+      if (stops.length > 0) {
+        const destValid = stops.filter(
+          (s) => s.category !== 'TRANSPORT' && hasValidCoords(s.lat, s.lng)
+        );
+        const validStops =
+          destValid.length > 0
+            ? destValid
+            : stops.filter((s) => hasValidCoords(s.lat, s.lng));
+        if (validStops.length > 0) {
+          if (isMapContainerSized(map)) {
+            const bounds = L.latLngBounds(validStops.map((s) => [s.lat, s.lng]));
+            map.fitBounds(bounds, { padding: [40, 40] });
+          } else {
+            map.setView([validStops[0].lat, validStops[0].lng], 14, { animate: false });
+          }
+          return;
+        }
       }
+      map.setView(DEFAULT_VIETNAM_CENTER, DEFAULT_VIETNAM_ZOOM, { animate: false });
+    } catch {
+      // Ignore if container is hidden
     }
   };
 
@@ -249,9 +327,14 @@ export const MapPanel: React.FC<MapPanelProps> = ({
               <span className="text-[11px] font-medium text-terracotta inline-flex items-center gap-1 shrink-0">
                 · <CloudRain className="w-3 h-3" /> {weatherAlert}
               </span>
+            ) : stops.length > 0 ? (
+              <span className="text-[11px] text-muted inline-flex items-center gap-1 shrink-0">
+                · <Sun className="w-3 h-3 text-ochre" /> {stops.length}{' '}
+                {locale === 'en' ? 'stops' : 'điểm dừng'}
+              </span>
             ) : (
               <span className="text-[11px] text-muted inline-flex items-center gap-1 shrink-0">
-                · <Sun className="w-3 h-3 text-ochre" /> 28°C
+                · {locale === 'en' ? 'Overview' : 'Tổng quan'}
               </span>
             )
           }
@@ -261,6 +344,21 @@ export const MapPanel: React.FC<MapPanelProps> = ({
 
       <div className="flex-1 min-h-0 relative w-full h-full">
         <div ref={mapContainerRef} className="absolute inset-0 w-full h-full z-0" />
+
+        {stops.length === 0 && (
+          <div className="pointer-events-none absolute inset-x-3 bottom-3 z-10 flex justify-center">
+            <div className="bg-pureWhite/95 backdrop-blur-xs border border-[#dfd7c9] rounded-[10px] px-3.5 py-2 shadow-sm text-center max-w-xs">
+              <p className="text-[12px] font-medium text-ink">
+                {locale === 'en' ? 'No itinerary stops pinned yet' : 'Chưa có điểm dừng trên bản đồ'}
+              </p>
+              <p className="text-[11px] text-muted mt-0.5">
+                {locale === 'en'
+                  ? 'Pinned venues and route clustering will appear once the group drafts stops.'
+                  : 'Các điểm đến và tuyến di chuyển sẽ tự động hiển thị sau khi nhóm chốt lịch trình.'}
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Layer Switcher (Standard Voyager / Satellite) */}
         <div className="absolute top-3 left-3 z-10 inline-flex items-center overflow-hidden rounded-[8px] bg-pureWhite border border-[#dfd7c9] divide-x divide-ash">

@@ -515,29 +515,29 @@ export const Navbar: React.FC<NavbarProps> = ({
   ];
 
   return (
-    <header className="tm-workspace-header sticky top-0 z-50 bg-pureWhite border-b border-[#dfd7c9] px-4 lg:px-6 min-h-[60px] lg:h-[60px] py-2 lg:py-0 flex items-center">
-      <div className="w-full flex items-center justify-between gap-4">
-        <div className="flex items-center gap-4 lg:gap-5 min-w-0">
-          <div className="flex items-center gap-2 shrink-0">
+    <header className="tm-workspace-header sticky top-0 z-50 bg-pureWhite border-b border-[#dfd7c9] px-3 lg:px-5 min-h-[60px] lg:h-[60px] py-2 lg:py-0 flex items-center">
+      <div className="w-full flex items-center justify-between gap-2 lg:gap-4 min-w-0">
+        <div className="flex items-center gap-2 md:gap-3 lg:gap-5 min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
-              className="flex items-center gap-2 text-left bg-transparent shrink-0"
+              className="flex items-center gap-1.5 text-left bg-transparent shrink-0"
               onClick={() => setCurrentTab('landing')}
               title="Quay lại trang giới thiệu"
             >
               <TripMateLogo size={24} />
-              <span className="font-semibold text-[15px] text-ink tracking-tight">TripMate</span>
+              <span className="font-semibold text-[14px] lg:text-[15px] text-ink tracking-tight hidden xl:inline">TripMate</span>
             </button>
 
             {trips.length > 0 && onSwitchRoom && (
-              <div className="relative flex items-center gap-2" ref={roomSwitcherRef}>
-                <span className="text-ash select-none hidden sm:inline">/</span>
+              <div className="relative hidden lg:flex items-center gap-1.5" ref={roomSwitcherRef}>
+                <span className="text-ash select-none">/</span>
                 <button
                   type="button"
                   onClick={() => setRoomSwitcherOpen((o) => !o)}
                   aria-label="Chuyển nhanh phòng chuyến đi"
                   aria-expanded={roomSwitcherOpen}
-                  className="h-8 px-2.5 rounded-[8px] hover:bg-canvas text-[13px] font-medium text-ink inline-flex items-center gap-1.5 max-w-[170px] transition-colors"
+                  className="h-8 px-2 rounded-[8px] hover:bg-canvas text-[12.5px] lg:text-[13px] font-medium text-ink inline-flex items-center gap-1 max-w-[130px] xl:max-w-[170px] transition-colors"
                 >
                   <span className="truncate">
                     {(activeTripTitle || 'Chọn phòng').split('·')[0].trim()}
@@ -607,8 +607,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
           </div>
 
-          {/* Left Flat Underline Navigation */}
-          <nav aria-label="Điều hướng không gian làm việc" className="flex items-center gap-1 sm:gap-5 overflow-x-auto no-scrollbar">
+          {/* Left Flat Underline Navigation — compact responsive spacing so no tab clips (Issue 13) */}
+          <nav aria-label="Điều hướng không gian làm việc" className="flex items-center gap-1.5 md:gap-3 lg:gap-4 xl:gap-5 min-w-0 overflow-x-auto no-scrollbar">
             {workspaceTabs.map((tab) => {
               const isActive = currentTab === tab.id;
               return (
@@ -616,7 +616,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setCurrentTab(tab.id)}
-                  className={`relative h-[40px] lg:h-[60px] px-2 sm:px-0.5 text-[13px] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border-b-2 ${
+                  className={`relative h-[40px] lg:h-[60px] px-1.5 md:px-1 text-[12.5px] lg:text-[13px] transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 border-b-2 ${
                     isActive
                       ? 'border-navy text-ink font-semibold'
                       : 'border-transparent text-muted hover:text-ink font-medium'
@@ -629,8 +629,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                         tab.alert
                           ? 'bg-terracotta text-pureWhite font-semibold'
                           : isActive
-                          ? 'bg-surface text-navy font-semibold'
-                          : 'bg-canvas text-muted'
+                          ? 'hidden xl:inline-flex bg-surface text-navy font-semibold'
+                          : 'hidden xl:inline-flex bg-canvas text-muted'
                       }`}
                     >
                       {tab.count}
@@ -643,7 +643,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {/* Right Controls — synced cleanly to flat editorial header style */}
-        <div className="flex items-center gap-4 shrink-0">
+        <div className="flex items-center gap-1.5 md:gap-2.5 lg:gap-3 shrink-0">
           {currentTab === 'room' && _hasSelectedRoom && workspaceLayout && onTogglePaneVisibility && (
             <div className="relative hidden lg:block" ref={layoutMenuRef}>
               <button
@@ -753,17 +753,17 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           )}
 
-          <LanguageToggle compact className="hidden sm:inline-flex shrink-0" />
+          <LanguageToggle compact className="hidden lg:inline-flex shrink-0" />
 
           {currentTab === 'room' && _hasSelectedRoom && onOpenHistory && (
             <button
               type="button"
               onClick={onOpenHistory}
-              className="h-[40px] lg:h-[60px] px-1 text-[13px] font-medium text-muted hover:text-ink transition-colors inline-flex items-center gap-1.5"
+              className="h-[40px] lg:h-[60px] px-1.5 text-[13px] font-medium text-muted hover:text-ink transition-colors inline-flex items-center gap-1.5 shrink-0"
               title="Lịch sử thay đổi lịch trình"
             >
               <History className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">{t('nav.history')}</span>
+              <span className="hidden xl:inline">{t('nav.history')}</span>
             </button>
           )}
 
@@ -771,11 +771,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={onOpenInvite}
-              className="h-[40px] lg:h-[60px] px-1 text-[13px] font-medium text-muted hover:text-ink transition-colors inline-flex items-center gap-1.5"
+              className="h-[40px] lg:h-[60px] px-1.5 text-[13px] font-medium text-muted hover:text-ink transition-colors inline-flex items-center gap-1.5 shrink-0"
               title="Quản lý phòng, thành viên & mời bạn"
             >
               <Users className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t('nav.manage')}</span>
+              <span className="hidden xl:inline">{t('nav.manage')}</span>
               {activeRole === 'host' && pendingRequestCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-terracotta text-pureWhite text-[10px] font-semibold">
                   {pendingRequestCount}

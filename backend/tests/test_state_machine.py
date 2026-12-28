@@ -59,7 +59,7 @@ async def test_phase1_macro_enforces_zero_external_tools_and_preserves_lock():
     mock_model.generate = AsyncMock(side_effect=fake_generate)
 
     sm = TwoPhaseStateMachine(model=mock_model, tools=[search_places])
-    assert sm.max_steps == settings.AI_MAX_STEPS_PER_SESSION == 15
+    assert sm.max_steps == settings.AI_MAX_STEPS_PER_SESSION == 40
 
     state = _make_state(macro_locked=False, final_locked=False)
     result = await sm.run(state, user_input="Lên lịch Đà Nẵng 3 ngày")

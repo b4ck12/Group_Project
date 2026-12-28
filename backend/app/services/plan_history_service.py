@@ -10,6 +10,8 @@ from app.models.enums import PlanStatus, StopStatus
 from app.models.event import Event
 from app.models.plan import Plan
 from app.models.stop import PlanStop
+from app.models.user import User
+from app.models.vote import PlanVote
 from app.schemas.plan import (
     PlanResponse,
     PlanStageHistoryResponse,
@@ -35,21 +37,76 @@ _REJECTED_OR_SKIPPED_STOP_STATUSES = frozenset(
 def _resolve_created_at(plan: Plan) -> datetime:
     return plan.created_at or plan.locked_at or datetime.now(timezone.utc)
 
+def _stop_time_sort_key(stop: PlanStop) -> tuple[int, float]:
+    dt = getattr(stop, "start_time", None)
+    if isinstance(dt, datetime):
+        aware = dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+        return (0, aware.timestamp())
+    return (1, 0.0)
+
+
 def _sort_stops(stops: Sequence[PlanStop]) -> List[PlanStop]:
     return sorted(
         stops,
         key=lambda stop: (
             stop.day_number if stop.day_number is not None else 0,
+            _stop_time_sort_key(stop),
             stop.order_index if stop.order_index is not None else 0,
             stop.place_name or "",
-        )
+        ),
     )
 
-def _build_plan_response(plan: Plan) -> PlanResponse:
+
+async def _load_candidate_voters_map(
+    db: AsyncSession,
+    plans: Sequence[Plan],
+) -> Dict[tuple[str, str], List[str]]:
+    """Best-effort load persisted PlanVote voters grouped by (stop_id, candidate_id) (Issue 37)."""
+    stop_ids_with_candidates: List[str] = []
+    for plan in plans:
+        for stop in (getattr(plan, "stops", None) or []):
+            if getattr(stop, "candidate_options", None):
+                stop_ids_with_candidates.append(stop.id)
+    if not stop_ids_with_candidates:
+        return {}
+    try:
+        rows = (
+            await db.execute(
+                select(PlanVote, User.full_name)
+                .outerjoin(User, PlanVote.user_id == User.id)
+                .where(PlanVote.stop_id.in_(stop_ids_with_candidates))
+                .order_by(PlanVote.created_at.asc())
+            )
+        ).all()
+    except Exception:
+        return {}
+    voters_map: Dict[tuple[str, str], List[str]] = {}
+    for vote_row, full_name in rows:
+        label = full_name or vote_row.user_id
+        bucket = voters_map.setdefault((vote_row.stop_id, vote_row.candidate_id), [])
+        if label not in bucket:
+            bucket.append(label)
+    return voters_map
+
+
+def _build_plan_response(
+    plan: Plan,
+    voters_map: Optional[Dict[tuple[str, str], List[str]]] = None,
+) -> PlanResponse:
     raw_stops = getattr(plan, "stops", None) or []
-    sorted_stops = [
-        PlanStopResponse.model_validate(stop) for stop in _sort_stops(raw_stops)
-    ]
+    sorted_stops: List[PlanStopResponse] = []
+    for stop in _sort_stops(raw_stops):
+        stop_dto = PlanStopResponse.model_validate(stop)
+        if voters_map and stop_dto.candidate_options:
+            enriched_opts = []
+            for opt in stop_dto.candidate_options:
+                persisted_voters = voters_map.get((stop.id, opt.candidate_id))
+                if persisted_voters is not None:
+                    enriched_opts.append(opt.model_copy(update={"votes": persisted_voters}))
+                else:
+                    enriched_opts.append(opt)
+            stop_dto = stop_dto.model_copy(update={"candidate_options": enriched_opts})
+        sorted_stops.append(stop_dto)
     return PlanResponse(
         id=plan.id,
         event_id=plan.event_id,
@@ -126,7 +183,8 @@ class PlanHistoryService:
             .order_by(Plan.version_number.asc(), Plan.created_at.asc())
         )
         plans = list(plans_res.scalars().all())
-        return [_build_plan_response(plan) for plan in plans]
+        voters_map = await _load_candidate_voters_map(db, plans)
+        return [_build_plan_response(plan, voters_map=voters_map) for plan in plans]
 
     @classmethod
     async def get_plan_detail(
@@ -148,7 +206,8 @@ class PlanHistoryService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Plan not found for this event",
             )
-        return _build_plan_response(plan)
+        voters_map = await _load_candidate_voters_map(db, [plan])
+        return _build_plan_response(plan, voters_map=voters_map)
 
     @classmethod
     async def get_plan_stage_history(

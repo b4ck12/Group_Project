@@ -38,6 +38,7 @@ export interface CandidateOption {
   description?: string | null;
   matched_desire?: Record<string, string> | null;
   is_indoor_backup?: boolean;
+  votes?: string[];
 }
 
 export interface CandidateVoteSummary {
@@ -118,6 +119,12 @@ export interface StopAdaptationRequest {
   new_place_name: string;
   new_place_ref_id: string;
   change_reason: string;
+  address?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  estimated_cost?: number | null;
+  category?: StopCategory | null;
+  note?: string | null;
 }
 
 export interface StopAdaptationResponse {

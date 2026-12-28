@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 import json
 from typing import Any, Dict, List
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from httpx import ASGITransport, AsyncClient
 from openai import APIConnectionError
@@ -31,7 +31,13 @@ from app.ai_agents.state import (
 from app.api.v1.ai import get_llm_model
 from app.main import app
 from app.models.enums import StopCategory, StopStatus, TimeSlot
-from app.worker import AgentWorkerRuntime, process_stream_entry
+from app.worker import (
+    AgentWorkerRuntime,
+    READ_BLOCK_MS,
+    WORKER_REDIS_SOCKET_TIMEOUT,
+    process_stream_entry,
+    run_worker_loop,
+)
 
 
 class _InMemoryDAL(AgentCheckpointDAL):
@@ -199,7 +205,10 @@ async def test_worker_runtime_phase2_micro_curation_from_recovered_checkpoint():
     assert result["agent_result"]["phase"] == "MICRO_CURATION"
     assert result["agent_result"]["checkpoint_version"] == 2
     assert result["agent_result"]["stops_count"] == 1
-    assert fake_redis.publish.await_count == 1
+    # Typing start + typing stop + final plan:updated broadcast (Issue 10)
+    assert fake_redis.publish.await_count == 3
+    last_published = json.loads(fake_redis.publish.call_args.args[1])
+    assert last_published["type"] == "plan:updated"
     fake_redis.xack.assert_awaited_once()
 
 
@@ -371,3 +380,44 @@ async def test_ai_chat_stream_sse_tokens_and_prompt_injection_rejection():
             assert bad_resp.status_code == 400
     finally:
         app.dependency_overrides.pop(get_llm_model, None)
+
+
+def test_from_settings_factories_initialize_without_error():
+    model = LLMModelAbstraction.from_settings()
+    assert isinstance(model, LLMModelAbstraction)
+    assert [p.name for p in model.providers] == ["deepseek", "openai", "gemini"]
+
+    dep_model = get_llm_model()
+    assert isinstance(dep_model, LLMModelAbstraction)
+
+    runtime = AgentWorkerRuntime.from_default_settings()
+    assert isinstance(runtime, AgentWorkerRuntime)
+    assert isinstance(runtime.model, LLMModelAbstraction)
+    assert runtime.checkpoint_dal is not None
+    assert runtime.plan_persistence is not None
+
+
+@pytest.mark.asyncio
+async def test_worker_redis_socket_timeout_exceeds_block_ms():
+    import asyncio
+
+    assert WORKER_REDIS_SOCKET_TIMEOUT > READ_BLOCK_MS / 1000.0
+
+    stop_event = asyncio.Event()
+    stop_event.set()
+    fake_redis = MagicMock()
+    fake_redis.xgroup_create = AsyncMock()
+    mock_init_redis = AsyncMock()
+
+    with (
+        patch("app.worker.setup_telemetry"),
+        patch("app.worker.shutdown_telemetry"),
+        patch("app.worker.init_redis_pool", mock_init_redis),
+        patch("app.worker.close_redis_pool", AsyncMock()),
+        patch("app.worker.init_http_client", AsyncMock()),
+        patch("app.worker.close_http_client", AsyncMock()),
+        patch("app.worker.get_redis_client", return_value=fake_redis),
+    ):
+        await run_worker_loop(stop_event, runtime=MagicMock())
+
+    mock_init_redis.assert_awaited_once_with(socket_timeout=WORKER_REDIS_SOCKET_TIMEOUT)

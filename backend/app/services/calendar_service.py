@@ -70,11 +70,12 @@ def _resolve_stop_window(stop: PlanStop, event: Event) -> Tuple[datetime, dateti
             end_utc = start_utc + timedelta(minutes=duration_minutes)
         return start_utc, end_utc
 
-    event_tz = event.start_date.tzinfo or timezone.utc
+    fallback_start = event.start_date or datetime.now(timezone.utc)
+    event_tz = fallback_start.tzinfo or timezone.utc
     event_start_local = (
-        event.start_date.replace(tzinfo=timezone.utc)
-        if event.start_date.tzinfo is None
-        else event.start_date
+        fallback_start.replace(tzinfo=timezone.utc)
+        if fallback_start.tzinfo is None
+        else fallback_start
     )
     base_date = stop.stop_date or (
         event_start_local.date() + timedelta(days=max(stop.day_number -1, 0))
@@ -148,8 +149,8 @@ class CalendarService:
         ]
 
         if not active_stops:
-            trip_start = _to_utc(event.start_date)
-            trip_end = _to_utc(event.end_date)
+            trip_start = _to_utc(event.start_date or now or datetime.now(timezone.utc))
+            trip_end = _to_utc(event.end_date or trip_start)
             if trip_end <= trip_start:
                 trip_end = trip_start + timedelta(hours=2)
             raw_lines.extend(

@@ -5,7 +5,7 @@
  */
 
 import type { BackupOption, CandidateOption, RoadmapTheme } from './consensus.ts';
-import type { BudgetTier } from './event.ts';
+import type { BudgetTier, EventScope } from './event.ts';
 
 // --- Enums ---
 export type PlanStatus =
@@ -237,11 +237,16 @@ export interface PlanCloneRequest {
 }
 
 export interface PlanGenerateRequest {
-  destination: string;
-  start_date: string; // YYYY-MM-DD
-  end_date: string; // YYYY-MM-DD
+  destination?: string | null;
+  start_date?: string | null; // YYYY-MM-DD
+  end_date?: string | null; // YYYY-MM-DD
   prompt?: string | null;
   budget_tier?: BudgetTier | null;
+  total_budget?: string | number | null;
+  scope?: EventScope | null;
+  origin_city?: string | null;
+  transit_mode?: 'FLIGHT' | 'TRAIN' | 'INTERCITY_BUS' | 'NONE' | null;
+  is_transit_prebooked?: boolean | null;
   dietary_preferences?: Record<string, unknown> | null;
 }
 

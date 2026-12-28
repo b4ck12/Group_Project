@@ -90,7 +90,7 @@ class HotelComparisonItem(BaseModel):
     """Side-by-side hotel comparison card with multi-provider booking links (TASK-206)."""
 
     place: POIItem
-    estimated_nightly_vnd: Decimal = Field(..., ge=0)
+    estimated_nightly_vnd: Optional[Decimal] = Field(default=None, ge=0)
     currency: str = "VND"
     stars: Optional[str] = None
     amenities: List[str] = Field(default_factory=list)
@@ -108,7 +108,7 @@ class TourActivityItem(BaseModel):
     """Enriched tour/experience item with Klook, TripAdvisor, and 12Go Asia links (TASK-206)."""
 
     place: POIItem
-    estimated_ticket_vnd: Decimal = Field(..., ge=0)
+    estimated_ticket_vnd: Optional[Decimal] = Field(default=None, ge=0)
     currency: str = "VND"
     duration_hours: float = Field(default=2.0, gt=0)
     provider_links: List[ProviderBookingLink] = Field(default_factory=list)

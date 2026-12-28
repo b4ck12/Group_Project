@@ -12,7 +12,7 @@ Covers:
 - Role guard (VIEWER blocked 403) and Not Found (404)
 """
 
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import status
 from httpx import ASGITransport, AsyncClient
@@ -134,7 +134,7 @@ async def test_suggest_macro_option_success_and_rejects_dislike(member_actor, sa
 @pytest.mark.asyncio
 async def test_suggest_day_theme_updates_existing_and_adds_new(member_actor, sample_plan):
     """
-    POST /day-themes/suggest updates existing day theme and appends new day when absent.
+    POST /day-themes/suggest delegates cleanly to Worker AGENT_QA without mutating raw feedback into macro_roadmap (Issue 68).
     """
     mock_db = MagicMock()
     mock_db.commit = AsyncMock()
@@ -146,7 +146,9 @@ async def test_suggest_day_theme_updates_existing_and_adds_new(member_actor, sam
     ev_res_2.scalar_one_or_none.return_value = "evt_319_1"
     plan_res_2 = MagicMock()
     plan_res_2.scalar_one_or_none.return_value = sample_plan
-    mock_db.execute = AsyncMock(side_effect=[ev_res_1, plan_res_1, ev_res_2, plan_res_2])
+    mock_db.execute = AsyncMock(
+        side_effect=[ev_res_1, plan_res_1, ev_res_2, plan_res_2]
+    )
 
     async def override_get_db():
         yield mock_db
@@ -158,25 +160,29 @@ async def test_suggest_day_theme_updates_existing_and_adds_new(member_actor, sam
     app.dependency_overrides[require_member] = override_require_member
 
     try:
-        async with AsyncClient(
-            transport=ASGITransport(app=app),
-            base_url="http://test",
-            headers={"X-User-Id": member_actor.user_id},
-        ) as client:
-            r1 = await client.post(
-                f"/api/v1/events/evt_319_1/plans/{sample_plan.id}/day-themes/suggest",
-                json={"day_number": 1, "suggested_theme": "Sơn Trà & Biển"},
-            )
-            assert r1.status_code == status.HTTP_200_OK, r1.text
-            assert sample_plan.macro_roadmap[0]["theme"] == "Sơn Trà & Biển"
+        with patch("app.api.v1.plans.enqueue_ai_task", new=AsyncMock()) as mock_enqueue:
+            async with AsyncClient(
+                transport=ASGITransport(app=app),
+                base_url="http://test",
+                headers={"X-User-Id": member_actor.user_id},
+            ) as client:
+                r1 = await client.post(
+                    f"/api/v1/events/evt_319_1/plans/{sample_plan.id}/day-themes/suggest",
+                    json={"day_number": 1, "suggested_theme": "Sơn Trà & Biển"},
+                )
+                assert r1.status_code == status.HTTP_200_OK, r1.text
+                assert r1.json()["status"] == "QUEUED_FOR_TRIPMATE"
+                assert sample_plan.macro_roadmap == [{"day": 1, "theme": "Biển Mỹ Khê"}]
 
-            r2 = await client.post(
-                f"/api/v1/events/evt_319_1/plans/{sample_plan.id}/day-themes/suggest",
-                json={"day_number": 2, "suggested_theme": "Phố cổ Hội An", "note": "Đi buổi chiều"},
-            )
-            assert r2.status_code == status.HTTP_200_OK, r2.text
-            assert len(sample_plan.macro_roadmap) == 2
-            assert sample_plan.macro_roadmap[1] == {"day": 2, "theme": "Phố cổ Hội An"}
+                r2 = await client.post(
+                    f"/api/v1/events/evt_319_1/plans/{sample_plan.id}/day-themes/suggest",
+                    json={"day_number": 2, "suggested_theme": "Phố cổ Hội An", "note": "Đi buổi chiều"},
+                )
+                assert r2.status_code == status.HTTP_200_OK, r2.text
+                assert r2.json()["status"] == "QUEUED_FOR_TRIPMATE"
+                assert mock_enqueue.await_count == 2
+                assert mock_enqueue.await_args_list[0].kwargs["task_type"] == "AGENT_QA"
+                assert mock_enqueue.await_args_list[1].kwargs["task_type"] == "AGENT_QA"
     finally:
         app.dependency_overrides.clear()
 
@@ -184,7 +190,7 @@ async def test_suggest_day_theme_updates_existing_and_adds_new(member_actor, sam
 @pytest.mark.asyncio
 async def test_suggest_stop_candidate_appends_option(member_actor, sample_plan, sample_stop):
     """
-    POST /stops/{stop_id}/candidates/suggest appends a new candidate option and returns its ID.
+    POST /stops/{stop_id}/candidates/suggest appends directly when a verified external place_ref_id is supplied (Issue 68).
     """
     mock_db = MagicMock()
     mock_db.commit = AsyncMock()
@@ -215,6 +221,7 @@ async def test_suggest_stop_candidate_appends_option(member_actor, sample_plan, 
                 f"/api/v1/events/evt_319_1/plans/{sample_plan.id}/stops/{sample_stop.id}/candidates/suggest",
                 json={
                     "place_name": "Cơm Gà Bà Buội",
+                    "place_ref_id": "ChIJComGaBaBuoiHoiAn01",
                     "category": StopCategory.RESTAURANT.value,
                     "address": "22 Phan Chu Trinh, Hội An",
                     "reason": "Quán nổi tiếng, giá hợp lý",

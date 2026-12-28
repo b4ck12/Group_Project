@@ -5,7 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 import inspect
 import types
-from typing import Any, Callable, Dict, List, Optional, Union, get_args, get_origin, get_type_hints
+from typing import Any, Callable, Dict, List, Literal, Optional, Union, get_args, get_origin, get_type_hints
 
 from pydantic import BaseModel
 
@@ -27,6 +27,15 @@ def _map_type_to_schema(hint: Any) -> Dict[str, Any]:
     hint = _unwrap_optional(hint)
     origin = get_origin(hint)
 
+    if origin is Literal:
+        lit_vals = list(get_args(hint))
+        if all(isinstance(v, str) for v in lit_vals):
+            return {"type": "string", "enum": lit_vals}
+        if all(isinstance(v, bool) for v in lit_vals):
+            return {"type": "boolean", "enum": lit_vals}
+        if all(isinstance(v, int) for v in lit_vals):
+            return {"type": "integer", "enum": lit_vals}
+        return {"enum": lit_vals}
     if hint is str:
         return {"type": "string"}
     if hint is int:
@@ -81,6 +90,57 @@ def function_to_input_schema(func: Callable[..., Any]) -> Dict[str, Any]:
     return schema
 
 
+def strip_schema_noise(node: Any) -> Any:
+    """Recursively strip Pydantic `title` noise and collapse nullable `anyOf` wrappers (Issue 90)."""
+    if isinstance(node, list):
+        return [strip_schema_noise(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+
+    cleaned: Dict[str, Any] = {}
+    for key, value in node.items():
+        if key == "title" and isinstance(value, str):
+            continue
+        if key in ("properties", "$defs") and isinstance(value, dict):
+            cleaned[key] = {
+                prop_name: strip_schema_noise(prop_schema)
+                for prop_name, prop_schema in value.items()
+            }
+        else:
+            cleaned[key] = strip_schema_noise(value)
+
+    for union_key in ("anyOf", "oneOf"):
+        branches = cleaned.get(union_key)
+        if not isinstance(branches, list) or not branches:
+            continue
+        non_null = [
+            b
+            for b in branches
+            if not (isinstance(b, dict) and set(b.keys()) == {"type"} and b.get("type") == "null")
+        ]
+        if len(non_null) == len(branches):
+            continue
+        if len(non_null) == 1 and isinstance(non_null[0], dict):
+            cleaned.pop(union_key, None)
+            if "default" in cleaned and cleaned.get("default") is None:
+                cleaned.pop("default", None)
+            if "$ref" in non_null[0]:
+                # Keep pure `$ref` (JSON Schema Draft-07 safe for OpenAI/Gemini strict validators)
+                cleaned = {"$ref": non_null[0]["$ref"]}
+            else:
+                merged: Dict[str, Any] = dict(non_null[0])
+                for k, v in cleaned.items():
+                    if k not in merged:
+                        merged[k] = v
+                cleaned = merged
+        elif len(non_null) > 1:
+            cleaned[union_key] = non_null
+            if "default" in cleaned and cleaned.get("default") is None:
+                cleaned.pop("default", None)
+
+    return cleaned
+
+
 def format_tool_definition(
     name: str,
     description: str,
@@ -92,7 +152,7 @@ def format_tool_definition(
         "function": {
             "name": name,
             "description": description,
-            "parameters": parameters,
+            "parameters": strip_schema_noise(parameters),
         },
     }
 

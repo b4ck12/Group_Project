@@ -1,19 +1,25 @@
 import re
 import uuid
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_agents.grounding.geo_clustering import DEFAULT_MAX_RADIUS_KM
-from app.ai_agents.grounding.map_verifier import haversine_km
+from app.ai_agents.grounding.map_verifier import haversine_km, is_valid_place_id
+from app.ai_agents.persistence import _to_vn_aware
 from app.core.database import get_db
-from app.core.redis_events import enqueue_ai_task
+from app.core.sanitization import sanitize_ai_prompt
+from app.core.redis_events import (
+    acquire_curate_next_stop_lock,
+    enqueue_ai_task,
+    release_curate_next_stop_lock,
+)
 from app.api.v1.dependencies import require_host, require_member, get_event_membership
-from app.middleware.input_filter import GatewayInputFilter
 from app.models.event import Event, EventMember
 from app.models.plan import Plan
+from app.models.room_state import RoomLiveState
 from app.models.stop import PlanStop
 from app.models.enums import PlanStatus, StopCategory, StopStatus
 from app.schemas.plan import (
@@ -29,6 +35,8 @@ from app.schemas.plan import (
 )
 from app.schemas.consensus import (
     BackupOption,
+    CurateNextStopRequest,
+    CurateNextStopResponse,
     DayThemeSuggestRequest,
     FeedbackSuggestResponse,
     FetchMoreBackupsRequest,
@@ -43,14 +51,38 @@ from app.schemas.consensus import (
     StopSwapResponse,
     StopAdaptationRequest,
     StopAdaptationResponse,
+    StopVoteResponse,
 )
 from app.services.external_travel_service import estimate_lodging_nightly_vnd, estimate_tour_ticket_vnd
 from app.services.places_service import GooglePlacesService
 from app.services.plan_history_service import PlanHistoryService
 from app.services.plan_service import PlanService
+from app.services.vote_service import VoteService
 from app.services.notification_service import NotificationService
+from app.services.room_socket_manager import room_socket_manager
 
 router = APIRouter(tags=["plans"])
+
+
+async def _sync_room_plan_stage_best_effort(
+    db: AsyncSession,
+    event_id: str,
+    plan_stage: str,
+) -> Optional[RoomLiveState]:
+    """Update RoomLiveState.plan_stage on real DBs without breaking fixed-mock unit tests."""
+    try:
+        rls_res = await db.execute(
+            select(RoomLiveState).where(RoomLiveState.event_id == event_id)
+        )
+        rls = rls_res.scalar_one_or_none()
+        if isinstance(rls, RoomLiveState):
+            rls.plan_stage = plan_stage
+            rls.updated_at = datetime.now(timezone.utc)
+            await db.commit()
+            return rls
+    except Exception:
+        pass
+    return None
 
 
 def get_places_service() -> GooglePlacesService:
@@ -90,33 +122,110 @@ async def generate_plan(
     member: EventMember = Depends(require_member),
     db: AsyncSession = Depends(get_db),
 ):
-    """Validate core params via Gateway Input Filter, create AI plan version, and enqueue worker."""
-    GatewayInputFilter.validate_plan_generate_request(request)
+    """Create AI plan version and enqueue worker with real room/member DB truth (zero fake defaults).
+
+    If destination, dates, budget, or transit preferences are omitted, the native AI agent
+    will inspect the hydrated room state and inject targeted clarifying questions in chat.
+    """
+    from app.ai_agents.context_loader import AgentContextLoader
+
+    if request.destination and request.start_date and request.end_date:
+        plan_title = f"{request.destination} ({request.start_date.isoformat()} - {request.end_date.isoformat()})"
+    elif request.destination:
+        plan_title = f"{request.destination} · Khung lịch trình"
+    else:
+        plan_title = "Khung lịch trình chuyến đi"
+
     created_plan = await PlanService.create_plan_version(
         db=db,
         event_id=event_id,
         plan_in=PlanCreate(
-            title=f"{request.destination} ({request.start_date.isoformat()} - {request.end_date.isoformat()})",
+            title=plan_title,
+            total_budget=request.total_budget,
             is_ai_generated=True,
             is_active=True,
             change_summary=request.prompt[:500] if request.prompt else None,
         ),
         created_by_id=member.user_id,
     )
+
+    room_snapshot = None
+    try:
+        room_snapshot = await AgentContextLoader.load_room_context(db, event_id, recent_chat_limit=0)
+    except Exception:
+        room_snapshot = None
+
+    # Issue 67: Block Stage 1 -> Stage 2 transition via /plans/generate until N/N members are ready.
+    if (
+        room_snapshot is not None
+        and not room_snapshot.macro_locked
+        and (room_snapshot.plan_stage or "empty") in ("", "empty")
+        and room_snapshot.group_readiness is not None
+        and room_snapshot.group_readiness.total_members > 0
+        and not room_snapshot.group_readiness.all_members_ready
+    ):
+        unready_names = room_snapshot.group_readiness.unready_member_names
+        try:
+            await db.execute(delete(Plan).where(Plan.id == created_plan.id))
+            await db.commit()
+        except Exception:
+            pass
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Chưa thể tạo hướng đi vì còn {len(unready_names)}/"
+                f"{room_snapshot.group_readiness.total_members} thành viên chưa bấm "
+                f"'Xác nhận sẵn sàng': {', '.join(unready_names)}."
+            ),
+        )
+
+    eff_destination = request.destination or (
+        room_snapshot.destination if room_snapshot is not None else None
+    )
+    eff_start = request.start_date or (
+        room_snapshot.start_date if room_snapshot is not None else None
+    )
+    eff_end = request.end_date or (
+        room_snapshot.end_date if room_snapshot is not None else None
+    )
+    eff_scope = request.scope or (
+        room_snapshot.scope if room_snapshot is not None else None
+    )
+    eff_budget_tier = request.budget_tier or (
+        room_snapshot.budget_tier if room_snapshot is not None else None
+    )
+    eff_total_budget = request.total_budget or (
+        room_snapshot.total_budget if room_snapshot is not None else None
+    )
+    eff_group_size = room_snapshot.group_size if room_snapshot is not None else None
+    merged_dietary: Dict[str, Any] = dict(
+        room_snapshot.dietary_preferences if room_snapshot is not None else {}
+    )
+    if request.dietary_preferences:
+        merged_dietary.update(request.dietary_preferences)
+
+    task_payload: Dict[str, Any] = {
+        "event_id": event_id,
+        "plan_id": created_plan.id,
+        "user_id": member.user_id,
+        "destination": eff_destination,
+        "start_date": eff_start.isoformat() if eff_start else None,
+        "end_date": eff_end.isoformat() if eff_end else None,
+        "scope": eff_scope.value if eff_scope else None,
+        "group_size": eff_group_size,
+        "total_budget": str(eff_total_budget) if eff_total_budget is not None else None,
+        "budget_tier": eff_budget_tier.value if eff_budget_tier else None,
+        "origin_city": request.origin_city,
+        "transit_mode": request.transit_mode,
+        "is_transit_prebooked": request.is_transit_prebooked,
+        "content": request.prompt
+        or (f"Lên lịch trình {eff_destination}" if eff_destination else "Lên lịch trình cho nhóm"),
+        "dietary_preferences": merged_dietary,
+    }
     await enqueue_ai_task(
         event_id=event_id,
         task_type="GENERATE_PLAN",
-        payload={
-            "event_id": event_id,
-            "plan_id": created_plan.id,
-            "user_id": member.user_id,
-            "destination": request.destination,
-            "start_date": request.start_date.isoformat(),
-            "end_date": request.end_date.isoformat(),
-            "content": request.prompt or f"Lên lịch trình {request.destination}",
-            "budget_tier": request.budget_tier.value if request.budget_tier else None,
-            "dietary_preferences": request.dietary_preferences or {},
-        },
+        payload=task_payload,
     )
     return created_plan
 
@@ -271,18 +380,41 @@ async def macro_lock_plan(
     await db.refresh(event)
     await db.refresh(plan)
 
-    await enqueue_ai_task(
-        event_id=event.id,
-        task_type="MICRO_CURATION",
-        payload={
-            "event_id": event.id,
-            "plan_id": plan.id,
-            "user_id": _host.user_id,
-            "destination": event.destination or event.name,
-            "macro_locked": True,
-            "final_locked": False,
-        },
-    )
+    await _sync_room_plan_stage_best_effort(db, event.id, "detailed")
+
+    acquired = await acquire_curate_next_stop_lock(event.id, plan.id)
+    if acquired:
+        try:
+            await enqueue_ai_task(
+                event_id=event.id,
+                task_type="CURATE_NEXT_STOP",
+                payload={
+                    "event_id": event.id,
+                    "plan_id": plan.id,
+                    "user_id": _host.user_id,
+                    "destination": event.destination or event.name,
+                    "macro_locked": True,
+                    "final_locked": False,
+                },
+            )
+        except Exception:
+            await release_curate_next_stop_lock(event.id, plan.id)
+            raise
+
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event.id,
+            event_type="plan:updated",
+            user_id=_host.user_id,
+            payload={
+                "action": "macro_locked",
+                "plan_id": plan.id,
+                "macro_locked": True,
+                "plan_stage": "detailed",
+            },
+        )
+    except Exception:
+        pass
 
     # 5. Extract roadmap themes
     roadmap_themes = []
@@ -307,6 +439,98 @@ async def macro_lock_plan(
     )
 
 
+@router.post(
+    "/events/{event_id}/plans/{plan_id}/curate-next-stop",
+    response_model=CurateNextStopResponse,
+)
+async def curate_next_stop(
+    event_id: str,
+    plan_id: str,
+    request: Optional[CurateNextStopRequest] = None,
+    member: EventMember = Depends(require_member),
+    db: AsyncSession = Depends(get_db),
+):
+    """Manually advance or retry single-stop Phase 2 curation without wiping confirmed stops (Issues 55, 56)."""
+    event_res = await db.execute(select(Event).where(Event.id == event_id))
+    event = event_res.scalar_one_or_none()
+    if not event:
+        raise HTTPException(status_code=404, detail="Event room not found")
+
+    plan_res = await db.execute(
+        select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
+    )
+    plan = plan_res.scalar_one_or_none()
+    if not plan:
+        raise HTTPException(status_code=404, detail="Plan not found for this event")
+
+    if not event.macro_locked:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot curate next stop before the macro roadmap is locked by the Host",
+        )
+    if event.final_locked or plan.status in (PlanStatus.FINALIZED, PlanStatus.ONGOING):
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot curate next stop because the itinerary is already final-locked",
+        )
+
+    task_payload: Dict[str, Any] = {
+        "event_id": event.id,
+        "plan_id": plan.id,
+        "user_id": member.user_id,
+        "destination": event.destination or event.name,
+        "macro_locked": True,
+        "final_locked": False,
+    }
+    if request is not None:
+        if request.target_day is not None:
+            task_payload["target_day"] = request.target_day
+        if request.note and request.note.strip():
+            task_payload["content"] = request.note.strip()
+
+    # Issue 60: Deduplicate concurrent CURATE_NEXT_STOP requests via short-TTL Redis lock
+    acquired = await acquire_curate_next_stop_lock(event.id, plan.id)
+    if not acquired:
+        return CurateNextStopResponse(
+            event_id=event.id,
+            plan_id=plan.id,
+            status="ALREADY_IN_PROGRESS",
+            message="@TripMate AI is already curating the next stop for this plan.",
+            created_at=datetime.now(timezone.utc),
+        )
+
+    try:
+        await enqueue_ai_task(
+            event_id=event.id,
+            task_type="CURATE_NEXT_STOP",
+            payload=task_payload,
+        )
+    except Exception:
+        await release_curate_next_stop_lock(event.id, plan.id)
+        raise
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event.id,
+            event_type="plan:updated",
+            user_id="ai_agent",
+            payload={
+                "action": "curating_next_stop",
+                "plan_id": plan.id,
+                "target_day": request.target_day if request else None,
+            },
+        )
+    except Exception:
+        pass
+
+    return CurateNextStopResponse(
+        event_id=event.id,
+        plan_id=plan.id,
+        status="QUEUED",
+        message="Queued progressive next-stop curation for @TripMate.",
+        created_at=datetime.now(timezone.utc),
+    )
+
+
 @router.post("/events/{event_id}/plans/{plan_id}/final-lock", response_model=PlanResponse)
 async def final_lock_plan(
     event_id: str,
@@ -323,6 +547,7 @@ async def final_lock_plan(
         plan_id=plan_id,
         host_user_id=host.user_id,
     )
+    await _sync_room_plan_stage_best_effort(db, event_id, "finalized")
     await enqueue_ai_task(
         event_id=event_id,
         task_type="SYNC_LOCKS",
@@ -334,6 +559,29 @@ async def final_lock_plan(
             "final_locked": True,
         },
     )
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id=host.user_id,
+            payload={
+                "action": "final_locked",
+                "plan_id": finalized_plan.id,
+                "final_locked": True,
+                "plan_stage": "finalized",
+            },
+        )
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="room:state_updated",
+            user_id=host.user_id,
+            payload={
+                "event_id": event_id,
+                "plan_stage": "finalized",
+            },
+        )
+    except Exception:
+        pass
     background_tasks.add_task(
         NotificationService.dispatch_plan_finalized_in_background,
         event_id=event_id,
@@ -416,22 +664,48 @@ async def swap_plan_stop(
         order_index=old_stop.order_index,
         place_name=chosen_backup.get("place_name", old_stop.place_name),
         place_ref_id=chosen_backup.get("place_ref_id"),
+        address=chosen_backup.get("address") or old_stop.address,
         category=new_category,
+        start_time=old_stop.start_time,
+        end_time=old_stop.end_time,
+        duration_minutes=old_stop.duration_minutes,
         estimated_cost=chosen_backup.get("estimated_cost", old_stop.estimated_cost),
         lat=chosen_backup.get("lat", old_stop.lat),
         lng=chosen_backup.get("lng", old_stop.lng),
+        transport_mode=old_stop.transport_mode,
+        transit_duration_minutes=old_stop.transit_duration_minutes,
+        transit_distance_km=old_stop.transit_distance_km,
+        transit_cost=old_stop.transit_cost,
+        note=chosen_backup.get("note") or old_stop.note,
         stop_status=StopStatus.SELECTED_AFTER_VOTE,
         is_initial_stop=False,
         is_finalized_stop=False,
         backup_options=remaining_backups,
         change_reason=request.change_reason,
     )
+    # Issue 52: INSERT new_stop and flush FIRST before updating self-referential FK replaced_by_stop_id
+    db.add(new_stop)
+    await db.flush()
+
     old_stop.stop_status = StopStatus.REJECTED_IN_VOTE
     old_stop.replaced_by_stop_id = new_stop_id
     old_stop.change_reason = request.change_reason
-
-    db.add(new_stop)
     await db.commit()
+
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id=_member.user_id,
+            payload={
+                "action": "stop_swapped",
+                "plan_id": plan_id,
+                "previous_stop_id": old_stop.id,
+                "new_stop_id": new_stop_id,
+            },
+        )
+    except Exception:
+        pass
 
     return StopSwapResponse(
         previous_stop_id=old_stop.id,
@@ -603,7 +877,7 @@ async def adapt_plan_stop(
     db: AsyncSession = Depends(get_db),
 ):
     """Non-destructively adapt a stop on-the-go (rainy day), auto-cloning v2 -> v3 ONGOING (TASK-307)."""
-    return await PlanService.adapt_stop_on_trip(
+    result = await PlanService.adapt_stop_on_trip(
         db=db,
         event_id=event_id,
         plan_id=plan_id,
@@ -611,6 +885,21 @@ async def adapt_plan_stop(
         request=request,
         actor_user_id=member.user_id,
     )
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id=member.user_id,
+            payload={
+                "action": "stop_adapted",
+                "plan_id": result.cloned_plan_id or plan_id,
+                "previous_stop_id": result.previous_stop_id,
+                "new_stop_id": result.new_stop_id,
+            },
+        )
+    except Exception:
+        pass
+    return result
 
 
 @router.get(
@@ -690,9 +979,13 @@ async def suggest_macro_option(
     _member: EventMember = Depends(require_member),
     db: AsyncSession = Depends(get_db),
 ):
-    """Góp ý hướng đi vĩ mô khác để @TripMate xem xét bổ sung phương án mới (TASK-319)."""
+    """Góp ý hướng đi vĩ mô khác để @TripMate bổ sung phương án mới (TASK-319, Issue 45)."""
     plan = await _get_plan_in_event(db, event_id, plan_id)
-    plan.change_summary = payload.feedback[:500]
+    try:
+        clean_feedback = sanitize_ai_prompt(payload.feedback)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    plan.change_summary = clean_feedback[:500]
     await db.commit()
     await enqueue_ai_task(
         event_id=event_id,
@@ -701,15 +994,31 @@ async def suggest_macro_option(
             "event_id": event_id,
             "plan_id": plan.id,
             "user_id": _member.user_id,
-            "content": payload.feedback,
+            "content": (
+                f"Người dùng góp ý thêm một hướng đi tổng thể mới (KHÔNG ghi đè hướng A hiện có, "
+                f"hãy dùng công cụ `upsert_macro_proposal` để thêm phương án B/C mới cho nhóm bình chọn): "
+                f"{clean_feedback}"
+            ),
             "preferred_theme": payload.preferred_theme,
             "feedback_type": "MACRO_OPTION",
         },
     )
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id=_member.user_id,
+            payload={
+                "action": "macro_option_suggested",
+                "plan_id": plan.id,
+            },
+        )
+    except Exception:
+        pass
     return FeedbackSuggestResponse(
         event_id=event_id,
         plan_id=plan.id,
-        target_type="MACRO_OPTION", 
+        target_type="MACRO_OPTION",
         message="Macro option feedback recorded for @TripMate.",
         created_at=datetime.now(timezone.utc),
     )
@@ -726,42 +1035,170 @@ async def suggest_day_theme(
     _member: EventMember = Depends(require_member),
     db: AsyncSession = Depends(get_db),
 ):
-    """Góp ý hoặc đề xuất chủ đề cho một ngày trong lộ trình (TASK-319)."""
+    """Gửi góp ý chủ đề Ngày X cho @TripMate AI tạo phương án bình chọn sạch qua `upsert_day_theme_option` (Issue 68)."""
     plan = await _get_plan_in_event(db, event_id, plan_id)
-    roadmap = list(plan.macro_roadmap or [])
-    updated = False
-    for item in roadmap:
-        if (item.get("day") or item.get("day_number")) == payload.day_number:
-            item["theme"] = payload.suggested_theme
-            updated = True
-            break
-    if not updated:
-        roadmap.append({"day": payload.day_number, "theme": payload.suggested_theme})
-    plan.macro_roadmap = roadmap
-    if payload.note:
-        plan.change_summary = payload.note[:500]
+    day_num = int(payload.day_number)
+    feedback_raw = (
+        payload.note.strip()
+        if payload.note and payload.note.strip()
+        else payload.suggested_theme.strip()
+    )
+    try:
+        feedback_text = sanitize_ai_prompt(feedback_raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    clean_theme = payload.suggested_theme.strip()[:255]
+
+    plan.change_summary = feedback_text
     await db.commit()
+
     await enqueue_ai_task(
         event_id=event_id,
-        task_type="MACRO_PLAN",
+        task_type="AGENT_QA",
         payload={
             "event_id": event_id,
             "plan_id": plan.id,
             "user_id": _member.user_id,
-            "content": payload.note
-            or f"Day {payload.day_number}: {payload.suggested_theme}",
-            "day_number": payload.day_number,
-            "suggested_theme": payload.suggested_theme,
+            "content": (
+                f"Thành viên vừa gửi góp ý cho 'Phần 2 · Chủ đề từng ngày' — Ngày {day_num}: "
+                f"\"{feedback_text}\". "
+                f"Hãy dùng công cụ `upsert_day_theme_option` (KHÔNG truyền `replace_option_id`, "
+                f"đặt tiêu đề ngắn gọn, khác biệt với các phương án đã có của Ngày {day_num} và mô tả "
+                f"trọng tâm rõ ràng bằng tiếng Việt) để thêm một lựa chọn chủ đề mới cho Ngày {day_num}, "
+                f"rồi xác nhận ngắn gọn trong chat."
+            ),
+            "day_number": day_num,
+            "suggested_theme": clean_theme,
             "feedback_type": "DAY_THEME",
         },
     )
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id=_member.user_id,
+            payload={
+                "action": "day_theme_suggested",
+                "plan_id": plan.id,
+                "day_number": day_num,
+            },
+        )
+    except Exception:
+        pass
     return FeedbackSuggestResponse(
         event_id=event_id,
         plan_id=plan.id,
         target_type="DAY_THEME",
-        status="UPDATED",
-        message=f"Updated theme suggestion for Day {payload.day_number}.",
+        status="QUEUED_FOR_TRIPMATE",
+        message=f"Đã gửi góp ý chủ đề Ngày {day_num} tới @TripMate AI.",
         created_at=datetime.now(timezone.utc),
+    )
+
+
+@router.post(
+    "/events/{event_id}/plans/{plan_id}/stops/{stop_id}/reopen",
+    response_model=StopVoteResponse,
+)
+async def reopen_plan_stop(
+    event_id: str,
+    plan_id: str,
+    stop_id: str,
+    host: EventMember = Depends(require_host),
+    db: AsyncSession = Depends(get_db),
+):
+    """Host reopens a confirmed stop (`SELECTED_AFTER_VOTE -> VOTING_OPEN`) prior to final lock (Issue 65)."""
+    ev_res = await db.execute(select(Event).where(Event.id == event_id))
+    event = ev_res.scalar_one_or_none()
+    if not event:
+        raise HTTPException(status_code=404, detail="Event room not found")
+    if not event.macro_locked:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot reopen stop before the macro plan is locked.",
+        )
+    if event.final_locked:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot reopen stop because the itinerary is already final-locked.",
+        )
+
+    plan_res = await db.execute(
+        select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
+    )
+    plan = plan_res.scalar_one_or_none()
+    if not plan:
+        raise HTTPException(status_code=404, detail="Plan not found for this event")
+    if plan.status in (PlanStatus.FINALIZED, PlanStatus.ONGOING):
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot reopen stop on a finalized or ongoing plan.",
+        )
+
+    stop_res = await db.execute(
+        select(PlanStop).where(PlanStop.id == stop_id, PlanStop.plan_id == plan_id)
+    )
+    stop = stop_res.scalar_one_or_none()
+    if not stop:
+        raise HTTPException(status_code=404, detail="PlanStop not found in this plan")
+    if stop.stop_status in (StopStatus.SKIPPED_ON_TRIP, StopStatus.REJECTED_IN_VOTE):
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot reopen a skipped or rejected stop.",
+        )
+
+    # Ensure at least Candidate #1 exists so the reopened voting card renders cleanly
+    options = list(stop.candidate_options or [])
+    if not options and stop.place_name:
+        orig_cand_id = f"orig_{str(stop.id)[:8]}"
+        orig_cat = (
+            stop.category.value
+            if hasattr(stop.category, "value")
+            else str(stop.category or StopCategory.OTHER.value)
+        )
+        options.append(
+            {
+                "candidate_id": orig_cand_id,
+                "place_name": stop.place_name,
+                "place_ref_id": stop.place_ref_id or orig_cand_id,
+                "category": orig_cat,
+                "address": stop.address,
+                "lat": float(stop.lat) if stop.lat is not None else None,
+                "lng": float(stop.lng) if stop.lng is not None else None,
+                "estimated_cost": float(stop.estimated_cost) if stop.estimated_cost is not None else 0.0,
+                "description": stop.note,
+            }
+        )
+        stop.candidate_options = options
+
+    if stop.stop_status == StopStatus.SELECTED_AFTER_VOTE:
+        stop.stop_status = StopStatus.VOTING_OPEN
+        stop.locked_at = None
+        await db.commit()
+
+    candidates_summary = await VoteService._tally_stop_votes(db, stop)
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id=host.user_id,
+            payload={
+                "action": "stop_reopened",
+                "plan_id": plan_id,
+                "stop_id": stop_id,
+                "day_number": stop.day_number,
+                "stop_status": stop.stop_status.value,
+            },
+        )
+    except Exception:
+        pass
+
+    return StopVoteResponse(
+        stop_id=stop.id,
+        selected_candidate_id=stop.selected_candidate_id,
+        quorum_reached=False,
+        stop_status=stop.stop_status,
+        next_unlocked_stop_id=None,
+        candidates=candidates_summary,
     )
 
 
@@ -777,8 +1214,24 @@ async def suggest_stop_candidate(
     _member: EventMember = Depends(require_member),
     db: AsyncSession = Depends(get_db),
 ):
-    """Đề xuất thêm địa điểm ứng viên mới vào stop.candidate_options để nhóm vote UP (TASK-319)."""
-    await _get_plan_in_event(db, event_id, plan_id)
+    """Đề xuất thêm địa điểm ứng viên mới vào stop.candidate_options để nhóm vote UP (TASK-319, Issue 65)."""
+    ev_res = await db.execute(select(Event).where(Event.id == event_id))
+    event = ev_res.scalar_one_or_none()
+    if not event:
+        raise HTTPException(status_code=404, detail="Event room not found")
+    plan_res = await db.execute(
+        select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
+    )
+    plan = plan_res.scalar_one_or_none()
+    if not plan:
+        raise HTTPException(status_code=404, detail="Plan not found for this event")
+    is_final_locked = bool(getattr(event, "final_locked", False))
+    if is_final_locked or plan.status in (PlanStatus.FINALIZED, PlanStatus.ONGOING):
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot suggest stop candidates on a finalized or ongoing plan.",
+        )
+
     stop_res = await db.execute(
         select(PlanStop).where(PlanStop.id == stop_id, PlanStop.plan_id == plan_id)
     )
@@ -786,27 +1239,165 @@ async def suggest_stop_candidate(
     if not stop:
         raise HTTPException(status_code=404, detail="PlanStop not found in this plan")
 
+    # Issue 68: Direct persistence ONLY when an already-verified external place_ref_id is supplied.
+    # For normal inline user text/feedback (no verified place_ref_id), NEVER persist raw text as a
+    # synthetic `user_cand_*` candidate — route to Worker `AGENT_QA` so @TripMate runs live
+    # `search_places` and adds real grounded options via `add_stop_candidate_option` / `update_open_stop`.
+    raw_place_ref = (payload.place_ref_id or "").strip()
+    has_verified_place_ref = bool(
+        raw_place_ref
+        and is_valid_place_id(raw_place_ref)
+        and not raw_place_ref.lower().startswith("user_")
+    )
+    if not has_verified_place_ref:
+        existing_cand_names = [
+            str(c.get("place_name"))
+            for c in (stop.candidate_options or [])
+            if isinstance(c, dict) and c.get("place_name")
+        ]
+        start_label = (
+            _to_vn_aware(stop.start_time).strftime("%H:%M")
+            if isinstance(stop.start_time, datetime)
+            else ""
+        )
+        end_label = (
+            _to_vn_aware(stop.end_time).strftime("%H:%M")
+            if isinstance(stop.end_time, datetime)
+            else ""
+        )
+        time_window = (
+            f"{start_label}–{end_label}"
+            if start_label and end_label
+            else (start_label or "chưa ấn định")
+        )
+        user_feedback_raw = payload.place_name.strip()
+        if payload.reason and payload.reason.strip():
+            user_feedback_raw = f"{user_feedback_raw} ({payload.reason.strip()})"
+        try:
+            user_feedback = sanitize_ai_prompt(user_feedback_raw)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        await enqueue_ai_task(
+            event_id=event_id,
+            task_type="AGENT_QA",
+            payload={
+                "event_id": event_id,
+                "plan_id": plan_id,
+                "stop_id": stop.id,
+                "day_number": stop.day_number,
+                "order_index": stop.order_index,
+                "user_id": _member.user_id,
+                "feedback_type": "STOP_CANDIDATE",
+                "content": (
+                    f"Thành viên vừa bấm '+ Đề xuất khác' tại Điểm #{stop.order_index} Ngày {stop.day_number} "
+                    f"(stop_id='{stop.id}', khung giờ {time_window}, địa điểm hiện tại: '{stop.place_name}', "
+                    f"các phương án hiện có: {existing_cand_names or [stop.place_name]}) "
+                    f"với yêu cầu: \"{user_feedback}\". "
+                    f"Hãy gọi `search_places` để tìm 1–2 địa điểm thật phù hợp gần khu vực này "
+                    f"(KHÔNG trùng các phương án hiện có và KHÔNG tự bịa place_id), sau đó gọi "
+                    f"`add_stop_candidate_option` (truyền đúng `stop_id='{stop.id}'`) để thêm phương án "
+                    f"mới vào danh sách bình chọn — hoặc gọi `update_open_stop` nếu người dùng yêu cầu đổi giờ/hoạt động."
+                ),
+            },
+        )
+        try:
+            await room_socket_manager.broadcast_event(
+                room_id=event_id,
+                event_type="plan:updated",
+                user_id=_member.user_id,
+                payload={
+                    "action": "stop_candidate_feedback_queued",
+                    "plan_id": plan_id,
+                    "stop_id": stop_id,
+                    "day_number": stop.day_number,
+                },
+            )
+        except Exception:
+            pass
+        return FeedbackSuggestResponse(
+            event_id=event_id,
+            plan_id=plan_id,
+            target_type="STOP_CANDIDATE",
+            status="QUEUED_FOR_TRIPMATE",
+            message="Đã gửi yêu cầu tìm địa điểm thay thế cho @TripMate AI.",
+            added_candidate_id=None,
+            created_at=datetime.now(timezone.utc),
+        )
+
     cand_id = f"cand_{uuid.uuid4().hex[:8]}"
     options = list(stop.candidate_options or [])
+    # Issue 36: Seed the original AI stop as Candidate #1 before adding the first user suggestion
+    if not options and stop.place_name:
+        orig_cand_id = f"orig_{str(stop.id)[:8]}"
+        orig_cat = (
+            stop.category.value
+            if hasattr(stop.category, "value")
+            else str(stop.category or StopCategory.OTHER.value)
+        )
+        options.append(
+            {
+                "candidate_id": orig_cand_id,
+                "place_name": stop.place_name,
+                "place_ref_id": stop.place_ref_id or orig_cand_id,
+                "category": orig_cat,
+                "address": stop.address,
+                "lat": float(stop.lat) if stop.lat is not None else None,
+                "lng": float(stop.lng) if stop.lng is not None else None,
+                "estimated_cost": float(stop.estimated_cost) if stop.estimated_cost is not None else 0.0,
+                "description": stop.note,
+            }
+        )
     options.append(
         {
             "candidate_id": cand_id,
             "place_name": payload.place_name,
-            "place_ref_id": payload.place_ref_id or f"user_{cand_id}",
+            "place_ref_id": raw_place_ref,
             "category": payload.category.value,
             "address": payload.address,
             "description": payload.reason,
         }
     )
     stop.candidate_options = options
+    # Issue 65: Auto-reopen confirmed stops prior to final_locked so group can vote & re-confirm
+    reopened = False
+    if not is_final_locked and stop.stop_status == StopStatus.SELECTED_AFTER_VOTE:
+        stop.stop_status = StopStatus.VOTING_OPEN
+        stop.locked_at = None
+        reopened = True
     await db.commit()
+
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id=_member.user_id,
+            payload={
+                "action": (
+                    "stop_reopened_with_candidate"
+                    if reopened
+                    else "stop_candidate_suggested"
+                ),
+                "plan_id": plan_id,
+                "stop_id": stop_id,
+                "day_number": stop.day_number,
+                "added_candidate_id": cand_id,
+                "reopened": reopened,
+            },
+        )
+    except Exception:
+        pass
 
     return FeedbackSuggestResponse(
         event_id=event_id,
         plan_id=plan_id,
         target_type="STOP_CANDIDATE",
-        status="ADDED",
-        message=f"Added '{payload.place_name}' to stop candidate options.",
+        status="REOPENED_AND_ADDED" if reopened else "ADDED",
+        message=(
+            f"Reopened stop for voting and added '{payload.place_name}' to candidate options."
+            if reopened
+            else f"Added '{payload.place_name}' to stop candidate options."
+        ),
         added_candidate_id=cand_id,
         created_at=datetime.now(timezone.utc),
     )

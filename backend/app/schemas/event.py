@@ -2,7 +2,11 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from typing import Optional, List
 from datetime import datetime
 from decimal import Decimal
-from app.core.sanitization import MAX_EVENT_DESCRIPTION_LENGTH, sanitize_text
+from app.core.sanitization import (
+    MAX_EVENT_DESCRIPTION_LENGTH,
+    clean_optional_text,
+    sanitize_text,
+)
 from app.models.enums import EventType, EventRole, EventScope, BudgetTier, InvitePolicy
 
 
@@ -15,8 +19,8 @@ class EventBase(BaseModel):
     location: Optional[str] = None
     budget_tier: Optional[BudgetTier] = None
     total_budget: Optional[Decimal] = Field(None, ge=0)
-    start_date: datetime
-    end_date: datetime
+    start_date: Optional[datetime] = None
+    end_date: Optional[datetime] = None
     invite_policy: InvitePolicy = InvitePolicy.INSTANT
     allow_guest_preview: bool = False
 
@@ -37,7 +41,8 @@ class EventBase(BaseModel):
     def sanitize_location_fields(cls, value: Optional[str]) -> Optional[str]:
         if value is None:
             return None
-        return sanitize_text(value, max_length=255, allow_empty=True)
+        sanitized = sanitize_text(value, max_length=255, allow_empty=True)
+        return clean_optional_text(sanitized)
 
 
 class EventCreate(EventBase):
@@ -79,7 +84,8 @@ class EventUpdate(BaseModel):
     def sanitize_optional_location_fields(cls, value: Optional[str]) -> Optional[str]:
         if value is None:
             return None
-        return sanitize_text(value, max_length=255, allow_empty=True)
+        sanitized = sanitize_text(value, max_length=255, allow_empty=True)
+        return clean_optional_text(sanitized)
 
     model_config = ConfigDict(from_attributes=True)
 

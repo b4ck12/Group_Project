@@ -123,6 +123,8 @@ File [render.yaml](../../render.yaml) tại thư mục gốc khởi tạo đồn
 2. **`tripmate-ai-worker`** (`type: worker`, [Dockerfile.worker](../../backend/Dockerfile.worker)):
    - Chạy tiến trình AsyncIO [worker.py](../../backend/app/worker.py) (`python -m app.worker`), lắng nghe Redis Streams `ai:tasks` qua Consumer Group `tripmate-ai-workers`, tối ưu bộ nhớ $\le 512$\,MB RAM.
    - Chia sẻ chung `SECRET_KEY` từ `tripmate-gateway` qua `fromService`.
+3. **Môi trường Local Docker Compose ([docker-compose.yml](../../docker-compose.yml))**:
+   - Khởi chạy đồng bộ 4 service `postgres`, `redis`, `backend` (FastAPI uvicorn) và `worker` (`python -m app.worker`) để kiểm thử trọn luồng Gateway -> Redis Streams `ai:tasks` -> AI Worker -> Redis Pub/Sub `plan:updated` -> WebSocket trên máy cục bộ.
 
 ### 3.2. Pipeline CD & Anti-Sleep Keep-Alive Ping (`.github/workflows/cd-backend.yml`)
 Workflow [cd-backend.yml](../../.github/workflows/cd-backend.yml) gồm 3 job:

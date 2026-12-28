@@ -332,6 +332,55 @@ class GGMapsWebAdapter:
             provider=self.provider_name,
         )
 
+    async def search_nearby(
+        self,
+        *,
+        lat: float,
+        lng: float,
+        radius: int = 2000,
+        category: Optional[str] = None,
+        open_now: Optional[bool] = None,
+        max_results: int = 20,
+    ) -> PlaceSearchResponse:
+        """Search POIs strictly near (lat, lng) within radius meters via GG_Place search_nearby."""
+        radius_km = max(0.1, round(radius / 1000.0, 3))
+        place_type = _map_to_google_included_type(category) or (
+            category.strip().lower() if isinstance(category, str) and category.strip() else "restaurant"
+        )
+        nearby_fn = getattr(self.web_client, "search_nearby", None)
+        if not callable(nearby_fn):
+            return await self.search_places(
+                keyword=place_type,
+                category=category,
+                lat=lat,
+                lng=lng,
+                radius=radius,
+                open_now=open_now,
+                max_results=max_results,
+            )
+
+        raw_places = await self._run_sync(
+            nearby_fn,
+            float(lat),
+            float(lng),
+            radius_km=radius_km,
+            place_type=place_type,
+            max_results=max_results,
+        )
+        items = [
+            normalize_gmaps_place(raw, requested_category=category or place_type)
+            for raw in (raw_places or [])
+        ]
+        if open_now is not None:
+            items = [i for i in items if i.open_now is None or i.open_now is open_now]
+
+        await self._index_places_in_cache(items)
+        return PlaceSearchResponse(
+            results=items,
+            total=len(items),
+            provider=self.provider_name,
+        )
+
     async def find_hotels(
         self,
         query: str = "hotel",

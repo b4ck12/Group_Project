@@ -10,21 +10,20 @@ function parseStopTimes(
   timeStr: string,
   index: number
 ): { start: Date; end: Date } {
-  const match = (timeStr || '').match(/(\d{1,2}):(\d{2})(?:\s*[-–]\s*(\d{1,2}):(\d{2}))?/);
+  const match = (timeStr || '').match(/(\d{1,2}):(\d{2})(?:\s*[-–—]\s*(\d{1,2}):(\d{2}))?/);
   const startHour = match ? Number(match[1]) : 9 + index * 2;
   const startMin = match ? Number(match[2]) : 0;
   const endHour = match && match[3] ? Number(match[3]) : startHour + 1;
   const endMin = match && match[4] ? Number(match[4]) : startMin + 30;
 
-  const base =
+  const pad = (n: number) => String(Math.max(0, Math.min(59, n))).padStart(2, '0');
+  const dayStr =
     baseDate && /^\d{4}-\d{2}-\d{2}/.test(baseDate)
-      ? new Date(`${baseDate.slice(0, 10)}T00:00:00Z`)
-      : new Date();
+      ? baseDate.slice(0, 10)
+      : new Date().toISOString().slice(0, 10);
 
-  const start = new Date(base);
-  start.setUTCHours(startHour, startMin, 0, 0);
-  const end = new Date(base);
-  end.setUTCHours(endHour, endMin, 0, 0);
+  const start = new Date(`${dayStr}T${pad(Math.min(23, startHour))}:${pad(startMin)}:00+07:00`);
+  const end = new Date(`${dayStr}T${pad(Math.min(23, endHour))}:${pad(endMin)}:00+07:00`);
   if (end <= start) {
     end.setTime(start.getTime() + 90 * 60 * 1000);
   }
@@ -92,6 +91,7 @@ export interface PdfExportContext {
   day1Stops?: Stop[];
   day2Stops?: Stop[];
   day3Stops?: Stop[];
+  stopsByDay?: Record<number, Stop[]>;
 }
 
 export interface PdfExportResult {
@@ -101,11 +101,17 @@ export interface PdfExportResult {
 }
 
 function buildSnapshotStops(ctx: PdfExportContext) {
-  const groups: { day: number; list: Stop[] }[] = [
-    { day: 1, list: ctx.day1Stops || [] },
-    { day: 2, list: ctx.day2Stops || [] },
-    { day: 3, list: ctx.day3Stops || [] },
-  ];
+  const groups: { day: number; list: Stop[] }[] =
+    ctx.stopsByDay && Object.keys(ctx.stopsByDay).length > 0
+      ? Object.entries(ctx.stopsByDay)
+          .map(([dayKey, list]) => ({ day: Number(dayKey), list: list || [] }))
+          .filter((g) => Number.isFinite(g.day) && g.day >= 1)
+          .sort((a, b) => a.day - b.day)
+      : [
+          { day: 1, list: ctx.day1Stops || [] },
+          { day: 2, list: ctx.day2Stops || [] },
+          { day: 3, list: ctx.day3Stops || [] },
+        ];
   return groups.flatMap(({ day, list }) =>
     list
       .filter((s) => s.status !== 'SKIPPED_ON_TRIP')

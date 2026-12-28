@@ -1,11 +1,12 @@
 from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from typing import Optional, Any, Dict, List
+from typing import Optional, Any, Dict, List, Literal
 from datetime import datetime, date
 from decimal import Decimal
 from app.core.sanitization import MAX_CHAT_MESSAGE_LENGTH, sanitize_ai_prompt, sanitize_text
 from app.models.enums import (
     BudgetTier,
+    EventScope,
     PlanStatus,
     StopCategory,
     TimeSlot,
@@ -150,16 +151,23 @@ class PlanCloneRequest(BaseModel):
 
 
 class PlanGenerateRequest(BaseModel):
-    destination: str = Field(..., min_length=1, max_length=255)
-    start_date: date
-    end_date: date
+    destination: Optional[str] = Field(default=None, max_length=255)
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
     prompt: Optional[str] = Field(default=None, max_length=MAX_CHAT_MESSAGE_LENGTH)
     budget_tier: Optional[BudgetTier] = None
+    total_budget: Optional[Decimal] = Field(default=None, ge=0)
+    scope: Optional[EventScope] = None
+    origin_city: Optional[str] = Field(default=None, max_length=255)
+    transit_mode: Optional[Literal["FLIGHT", "TRAIN", "INTERCITY_BUS", "NONE"]] = None
+    is_transit_prebooked: Optional[bool] = None
     dietary_preferences: Optional[Dict[str, Any]] = None
 
-    @field_validator("destination")
+    @field_validator("destination", "origin_city")
     @classmethod
-    def sanitize_destination(cls, value: str) -> str:
+    def sanitize_optional_location(cls, value: Optional[str]) -> Optional[str]:
+        if value is None or not value.strip():
+            return None
         return sanitize_text(value, max_length=255)
 
     @field_validator("prompt")
@@ -171,7 +179,7 @@ class PlanGenerateRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_date_range(self) -> "PlanGenerateRequest":
-        if self.end_date < self.start_date:
+        if self.start_date and self.end_date and self.end_date < self.start_date:
             raise ValueError("'end_date' must be on or after 'start_date'.")
         return self
 

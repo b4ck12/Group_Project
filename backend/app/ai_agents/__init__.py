@@ -1,11 +1,20 @@
+from app.ai_agents.context_loader import (
+    ActivePlanSnapshot,
+    AgentContextLoader,
+    RoomChatHistoryItem,
+    RoomContextSnapshot,
+    RoomMemberContext,
+    clean_optional_text,
+)
 from app.ai_agents.dal import (
     AgentCheckpointDAL,
     CheckpointNotFoundError,
     CheckpointPersistenceError,
     CheckpointRecord,
 )
-from app.ai_agents.persistence import AgentPlanPersistenceService
 from app.ai_agents.grounding import (
+    DEFAULT_ATTRACTION_MAX_RADIUS_KM,
+    DEFAULT_ATTRACTION_MAX_TRANSIT_MINUTES,
     DEFAULT_BACKUP_MAX_RADIUS_KM,
     DEFAULT_MAX_RADIUS_KM,
     DEFAULT_MAX_TRANSIT_MINUTES,
@@ -17,6 +26,7 @@ from app.ai_agents.grounding import (
     OSMPlaceMatch,
     PlaceCandidateInput,
     PlaceVerificationResult,
+    RouteMatrixProvider,
     TransitHopMetrics,
     VerificationStatus,
     build_geo_cluster_tool,
@@ -29,6 +39,7 @@ from app.ai_agents.grounding import (
     haversine_km,
     is_valid_place_id,
     optimize_route_order,
+    resolve_category_guard_limits,
 )
 from app.ai_agents.model_abstraction import (
     AgentEvent,
@@ -60,6 +71,7 @@ from app.ai_agents.nodes import (
     pre_fetch_backup_options,
     select_target_stop,
 )
+from app.ai_agents.persistence import AgentPlanPersistenceService
 from app.ai_agents.schemas import (
     MacroDraftOutput,
     MicroCurationOutput,
@@ -76,14 +88,38 @@ from app.ai_agents.state import (
     PlaceStopDTO,
     TransitInfoDTO,
 )
-from app.ai_agents.state_machine import AgentExecutionResult, TwoPhaseStateMachine
+from app.ai_agents.state_machine import (
+    ASK_USER_TOOL_NAME,
+    AgentExecutionResult,
+    TwoPhaseStateMachine,
+    build_ask_user_tool,
+    get_vietnam_now_context,
+)
+from app.ai_agents.toolkits import (
+    build_calculate_budget_matrix_tool,
+    build_chat_qa_toolkit,
+    build_check_travel_feasibility_tool,
+    build_commit_macro_plan_tool,
+    build_commit_micro_plan_tool,
+    build_commit_stop_adaptation_tool,
+    build_finalized_toolkit,
+    build_get_current_time_tool,
+    build_get_room_context_tool,
+    build_macro_toolkit,
+    build_micro_toolkit,
+    build_read_only_travel_tools,
+    build_update_trip_facts_tool,
+)
 from app.ai_agents.tools import BaseTool, FunctionTool, tool
 
 __all__ = [
+    "ASK_USER_TOOL_NAME",
+    "ActivePlanSnapshot",
     "AdaptationTrigger",
     "AdaptiveReplanError",
     "AdaptiveReplannerNode",
     "AgentCheckpointDAL",
+    "AgentContextLoader",
     "AgentEvent",
     "AgentExecutionResult",
     "AgentMessageDTO",
@@ -96,6 +132,8 @@ __all__ = [
     "CheckpointNotFoundError",
     "CheckpointPersistenceError",
     "CheckpointRecord",
+    "DEFAULT_ATTRACTION_MAX_RADIUS_KM",
+    "DEFAULT_ATTRACTION_MAX_TRANSIT_MINUTES",
     "DEFAULT_BACKUP_MAX_RADIUS_KM",
     "DEFAULT_MAX_RADIUS_KM",
     "DEFAULT_MAX_TRANSIT_MINUTES",
@@ -121,6 +159,10 @@ __all__ = [
     "PlaceCandidateInput",
     "PlaceStopDTO",
     "PlaceVerificationResult",
+    "RoomChatHistoryItem",
+    "RoomContextSnapshot",
+    "RoomMemberContext",
+    "RouteMatrixProvider",
     "SingleStopAdaptationOutput",
     "ToolCall",
     "ToolResult",
@@ -129,10 +171,25 @@ __all__ = [
     "TwoPhaseStateMachine",
     "VerificationStatus",
     "balance_itinerary_budget",
+    "build_ask_user_tool",
     "build_budget_breakdown",
+    "build_calculate_budget_matrix_tool",
+    "build_chat_qa_toolkit",
+    "build_check_travel_feasibility_tool",
+    "build_commit_macro_plan_tool",
+    "build_commit_micro_plan_tool",
+    "build_commit_stop_adaptation_tool",
+    "build_finalized_toolkit",
     "build_geo_cluster_tool",
+    "build_get_current_time_tool",
+    "build_get_room_context_tool",
+    "build_macro_toolkit",
+    "build_micro_toolkit",
+    "build_read_only_travel_tools",
+    "build_update_trip_facts_tool",
     "build_verify_place_tool",
     "classify_budget_tier",
+    "clean_optional_text",
     "detect_indoor_requirement",
     "estimate_airport_transfer_cost",
     "estimate_hop_metrics",
@@ -144,12 +201,13 @@ __all__ = [
     "filter_candidates_within_radius",
     "filter_pois_by_price_level",
     "get_half_day_bucket",
+    "get_vietnam_now_context",
     "haversine_km",
     "is_indoor_poi",
     "is_valid_place_id",
     "optimize_route_order",
     "pre_fetch_backup_options",
+    "resolve_category_guard_limits",
     "select_target_stop",
-    "tool",
     "tool",
 ]

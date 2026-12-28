@@ -1,0 +1,559 @@
+"""Async fail-open Flight Service wrapping plane_ticket (Google Flights, Kiwi, VNA Fare Matrix)."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import date
+import importlib
+import logging
+from pathlib import Path
+import re
+import sys
+from typing import Any, Callable, Dict, List, Optional
+import unicodedata
+
+import pybreaker
+
+from app.core.config import settings
+from app.services import cache_service
+from app.services.places_service import call_with_breaker
+
+logger = logging.getLogger(__name__)
+
+_IATA_CODE_RE = re.compile(r"^[A-Za-z]{3}$")
+
+
+def _ensure_plane_ticket_importable() -> tuple[
+    Optional[Callable[..., Any]],
+    Optional[Callable[..., Any]],
+    Optional[Callable[..., Any]],
+    Optional[Callable[..., bool]],
+]:
+    """Import plane_ticket functions gracefully (supports Docker mount and local repo layout)."""
+    try:
+        from plane_ticket import (
+            compare_flights,
+            matches_airline_query,
+            search_flights,
+            search_vna_fare_matrix,
+        )
+
+        return search_flights, compare_flights, search_vna_fare_matrix, matches_airline_query
+    except ImportError:
+        candidates = [
+            Path(__file__).resolve().parents[3] / "plane_ticket" / "src",
+            Path("/plane_ticket/src"),
+            Path("/plane_ticket"),
+        ]
+        for candidate in candidates:
+            if candidate.is_dir() and str(candidate) not in sys.path:
+                sys.path.insert(0, str(candidate))
+        try:
+            mod = importlib.import_module("plane_ticket")
+            return (
+                mod.search_flights,
+                mod.compare_flights,
+                mod.search_vna_fare_matrix,
+                mod.matches_airline_query,
+            )
+        except ImportError as exc:
+            logger.info("plane_ticket package not importable (failing open): %s", exc)
+            return None, None, None, None
+
+
+(
+    _pt_search_flights,
+    _pt_compare_flights,
+    _pt_search_vna_fare_matrix,
+    _pt_matches_airline_query,
+) = _ensure_plane_ticket_importable()
+
+
+def create_flight_api_breaker(
+    fail_max: int = settings.CIRCUIT_BREAKER_FAIL_MAX,
+    reset_timeout: int = settings.CIRCUIT_BREAKER_RESET_TIMEOUT,
+) -> pybreaker.CircuitBreaker:
+    """Create an isolated PyBreaker instance for plane_ticket lookups."""
+    return pybreaker.CircuitBreaker(
+        fail_max=fail_max,
+        reset_timeout=reset_timeout,
+        name="flight_api_breaker",
+    )
+
+
+flight_api_breaker = create_flight_api_breaker()
+
+
+def _strip_accents_lower(text: str) -> str:
+    """Normalize Vietnamese/Unicode city labels to ASCII lowercase for IATA matching."""
+    replaced = text.replace("đ", "d").replace("Đ", "D")
+    decomposed = unicodedata.normalize("NFD", replaced)
+    ascii_only = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    cleaned = re.sub(r"[^a-z0-9]+", " ", ascii_only.lower()).strip()
+    return cleaned
+
+
+_CITY_TO_IATA: Dict[str, str] = {
+    # Vietnam domestic & international hubs
+    "ha noi": "HAN",
+    "hanoi": "HAN",
+    "noi bai": "HAN",
+    "ho chi minh": "SGN",
+    "tp hcm": "SGN",
+    "tphcm": "SGN",
+    "hcm": "SGN",
+    "hcmc": "SGN",
+    "sai gon": "SGN",
+    "saigon": "SGN",
+    "tan son nhat": "SGN",
+    "da nang": "DAD",
+    "danang": "DAD",
+    "hoi an": "DAD",
+    "hoian": "DAD",
+    "da lat": "DLI",
+    "dalat": "DLI",
+    "lien khuong": "DLI",
+    "lam dong": "DLI",
+    "phu quoc": "PQC",
+    "phuquoc": "PQC",
+    "nha trang": "CXR",
+    "nhatrang": "CXR",
+    "cam ranh": "CXR",
+    "khanh hoa": "CXR",
+    "hue": "HUI",
+    "phu bai": "HUI",
+    "thua thien hue": "HUI",
+    "hai phong": "HPH",
+    "haiphong": "HPH",
+    "cat bi": "HPH",
+    "cat ba": "HPH",
+    "quy nhon": "UIH",
+    "quynhon": "UIH",
+    "phu cat": "UIH",
+    "binh dinh": "UIH",
+    "vinh": "VII",
+    "nghe an": "VII",
+    "can tho": "VCA",
+    "cantho": "VCA",
+    "buon ma thuot": "BMV",
+    "dak lak": "BMV",
+    "pleiku": "PXU",
+    "gia lai": "PXU",
+    "thanh hoa": "THD",
+    "tho xuan": "THD",
+    "dong hoi": "VDH",
+    "quang binh": "VDH",
+    "phong nha": "VDH",
+    "chu lai": "VCL",
+    "tam ky": "VCL",
+    "tuy hoa": "TBB",
+    "phu yen": "TBB",
+    "con dao": "VCS",
+    "condao": "VCS",
+    "dien bien": "DIN",
+    "rach gia": "VKG",
+    "ca mau": "CAH",
+    "van don": "VDO",
+    "ha long": "VDO",
+    "halong": "VDO",
+    "quang ninh": "VDO",
+    # Major ASEAN & East Asia hubs
+    "bangkok": "BKK",
+    "singapore": "SIN",
+    "kuala lumpur": "KUL",
+    "seoul": "ICN",
+    "incheon": "ICN",
+    "tokyo": "NRT",
+    "osaka": "KIX",
+    "taipei": "TPE",
+    "hong kong": "HKG",
+    "bali": "DPS",
+    "denpasar": "DPS",
+    "phuket": "HKT",
+    "chiang mai": "CNX",
+    "manila": "MNL",
+    "jakarta": "CGK",
+    "siem reap": "SAI",
+    "phnom penh": "PNH",
+    "vientiane": "VTE",
+}
+
+_SORTED_CITY_KEYS = sorted(_CITY_TO_IATA.keys(), key=len, reverse=True)
+
+
+def resolve_airport_iata(location: Optional[str]) -> Optional[str]:
+    """Resolve an explicit 3-letter IATA code or Vietnam/ASEAN city name to its IATA airport code."""
+    if not location:
+        return None
+    raw = str(location).strip()
+    if not raw:
+        return None
+    # Explicit 3-letter IATA code
+    if _IATA_CODE_RE.fullmatch(raw):
+        upper = raw.upper()
+        # Avoid falsely treating Vietnamese city "Hue" as IATA code "HUE" instead of "HUI"
+        if upper == "HUE":
+            return "HUI"
+        return upper
+
+    # Check parenthesized 3-letter IATA code like "Hà Nội (HAN)"
+    paren_match = re.search(r"\(([A-Za-z]{3})\)", raw)
+    if paren_match:
+        return paren_match.group(1).upper()
+
+    norm = _strip_accents_lower(raw)
+    if not norm:
+        return None
+    if norm in _CITY_TO_IATA:
+        return _CITY_TO_IATA[norm]
+
+    # Longest whole-phrase match for qualified strings like "TP. Đà Nẵng, Việt Nam"
+    padded = f" {norm} "
+    for key in _SORTED_CITY_KEYS:
+        if f" {key} " in padded:
+            return _CITY_TO_IATA[key]
+    return None
+
+
+def _matches_airline_fallback(airlines: List[str], query: Optional[str]) -> bool:
+    if not query or not query.strip():
+        return True
+    if _pt_matches_airline_query is not None:
+        return bool(_pt_matches_airline_query(airlines, query))
+    needle = query.strip().lower()
+    return any(needle in (a or "").lower() for a in airlines)
+
+
+def _serialize_flight_option(flight: Any) -> Dict[str, Any]:
+    """Serialize a plane_ticket.FlightOption into a compact dict for LLM prompts."""
+    segments = getattr(flight, "segments", None) or []
+    flight_numbers = [
+        str(getattr(seg, "flight_number", "")).strip()
+        for seg in segments
+        if str(getattr(seg, "flight_number", "")).strip()
+    ]
+    return {
+        "airlines": list(getattr(flight, "airlines", None) or []),
+        "flight_numbers": flight_numbers,
+        "origin": getattr(flight, "origin", None),
+        "destination": getattr(flight, "destination", None),
+        "departure_date": getattr(flight, "departure_date", None),
+        "departure_time": getattr(flight, "departure_time", None),
+        "arrival_date": getattr(flight, "arrival_date", None),
+        "arrival_time": getattr(flight, "arrival_time", None),
+        "duration_minutes": getattr(flight, "duration_minutes", None),
+        "duration_text": getattr(flight, "duration_text", None),
+        "stops": getattr(flight, "stops", None),
+        "price": getattr(flight, "price", None),
+        "currency": getattr(flight, "currency", "VND"),
+        "is_best": bool(getattr(flight, "is_best", False)),
+        "booking_link": getattr(flight, "booking_link", "") or "",
+    }
+
+
+class FlightService:
+    """Async fail-open wrapper around plane_ticket with Redis L2 caching and PyBreaker."""
+
+    def __init__(
+        self,
+        *,
+        search_fn: Optional[Callable[..., Any]] = None,
+        compare_fn: Optional[Callable[..., Any]] = None,
+        vna_matrix_fn: Optional[Callable[..., Any]] = None,
+        breaker: Optional[pybreaker.CircuitBreaker] = None,
+        enabled: Optional[bool] = None,
+    ) -> None:
+        self._search_fn = search_fn if search_fn is not None else _pt_search_flights
+        self._compare_fn = compare_fn if compare_fn is not None else _pt_compare_flights
+        self._vna_matrix_fn = vna_matrix_fn if vna_matrix_fn is not None else _pt_search_vna_fare_matrix
+        self.breaker = breaker or flight_api_breaker
+        self.enabled = bool(settings.FLIGHT_API_ENABLED if enabled is None else enabled)
+
+    async def search_flights(
+        self,
+        origin: str,
+        destination: str,
+        departure_date: str,
+        *,
+        return_date: Optional[str] = None,
+        currency: str = "VND",
+        adults: int = 1,
+        cabin: str = "economy",
+        nonstop: bool = False,
+        airline_filter: Optional[str] = None,
+        limit: int = 5,
+        include_vna_matrix: bool = False,
+        timeout: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Search live flights by city name or IATA code with Redis L2 caching & fail-open safety."""
+        orig_iata = resolve_airport_iata(origin)
+        dest_iata = resolve_airport_iata(destination)
+        if not orig_iata or not dest_iata:
+            missing = []
+            if not orig_iata:
+                missing.append(f"điểm đi '{origin}'")
+            if not dest_iata:
+                missing.append(f"điểm đến '{destination}'")
+            return {
+                "available": False,
+                "source": "unresolved_airport",
+                "origin_iata": orig_iata,
+                "destination_iata": dest_iata,
+                "flights": [],
+                "note": (
+                    f"Không xác định được mã sân bay IATA cho {', '.join(missing)}. "
+                    "Điểm này có thể chưa có sân bay thương mại gần trực tiếp; hãy truyền mã IATA 3 chữ cái "
+                    "(VD: HAN, SGN, DAD, DLI, PQC, CXR) nếu muốn tra cứu chuyến bay."
+                ),
+            }
+        if orig_iata == dest_iata:
+            return {
+                "available": False,
+                "source": "same_airport",
+                "origin_iata": orig_iata,
+                "destination_iata": dest_iata,
+                "flights": [],
+                "note": f"Điểm đi và điểm đến cùng dùng sân bay {orig_iata}, không cần bay nội địa.",
+            }
+
+        clean_dep = (departure_date or "").strip()[:10]
+        clean_ret = (return_date or "").strip()[:10] or None
+        try:
+            dep_d = date.fromisoformat(clean_dep)
+            if clean_ret is not None:
+                ret_d = date.fromisoformat(clean_ret)
+                if ret_d < dep_d:
+                    raise ValueError("return_date cannot be earlier than departure_date")
+        except ValueError as exc:
+            raise ValueError(f"Invalid flight date parameter: {exc}") from exc
+
+        eff_currency = (currency or "VND").strip().upper()
+        eff_adults = max(1, min(9, int(adults)))
+        eff_limit = max(1, min(10, int(limit)))
+        eff_timeout = float(timeout if timeout is not None else settings.FLIGHT_API_TIMEOUT)
+        clean_airline = (airline_filter or "").strip() or None
+
+        cache = cache_service._get_active_cache()
+        cache_key = cache_service.build_cache_key(
+            "flight_api_search",
+            orig=orig_iata,
+            dest=dest_iata,
+            dep=clean_dep,
+            ret=clean_ret,
+            curr=eff_currency,
+            adults=eff_adults,
+            cabin=cabin.strip().lower(),
+            nonstop=nonstop,
+            airline=clean_airline.lower() if clean_airline else None,
+            limit=eff_limit,
+            vna=include_vna_matrix,
+        )
+        try:
+            cached = await cache.get(cache_key)
+            if isinstance(cached, dict) and cached.get("available"):
+                return {**cached, "cached": True}
+        except Exception as exc:
+            logger.debug("Flight cache read skipped: %s", exc)
+
+        if not self.enabled or self._search_fn is None:
+            return {
+                "available": False,
+                "source": "unavailable",
+                "origin_iata": orig_iata,
+                "destination_iata": dest_iata,
+                "departure_date": clean_dep,
+                "return_date": clean_ret,
+                "flights": [],
+                "note": "Dịch vụ tra cứu giá vé máy bay trực tuyến hiện không khả dụng.",
+            }
+
+        search_fn = self._search_fn
+
+        async def _run_search() -> Any:
+            return await asyncio.to_thread(
+                search_fn,
+                orig_iata,
+                dest_iata,
+                clean_dep,
+                return_date=clean_ret,
+                currency=eff_currency,
+                adults=eff_adults,
+                cabin=cabin.strip().lower(),
+                nonstop=nonstop,
+                timeout=eff_timeout,
+            )
+
+        try:
+            raw_res = await call_with_breaker(
+                self.breaker,
+                _run_search,
+                timeout=eff_timeout,
+            )
+        except Exception as exc:
+            logger.warning(
+                "plane_ticket search failed (%s -> %s on %s): %s",
+                orig_iata,
+                dest_iata,
+                clean_dep,
+                exc,
+            )
+            return {
+                "available": False,
+                "source": "unavailable",
+                "origin_iata": orig_iata,
+                "destination_iata": dest_iata,
+                "departure_date": clean_dep,
+                "return_date": clean_ret,
+                "flights": [],
+                "error": type(exc).__name__,
+                "note": (
+                    "Không thể lấy giá vé máy bay trực tiếp lúc này (nhà cung cấp tạm thời phản hồi chậm "
+                    "hoặc giới hạn); không tự suy đoán giá vé — hãy kiểm tra trực tiếp trên Google Flights / hãng bay."
+                ),
+            }
+
+        raw_flights = list(getattr(raw_res, "flights", None) or [])
+        if clean_airline:
+            raw_flights = [
+                f
+                for f in raw_flights
+                if _matches_airline_fallback(list(getattr(f, "airlines", None) or []), clean_airline)
+            ]
+
+        serialized = [_serialize_flight_option(f) for f in raw_flights[:eff_limit]]
+        priced = [f["price"] for f in serialized if isinstance(f.get("price"), (int, float)) and f["price"] > 0]
+        lowest_price = min(priced) if priced else None
+
+        vna_exact_fare: Optional[Dict[str, Any]] = None
+        if include_vna_matrix and clean_ret and self._vna_matrix_fn is not None:
+            vna_fn = self._vna_matrix_fn
+            try:
+                vna_res = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        vna_fn,
+                        orig_iata,
+                        dest_iata,
+                        clean_dep,
+                        clean_ret,
+                        adults=eff_adults,
+                        timeout=min(eff_timeout, 6.0),
+                    ),
+                    timeout=min(eff_timeout, 6.0),
+                )
+                exact = getattr(vna_res, "exact_match", None)
+                if exact is not None:
+                    vna_exact_fare = {
+                        "price": getattr(exact, "price", None),
+                        "currency": getattr(exact, "currency", None),
+                        "is_lowest": bool(getattr(exact, "is_lowest", False)),
+                        "booking_link": getattr(exact, "booking_link", None),
+                    }
+            except Exception as exc:
+                logger.debug("VNA fare-matrix enrichment skipped (%s -> %s): %s", orig_iata, dest_iata, exc)
+
+        payload: Dict[str, Any] = {
+            "available": True,
+            "source": "plane_ticket",
+            "origin_iata": orig_iata,
+            "destination_iata": dest_iata,
+            "departure_date": clean_dep,
+            "return_date": clean_ret,
+            "currency": getattr(raw_res, "currency", eff_currency) or eff_currency,
+            "search_url": getattr(raw_res, "search_url", "") or "",
+            "total": len(serialized),
+            "lowest_price": lowest_price,
+            "flights": serialized,
+            "note": (
+                "Giá vé và giờ bay là ảnh chụp thời điểm hiện tại và có thể thay đổi đến khi xuất vé; "
+                "cần kiểm tra lại hành lý, thuế phí và chỗ trống qua link đặt vé trước khi thanh toán."
+            ),
+        }
+        if vna_exact_fare is not None:
+            payload["vna_exact_fare"] = vna_exact_fare
+
+        if serialized:
+            try:
+                await cache.set(cache_key, payload, ttl=settings.FLIGHT_API_CACHE_TTL)
+            except Exception as exc:
+                logger.debug("Flight cache write skipped: %s", exc)
+        return payload
+
+    async def compare_flights(
+        self,
+        origin: str,
+        destination: str,
+        departure_date: str,
+        *,
+        return_date: Optional[str] = None,
+        adults: int = 1,
+        cabin: str = "economy",
+        nonstop: bool = False,
+        airline_filter: Optional[str] = None,
+        limit: int = 5,
+        timeout: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Cross-check flights across Google Flights and Kiwi.com with fail-open safety."""
+        orig_iata = resolve_airport_iata(origin)
+        dest_iata = resolve_airport_iata(destination)
+        if not orig_iata or not dest_iata or not self.enabled or self._compare_fn is None:
+            return {
+                "available": False,
+                "source": "unavailable",
+                "origin_iata": orig_iata,
+                "destination_iata": dest_iata,
+                "rows": [],
+            }
+
+        eff_timeout = float(timeout if timeout is not None else settings.FLIGHT_API_TIMEOUT)
+        compare_fn = self._compare_fn
+
+        async def _run_compare() -> Any:
+            return await asyncio.to_thread(
+                compare_fn,
+                orig_iata,
+                dest_iata,
+                departure_date,
+                return_date=return_date,
+                adults=max(1, min(9, int(adults))),
+                cabin=cabin.strip().lower(),
+                nonstop=nonstop,
+                airline_filter=airline_filter,
+            )
+
+        try:
+            report = await call_with_breaker(
+                self.breaker,
+                _run_compare,
+                timeout=eff_timeout,
+            )
+            rows = [
+                {
+                    "airlines": list(r.airlines),
+                    "flight_numbers": list(r.flight_numbers),
+                    "departure_time": r.departure_time,
+                    "arrival_time": r.arrival_time,
+                    "duration_text": r.duration_text,
+                    "stops": r.stops,
+                    "prices": dict(r.prices),
+                    "booking_links": dict(r.booking_links),
+                }
+                for r in (getattr(report, "rows", None) or [])[: max(1, min(10, limit))]
+            ]
+            return {
+                "available": True,
+                "source": "plane_ticket_compare",
+                "origin_iata": orig_iata,
+                "destination_iata": dest_iata,
+                "providers_checked": list(getattr(report, "providers_checked", None) or []),
+                "rows": rows,
+            }
+        except Exception as exc:
+            logger.warning("plane_ticket compare failed (%s -> %s): %s", orig_iata, dest_iata, exc)
+            return {
+                "available": False,
+                "source": "unavailable",
+                "origin_iata": orig_iata,
+                "destination_iata": dest_iata,
+                "rows": [],
+                "error": type(exc).__name__,
+            }

@@ -9,6 +9,7 @@ import type {
   ForgotPasswordRequest,
   GoogleLoginRequest,
   LoginRequest,
+  PlanGenerateRequest,
   PlanResponse,
   PublicUserProfileDto,
   RegisterRequest,
@@ -369,7 +370,7 @@ export interface RoomLiveStateDto {
   invite_link: string;
   invite_policy: 'FRIENDS_AUTO' | 'OPEN_FRIENDS' | 'APPROVAL_REQUIRED';
   ready_members: Record<string, boolean>;
-  prep_state: Record<string, string>;
+  prep_state: Record<string, unknown>;
   proposals: Record<string, unknown>[];
   plan_stage: string;
   online_users: string[];
@@ -585,7 +586,7 @@ export const tripApi = {
     eventId: string,
     payload: {
       invite_policy?: 'FRIENDS_AUTO' | 'OPEN_FRIENDS' | 'APPROVAL_REQUIRED';
-      prep_state?: Record<string, string>;
+      prep_state?: Record<string, unknown>;
       proposals?: Record<string, unknown>[];
       plan_stage?: string;
     }
@@ -655,15 +656,108 @@ export const tripApi = {
     return apiRequest<PlanResponse[]>(`/events/${eventId}/plans`);
   },
 
-  async generatePlan(eventId: string, payload: { prompt?: string; preferences?: Record<string, unknown> } = {}) {
+  async generatePlan(eventId: string, payload: PlanGenerateRequest) {
     return apiRequest<PlanResponse>(`/events/${eventId}/plans/generate`, {
       method: 'POST',
       body: JSON.stringify(payload),
     });
   },
 
+  async streamAiChat(
+    params: { prompt: string; eventId?: string; destination?: string },
+    callbacks: {
+      onToken: (token: string) => void;
+      onDone?: (meta: Record<string, unknown>) => void;
+      onError?: (detail: string) => void;
+      signal?: AbortSignal;
+    }
+  ): Promise<void> {
+    const query = new URLSearchParams({ prompt: params.prompt });
+    if (params.eventId) query.set('event_id', params.eventId);
+    if (params.destination) query.set('destination', params.destination);
+
+    const headers: Record<string, string> = { Accept: 'text/event-stream' };
+    const token = getAuthToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    const res = await fetch(`${API_BASE}/ai/chat/stream?${query.toString()}`, {
+      method: 'GET',
+      headers,
+      credentials: 'include',
+      signal: callbacks.signal,
+    });
+    if (!res.ok) {
+      let body: unknown = null;
+      try {
+        body = await res.json();
+      } catch {
+        // Non-JSON error body
+      }
+      throw new ApiError(res.status, formatErrorMessage(body, res.status));
+    }
+    if (!res.body) {
+      throw new ApiError(500, 'Streaming response body unavailable');
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    const handleFrame = (frame: string) => {
+      let eventName = 'message';
+      const dataLines: string[] = [];
+      for (const rawLine of frame.split(/\r?\n/)) {
+        if (rawLine.startsWith('event:')) {
+          eventName = rawLine.slice(6).trim();
+        } else if (rawLine.startsWith('data:')) {
+          dataLines.push(rawLine.slice(5).trim());
+        }
+      }
+      if (dataLines.length === 0) return;
+      const rawData = dataLines.join('\n');
+      let parsed: Record<string, unknown> = {};
+      try {
+        parsed = JSON.parse(rawData) as Record<string, unknown>;
+      } catch {
+        parsed = { token: rawData };
+      }
+      if (eventName === 'token' && typeof parsed.token === 'string') {
+        callbacks.onToken(parsed.token);
+      } else if (eventName === 'done') {
+        callbacks.onDone?.(parsed);
+      } else if (eventName === 'error') {
+        callbacks.onError?.(
+          typeof parsed.detail === 'string' ? parsed.detail : 'AI stream error'
+        );
+      }
+    };
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split(/\r?\n\r?\n/);
+        buffer = frames.pop() ?? '';
+        for (const frame of frames) {
+          if (frame.trim()) handleFrame(frame);
+        }
+      }
+      if (buffer.trim()) handleFrame(buffer);
+    } finally {
+      reader.releaseLock();
+    }
+  },
+
   async voteStop(eventId: string, planId: string, stopId: string, candidateId: string, comment?: string) {
-    return apiRequest<Record<string, unknown>>(
+    return apiRequest<{
+      stop_id: string;
+      selected_candidate_id: string | null;
+      quorum_reached: boolean;
+      stop_status: string;
+      next_unlocked_stop_id: string | null;
+      candidates: { candidate_id: string; place_name: string; votes_count: number; voters: string[] }[];
+    }>(
       `/events/${eventId}/plans/${planId}/stops/${stopId}/vote`,
       {
         method: 'POST',
@@ -672,8 +766,144 @@ export const tripApi = {
     );
   },
 
+  async lockStop(eventId: string, planId: string, stopId: string, candidateId?: string) {
+    return apiRequest<{
+      stop_id: string;
+      selected_candidate_id: string | null;
+      quorum_reached: boolean;
+      stop_status: string;
+      next_unlocked_stop_id: string | null;
+      candidates: { candidate_id: string; place_name: string; votes_count: number; voters: string[] }[];
+    }>(`/events/${eventId}/plans/${planId}/stops/${stopId}/lock`, {
+      method: 'POST',
+      body: JSON.stringify(candidateId ? { candidate_id: candidateId } : {}),
+    });
+  },
+
+  async reopenStop(eventId: string, planId: string, stopId: string) {
+    return apiRequest<{
+      stop_id: string;
+      selected_candidate_id: string | null;
+      quorum_reached: boolean;
+      stop_status: string;
+      next_unlocked_stop_id: string | null;
+      candidates: { candidate_id: string; place_name: string; votes_count: number; voters: string[] }[];
+    }>(`/events/${eventId}/plans/${planId}/stops/${stopId}/reopen`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  },
+
+  async autoLockAllStops(eventId: string, planId: string) {
+    return apiRequest<{ plan_id: string; locked_stops_count: number; locked_stop_ids: string[] }>(
+      `/events/${eventId}/plans/${planId}/stops/auto-lock`,
+      { method: 'POST', body: JSON.stringify({}) }
+    );
+  },
+
+  async suggestMacroOption(
+    eventId: string,
+    planId: string,
+    payload: { feedback: string; preferred_theme?: string }
+  ) {
+    return apiRequest<{
+      event_id: string;
+      plan_id: string;
+      target_type: string;
+      status: string;
+      message: string;
+      created_at: string;
+    }>(`/events/${eventId}/plans/${planId}/macro-options/suggest`, {
+      method: 'POST',
+      body: JSON.stringify({ ...payload, vote: 'UP' }),
+    });
+  },
+
+  async suggestDayTheme(
+    eventId: string,
+    planId: string,
+    payload: { day_number: number; suggested_theme: string; note?: string }
+  ) {
+    return apiRequest<{
+      event_id: string;
+      plan_id: string;
+      target_type: string;
+      status: string;
+      message: string;
+      created_at: string;
+    }>(`/events/${eventId}/plans/${planId}/day-themes/suggest`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async fetchMoreBackups(
+    eventId: string,
+    planId: string,
+    stopId: string,
+    payload: { clarification_notes?: string; dietary_filter?: string; exclude_place_ref_ids?: string[] }
+  ) {
+    return apiRequest<{
+      stop_id: string;
+      backup_options: {
+        option_index: number;
+        place_name: string;
+        place_ref_id: string;
+        category: string;
+        estimated_cost: number;
+        distance_km: number;
+      }[];
+      needs_clarification: boolean;
+      clarification_question?: string | null;
+    }>(`/events/${eventId}/plans/${planId}/stops/${stopId}/backup-options/fetch-more`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async getPlanStageHistory(eventId: string, planId: string) {
+    return apiRequest<{
+      plan_id: string;
+      event_id: string;
+      version_number: number;
+      current_status: string;
+      version_chain: {
+        id: string;
+        version_number: number;
+        parent_plan_id?: string | null;
+        status: string;
+        is_active: boolean;
+        total_budget?: number | string | null;
+        change_summary?: string | null;
+        locked_at?: string | null;
+        created_at: string;
+      }[];
+      initial_stops: { place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
+      finalized_stops: { place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
+      ongoing_stops: { place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
+      rejected_or_skipped_stops: { place_name: string; change_reason?: string | null; stop_status: string }[];
+    }>(`/events/${eventId}/plans/${planId}/history`);
+  },
+
   async lockMacroPlan(eventId: string, planId: string, payload: Record<string, unknown> = {}) {
     return apiRequest<Record<string, unknown>>(`/events/${eventId}/plans/${planId}/macro-lock`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async curateNextStop(
+    eventId: string,
+    planId: string,
+    payload: { target_day?: number; note?: string } = {}
+  ) {
+    return apiRequest<{
+      event_id: string;
+      plan_id: string;
+      status: string;
+      message: string;
+      created_at: string;
+    }>(`/events/${eventId}/plans/${planId}/curate-next-stop`, {
       method: 'POST',
       body: JSON.stringify(payload),
     });
@@ -695,6 +925,32 @@ export const tripApi = {
 
   async adaptStop(eventId: string, planId: string, stopId: string, payload: Record<string, unknown>) {
     return apiRequest<Record<string, unknown>>(`/events/${eventId}/plans/${planId}/stops/${stopId}/adapt`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async suggestStopCandidate(
+    eventId: string,
+    planId: string,
+    stopId: string,
+    payload: {
+      place_name: string;
+      place_ref_id?: string;
+      category?: string;
+      address?: string;
+      reason?: string;
+    }
+  ) {
+    return apiRequest<{
+      event_id: string;
+      plan_id: string;
+      target_type: string;
+      status: string;
+      message: string;
+      added_candidate_id?: string | null;
+      created_at: string;
+    }>(`/events/${eventId}/plans/${planId}/stops/${stopId}/candidates/suggest`, {
       method: 'POST',
       body: JSON.stringify(payload),
     });

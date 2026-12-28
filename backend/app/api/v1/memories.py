@@ -12,6 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.v1.dependencies import get_current_user_id
 from app.core.database import get_db
+from app.core.sanitization import escape_like
 from app.models.enums import EventRole
 from app.models.event import Event, EventMember
 from app.models.memory import MemoryComment, TripMemory
@@ -68,7 +69,9 @@ async def _load_memory_with_comments(db: AsyncSession, memory_id: str) -> Option
     return (await db.execute(stmt)).scalar_one_or_none()
 
 
-async def _get_event_membership(db: AsyncSession, event_id: str, user_id: str) -> Optional[EventMember]:
+async def _get_event_membership(
+    db: AsyncSession, event_id: str, user_id: str
+) -> Optional[EventMember]:
     return (
         await db.execute(
             select(EventMember).where(
@@ -117,10 +120,14 @@ async def _ensure_event_write_access(db: AsyncSession, event_id: str, user_id: s
     summary="Tìm kiếm & lọc nhật ký từ các chuyến đi",
 )
 async def list_and_search_memories(
-    q: Optional[str] = Query(None, description="Từ khóa tìm trong tiêu đề, nội dung, địa điểm, tác giả"),
+    q: Optional[str] = Query(
+        None, description="Từ khóa tìm trong tiêu đề, nội dung, địa điểm, tác giả"
+    ),
     trip_id: Optional[str] = Query(None, description="Lọc theo ID chuyến đi (event_id)"),
     location: Optional[str] = Query(None, description="Lọc theo địa điểm / điểm đến"),
-    min_rating: Optional[float] = Query(None, ge=1, le=5, description="Lọc theo điểm đánh giá tối thiểu (1-5)"),
+    min_rating: Optional[float] = Query(
+        None, ge=1, le=5, description="Lọc theo điểm đánh giá tối thiểu (1-5)"
+    ),
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     user_id: str = Depends(get_current_user_id),
@@ -134,7 +141,9 @@ async def list_and_search_memories(
 
     if trip_id and trip_id.strip():
         target_trip_id = trip_id.strip()
-        event = (await db.execute(select(Event).where(Event.id == target_trip_id))).scalar_one_or_none()
+        event = (
+            await db.execute(select(Event).where(Event.id == target_trip_id))
+        ).scalar_one_or_none()
         if not event:
             return []
         member = await _get_event_membership(db, target_trip_id, user_id)
@@ -143,33 +152,33 @@ async def list_and_search_memories(
         stmt = stmt.where(TripMemory.event_id == target_trip_id)
     else:
         member_event_ids = (
-            await db.execute(
-                select(EventMember.event_id).where(EventMember.user_id == user_id)
-            )
-        ).scalars().all()
+            (await db.execute(select(EventMember.event_id).where(EventMember.user_id == user_id)))
+            .scalars()
+            .all()
+        )
         if not member_event_ids:
             return []
         stmt = stmt.where(TripMemory.event_id.in_(member_event_ids))
 
     if q and q.strip():
-        pattern = f"%{q.strip()}%"
+        pattern = f"%{escape_like(q.strip())}%"
         stmt = stmt.where(
             or_(
-                TripMemory.title.ilike(pattern),
-                TripMemory.content.ilike(pattern),
-                TripMemory.location_tag.ilike(pattern),
-                TripMemory.stop_name.ilike(pattern),
-                TripMemory.author_name.ilike(pattern),
+                TripMemory.title.ilike(pattern, escape="\\"),
+                TripMemory.content.ilike(pattern, escape="\\"),
+                TripMemory.location_tag.ilike(pattern, escape="\\"),
+                TripMemory.stop_name.ilike(pattern, escape="\\"),
+                TripMemory.author_name.ilike(pattern, escape="\\"),
             )
         )
 
     if location and location.strip():
-        loc_pattern = f"%{location.strip()}%"
+        loc_pattern = f"%{escape_like(location.strip())}%"
         stmt = stmt.where(
             or_(
-                TripMemory.location_tag.ilike(loc_pattern),
-                Event.destination.ilike(loc_pattern),
-                Event.location.ilike(loc_pattern),
+                TripMemory.location_tag.ilike(loc_pattern, escape="\\"),
+                Event.destination.ilike(loc_pattern, escape="\\"),
+                Event.location.ilike(loc_pattern, escape="\\"),
             )
         )
 
@@ -201,18 +210,20 @@ async def list_event_memories(
         .where(TripMemory.event_id == event_id)
     )
     if q and q.strip():
-        pattern = f"%{q.strip()}%"
+        pattern = f"%{escape_like(q.strip())}%"
         stmt = stmt.where(
             or_(
-                TripMemory.title.ilike(pattern),
-                TripMemory.content.ilike(pattern),
-                TripMemory.location_tag.ilike(pattern),
-                TripMemory.stop_name.ilike(pattern),
-                TripMemory.author_name.ilike(pattern),
+                TripMemory.title.ilike(pattern, escape="\\"),
+                TripMemory.content.ilike(pattern, escape="\\"),
+                TripMemory.location_tag.ilike(pattern, escape="\\"),
+                TripMemory.stop_name.ilike(pattern, escape="\\"),
+                TripMemory.author_name.ilike(pattern, escape="\\"),
             )
         )
     if location and location.strip():
-        stmt = stmt.where(TripMemory.location_tag.ilike(f"%{location.strip()}%"))
+        stmt = stmt.where(
+            TripMemory.location_tag.ilike(f"%{escape_like(location.strip())}%", escape="\\")
+        )
 
     stmt = stmt.order_by(TripMemory.created_at.desc())
     rows = (await db.execute(stmt)).scalars().all()
@@ -257,8 +268,10 @@ async def create_event_memory(
         payload={"action": "created", "memory_id": memory.id},
     )
     member_ids = (
-        await db.execute(select(EventMember.user_id).where(EventMember.event_id == event_id))
-    ).scalars().all()
+        (await db.execute(select(EventMember.user_id).where(EventMember.event_id == event_id)))
+        .scalars()
+        .all()
+    )
     await room_socket_manager.push_to_users(
         list(member_ids),
         "user:memories_updated",
@@ -326,8 +339,14 @@ async def update_memory(
         payload={"action": "liked", "memory_id": memory.id},
     )
     member_ids = (
-        await db.execute(select(EventMember.user_id).where(EventMember.event_id == memory.event_id))
-    ).scalars().all()
+        (
+            await db.execute(
+                select(EventMember.user_id).where(EventMember.event_id == memory.event_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
     await room_socket_manager.push_to_users(
         list(member_ids),
         "user:memories_updated",
@@ -346,7 +365,9 @@ async def delete_memory(
     user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ):
-    memory = (await db.execute(select(TripMemory).where(TripMemory.id == memory_id))).scalar_one_or_none()
+    memory = (
+        await db.execute(select(TripMemory).where(TripMemory.id == memory_id))
+    ).scalar_one_or_none()
     if not memory:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -371,8 +392,10 @@ async def delete_memory(
         payload={"action": "deleted", "memory_id": memory_id},
     )
     member_ids = (
-        await db.execute(select(EventMember.user_id).where(EventMember.event_id == event_id))
-    ).scalars().all()
+        (await db.execute(select(EventMember.user_id).where(EventMember.event_id == event_id)))
+        .scalars()
+        .all()
+    )
     await room_socket_manager.push_to_users(
         list(member_ids),
         "user:memories_updated",
@@ -415,8 +438,14 @@ async def toggle_memory_like(
         payload={"action": "liked", "memory_id": memory.id},
     )
     member_ids = (
-        await db.execute(select(EventMember.user_id).where(EventMember.event_id == memory.event_id))
-    ).scalars().all()
+        (
+            await db.execute(
+                select(EventMember.user_id).where(EventMember.event_id == memory.event_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
     await room_socket_manager.push_to_users(
         list(member_ids),
         "user:memories_updated",
@@ -436,7 +465,9 @@ async def add_memory_comment(
     user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ):
-    memory = (await db.execute(select(TripMemory).where(TripMemory.id == memory_id))).scalar_one_or_none()
+    memory = (
+        await db.execute(select(TripMemory).where(TripMemory.id == memory_id))
+    ).scalar_one_or_none()
     if not memory:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -478,8 +509,14 @@ async def add_memory_comment(
         payload={"action": "commented", "memory_id": memory_id},
     )
     member_ids = (
-        await db.execute(select(EventMember.user_id).where(EventMember.event_id == memory.event_id))
-    ).scalars().all()
+        (
+            await db.execute(
+                select(EventMember.user_id).where(EventMember.event_id == memory.event_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
     await room_socket_manager.push_to_users(
         list(member_ids),
         "user:memories_updated",
@@ -499,7 +536,9 @@ async def delete_memory_comment(
     user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ):
-    memory = (await db.execute(select(TripMemory).where(TripMemory.id == memory_id))).scalar_one_or_none()
+    memory = (
+        await db.execute(select(TripMemory).where(TripMemory.id == memory_id))
+    ).scalar_one_or_none()
     if not memory:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

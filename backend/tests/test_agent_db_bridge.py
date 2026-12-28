@@ -442,7 +442,7 @@ async def test_macro_lock_final_lock_and_suggest_enqueue_ai_tasks():
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
                 r1 = await client.post("/api/v1/events/ev-t/plans/p-t/macro-lock")
                 assert r1.status_code == 200
-                assert mock_eq.call_args.kwargs["task_type"] == "MICRO_CURATION"
+                assert mock_eq.call_args.kwargs["task_type"] == "CURATE_NEXT_STOP"
 
                 # final-lock -> SYNC_LOCKS
                 cloned = Plan(
@@ -479,7 +479,7 @@ async def test_macro_lock_final_lock_and_suggest_enqueue_ai_tasks():
                 assert r3.status_code == 200
                 assert mock_eq.call_args.kwargs["task_type"] == "MACRO_PLAN"
 
-                # suggest_day_theme -> MACRO_PLAN
+                # suggest_day_theme -> AGENT_QA (Issue 68: routes cleanly through upsert_day_theme_option)
                 db_day = MagicMock()
                 db_day.execute = AsyncMock(
                     side_effect=[_mock_result(scalar="ev-t"), _mock_result(scalar=plan)]
@@ -491,6 +491,6 @@ async def test_macro_lock_final_lock_and_suggest_enqueue_ai_tasks():
                     json={"day_number": 1, "suggested_theme": "Heritage & Coffee"},
                 )
                 assert r4.status_code == 200
-                assert mock_eq.call_args.kwargs["task_type"] == "MACRO_PLAN"
+                assert mock_eq.call_args.kwargs["task_type"] == "AGENT_QA"
     finally:
         app.dependency_overrides.clear()

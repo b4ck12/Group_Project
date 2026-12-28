@@ -138,18 +138,15 @@ async def test_refresh_token_rotates_tokens_and_rejects_access_token():
             transport = ASGITransport(app=app)
             async with AsyncClient(transport=transport, base_url="http://test") as client:
                 valid_refresh = create_refresh_token(user.id)
-                resp_ok = await client.post(
-                    "/api/v1/auth/refresh-token",
-                    cookies={"refresh_token": valid_refresh},
-                )
+                client.cookies.set("refresh_token", valid_refresh)
+                resp_ok = await client.post("/api/v1/auth/refresh-token")
                 assert resp_ok.status_code == 200
                 assert resp_ok.json()["access_token"]
 
                 wrong_access = create_access_token(user.id)
-                resp_bad = await client.post(
-                    "/api/v1/auth/refresh-token",
-                    cookies={"refresh_token": wrong_access},
-                )
+                client.cookies.clear()
+                client.cookies.set("refresh_token", wrong_access)
+                resp_bad = await client.post("/api/v1/auth/refresh-token")
                 assert resp_bad.status_code == 401
     finally:
         app.dependency_overrides.pop(get_db, None)

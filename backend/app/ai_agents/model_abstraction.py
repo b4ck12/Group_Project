@@ -32,6 +32,7 @@ class Message(BaseModel):
     type: Literal["message"] = "message"
     role: Literal["system", "user", "assistant"]
     content: str
+    reasoning_content: Optional[str] = None
 
 
 class ToolCall(BaseModel):
@@ -42,6 +43,7 @@ class ToolCall(BaseModel):
     name: str
     arguments: Dict[str, Any] = Field(default_factory=dict)
     raw_arguments: Optional[str] = None
+    reasoning_content: Optional[str] = None
 
 
 class ToolResult(BaseModel):
@@ -118,12 +120,138 @@ def _serialize_tool_content(content: List[Any]) -> str:
     if isinstance(value, BaseModel):
         return value.model_dump_json()
     try:
-        return json.dumps(value, ensure_ascii=False, default=str)
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
     except TypeError:
         return str(value)
 
 
-def build_messages(request: LlmRequest) -> List[Dict[str, Any]]:
+def _approx_tokens(char_count: int) -> int:
+    """Fast deterministic token approximation (~4 chars/token) for per-step attribution."""
+    return (char_count + 3) // 4 if char_count > 0 else 0
+
+
+def estimate_request_token_attribution(request: LlmRequest) -> Dict[str, int]:
+    """Break down an LlmRequest into approximate char and token sizes across 5 buckets (Issue 86)."""
+    tools_chars = (
+        len(json.dumps(request.tools, ensure_ascii=False, separators=(",", ":")))
+        if request.tools
+        else 0
+    )
+    system_prompt_chars = len(request.instructions[0]) if request.instructions else 0
+    room_context_chars = (
+        sum(len(part) for part in request.instructions[1:])
+        if len(request.instructions) > 1
+        else 0
+    )
+
+    chat_history_chars = 0
+    tool_results_chars = 0
+    for item in request.contents:
+        if isinstance(item, Message):
+            chat_history_chars += len(item.content or "")
+            if item.reasoning_content:
+                chat_history_chars += len(item.reasoning_content)
+        elif isinstance(item, ToolCall):
+            args_str = (
+                item.raw_arguments
+                if item.raw_arguments is not None
+                else json.dumps(item.arguments, ensure_ascii=False, separators=(",", ":"))
+            )
+            tool_results_chars += len(item.name) + len(args_str)
+            if item.reasoning_content:
+                tool_results_chars += len(item.reasoning_content)
+        elif isinstance(item, ToolResult):
+            tool_results_chars += len(item.name) + len(_serialize_tool_content(item.content))
+
+    total_chars = (
+        tools_chars
+        + system_prompt_chars
+        + room_context_chars
+        + chat_history_chars
+        + tool_results_chars
+    )
+    return {
+        "tools_chars": tools_chars,
+        "tools_tokens": _approx_tokens(tools_chars),
+        "system_prompt_chars": system_prompt_chars,
+        "system_prompt_tokens": _approx_tokens(system_prompt_chars),
+        "room_context_chars": room_context_chars,
+        "room_context_tokens": _approx_tokens(room_context_chars),
+        "chat_history_chars": chat_history_chars,
+        "chat_history_tokens": _approx_tokens(chat_history_chars),
+        "tool_results_chars": tool_results_chars,
+        "tool_results_tokens": _approx_tokens(tool_results_chars),
+        "total_chars": total_chars,
+        "total_est_tokens": _approx_tokens(total_chars),
+    }
+
+
+def log_step_token_attribution(
+    *,
+    event_id: str,
+    agent_name: str,
+    step: int,
+    request: LlmRequest,
+    usage_metadata: Optional[Dict[str, Any]] = None,
+) -> Dict[str, int]:
+    """Emit observability-only per-step token attribution alongside provider cache stats (Issue 86)."""
+    attr = estimate_request_token_attribution(request)
+    usage = usage_metadata or {}
+    input_tokens = int(usage.get("input_tokens") or 0)
+    cached_input_tokens = int(usage.get("cached_input_tokens") or 0)
+    uncached_input_tokens = max(0, input_tokens - cached_input_tokens)
+    output_tokens = int(usage.get("output_tokens") or 0)
+    logger.info(
+        "agent_step_tokens event_id=%s agent=%s step=%d "
+        "est_total=%d est_tools=%d est_system=%d est_context=%d est_history=%d est_tool_results=%d "
+        "input_tokens=%d cached_input_tokens=%d uncached_input_tokens=%d output_tokens=%d",
+        event_id,
+        agent_name,
+        step,
+        attr["total_est_tokens"],
+        attr["tools_tokens"],
+        attr["system_prompt_tokens"],
+        attr["room_context_tokens"],
+        attr["chat_history_tokens"],
+        attr["tool_results_tokens"],
+        input_tokens,
+        cached_input_tokens,
+        uncached_input_tokens,
+        output_tokens,
+    )
+    return attr
+
+
+def _provider_supports_reasoning_content(provider: LLMProviderConfig) -> bool:
+    """Return True for DeepSeek endpoints that require `reasoning_content` in thinking mode."""
+    name_lower = (provider.name or "").strip().lower()
+    base_lower = (provider.base_url or "").strip().lower()
+    return name_lower == "deepseek" or "deepseek" in base_lower
+
+
+def _extract_reasoning_content(message: Any) -> Optional[str]:
+    """Extract optional `reasoning_content` returned by DeepSeek thinking models (Issue 76)."""
+    if message is None:
+        return None
+    if isinstance(message, dict):
+        val = message.get("reasoning_content")
+        return val if isinstance(val, str) else None
+    val = getattr(message, "reasoning_content", None)
+    if isinstance(val, str):
+        return val
+    extra = getattr(message, "model_extra", None)
+    if isinstance(extra, dict):
+        extra_val = extra.get("reasoning_content")
+        if isinstance(extra_val, str):
+            return extra_val
+    return None
+
+
+def build_messages(
+    request: LlmRequest,
+    *,
+    include_reasoning_content: bool = True,
+) -> List[Dict[str, Any]]:
     """Convert an LlmRequest into OpenAI Chat Completions `messages` payload."""
     messages: List[Dict[str, Any]] = []
 
@@ -133,7 +261,14 @@ def build_messages(request: LlmRequest) -> List[Dict[str, Any]]:
 
     for item in request.contents:
         if isinstance(item, Message):
-            messages.append({"role": item.role, "content": item.content})
+            msg_dict: Dict[str, Any] = {"role": item.role, "content": item.content}
+            if (
+                include_reasoning_content
+                and item.role == "assistant"
+                and item.reasoning_content is not None
+            ):
+                msg_dict["reasoning_content"] = item.reasoning_content
+            messages.append(msg_dict)
         elif isinstance(item, ToolCall):
             raw_args = (
                 item.raw_arguments
@@ -154,14 +289,30 @@ def build_messages(request: LlmRequest) -> List[Dict[str, Any]]:
                 and "tool_calls" in messages[-1]
             ):
                 messages[-1]["tool_calls"].append(tool_call_dict)
+                if (
+                    include_reasoning_content
+                    and "reasoning_content" not in messages[-1]
+                    and item.reasoning_content is not None
+                ):
+                    messages[-1]["reasoning_content"] = item.reasoning_content
+            elif messages and messages[-1]["role"] == "assistant":
+                # Merge preceding assistant text message from the same turn with its tool calls.
+                messages[-1]["tool_calls"] = [tool_call_dict]
+                if (
+                    include_reasoning_content
+                    and "reasoning_content" not in messages[-1]
+                    and item.reasoning_content is not None
+                ):
+                    messages[-1]["reasoning_content"] = item.reasoning_content
             else:
-                messages.append(
-                    {
-                        "role": "assistant",
-                        "content": None,
-                        "tool_calls": [tool_call_dict],
-                    }
-                )
+                assistant_msg: Dict[str, Any] = {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [tool_call_dict],
+                }
+                if include_reasoning_content and item.reasoning_content is not None:
+                    assistant_msg["reasoning_content"] = item.reasoning_content
+                messages.append(assistant_msg)
         elif isinstance(item, ToolResult):
             messages.append(
                 {
@@ -187,6 +338,49 @@ def _parse_tool_arguments(raw_args: Optional[str]) -> Dict[str, Any]:
         return {"_raw": raw_args, "_parse_error": str(exc)}
 
 
+def _extract_cached_token_metrics(usage: Any) -> Tuple[int, Optional[int]]:
+    """Safely extract provider prompt-cache hit/miss token metrics (DeepSeek, OpenAI, Gemini)."""
+    if usage is None:
+        return 0, None
+
+    def _get_field(obj: Any, key: str) -> Any:
+        if obj is None:
+            return None
+        if isinstance(obj, dict):
+            return obj.get(key)
+        val = getattr(obj, key, None)
+        if val is not None and not isinstance(val, (dict, list)) and type(val).__name__ != "MagicMock":
+            return val
+        if isinstance(val, dict):
+            return val
+        if val is not None and hasattr(val, "cached_tokens"):
+            return val
+        extra = getattr(obj, "model_extra", None)
+        if isinstance(extra, dict):
+            return extra.get(key)
+        return None
+
+    def _to_nonneg_int(val: Any) -> Optional[int]:
+        if val is None or isinstance(val, bool):
+            return None
+        if not isinstance(val, (int, float, str)):
+            return None
+        try:
+            parsed = int(val)
+            return parsed if parsed >= 0 else None
+        except (TypeError, ValueError):
+            return None
+
+    hit = _to_nonneg_int(_get_field(usage, "prompt_cache_hit_tokens"))
+    miss = _to_nonneg_int(_get_field(usage, "prompt_cache_miss_tokens"))
+
+    if hit is None:
+        details = _get_field(usage, "prompt_tokens_details")
+        hit = _to_nonneg_int(_get_field(details, "cached_tokens"))
+
+    return (hit if hit is not None else 0), miss
+
+
 def _parse_completion(
     response: Any,
     provider_name: str,
@@ -196,11 +390,16 @@ def _parse_completion(
     """Convert an OpenAI ChatCompletion response into normalized LlmResponse."""
     choice = response.choices[0]
     finish_reason = getattr(choice, "finish_reason", None)
+    reasoning_content = _extract_reasoning_content(choice.message)
     content_items: List[ContentItem] = []
 
     if choice.message.content:
         content_items.append(
-            Message(role="assistant", content=choice.message.content)
+            Message(
+                role="assistant",
+                content=choice.message.content,
+                reasoning_content=reasoning_content,
+            )
         )
 
     if choice.message.tool_calls:
@@ -212,6 +411,7 @@ def _parse_completion(
                     name=tc.function.name,
                     arguments=_parse_tool_arguments(raw_args),
                     raw_arguments=raw_args,
+                    reasoning_content=reasoning_content,
                 )
             )
 
@@ -221,21 +421,27 @@ def _parse_completion(
     total_tokens = getattr(usage, "total_tokens", None)
     if total_tokens is None:
         total_tokens = input_tokens + output_tokens
+    cached_input_tokens, cache_miss_tokens = _extract_cached_token_metrics(usage)
+
+    usage_metadata: Dict[str, Any] = {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "total_tokens": total_tokens,
+        "cached_input_tokens": cached_input_tokens,
+        "duration_ms": duration_ms,
+        "finish_reason": finish_reason,
+        "provider": provider_name,
+        "model": model_name,
+    }
+    if cache_miss_tokens is not None:
+        usage_metadata["prompt_cache_miss_tokens"] = cache_miss_tokens
 
     return LlmResponse(
         content=content_items,
         finish_reason=finish_reason,
         provider=provider_name,
         model=model_name,
-        usage_metadata={
-            "input_tokens": input_tokens,
-            "output_tokens": output_tokens,
-            "total_tokens": total_tokens,
-            "duration_ms": duration_ms,
-            "finish_reason": finish_reason,
-            "provider": provider_name,
-            "model": model_name,
-        },
+        usage_metadata=usage_metadata,
     )
 
 
@@ -270,6 +476,19 @@ class LLMModelAbstraction:
             default_max_tokens
             if default_max_tokens is not None
             else settings.AI_MAX_TOKENS_PER_REQUEST
+        )
+
+    @classmethod
+    def from_settings(
+        cls,
+        client_factory: Optional[Callable[[LLMProviderConfig], AsyncOpenAI]] = None,
+        default_max_tokens: Optional[int] = None,
+    ) -> LLMModelAbstraction:
+        """Instantiate the abstraction layer from application Settings."""
+        return cls(
+            providers=cls._build_default_providers(),
+            client_factory=client_factory,
+            default_max_tokens=default_max_tokens,
         )
 
     @staticmethod
@@ -326,11 +545,14 @@ class LLMModelAbstraction:
                 "No LLM provider API keys are configured.", errors=[]
             )
 
-        messages = build_messages(request)
         errors: List[str] = []
 
         for provider in configured:
             client = self._get_client(provider)
+            messages = build_messages(
+                request,
+                include_reasoning_content=_provider_supports_reasoning_content(provider),
+            )
             kwargs: Dict[str, Any] = {
                 "model": provider.model,
                 "messages": messages,
@@ -411,11 +633,14 @@ class LLMModelAbstraction:
                 "No LLM provider API keys are configured.", errors=[]
             )
 
-        messages = build_messages(request)
         errors: List[str] = []
 
         for provider in configured:
             client = self._get_client(provider)
+            messages = build_messages(
+                request,
+                include_reasoning_content=_provider_supports_reasoning_content(provider),
+            )
             kwargs: Dict[str, Any] = {
                 "model": provider.model,
                 "messages": messages,

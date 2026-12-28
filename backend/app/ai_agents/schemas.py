@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 from typing import Any, Dict, List, Literal, Optional
 
@@ -122,6 +123,11 @@ class MacroDraftOutput(BaseModel):
     duration_days: int = Field(..., ge=1, le=30)
     scope: EventScope
     budget_tier: BudgetTier
+    title: Optional[str] = Field(
+        default=None,
+        max_length=200,
+        description="Concise Vietnamese direction title for Phần 1 · Hướng đi tổng thể (no '(AI Draft)' suffix).",
+    )
     summary: str = Field(..., min_length=1, max_length=1000)
     transit_info: TransitInfoDTO
     budget_breakdown: BudgetBreakdownDTO
@@ -198,6 +204,30 @@ class MicroCurationOutput(BaseModel):
                 )
             seen_slots.add(slot)
         return self
+
+
+class NextStopCurationOutput(BaseModel):
+    """Tier-1 strict Pydantic schema for progressive per-PlanStop curation (Issues 55, 74)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    summary: str = Field(..., min_length=1, max_length=1000)
+    stop: PlaceStopDTO
+    departure_start_time: Optional[datetime] = Field(
+        default=None,
+        description=(
+            "Explicit '+07:00' local departure timestamp for Mốc #1 (intercity TRANSPORT leg) "
+            "ONLY when `intercity_departure_route` is present on Day 1 with 0 existing stops."
+        ),
+    )
+    departure_note: Optional[str] = Field(
+        default=None,
+        max_length=500,
+        description="Optional concise Vietnamese note for the intercity departure milestone (Mốc #1).",
+    )
+    is_day_complete: bool = False
+    is_itinerary_complete: bool = False
+    over_budget_warning: Optional[str] = None
 
 
 class SingleStopAdaptationOutput(BaseModel):

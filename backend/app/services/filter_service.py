@@ -20,6 +20,8 @@ class EventFilterContext(BaseModel):
     start_date: Optional[date] = None
     end_date: Optional[date] = None
     budget_tier: Optional[BudgetTier] = None
+    macro_locked: bool = False
+    final_locked: bool = False
 
 class ExtractedPlanningContext(BaseModel):
     destination: Optional[str] = None
@@ -103,7 +105,7 @@ _PLAN_TRIGGER_RE = re.compile(
     r"\b(?:"
     r"(?:len|lap|tao|goi y|lam|xay dung|thiet ke)\s+"
     r"(?:giup\s+(?:minh|nhom|toi|chung minh|bon minh)\s+)?"
-    r"(?:lich trinh|ke hoach|lich di|chuyen di|lo trinh)"
+    r"(?:lich trinh|ke hoach|lich di|lich|chuyen di|lo trinh)"
     r"|plan\s+(?:a\s+)?trip"
     r"|generate\s+(?:a\s+)?(?:plan|itinerary)"
     r"|create\s+(?:an?\s+)?itinerary"
@@ -573,6 +575,9 @@ class InputFilterService:
         event_context: Optional[EventFilterContext] = None,
         use_event_fallback: bool = True,
         reference_date: Optional[date] = None,
+        awaiting_user_input: bool = False,
+        native_clarification: bool = False,
+        replied_to_ai: bool = False,
     ) -> InputFilterResult:
         ref_date = reference_date or date.today()
         raw_content = (content or "").strip()
@@ -594,8 +599,35 @@ class InputFilterService:
             ChatMessageType.PREP_FORM,
         )
         is_explicit_qa_type = message_type == ChatMessageType.AGENT_QA
+        is_addressed = has_mention or replied_to_ai
+
+        # Issue 22: In group chat, NEVER auto-trigger AI on casual member-to-member chat
+        # (even when awaiting_user_input=True). Only explicit @TripMate/@agent mentions,
+        # direct replies to an AI message (reply_to), or explicit UI action message types trigger AI.
+        without_mention = _MENTION_RE.sub("", raw_content).strip()
+        is_bare_mention = has_mention and not _strip_punctuation(_fold_text(without_mention))
+        is_post_macro_lock = bool(event_context is not None and event_context.macro_locked)
 
         if not is_explicit_plan_type and not is_explicit_qa_type:
+            if not is_addressed:
+                return InputFilterResult(
+                    decision=FilterDecision.PASS_CHAT_ONLY,
+                    should_enqueue_ai=False,
+                    effective_message_type=ChatMessageType.CHAT,
+                    filter_reason="regular_group_chat",
+                )
+            # Issues 66 & 82: Standalone @TripMate / @agent mention ALWAYS routes directly to
+            # Worker AGENT_QA across Stages 1-4 so the LLM reads recent_chat and chooses the
+            # right tool instead of regex-hijacking into CURATE_NEXT_STOP or falling back to SSE.
+            if is_bare_mention:
+                return cls._build_qa_result(
+                    content=raw_content,
+                    metadata=metadata,
+                    event_context=event_context,
+                    use_event_fallback=use_event_fallback,
+                    reference_date=ref_date,
+                    filter_reason="bare_agent_mention",
+                )
             if _is_noise_or_chitchat(raw_content):
                 return InputFilterResult(
                     decision=FilterDecision.PASS_CHAT_ONLY,
@@ -603,16 +635,9 @@ class InputFilterService:
                     effective_message_type=ChatMessageType.CHAT,
                     filter_reason="noise_or_chitchat",
                 )
-            if not has_mention and not has_plan_trigger_phrase:
-                return InputFilterResult(
-                    decision=FilterDecision.PASS_CHAT_ONLY,
-                    should_enqueue_ai=False,
-                    effective_message_type=ChatMessageType.CHAT,
-                    filter_reason="regular_group_chat",
-                )
 
         if is_explicit_qa_type:
-            if _is_noise_or_chitchat(raw_content):
+            if not is_bare_mention and _is_noise_or_chitchat(raw_content):
                 return InputFilterResult(
                     decision=FilterDecision.PASS_CHAT_ONLY,
                     should_enqueue_ai=False,
@@ -625,10 +650,33 @@ class InputFilterService:
                 event_context=event_context,
                 use_event_fallback=use_event_fallback,
                 reference_date=ref_date,
+                filter_reason="bare_agent_mention" if is_bare_mention else "agent_qa_routed",
             )
 
-        if has_mention and not is_explicit_plan_type and not has_plan_trigger_phrase:
-            if has_qa_hint or "?" in raw_content:
+        # Issue 82: Once macro_locked == True (Stages 3 & 4), ALL addressed chat messages
+        # (@TripMate / @agent mentions and direct replies to AI) ALWAYS route to AGENT_QA
+        # so the agent decides via its tools whether to answer questions or mutate stops.
+        # CURATE_NEXT_STOP is reserved strictly for explicit UI/API actions (/macro-lock, /curate-next-stop).
+        if is_post_macro_lock and is_addressed and not is_explicit_plan_type:
+            return cls._build_qa_result(
+                content=raw_content,
+                metadata=metadata,
+                event_context=event_context,
+                use_event_fallback=use_event_fallback,
+                reference_date=ref_date,
+                filter_reason="post_macro_lock_agent_qa",
+            )
+
+        # When paused on `ask_user` in Phase 1 AND explicitly addressed (@TripMate / reply to AI / UI action):
+        # - Issue 12: If the user asks a pure Q&A question (`?` or Q&A hint without plan command),
+        #   answer via AGENT_QA instead of hijacking into the `ask_user` checklist loop.
+        # - Otherwise, resume GENERATE_PLAN natively.
+        if awaiting_user_input and (is_addressed or is_explicit_plan_type):
+            if (
+                not is_explicit_plan_type
+                and not has_plan_trigger_phrase
+                and (has_qa_hint or "?" in raw_content)
+            ):
                 return cls._build_qa_result(
                     content=raw_content,
                     metadata=metadata,
@@ -636,6 +684,54 @@ class InputFilterService:
                     use_event_fallback=use_event_fallback,
                     reference_date=ref_date,
                 )
+            destination = _extract_location(
+                content=raw_content,
+                metadata=metadata,
+                event_context=event_context,
+                use_event_fallback=use_event_fallback,
+            )
+            start_dt, end_dt, duration_days, date_expr, date_error = _extract_date_info(
+                content=raw_content,
+                metadata=metadata,
+                event_context=event_context,
+                use_event_fallback=use_event_fallback,
+                reference_date=ref_date,
+            )
+            extracted = ExtractedPlanningContext(
+                destination=destination,
+                start_date=None if date_error else start_dt,
+                end_date=None if date_error else end_dt,
+                duration_days=None if date_error else duration_days,
+                date_expression=None if date_error else date_expr,
+                budget_tier=_parse_budget_tier(metadata, event_context),
+                dietary_preferences=(
+                    metadata.get("dietary_preferences")
+                    if isinstance(metadata, dict)
+                    and isinstance(metadata.get("dietary_preferences"), dict)
+                    else None
+                ),
+            )
+            return InputFilterResult(
+                decision=FilterDecision.ALLOW_PLAN_TRIGGER,
+                should_enqueue_ai=True,
+                effective_message_type=ChatMessageType.AGENT_TRIGGER,
+                task_type="GENERATE_PLAN",
+                missing_fields=[],
+                guidance_message=None,
+                extracted_context=extracted,
+                filter_reason="resume_awaiting_user_input",
+            )
+
+        # Issue 12: General @TripMate mentions or replies to AI without an explicit plan command
+        # default to AGENT_QA (never accidentally triggering Phase 1 GENERATE_PLAN).
+        if is_addressed and not is_explicit_plan_type and not has_plan_trigger_phrase:
+            return cls._build_qa_result(
+                content=raw_content,
+                metadata=metadata,
+                event_context=event_context,
+                use_event_fallback=use_event_fallback,
+                reference_date=ref_date,
+            )
 
         destination = _extract_location(
             content=raw_content,
@@ -660,10 +756,10 @@ class InputFilterService:
 
         extracted = ExtractedPlanningContext(
             destination=destination,
-            start_date=start_dt,
-            end_date=end_dt,
-            duration_days=duration_days,
-            date_expression=date_expr,
+            start_date=None if date_error else start_dt,
+            end_date=None if date_error else end_dt,
+            duration_days=None if date_error else duration_days,
+            date_expression=None if date_error else date_expr,
             budget_tier=budget_tier,
             dietary_preferences=dietary_prefs,
         )
@@ -680,7 +776,7 @@ class InputFilterService:
             else ChatMessageType.AGENT_TRIGGER
         )
 
-        if missing_fields or date_error:
+        if (missing_fields or date_error) and not native_clarification:
             return InputFilterResult(
                 decision=FilterDecision.NEEDS_CLARIFICATION,
                 should_enqueue_ai=False,
@@ -701,10 +797,12 @@ class InputFilterService:
             should_enqueue_ai=True,
             effective_message_type=effective_type,
             task_type="GENERATE_PLAN",
-            missing_fields=[],
+            missing_fields=missing_fields if native_clarification else [],
             guidance_message=None,
             extracted_context=extracted,
-            filter_reason="core_parameters_validated",
+            filter_reason="native_agent_clarification"
+            if (native_clarification and (missing_fields or date_error))
+            else "core_parameters_validated",
         )
 
     @classmethod
@@ -716,6 +814,7 @@ class InputFilterService:
         event_context: Optional[EventFilterContext],
         use_event_fallback: bool,
         reference_date: date,
+        filter_reason: str = "agent_qa_routed",
     ) -> InputFilterResult:
         destination = _extract_location(
             content=content,
@@ -752,5 +851,5 @@ class InputFilterService:
             missing_fields=[],
             guidance_message=None,
             extracted_context=extracted,
-            filter_reason="agent_qa_routed",
+            filter_reason=filter_reason,
         )

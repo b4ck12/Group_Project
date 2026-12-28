@@ -31,8 +31,8 @@ export interface EventCreateRequest {
   destination?: string | null;
   budget_tier?: BudgetTier | null;
   total_budget?: string | null; // Decimal serialized as string
-  start_date: string; // ISO 8601
-  end_date: string;
+  start_date?: string | null; // ISO 8601 (nullable for blank rooms)
+  end_date?: string | null;
   invite_policy?: 'FRIENDS_AUTO' | 'INSTANT' | 'APPROVAL_REQUIRED';
 }
 
@@ -45,8 +45,8 @@ export interface EventUpdateRequest {
   destination?: string | null;
   budget_tier?: BudgetTier | null;
   total_budget?: string | null;
-  start_date?: string;
-  end_date?: string;
+  start_date?: string | null;
+  end_date?: string | null;
   macro_locked?: boolean;
   final_locked?: boolean;
 }
@@ -71,8 +71,8 @@ export interface EventResponse {
   destination: string | null;
   budget_tier: BudgetTier | null;
   total_budget?: string | null;
-  start_date: string;
-  end_date: string;
+  start_date: string | null;
+  end_date: string | null;
   invite_code?: string | null;
   invite_policy?: 'FRIENDS_AUTO' | 'INSTANT' | 'APPROVAL_REQUIRED' | 'OPEN_FRIENDS' | null;
   macro_locked: boolean;

@@ -80,8 +80,8 @@ class EventGuestPreviewResponse(BaseModel):
     destination: Optional[str] = None
     location: Optional[str] = None
     scope: str
-    start_date: datetime
-    end_date: datetime
+    start_date: Optional[datetime] = None
+    end_date: Optional[datetime] = None
     member_count: int = 0
     invite_policy: str
     allow_guest_preview: bool

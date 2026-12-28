@@ -9,9 +9,10 @@ import {
   Crown,
   Smile,
   ClipboardList,
+  Reply,
   X
 } from 'lucide-react';
-import { ChatMessage, MemberRole, RoomMember } from '../../types';
+import { ChatMessage, ChatReplyRef, MemberRole, RoomMember } from '../../types';
 import { PaneHeaderControls, PaneHeaderTitleGroup } from '../../components/WorkspaceDock';
 import type { PaneHeaderContext } from '../../components/workspaceDockUtils';
 import { useTranslation } from '../../i18n/context.ts';
@@ -31,6 +32,9 @@ interface ChatPanelProps {
   onlineUserIds?: string[];
   typingUsers?: string[];
   onTyping?: () => void;
+  replyingTo?: ChatReplyRef | null;
+  onSelectReply?: (reply: ChatReplyRef) => void;
+  onClearReply?: () => void;
   onRequestJoin?: () => void;
   onTriggerRainAdaptation?: () => void;
   prepState?: {
@@ -89,6 +93,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onlineUserIds = [],
   typingUsers = [],
   onTyping,
+  replyingTo = null,
+  onSelectReply,
+  onClearReply,
   onRequestJoin: _onRequestJoin,
   onTriggerRainAdaptation,
   prepState,
@@ -102,7 +109,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showPrepForm, setShowPrepForm] = useState(false);
   const [prepDest, setPrepDest] = useState(prepState?.dest || '');
-  const [prepDays, setPrepDays] = useState(prepState?.days || '3 ngày 2 đêm');
+  const [prepDays, setPrepDays] = useState(prepState?.days || '');
   const [prepWindow, setPrepWindow] = useState(prepState?.availableWindow || '');
   const [prepBudget, setPrepBudget] = useState(prepState?.budget || '');
   const [prepTheme, setPrepTheme] = useState(prepState?.theme || '');
@@ -167,35 +174,235 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     inputRef.current?.focus();
   };
 
-  const renderMessageContent = (text: string) => {
-    const mentionRegex = /(@TripMate|@agent|@mọi người|@everyone)/gi;
-    if (!mentionRegex.test(text)) return text;
+  const renderInlineMarkdown = (text: string, keyPrefix: string): React.ReactNode[] => {
+    const tokenRegex =
+      /(`[^`\n]+`|\*\*[^*\n]+?\*\*|\*[^*\n]+?\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|@TripMate|@agent|@mọi người|@everyone)/gi;
+    const nodes: React.ReactNode[] = [];
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+    let partIdx = 0;
 
-    const parts = text.split(/(@TripMate|@agent|@mọi người|@everyone)/gi);
-    return parts.map((part, i) => {
-      const low = part.toLowerCase();
-      if (low === '@tripmate' || low === '@agent') {
-        return (
+    while ((match = tokenRegex.exec(text)) !== null) {
+      if (match.index > lastIndex) {
+        nodes.push(text.slice(lastIndex, match.index));
+      }
+      const token = match[0];
+      const low = token.toLowerCase();
+      const k = `${keyPrefix}-${partIdx++}`;
+
+      if (token.startsWith('`') && token.endsWith('`')) {
+        nodes.push(
+          <code
+            key={k}
+            className="px-1.5 py-0.5 rounded bg-ink/[0.08] text-navy font-mono text-[12px]"
+          >
+            {token.slice(1, -1)}
+          </code>
+        );
+      } else if (token.startsWith('**') && token.endsWith('**')) {
+        nodes.push(
+          <strong key={k} className="font-semibold text-ink">
+            {renderInlineMarkdown(token.slice(2, -2), `${k}-b`)}
+          </strong>
+        );
+      } else if (token.startsWith('*') && token.endsWith('*') && token.length > 2) {
+        nodes.push(
+          <em key={k} className="italic">
+            {renderInlineMarkdown(token.slice(1, -1), `${k}-i`)}
+          </em>
+        );
+      } else if (token.startsWith('[')) {
+        const linkMatch = token.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+        if (linkMatch) {
+          nodes.push(
+            <a
+              key={k}
+              href={linkMatch[2]}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-navy underline underline-offset-2 hover:text-terracotta break-all"
+            >
+              {linkMatch[1]}
+            </a>
+          );
+        } else {
+          nodes.push(token);
+        }
+      } else if (low === '@tripmate' || low === '@agent') {
+        nodes.push(
           <span
-            key={i}
+            key={k}
             className="inline-flex items-center px-1.5 py-0.5 rounded bg-navy/10 text-navy font-medium text-[12px] mx-0.5"
           >
             @TripMate
           </span>
         );
-      }
-      if (low === '@mọi người' || low === '@everyone') {
-        return (
+      } else if (low === '@mọi người' || low === '@everyone') {
+        nodes.push(
           <span
-            key={i}
+            key={k}
             className="inline-flex items-center px-1.5 py-0.5 rounded bg-ochre/20 text-ink font-medium text-[12px] mx-0.5"
           >
-            {part}
+            {token}
           </span>
         );
+      } else {
+        nodes.push(token);
       }
-      return part;
-    });
+
+      lastIndex = tokenRegex.lastIndex;
+    }
+
+    if (lastIndex < text.length) {
+      nodes.push(text.slice(lastIndex));
+    }
+    return nodes;
+  };
+
+  const renderMessageContent = (text: string) => {
+    const rawLines = (text || '').replace(/\r\n/g, '\n').split('\n');
+    const blocks: React.ReactNode[] = [];
+    let i = 0;
+
+    const isTableSeparator = (line: string) =>
+      /^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$/.test(line);
+    const parseTableCells = (line: string) =>
+      line
+        .trim()
+        .replace(/^\|/, '')
+        .replace(/\|$/, '')
+        .split('|')
+        .map((cell) => cell.trim());
+
+    while (i < rawLines.length) {
+      const line = rawLines[i];
+      if (!line.trim()) {
+        i += 1;
+        continue;
+      }
+
+      // GFM Pipe Table
+      if (
+        line.includes('|') &&
+        i + 1 < rawLines.length &&
+        isTableSeparator(rawLines[i + 1])
+      ) {
+        const headers = parseTableCells(line);
+        i += 2;
+        const rows: string[][] = [];
+        while (i < rawLines.length && rawLines[i].includes('|') && rawLines[i].trim()) {
+          rows.push(parseTableCells(rawLines[i]));
+          i += 1;
+        }
+        blocks.push(
+          <div key={`tbl-${i}`} className="my-1.5 overflow-x-auto rounded-[8px] border border-ash/90 bg-pureWhite">
+            <table className="w-full text-left border-collapse text-[12.5px]">
+              <thead>
+                <tr className="bg-surface/80 border-b border-ash">
+                  {headers.map((h, hIdx) => (
+                    <th key={hIdx} className="px-2.5 py-1.5 font-semibold text-ink whitespace-nowrap">
+                      {renderInlineMarkdown(h, `th-${i}-${hIdx}`)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row, rIdx) => (
+                  <tr key={rIdx} className="border-b last:border-b-0 border-ash/60">
+                    {headers.map((_, cIdx) => (
+                      <td key={cIdx} className="px-2.5 py-1.5 text-ink align-top">
+                        {renderInlineMarkdown(row[cIdx] ?? '', `td-${i}-${rIdx}-${cIdx}`)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+        continue;
+      }
+
+      // Headings (#, ##, ###)
+      const headingMatch = line.match(/^\s*(#{1,3})\s+(.+)$/);
+      if (headingMatch) {
+        blocks.push(
+          <p key={`h-${i}`} className="font-semibold text-ink text-[13.5px] mt-1.5 first:mt-0">
+            {renderInlineMarkdown(headingMatch[2], `h-${i}`)}
+          </p>
+        );
+        i += 1;
+        continue;
+      }
+
+      // Unordered bullet list (- , * , • )
+      if (/^\s*[-*•]\s+/.test(line)) {
+        const items: string[] = [];
+        while (i < rawLines.length && /^\s*[-*•]\s+/.test(rawLines[i])) {
+          items.push(rawLines[i].replace(/^\s*[-*•]\s+/, ''));
+          i += 1;
+        }
+        blocks.push(
+          <ul key={`ul-${i}`} className="list-disc pl-5 space-y-1 my-1">
+            {items.map((item, idx) => (
+              <li key={idx} className="leading-[1.5]">
+                {renderInlineMarkdown(item, `ul-${i}-${idx}`)}
+              </li>
+            ))}
+          </ul>
+        );
+        continue;
+      }
+
+      // Ordered list (1. , 2. )
+      if (/^\s*\d+\.\s+/.test(line)) {
+        const items: string[] = [];
+        while (i < rawLines.length && /^\s*\d+\.\s+/.test(rawLines[i])) {
+          items.push(rawLines[i].replace(/^\s*\d+\.\s+/, ''));
+          i += 1;
+        }
+        blocks.push(
+          <ol key={`ol-${i}`} className="list-decimal pl-5 space-y-1 my-1">
+            {items.map((item, idx) => (
+              <li key={idx} className="leading-[1.5]">
+                {renderInlineMarkdown(item, `ol-${i}-${idx}`)}
+              </li>
+            ))}
+          </ol>
+        );
+        continue;
+      }
+
+      // Paragraph lines (preserve single line breaks cleanly)
+      const paraLines: string[] = [];
+      while (
+        i < rawLines.length &&
+        rawLines[i].trim() &&
+        !/^\s*[-*•]\s+/.test(rawLines[i]) &&
+        !/^\s*\d+\.\s+/.test(rawLines[i]) &&
+        !/^\s*#{1,3}\s+/.test(rawLines[i]) &&
+        !(
+          rawLines[i].includes('|') &&
+          i + 1 < rawLines.length &&
+          isTableSeparator(rawLines[i + 1])
+        )
+      ) {
+        paraLines.push(rawLines[i]);
+        i += 1;
+      }
+      blocks.push(
+        <p key={`p-${i}`} className="whitespace-pre-wrap break-words leading-[1.55]">
+          {paraLines.map((pLine, pIdx) => (
+            <React.Fragment key={pIdx}>
+              {pIdx > 0 && <br />}
+              {renderInlineMarkdown(pLine, `p-${i}-${pIdx}`)}
+            </React.Fragment>
+          ))}
+        </p>
+      );
+    }
+
+    return <div className="space-y-1.5">{blocks}</div>;
   };
 
   return (
@@ -311,13 +518,33 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           };
 
           return (
-            <div key={m.id} className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
+            <div key={m.id} className={`group/msg flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
               <div className="flex items-center gap-1.5 mb-1">
                 {!isUser && renderAvatar()}
                 <span className="text-[12.5px] font-semibold text-ink">
                   {displayName}
                 </span>
                 <span className="text-[12px] text-muted">{m.time}</span>
+                {onSelectReply && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectReply({
+                        id: m.remoteId || String(m.id),
+                        role: isAgent ? 'AI' : 'USER',
+                        authorName: displayName,
+                        preview: m.text.replace(/[*`#]/g, '').replace(/\s+/g, ' ').trim().slice(0, 140),
+                      });
+                      inputRef.current?.focus();
+                    }}
+                    title="Trả lời tin nhắn này"
+                    aria-label={`Trả lời ${displayName}`}
+                    className="opacity-70 group-hover/msg:opacity-100 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] text-muted hover:text-navy hover:bg-surface transition-all"
+                  >
+                    <Reply className="w-3 h-3" />
+                    <span>Trả lời</span>
+                  </button>
+                )}
                 {isUser && renderAvatar()}
               </div>
 
@@ -335,7 +562,17 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     : 'bg-canvas text-ink'
                 }`}
               >
-                <p>{renderMessageContent(m.text)}</p>
+                {m.replyTo && (
+                  <div className="mb-2 px-2.5 py-1.5 rounded-[7px] bg-pureWhite/80 border-l-2 border-navy text-[12px] text-graphite">
+                    <span className="font-semibold text-navy block leading-tight">
+                      Trả lời {m.replyTo.authorName}
+                    </span>
+                    <span className="line-clamp-2 text-muted">
+                      {m.replyTo.preview}
+                    </span>
+                  </div>
+                )}
+                {renderMessageContent(m.text)}
 
                 {/* Collapsible Agent Activity Trace (hidden until clicked -> keeps chat clean) */}
                 {isAgent && showAgentTrace && m.agentTrace && m.agentTrace.length > 0 && (
@@ -521,6 +758,28 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               <div className="px-3.5 pt-2 text-[11.5px] text-muted italic flex items-center gap-1.5">
                 <span className="inline-block w-1.5 h-1.5 rounded-full bg-navy animate-pulse" />
                 <span>{typingUsers.join(', ')} đang nhập...</span>
+              </div>
+            )}
+
+            {replyingTo && (
+              <div className="mx-3 mt-2 px-3 py-2 rounded-xl bg-canvas border border-[#dfd7c9] flex items-start justify-between gap-2 text-[12px]">
+                <div className="min-w-0 border-l-2 border-navy pl-2">
+                  <span className="font-semibold text-navy block leading-tight">
+                    Đang trả lời {replyingTo.authorName}
+                    {replyingTo.role === 'AI' ? ' (sẽ gọi @TripMate AI)' : ''}
+                  </span>
+                  <span className="text-muted line-clamp-1">{replyingTo.preview}</span>
+                </div>
+                {onClearReply && (
+                  <button
+                    type="button"
+                    onClick={onClearReply}
+                    aria-label="Hủy trả lời"
+                    className="p-1 rounded-md text-muted hover:text-ink hover:bg-surface shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             )}
 

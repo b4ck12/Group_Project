@@ -69,6 +69,7 @@ class CandidateOption(BaseModel):
     description: Optional[str] = None
     matched_desire: Optional[Dict[str, str]] = None
     is_indoor_backup: bool = False
+    votes: List[str] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -158,6 +159,12 @@ class StopAdaptationRequest(BaseModel):
     new_place_name: str
     new_place_ref_id: str
     change_reason: str = Field(..., min_length=1, max_length=500)
+    address: Optional[str] = None
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    estimated_cost: Optional[float] = None
+    category: Optional[StopCategory] = None
+    note: Optional[str] = None
 
 
 class StopAdaptationResponse(BaseModel):
@@ -207,6 +214,21 @@ class FeedbackSuggestResponse(BaseModel):
     status: str = "QUEUED_FOR_TRIPMATE"
     message: str
     added_candidate_id: Optional[str] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CurateNextStopRequest(BaseModel):
+    target_day: Optional[int] = Field(default=None, ge=1, le=30)
+    note: Optional[str] = Field(default=None, max_length=500)
+
+
+class CurateNextStopResponse(BaseModel):
+    event_id: str
+    plan_id: str
+    status: str = "QUEUED"
+    message: str
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

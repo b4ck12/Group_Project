@@ -117,7 +117,7 @@ def test_system_message_stays_chat_only():
 
 def test_plan_trigger_missing_both_location_and_date_returns_guidance():
     result = InputFilterService.evaluate(
-        content="Lên giúp mình lịch trình đi chơi với",
+        content="@TripMate lên giúp mình lịch trình đi chơi với",
         message_type=ChatMessageType.CHAT,
     )
     assert result.decision == FilterDecision.NEEDS_CLARIFICATION
@@ -182,7 +182,7 @@ def test_plan_trigger_with_location_and_duration_passes():
 
 def test_plan_trigger_extracts_vietnamese_date_range_and_unlisted_city():
     result = InputFilterService.evaluate(
-        content="Lên lịch đi Cà Mau từ ngày 15/10 đến 17/10 giúp mình",
+        content="@TripMate lên lịch đi Cà Mau từ ngày 15/10 đến 17/10 giúp mình",
         message_type=ChatMessageType.CHAT,
         reference_date=date(2026, 9, 1),
     )
@@ -464,7 +464,7 @@ async def test_post_chat_missing_core_params_blocks_ai_and_sends_guidance():
                 resp = await client.post(
                     "/api/v1/events/evt_404/chat",
                     json={
-                        "content": "Lên giúp mình lịch trình đi chơi với",
+                        "content": "@TripMate lên giúp mình lịch trình đi chơi với",
                         "message_type": "CHAT",
                     },
                 )
