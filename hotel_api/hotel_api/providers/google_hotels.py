@@ -53,20 +53,59 @@ class GoogleHotelsProvider(BaseProvider):
     name = "google_hotels"
     BASE_URL = "https://www.google.com"
 
+    _QUERY_SUFFIXES = [
+        "hotels",
+        "villa",
+        "hostel",
+        "homestay",
+        "resort",
+        "boutique hotel",
+        "5 star hotel",
+        "4 star hotel",
+        "3 star hotel",
+        "apartment hotel",
+    ]
+
     def search(self, query: SearchQuery) -> list[HotelListing]:
+        import time
+
         lang = query.locale.split("-")[0] if query.locale else "vi"
         country = query.locale.split("-")[1] if "-" in query.locale else "vn"
-        q_text = f"{query.destination} hotels"
-        params = {
-            "q": q_text,
-            "hl": lang,
-            "gl": country,
-            "dates": f"{query.check_in} to {query.check_out}",
-        }
-        url = f"{self.BASE_URL}/travel/search?{urlencode(params)}"
-        resp = self.http.get(url, headers={"Accept": "text/html,application/xhtml+xml"})
-        resp.raise_for_status()
-        return self.parse_search_html(resp.text, query)[: query.limit]
+
+        need_expand = query.fetch_all or query.limit is None or query.limit > 20 or query.filters is not None
+        if not need_expand:
+            max_batches = 1
+        elif query.max_pages is None:
+            max_batches = len(self._QUERY_SUFFIXES)
+        else:
+            max_batches = min(len(self._QUERY_SUFFIXES), query.max_pages)
+
+        collected: list[HotelListing] = []
+        seen_ids: set[str] = set()
+        for idx, suffix in enumerate(self._QUERY_SUFFIXES[:max_batches]):
+            if query.limit is not None and len(collected) >= query.limit and query.filters is None:
+                break
+            if idx > 0:
+                time.sleep(0.3)
+            params = {
+                "q": f"{query.destination} {suffix}",
+                "hl": lang,
+                "gl": country,
+            }
+            url = f"{self.BASE_URL}/travel/search?{urlencode(params)}"
+            resp = self.http.get(url, headers={"Accept": "text/html,application/xhtml+xml"})
+            if resp.status_code in (429, 503):
+                time.sleep(1.0)
+                resp = self.http.get(url, headers={"Accept": "text/html,application/xhtml+xml"})
+            resp.raise_for_status()
+            for item in self.parse_search_html(resp.text, query):
+                if item.hotel_id not in seen_ids:
+                    seen_ids.add(item.hotel_id)
+                    collected.append(item)
+
+        if query.limit is not None and query.filters is None:
+            return collected[: query.limit]
+        return collected
 
     @classmethod
     def parse_search_html(cls, html: str, query: SearchQuery) -> list[HotelListing]:

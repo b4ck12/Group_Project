@@ -181,3 +181,41 @@ def test_agoda_live_full_count_auto_pagination(future_dates):
     results = client.search(q, providers=["agoda"])
     assert len(results) == 75, f"Expected exact requested count 75 via auto-pagination, got {len(results)}"
     assert len({h.hotel_id for h in results}) == 75, "Expected 75 unique hotels without duplicates"
+
+
+@pytest.mark.live
+def test_booking_live_search(future_dates):
+    check_in, check_out = future_dates
+    client = HotelClient()
+    results = client.search(
+        SearchQuery(destination="Da Nang", check_in=check_in, check_out=check_out, adults=2, limit=5),
+        providers=["booking"],
+        strict=True,
+    )
+    assert len(results) >= 3, "Expected live Booking.com results via headless Playwright"
+    first = results[0]
+    assert first.provider == "booking"
+    assert first.name
+    assert "booking.com/hotel/" in first.booking_url
+    assert any(r.price_per_night and r.price_per_night > 0 for r in results)
+    assert any(r.rating is not None for r in results)
+
+
+@pytest.mark.live
+def test_google_hotels_and_airbnb_multi_page_expansion(future_dates):
+    check_in, check_out = future_dates
+    client = HotelClient()
+
+    gh = client.search(
+        SearchQuery(destination="Da Nang", check_in=check_in, check_out=check_out, limit=40, max_pages=6),
+        providers=["google_hotels"],
+    )
+    assert len(gh) == 40, f"Expected 40 Google Hotels via query expansion, got {len(gh)}"
+    assert len({x.hotel_id for x in gh}) == 40
+
+    ab = client.search(
+        SearchQuery(destination="Da Nang", check_in=check_in, check_out=check_out, limit=30, max_pages=3),
+        providers=["airbnb"],
+    )
+    assert len(ab) == 30, f"Expected 30 Airbnb listings via cursor pagination, got {len(ab)}"
+    assert len({x.hotel_id for x in ab}) == 30

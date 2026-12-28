@@ -91,7 +91,8 @@ class AgodaProvider(BaseProvider):
 
         if "page" in sr:
             sr["page"]["pageNumber"] = query.page
-            sr["page"]["pageSize"] = min(50, max(10, query.limit))
+            target = query.limit if query.limit is not None else 50
+            sr["page"]["pageSize"] = min(50, max(10, target))
 
         if query.filters and query.filters.keyword and "filters" in sr:
             sr["filters"]["hotelName"] = query.filters.keyword
@@ -138,10 +139,13 @@ class AgodaProvider(BaseProvider):
         city_id = self.resolve_city_id(query.destination, locale=query.locale)
         collected: list[HotelListing] = []
         seen_ids: set[str] = set()
-        pages_to_fetch = query.max_pages if (query.limit > 50 or query.filters is not None) else 1
+        need_multi = query.fetch_all or query.limit is None or query.limit > 50 or query.filters is not None
+        max_pages = query.max_pages if need_multi else 1
 
-        for offset in range(pages_to_fetch):
+        offset = 0
+        while max_pages is None or offset < max_pages:
             page_query = query.model_copy(update={"page": query.page + offset})
+            offset += 1
             payload = self._build_payload(city_id, page_query)
             resp = self.http.post(
                 self.GRAPHQL_URL,
@@ -159,11 +163,15 @@ class AgodaProvider(BaseProvider):
             batch = self.parse_search_response(data, page_query)
             if not batch:
                 break
+            added = 0
             for item in batch:
                 if item.hotel_id not in seen_ids:
                     seen_ids.add(item.hotel_id)
                     collected.append(item)
-            if len(collected) >= query.limit and query.filters is None:
+                    added += 1
+            if added == 0:
+                break
+            if query.limit is not None and len(collected) >= query.limit and query.filters is None:
                 break
             has_more = (
                 (((data.get("data") or {}).get("citySearch") or {}).get("searchResult") or {})
@@ -173,7 +181,9 @@ class AgodaProvider(BaseProvider):
             if not has_more:
                 break
 
-        return collected[: query.limit] if query.filters is None else collected
+        if query.limit is not None and query.filters is None:
+            return collected[: query.limit]
+        return collected
 
     @staticmethod
     def _build_booking_url(property_id: str, query: SearchQuery) -> str:

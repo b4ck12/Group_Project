@@ -5,6 +5,7 @@ import json
 from hotel_api.models import HotelListing, SearchQuery
 from hotel_api.providers.agoda import AgodaProvider
 from hotel_api.providers.airbnb import AirbnbProvider
+from hotel_api.providers.booking import BookingProvider
 from hotel_api.providers.google_hotels import GoogleHotelsProvider
 from hotel_api.providers.trip_com import TripComProvider
 
@@ -319,3 +320,55 @@ def test_trip_com_parser_extracts_hotel_list():
     assert it.name == "Atour Hotel Test"
     assert it.is_available is True
     assert "trip.com" in it.booking_url
+
+
+def test_booking_card_parser_extracts_price_rating_and_url():
+    card_data = [
+        {
+            "title": "Moonlight Hotel Da Nang",
+            "href": "https://www.booking.com/hotel/vn/moonlight-da-nang.vi.html?checkin=2027-01-15",
+            "price_text": "VND\u00a0421.200",
+            "review_text": "Đạt điểm 8,3\n8,3\nRất tốt\n58 đánh giá",
+            "avail_text": "Miễn phí hủy\nChúng tôi còn 1 với giá này\n2 đêm, 2 người lớn",
+            "address": "Sông Hàn, Đà Nẵng",
+            "image_url": "https://cf.bstatic.com/xdata/images/hotel/square240/123.jpg",
+        }
+    ]
+    q = SearchQuery(destination="Da Nang", check_in="2027-01-15", check_out="2027-01-17", adults=2)
+    items = BookingProvider.parse_cards(card_data, q)
+    assert len(items) == 1
+    it = items[0]
+    assert it.provider == "booking"
+    assert it.hotel_id == "moonlight-da-nang"
+    assert it.name == "Moonlight Hotel Da Nang"
+    assert it.total_price == 421200.0
+    assert it.price_per_night == 210600.0
+    assert it.rating == 8.3
+    assert it.rating_scale == 10.0
+    assert it.review_count == 58
+    assert it.available_rooms == 1
+    assert it.is_available is True
+    assert "booking.com/hotel/vn/moonlight-da-nang" in it.booking_url
+
+
+def test_booking_nflt_builder_from_search_filter():
+    from hotel_api.models import SearchFilter
+
+    f = SearchFilter(
+        min_stars=4.0,
+        min_rating=8.0,
+        property_types=["hotel", "resort"],
+        facilities=["BREAKFAST", "FREE_CANCEL", "POOL"],
+        min_price=500_000,
+        max_price=2_000_000,
+    )
+    nflt = BookingProvider.build_nflt(f, currency="VND")
+    assert "class=4" in nflt
+    assert "class=5" in nflt
+    assert "review_score=80" in nflt
+    assert "ht_id=204" in nflt
+    assert "ht_id=206" in nflt
+    assert "mealplan=1" in nflt
+    assert "fc=2" in nflt
+    assert "hotelfacility=433" in nflt
+    assert "price=VND-500000-2000000-1" in nflt

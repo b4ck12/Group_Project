@@ -172,3 +172,75 @@ def test_custom_room_filter():
     rf = RoomFilter(custom_filter=lambda rm: "ocean" in (rm.name or "").lower())
     res = filter_rooms(rooms, rf)
     assert [r.name for r in res] == ["King Ocean Suite"]
+
+
+def test_search_query_supports_limit_none_for_fetch_all():
+    q = SearchQuery(
+        destination="Da Nang",
+        check_in="2027-01-15",
+        check_out="2027-01-17",
+        limit=None,
+        max_pages=10,
+    )
+    assert q.limit is None
+    assert q.max_pages == 10
+
+
+def test_search_query_fetch_all_and_uncapped_limit():
+    q_all = SearchQuery(
+        destination="Da Nang",
+        check_in="2027-01-15",
+        check_out="2027-01-17",
+        fetch_all=True,
+    )
+    assert q_all.limit is None
+    assert q_all.max_pages is None
+
+    q_big = SearchQuery(
+        destination="Da Nang",
+        check_in="2027-01-15",
+        check_out="2027-01-17",
+        limit=5000,
+        max_pages=100,
+    )
+    assert q_big.limit == 5000
+    assert q_big.max_pages == 100
+
+
+def test_search_filter_property_types_and_facilities():
+    f = SearchFilter(
+        property_types=["hotel", "resort"],
+        facilities=["BREAKFAST", "FREE_CANCEL", "POOL"],
+        min_stars=4.0,
+        min_rating=8.0,
+        min_price=500_000,
+        max_price=2_000_000,
+    )
+    assert f.property_types == ["hotel", "resort"]
+    assert f.facilities == ["BREAKFAST", "FREE_CANCEL", "POOL"]
+
+    items = [
+        HotelListing(provider="agoda", hotel_id="1", name="Ocean Resort & Spa", star_rating=4.0, rating=8.5, rating_scale=10.0, price_per_night=1_200_000),
+        HotelListing(provider="agoda", hotel_id="2", name="City Hostel", star_rating=2.0, rating=8.5, rating_scale=10.0, price_per_night=300_000),
+    ]
+    res = filter_listings(items, f)
+    assert [x.hotel_id for x in res] == ["1"]
+
+
+def test_parallel_search_in_hotel_client(monkeypatch):
+    from hotel_api import HotelClient
+
+    client = HotelClient()
+    monkeypatch.setattr(
+        client.providers["agoda"],
+        "search",
+        lambda q: [HotelListing(provider="agoda", hotel_id="a1", name="Agoda Hotel", price_per_night=500_000)],
+    )
+    monkeypatch.setattr(
+        client.providers["airbnb"],
+        "search",
+        lambda q: [HotelListing(provider="airbnb", hotel_id="b1", name="Airbnb Stay", price_per_night=400_000)],
+    )
+    q = SearchQuery(destination="Da Nang", check_in="2027-01-15", check_out="2027-01-17", sort_by="price_asc")
+    res = client.search(q, providers=["agoda", "airbnb"], parallel=True)
+    assert [x.hotel_id for x in res] == ["b1", "a1"]

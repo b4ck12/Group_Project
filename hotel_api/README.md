@@ -39,8 +39,8 @@ with HotelClient() as client:
         check_out="2027-01-17",
         adults=2,
         rooms=1,
-        limit=100,       # Tự động phân trang (tối đa 500 trên Agoda) để lấy đủ số lượng yêu cầu
-        max_pages=5,
+        limit=100,       # Đặt số lượng bất kỳ (hoặc fetch_all=True / limit=None để lấy hết không giới hạn)
+        max_pages=None,  # None = tự động phân trang cho đến khi hết kết quả
         sort_by="price_asc",  # price_asc, price_desc, rating_desc, reviews_desc, stars_desc
         filters=SearchFilter(
             min_price=400_000,
@@ -111,6 +111,26 @@ with HotelClient() as client:
     gmaps_reviews = client.get_reviews("google_hotels", "<google_entity_id>", limit=10)
 ```
 
+### 5. Tích hợp vào Backend Web (FastAPI / Async + TTL Cache + Diagnostics)
+
+- `HttpClient` dùng **session riêng cho mỗi luồng (`threading.local()`)**, tự động retry lỗi tạm thời (`429/502/503/504`).
+- Tích hợp sẵn **`TTLCache`** (`cache_ttl=300.0` mặc định 5 phút, `max_size=512`).
+- **`AsyncHotelClient`** chạy không block event loop; **`search_with_status()`** trả kèm trạng thái từng nguồn (`ok`, `cached`, `elapsed_ms`, `error`).
+
+```python
+from fastapi import FastAPI
+from hotel_api import AsyncHotelClient, SearchQuery
+
+app = FastAPI()
+hotel_client = AsyncHotelClient(cache_ttl=300.0, proxy=None)  # có thể truyền proxy="http://..." trên server cloud
+
+@app.get("/api/hotels/search")
+async def search_hotels(destination: str, check_in: str, check_out: str):
+    q = SearchQuery(destination=destination, check_in=check_in, check_out=check_out, limit=20)
+    resp = await hotel_client.search_with_status(q)
+    return resp.model_dump()
+```
+
 ## Phạm vi hỗ trợ các nền tảng
 
 | Nguồn | Vai trò | Phạm vi |
@@ -119,8 +139,9 @@ with HotelClient() as client:
 | `agoda` | Search, danh sách phòng chi tiết & số phòng còn lại, giá, review xác minh | Toàn thế giới |
 | `airbnb` | Search căn hộ/homestay, giá, rating, link đặt | Toàn thế giới |
 | `trip_com` | Search đối chiếu giá, trạng thái còn phòng | 11 thành phố sẵn (Đà Nẵng, Hà Nội, TP.HCM, Hội An, Nha Trang, Phú Quốc, Đà Lạt, Huế, Bangkok, Singapore, Tokyo) hoặc truyền `cityId` số |
+| `booking` *(tùy chọn)* | Search **Booking.com** trực tiếp qua Playwright headless chuẩn (`pip install -e ".[booking]"`, gọi `providers=["booking"]`) | Toàn thế giới |
 
-> **Ghi chú:** Các trang chặn bot cứng (`Traveloka`, `TripAdvisor`, `Klook`, `Hotels.com`, `Vrbo`, `Booking.com` WAF) không được bypass trực tiếp. `hotel-api` lấy link đặt phòng đối chiếu (và review Tripadvisor) thông qua **Google Hotels**.
+> **Ghi chú:** Các trang chặn bot cứng (`Traveloka`, `TripAdvisor`, `Klook`, `Hotels.com`, `Vrbo`) không được bypass trực tiếp. `hotel-api` lấy link đặt phòng đối chiếu (và review Tripadvisor) thông qua **Google Hotels**.
 
 ## Cấu trúc dự án
 

@@ -31,6 +31,14 @@ class SearchFilter(BaseModel):
     min_available_rooms: Optional[int] = Field(default=None, ge=1)
     keyword: Optional[str] = Field(default=None, description="Substring match on hotel name or address")
     exclude_keywords: list[str] = Field(default_factory=list, description="Exclude hotels matching these words")
+    property_types: list[str] = Field(
+        default_factory=list,
+        description="Property types (e.g. hotel, resort, villa, apartment, homestay, guesthouse, hostel)",
+    )
+    facilities: list[str] = Field(
+        default_factory=list,
+        description="Desired facilities (e.g. BREAKFAST, FREE_CANCEL, POOL, PARKING, SPA, WIFI, AIRPORT_TRANSFER)",
+    )
     center_lat: Optional[float] = Field(default=None, ge=-90, le=90, description="Reference latitude for radius filter")
     center_lon: Optional[float] = Field(default=None, ge=-180, le=180, description="Reference longitude for radius filter")
     max_distance_km: Optional[float] = Field(default=None, gt=0, description="Maximum distance in km from (center_lat, center_lon)")
@@ -65,9 +73,21 @@ class SearchQuery(BaseModel):
     rooms: int = Field(default=1, ge=1, le=8)
     currency: str = Field(default="VND")
     locale: str = Field(default="vi-vn")
-    page: int = Field(default=1, ge=1, le=20)
-    limit: int = Field(default=20, ge=1, le=500, description="Target max results per provider (auto-paginates when supported)")
-    max_pages: int = Field(default=5, ge=1, le=20, description="Max pages to fetch when auto-paginating for large limit or strict filters")
+    page: int = Field(default=1, ge=1)
+    limit: Optional[int] = Field(
+        default=20,
+        ge=1,
+        description="Target max results per provider (None = fetch all available; no hard cap)",
+    )
+    max_pages: Optional[int] = Field(
+        default=None,
+        ge=1,
+        description="Optional max pages/batches per provider (None = fetch until exhausted)",
+    )
+    fetch_all: bool = Field(
+        default=False,
+        description="Shortcut for limit=None, max_pages=None (fetch all available results)",
+    )
     sort_by: SortOption = Field(default="default")
     filters: Optional[SearchFilter] = None
 
@@ -77,6 +97,9 @@ class SearchQuery(BaseModel):
         co = dt.date.fromisoformat(self.check_out)
         if co <= ci:
             raise ValueError("check_out must be strictly after check_in")
+        if self.fetch_all:
+            self.limit = None
+            self.max_pages = None
         return self
 
     @computed_field
@@ -174,3 +197,22 @@ class HotelDetail(BaseModel):
     reviews: Optional[ReviewSummary] = None
     amenities: list[str] = Field(default_factory=list)
     raw: Optional[dict[str, Any]] = Field(default=None, exclude=True)
+
+
+class ProviderStatus(BaseModel):
+    """Per-provider execution diagnostics for observability in web backends."""
+
+    provider: str
+    ok: bool = True
+    count: int = 0
+    cached: bool = False
+    elapsed_ms: float = 0.0
+    error: Optional[str] = None
+
+
+class SearchResponse(BaseModel):
+    """Structured search response containing unified results and per-provider diagnostics."""
+
+    results: list[HotelListing] = Field(default_factory=list)
+    statuses: list[ProviderStatus] = Field(default_factory=list)
+    total_elapsed_ms: float = 0.0

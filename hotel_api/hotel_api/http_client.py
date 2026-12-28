@@ -1,24 +1,64 @@
-"""Lightweight curl_cffi HTTP client wrapper (zero Playwright dependency)."""
+"""Thread-safe curl_cffi HTTP client wrapper (zero Playwright dependency)."""
 from __future__ import annotations
 
+import threading
+import time
 from typing import Any, Optional
 
 from curl_cffi import requests
-
 
 DEFAULT_HEADERS = {
     "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7",
 }
 
+_RETRY_STATUSES = {429, 502, 503, 504}
+
 
 class HttpClient:
-    """Reusable HTTP session using browser TLS impersonation via curl_cffi."""
+    """Thread-safe HTTP client using one isolated curl_cffi Session per thread."""
 
-    def __init__(self, timeout: float = 25.0, impersonate: str = "chrome", proxy: Optional[str] = None):
+    def __init__(
+        self,
+        timeout: float = 25.0,
+        impersonate: str = "chrome",
+        proxy: Optional[str] = None,
+        max_retries: int = 1,
+    ):
         self.timeout = timeout
         self.impersonate = impersonate
         self.proxies = {"http": proxy, "https": proxy} if proxy else None
-        self._session = requests.Session(impersonate=impersonate)
+        self.max_retries = max(0, max_retries)
+        self._local = threading.local()
+        self._sessions_lock = threading.Lock()
+        self._all_sessions: list[requests.Session] = []
+
+    @property
+    def session(self) -> requests.Session:
+        sess = getattr(self._local, "session", None)
+        if sess is None:
+            sess = requests.Session(impersonate=self.impersonate)
+            self._local.session = sess
+            with self._sessions_lock:
+                self._all_sessions.append(sess)
+        return sess
+
+    def _request(self, method: str, url: str, **kwargs: Any) -> requests.Response:
+        last_exc: Optional[Exception] = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                resp = self.session.request(method, url, **kwargs)
+                if resp.status_code in _RETRY_STATUSES and attempt < self.max_retries:
+                    time.sleep(0.6 * (attempt + 1))
+                    continue
+                return resp
+            except Exception as exc:
+                last_exc = exc
+                if attempt < self.max_retries:
+                    time.sleep(0.5 * (attempt + 1))
+                    continue
+                raise
+        assert last_exc is not None
+        raise last_exc
 
     def get(
         self,
@@ -29,7 +69,8 @@ class HttpClient:
         timeout: Optional[float] = None,
     ) -> requests.Response:
         merged = {**DEFAULT_HEADERS, **(headers or {})}
-        return self._session.get(
+        return self._request(
+            "GET",
             url,
             params=params,
             headers=merged,
@@ -49,7 +90,8 @@ class HttpClient:
         timeout: Optional[float] = None,
     ) -> requests.Response:
         merged = {**DEFAULT_HEADERS, **(headers or {})}
-        return self._session.post(
+        return self._request(
+            "POST",
             url,
             json=json,
             data=data,
@@ -61,4 +103,12 @@ class HttpClient:
         )
 
     def close(self) -> None:
-        self._session.close()
+        with self._sessions_lock:
+            for sess in self._all_sessions:
+                try:
+                    sess.close()
+                except Exception:
+                    pass
+            self._all_sessions.clear()
+        if hasattr(self._local, "session"):
+            delattr(self._local, "session")
