@@ -50,6 +50,16 @@ def clean_optional_text(value: Any) -> Optional[str]:
         return None
     return text
 
+
+def escape_like(value: str, escape_char: str = "\\") -> str:
+    """Escape SQL LIKE/ILIKE wildcard characters (%, _, and escape_char)."""
+    return (
+        value.replace(escape_char, escape_char * 2)
+        .replace("%", f"{escape_char}%")
+        .replace("_", f"{escape_char}_")
+    )
+
+
 # Xóa nguyên cả khối <script>...</script> và <style>...</style> (bao gồm nội dung bên trong)
 _DANGEROUS_BLOCK_RE = re.compile(
     r"<\s*(script|style|iframe|object|embed)\b[^>]*>.*?<\s*/\s*\1\s*>",

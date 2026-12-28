@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.dependencies import get_current_user_id, get_event_membership, require_host
 from app.core.database import get_db
+from app.core.sanitization import escape_like
 from app.models.enums import EventRole, InvitePolicy
 from app.models.event import Event, EventMember
 from app.models.friendship import EventJoinRequest, Friendship
@@ -44,10 +45,17 @@ def _extract_join_identifier(raw_input: str) -> Tuple[str, str, Optional[str]]:
     query_mode: Optional[str] = None
     candidate = cleaned
 
-    if "://" in cleaned or cleaned.startswith("/") or any(
-        seg in cleaned.lower() for seg in ("/join/", "/invite/", "/rooms/", "/events/", "/trips/")
+    if (
+        "://" in cleaned
+        or cleaned.startswith("/")
+        or any(
+            seg in cleaned.lower()
+            for seg in ("/join/", "/invite/", "/rooms/", "/events/", "/trips/")
+        )
     ):
-        parsed = urlparse(cleaned if "://" in cleaned or cleaned.startswith("/") else f"https://local/{cleaned}")
+        parsed = urlparse(
+            cleaned if "://" in cleaned or cleaned.startswith("/") else f"https://local/{cleaned}"
+        )
         qs = parse_qs(parsed.query)
         raw_mode = (qs.get("mode") or [None])[0]
         if raw_mode:
@@ -77,9 +85,7 @@ async def _find_event_by_code(db: AsyncSession, code: str) -> Optional[Event]:
         return None
     upper_code = code.upper()
 
-    stmt = select(Event).where(
-        or_(Event.id == code, func.upper(Event.invite_code) == upper_code)
-    )
+    stmt = select(Event).where(or_(Event.id == code, func.upper(Event.invite_code) == upper_code))
     event = (await db.execute(stmt)).scalar_one_or_none()
     if event:
         return event
@@ -106,9 +112,7 @@ async def _find_event_by_code(db: AsyncSession, code: str) -> Optional[Event]:
             event = (
                 await db.execute(
                     select(Event)
-                    .where(
-                        func.upper(func.replace(Event.id, "-", "")).like(f"{hex_prefix}%")
-                    )
+                    .where(func.upper(func.replace(Event.id, "-", "")).like(f"{hex_prefix}%"))
                     .limit(1)
                 )
             ).scalar_one_or_none()
@@ -116,13 +120,14 @@ async def _find_event_by_code(db: AsyncSession, code: str) -> Optional[Event]:
                 return event
 
     # Fallback 3: Event.id prefix (with or without dashes)
-    if len(code) >= 6:
-        compact_upper = re.sub(r"[^A-Z0-9]", "", upper_code)
-        conditions = [Event.id.ilike(f"{code}%")]
-        if len(compact_upper) >= 6:
-            conditions.append(
-                func.upper(func.replace(Event.id, "-", "")).like(f"{compact_upper}%")
-            )
+    compact_upper = re.sub(r"[^A-Z0-9]", "", upper_code)
+    if len(compact_upper) >= 6:
+        escaped_code = escape_like(code)
+        escaped_compact = escape_like(compact_upper)
+        conditions = [
+            Event.id.ilike(f"{escaped_code}%", escape="\\"),
+            func.upper(func.replace(Event.id, "-", "")).like(f"{escaped_compact}%", escape="\\"),
+        ]
         event = (
             await db.execute(select(Event).where(or_(*conditions)).limit(1))
         ).scalar_one_or_none()
@@ -181,9 +186,7 @@ async def join_event_by_code(
                 db=db, token=code, user_id=user_id
             )
             inv_event = (
-                await db.execute(
-                    select(Event).where(Event.id == accept_result.invitation.event_id)
-                )
+                await db.execute(select(Event).where(Event.id == accept_result.invitation.event_id))
             ).scalar_one_or_none()
             await room_socket_manager.broadcast_event(
                 room_id=accept_result.invitation.event_id,
@@ -241,10 +244,10 @@ async def join_event_by_code(
         requires_approval = True
     elif policy_val == InvitePolicy.FRIENDS_AUTO.value:
         member_rows = (
-            await db.execute(
-                select(EventMember.user_id).where(EventMember.event_id == event.id)
-            )
-        ).scalars().all()
+            (await db.execute(select(EventMember.user_id).where(EventMember.event_id == event.id)))
+            .scalars()
+            .all()
+        )
         room_member_ids = {uid for uid in member_rows if uid}
         if event.created_by:
             room_member_ids.add(event.created_by)
@@ -310,13 +313,17 @@ async def join_event_by_code(
             payload={"action": "join_requested", "request_id": req.id},
         )
         host_rows = (
-            await db.execute(
-                select(EventMember.user_id).where(
-                    EventMember.event_id == event.id,
-                    EventMember.role == EventRole.HOST,
+            (
+                await db.execute(
+                    select(EventMember.user_id).where(
+                        EventMember.event_id == event.id,
+                        EventMember.role == EventRole.HOST,
+                    )
                 )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         await room_socket_manager.push_to_users(
             list(host_rows),
             "user:join_requests_updated",
@@ -345,8 +352,10 @@ async def join_event_by_code(
         payload={"action": "joined"},
     )
     member_ids = (
-        await db.execute(select(EventMember.user_id).where(EventMember.event_id == event.id))
-    ).scalars().all()
+        (await db.execute(select(EventMember.user_id).where(EventMember.event_id == event.id)))
+        .scalars()
+        .all()
+    )
     await room_socket_manager.push_to_users(
         list(member_ids),
         "user:trips_updated",
@@ -449,9 +458,7 @@ async def preview_event(
         )
 
     member_count = (
-        await db.execute(
-            select(func.count(EventMember.id)).where(EventMember.event_id == event_id)
-        )
+        await db.execute(select(func.count(EventMember.id)).where(EventMember.event_id == event_id))
     ).scalar() or 0
 
     latest_req = None
@@ -577,15 +584,19 @@ async def approve_join_request(
     if req.user_id:
         # Also resolve any duplicate pending requests from the same user for this event
         dup_reqs = (
-            await db.execute(
-                select(EventJoinRequest).where(
-                    EventJoinRequest.event_id == event_id,
-                    EventJoinRequest.user_id == req.user_id,
-                    EventJoinRequest.status == "pending",
-                    EventJoinRequest.id != req.id,
+            (
+                await db.execute(
+                    select(EventJoinRequest).where(
+                        EventJoinRequest.event_id == event_id,
+                        EventJoinRequest.user_id == req.user_id,
+                        EventJoinRequest.status == "pending",
+                        EventJoinRequest.id != req.id,
+                    )
                 )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         for dup in dup_reqs:
             dup.status = "approved"
             dup.reviewed_by = host_member.user_id
@@ -742,15 +753,19 @@ async def leave_event(
         )
 
     other_members = (
-        await db.execute(
-            select(EventMember)
-            .where(
-                EventMember.event_id == event_id,
-                EventMember.user_id != user_id,
+        (
+            await db.execute(
+                select(EventMember)
+                .where(
+                    EventMember.event_id == event_id,
+                    EventMember.user_id != user_id,
+                )
+                .order_by(EventMember.created_at.asc())
             )
-            .order_by(EventMember.created_at.asc())
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     other_user_ids = [m.user_id for m in other_members]
 
     # Clean up leaving user from RoomLiveState.ready_members_json if present
@@ -759,14 +774,20 @@ async def leave_event(
     live_state = (
         await db.execute(select(RoomLiveState).where(RoomLiveState.event_id == event_id))
     ).scalar_one_or_none()
-    if live_state and isinstance(live_state.ready_members_json, dict) and user_id in live_state.ready_members_json:
+    if (
+        live_state
+        and isinstance(live_state.ready_members_json, dict)
+        and user_id in live_state.ready_members_json
+    ):
         next_ready = dict(live_state.ready_members_json)
         next_ready.pop(user_id, None)
         live_state.ready_members_json = next_ready
 
     if not other_members:
         # Last person in the room (Host or Member) -> delete empty room cleanly
-        event_obj = (await db.execute(select(Event).where(Event.id == event_id))).scalar_one_or_none()
+        event_obj = (
+            await db.execute(select(Event).where(Event.id == event_id))
+        ).scalar_one_or_none()
         if event_obj:
             await db.delete(event_obj)
         else:
@@ -829,8 +850,10 @@ async def delete_event(
     """
     try:
         member_ids = (
-            await db.execute(select(EventMember.user_id).where(EventMember.event_id == event_id))
-        ).scalars().all()
+            (await db.execute(select(EventMember.user_id).where(EventMember.event_id == event_id)))
+            .scalars()
+            .all()
+        )
     except Exception:
         member_ids = []
     await EventService.delete_event(db, event_id)
@@ -884,9 +907,10 @@ async def invite_friend_to_event(
         ).scalar_one_or_none()
 
     if target_user is None and payload.name:
+        escaped_name = escape_like(payload.name.strip())
         target_user = (
             await db.execute(
-                select(User).where(User.full_name.ilike(f"%{payload.name.strip()}%")).limit(1)
+                select(User).where(User.full_name.ilike(f"%{escaped_name}%", escape="\\")).limit(1)
             )
         ).scalar_one_or_none()
 
@@ -910,9 +934,7 @@ async def invite_friend_to_event(
             detail=f"{target_user.full_name} đã là thành viên trong phòng này.",
         )
 
-    inviter = (
-        await db.execute(select(User).where(User.id == member.user_id))
-    ).scalar_one_or_none()
+    inviter = (await db.execute(select(User).where(User.id == member.user_id))).scalar_one_or_none()
     inviter_name = inviter.full_name if inviter else "Thành viên"
 
     if member.role == EventRole.HOST:
@@ -930,8 +952,10 @@ async def invite_friend_to_event(
             payload={"action": "joined", "user_id": target_user.id},
         )
         member_ids = (
-            await db.execute(select(EventMember.user_id).where(EventMember.event_id == event_id))
-        ).scalars().all()
+            (await db.execute(select(EventMember.user_id).where(EventMember.event_id == event_id)))
+            .scalars()
+            .all()
+        )
         await room_socket_manager.push_to_users(
             list(member_ids),
             "user:trips_updated",
@@ -984,13 +1008,17 @@ async def invite_friend_to_event(
         payload={"action": "join_requested", "request_id": req.id},
     )
     host_rows = (
-        await db.execute(
-            select(EventMember.user_id).where(
-                EventMember.event_id == event_id,
-                EventMember.role == EventRole.HOST,
+        (
+            await db.execute(
+                select(EventMember.user_id).where(
+                    EventMember.event_id == event_id,
+                    EventMember.role == EventRole.HOST,
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     await room_socket_manager.push_to_users(
         list(host_rows),
         "user:join_requests_updated",

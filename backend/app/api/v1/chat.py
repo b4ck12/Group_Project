@@ -24,6 +24,7 @@ from app.services.room_socket_manager import room_socket_manager
 
 router = APIRouter(tags=["chat"])
 
+
 def _to_chat_response(msg: ChatMessage) -> ChatMessageResponse:
     return ChatMessageResponse(
         id=msg.id,
@@ -35,7 +36,6 @@ def _to_chat_response(msg: ChatMessage) -> ChatMessageResponse:
         metadata=msg.metadata_,
         created_at=msg.created_at or datetime.now(timezone.utc),
     )
-
 
 
 @router.get("/events/{event_id}/chat", response_model=ChatMessageListResponse)
@@ -76,6 +76,7 @@ async def list_event_chat_messages(
         has_more=has_more,
     )
 
+
 @router.post("/events/{event_id}/chat", response_model=ChatMessageResponse)
 async def create_event_chat_message(
     event_id: str,
@@ -84,82 +85,17 @@ async def create_event_chat_message(
     filtered: Tuple[Event, InputFilterResult] = Depends(filter_chat_input),
     db: AsyncSession = Depends(get_db),
 ):
-    """Send a group chat message (USER or persisted AI concierge reply) and broadcast realtime."""
-    msg_id = str(uuid.uuid4())
-    now = datetime.now(timezone.utc)
-    merged_metadata = dict(message.metadata_ or {})
-    is_ai_reply = message.role == ChatRole.AI
-
-    if is_ai_reply:
-        author_name = str(merged_metadata.get("author_name") or "@TripMate")
-        merged_metadata["author_name"] = author_name
-        ai_msg = ChatMessage(
-            id=msg_id,
-            event_id=event_id,
-            user_id=None,
-            role=ChatRole.AI,
-            message_type=message.message_type or ChatMessageType.CHAT,
-            content=message.content,
-            metadata_=merged_metadata,
-            created_at=now,
+    """Send a group chat message (USER only) and broadcast realtime."""
+    if message.role != ChatRole.USER:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Không được phép gửi tin nhắn với vai trò AI từ client.",
         )
-        db.add(ai_msg)
-        await db.commit()
-
-        client_msg_id = merged_metadata.get("client_msg_id") or ai_msg.id
-        ai_ws_payload: Dict[str, Any] = {
-            "id": ai_msg.id,
-            "client_msg_id": client_msg_id,
-            "sender": "concierge",
-            "name": "@TripMate",
-            "text": ai_msg.content,
-            "time": now.strftime("%H:%M"),
-            "created_at": now.isoformat(),
-            "isSystemEvent": bool(merged_metadata.get("isSystemEvent")),
-            "message_type": ai_msg.message_type.value,
-        }
-        for rich_key in ("agentTrace", "flightOptions", "hotelOptions", "actionType"):
-            if merged_metadata.get(rich_key) is not None:
-                ai_ws_payload[rich_key] = merged_metadata[rich_key]
-
-        await room_socket_manager.broadcast_event(
-            room_id=event_id,
-            event_type="chat:message",
-            user_id=member.user_id,
-            exclude_user_id=member.user_id,
-            payload=ai_ws_payload,
-        )
-        try:
-            other_member_ids = [
-                uid
-                for uid in (
-                    await db.execute(
-                        select(EventMember.user_id).where(
-                            EventMember.event_id == event_id,
-                            EventMember.user_id != member.user_id,
-                        )
-                    )
-                ).scalars().all()
-                if uid
-            ]
-            if other_member_ids:
-                await room_socket_manager.push_to_users(
-                    other_member_ids,
-                    "user:unread_updated",
-                    {
-                        "event_id": event_id,
-                        "message_id": ai_msg.id,
-                        "sender_name": "@TripMate",
-                        "preview": ai_msg.content[:90],
-                    },
-                )
-        except Exception:
-            pass
-        return _to_chat_response(ai_msg)
 
     _event, filter_result = filtered
     msg_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc)
+    merged_metadata = dict(message.metadata_ or {})
 
     stream_entry_id = await GatewayInputFilter.dispatch_if_allowed(
         event_id=event_id,
@@ -258,7 +194,9 @@ async def create_event_chat_message(
                         EventMember.user_id != member.user_id,
                     )
                 )
-            ).scalars().all()
+            )
+            .scalars()
+            .all()
             if uid
         ]
         if other_member_ids:

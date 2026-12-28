@@ -4014,29 +4014,8 @@ export function App() {
         time: msg.time || 'Vừa xong',
       };
       setMessages((prev) => [...prev, fullMsg]);
-      if (isLoggedIn && activeTripId && !activeTripId.startsWith('trip-') && activeTripId !== 'empty-room') {
-        const meta: Record<string, unknown> = {
-          author_name: '@TripMate',
-          client_msg_id: clientMsgId,
-          isSystemEvent: Boolean(fullMsg.isSystemEvent),
-        };
-        if (fullMsg.agentTrace) meta.agentTrace = fullMsg.agentTrace;
-        if (fullMsg.flightOptions) meta.flightOptions = fullMsg.flightOptions;
-        if (fullMsg.hotelOptions) meta.hotelOptions = fullMsg.hotelOptions;
-        if (fullMsg.actionType) meta.actionType = fullMsg.actionType;
-        tripApi
-          .sendChatMessage(activeTripId, {
-            content: fullMsg.text,
-            role: 'AI',
-            message_type: 'CHAT',
-            metadata: meta,
-          })
-          .catch((err) => {
-            console.warn('[ChatSync] Failed to sync AI message:', err);
-          });
-      }
     },
-    [isLoggedIn, activeTripId]
+    []
   );
 
   const handleSendChat = (e: React.FormEvent) => {
@@ -4188,29 +4167,6 @@ export function App() {
                         m.id === streamMsgId ? { ...m, agentTrace: trace } : m
                       )
                     );
-                  }
-                  if (accumulated.trim()) {
-                    tripApi
-                      .sendChatMessage(activeTripId, {
-                        content: accumulated,
-                        role: 'AI',
-                        message_type: 'CHAT',
-                        metadata: {
-                          author_name: '@TripMate',
-                          client_msg_id: streamClientMsgId,
-                          ...(trace && trace.length > 0 ? { agentTrace: trace } : {}),
-                        },
-                      })
-                      .then((savedAi) => {
-                        if (savedAi?.id) {
-                          setMessages((prev) =>
-                            prev.map((m) =>
-                              m.id === streamMsgId ? { ...m, remoteId: savedAi.id } : m
-                            )
-                          );
-                        }
-                      })
-                      .catch(() => {});
                   }
                 },
                 onError: (detail) => {

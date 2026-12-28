@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.dependencies import get_current_user_id
 from app.core.database import get_db
+from app.core.sanitization import escape_like
 from app.models.friendship import Friendship
 from app.models.user import User
 from app.schemas.friendship import FriendRequestCreate, FriendResponse
@@ -36,42 +37,52 @@ async def search_users_for_friends(
     raw = q.strip()
     low = raw.lower()
     clean_code = low.replace("tmu-", "").replace("-", "")
+    escaped_raw = escape_like(raw)
+    escaped_code = escape_like(clean_code)
 
     users = (
-        await db.execute(
-            select(User)
-            .where(
-                User.id != user_id,
-                or_(
-                    User.full_name.ilike(f"%{raw}%"),
-                    User.email.ilike(f"%{raw}%"),
-                    User.id.ilike(f"{clean_code}%"),
-                ),
+        (
+            await db.execute(
+                select(User)
+                .where(
+                    User.id != user_id,
+                    or_(
+                        User.full_name.ilike(f"%{escaped_raw}%", escape="\\"),
+                        User.email.ilike(f"%{escaped_raw}%", escape="\\"),
+                        User.id.ilike(f"{escaped_code}%", escape="\\"),
+                    ),
+                )
+                .limit(12)
             )
-            .limit(12)
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
     if not users:
         return []
 
     target_ids = [u.id for u in users]
     existing_rows = (
-        await db.execute(
-            select(Friendship).where(
-                or_(
-                    and_(
-                        Friendship.requester_id == user_id,
-                        Friendship.addressee_id.in_(target_ids),
-                    ),
-                    and_(
-                        Friendship.addressee_id == user_id,
-                        Friendship.requester_id.in_(target_ids),
-                    ),
+        (
+            await db.execute(
+                select(Friendship).where(
+                    or_(
+                        and_(
+                            Friendship.requester_id == user_id,
+                            Friendship.addressee_id.in_(target_ids),
+                        ),
+                        and_(
+                            Friendship.addressee_id == user_id,
+                            Friendship.requester_id.in_(target_ids),
+                        ),
+                    )
                 )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
     rel_by_other: Dict[str, str] = {}
     for row in existing_rows:
@@ -90,15 +101,21 @@ async def search_users_for_friends(
             "full_name": u.full_name,
             "email": u.email,
             "avatar_url": u.avatar_url,
-            "bio": (u.dietary_preferences or {}).get("bio")
-            if isinstance(u.dietary_preferences, dict)
-            else None,
-            "quote": (u.dietary_preferences or {}).get("quote")
-            if isinstance(u.dietary_preferences, dict)
-            else None,
-            "interests": list((u.dietary_preferences or {}).get("interests") or [])
-            if isinstance(u.dietary_preferences, dict)
-            else [],
+            "bio": (
+                (u.dietary_preferences or {}).get("bio")
+                if isinstance(u.dietary_preferences, dict)
+                else None
+            ),
+            "quote": (
+                (u.dietary_preferences or {}).get("quote")
+                if isinstance(u.dietary_preferences, dict)
+                else None
+            ),
+            "interests": (
+                list((u.dietary_preferences or {}).get("interests") or [])
+                if isinstance(u.dietary_preferences, dict)
+                else []
+            ),
             "friendship_status": rel_by_other.get(u.id, "none"),
         }
         for u in users
@@ -164,7 +181,9 @@ async def list_friends(
         users_by_id = {u.id: u for u in u_rows}
 
     query_low = q.strip().lower() if q and q.strip() else None
-    wanted_status = status_filter.strip().lower() if status_filter and status_filter.strip() else None
+    wanted_status = (
+        status_filter.strip().lower() if status_filter and status_filter.strip() else None
+    )
 
     result: List[FriendResponse] = []
     for row in rows:
@@ -203,22 +222,23 @@ async def create_friend_request(
     target_user: Optional[User] = None
     low_target = raw_target.lower()
     if low_target.startswith("tmu-"):
-        prefix = low_target.replace("tmu-", "").replace("-", "")
+        prefix = escape_like(low_target.replace("tmu-", "").replace("-", ""))
         target_user = (
-            await db.execute(select(User).where(User.id.ilike(f"{prefix}%")).limit(1))
+            await db.execute(select(User).where(User.id.ilike(f"{prefix}%", escape="\\")).limit(1))
         ).scalar_one_or_none()
     elif "@" in raw_target:
         target_user = (
             await db.execute(select(User).where(User.email == low_target))
         ).scalar_one_or_none()
     else:
+        escaped_target = escape_like(raw_target)
         target_user = (
             await db.execute(
                 select(User)
                 .where(
                     or_(
                         User.id == raw_target,
-                        User.full_name.ilike(f"%{raw_target}%"),
+                        User.full_name.ilike(f"%{escaped_target}%", escape="\\"),
                     )
                 )
                 .limit(1)
@@ -285,8 +305,12 @@ async def create_friend_request(
     friendship = Friendship(
         requester_id=user_id,
         addressee_id=target_user.id if target_user else None,
-        target_name=target_user.full_name if target_user else (payload.name or raw_target.split("@")[0]),
-        target_email=target_user.email if target_user else (raw_target if "@" in raw_target else None),
+        target_name=(
+            target_user.full_name if target_user else (payload.name or raw_target.split("@")[0])
+        ),
+        target_email=(
+            target_user.email if target_user else (raw_target if "@" in raw_target else None)
+        ),
         status="pending" if target_user else "accepted",
     )
     db.add(friendship)
@@ -340,7 +364,9 @@ async def accept_friend_request(
     await db.refresh(friendship)
 
     other_user = (
-        (await db.execute(select(User).where(User.id == friendship.requester_id))).scalar_one_or_none()
+        (
+            await db.execute(select(User).where(User.id == friendship.requester_id))
+        ).scalar_one_or_none()
         if friendship.requester_id
         else None
     )
@@ -390,7 +416,9 @@ async def reject_friend_request(
     await db.refresh(friendship)
 
     other_user = (
-        (await db.execute(select(User).where(User.id == friendship.requester_id))).scalar_one_or_none()
+        (
+            await db.execute(select(User).where(User.id == friendship.requester_id))
+        ).scalar_one_or_none()
         if friendship.requester_id
         else None
     )
@@ -427,7 +455,9 @@ async def delete_friend(
             detail="Bạn không có quyền xóa liên kết bạn bè này.",
         )
 
-    other_uid = friendship.addressee_id if friendship.requester_id == user_id else friendship.requester_id
+    other_uid = (
+        friendship.addressee_id if friendship.requester_id == user_id else friendship.requester_id
+    )
     await db.delete(friendship)
     await db.commit()
     await room_socket_manager.push_to_users(
