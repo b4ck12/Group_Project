@@ -248,13 +248,32 @@ export interface FilterValidation {
   constraints: string[];
 }
 
+export interface PlanHistoryCandidateVote {
+  id: string;
+  name: string;
+  voters: string[];
+  votesCount: number;
+  isSelected: boolean;
+  cost?: string;
+  address?: string;
+}
+
+export interface PlanHistoryStopItem {
+  id?: string;
+  name: string;
+  time: string;
+  status: StopStatus;
+  upVotes?: number;
+  candidates?: PlanHistoryCandidateVote[];
+}
+
 export interface PlanVersionSnapshot {
   version: string;
   stageLabel: string;
   status: 'VOTING' | 'FINALIZED' | 'ONGOING';
   createdAt: string;
   note: string;
-  day1Summary: { name: string; time: string; status: StopStatus }[];
+  day1Summary: PlanHistoryStopItem[];
   skippedNames?: string[];
   adaptedNames?: string[];
   rejectedCandidates?: string[];
