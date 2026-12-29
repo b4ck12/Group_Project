@@ -113,12 +113,15 @@ class ExpediaGroupProvider(BaseProvider):
 
             m_sc = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:/\s*10|out\s+of\s+10|trên\s+10)", txt, re.I)
             m_cnt = re.search(r"\(?([\d.,]+)\s*(?:đánh giá|nhận xét|reviews?)\)?", txt, re.I)
+            m_st = re.search(r"(\d+(?:\.\d+)?)\s*(?:out\s+of\s+5|trên\s+5|sao|stars?)", txt, re.I)
 
             listings.append(
                 HotelListing(
                     provider=cls.name,
                     hotel_id=_extract_expedia_id(href, name),
                     name=name,
+                    address=(item.get("address") or "").strip() or None,
+                    star_rating=float(m_st.group(1)) if m_st and 1 <= float(m_st.group(1)) <= 5 else None,
                     price_per_night=price_val,
                     total_price=round(price_val * nights, 2) if price_val is not None else None,
                     currency=detected_currency,
@@ -127,6 +130,7 @@ class ExpediaGroupProvider(BaseProvider):
                     rating=float(m_sc.group(1).replace(",", ".")) if m_sc else None,
                     rating_scale=10.0,
                     review_count=int(re.sub(r"[^\d]", "", m_cnt.group(1))) if m_cnt else None,
+                    image_url=(item.get("img") or "").strip() or None,
                 )
             )
         return listings
@@ -194,8 +198,11 @@ class ExpediaGroupProvider(BaseProvider):
         if (name) {
             name = name.replace(/^Thư viện ảnh về\\s+/, '').replace(/^Photo gallery for\\s+/i, '').trim();
         }
+        const img = c.querySelector('img')?.src || c.querySelector('img')?.getAttribute('data-src') || null;
+        const addrEl = c.querySelector('[data-stid="content-hotel-neighborhood"], .uitk-text.uitk-type-300');
+        const address = addrEl ? addrEl.innerText.trim() : null;
         const text = c.innerText.replace(/\\n+/g, ' | ').trim();
-        return {name, href, text};
+        return {name, href, text, img, address};
     })"""
 
     def search(self, query: SearchQuery) -> list[HotelListing]:

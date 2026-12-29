@@ -63,6 +63,7 @@ class TripAdvisorProvider(BaseProvider):
                     rating=rating_5,
                     rating_scale=5.0,
                     review_count=review_cnt,
+                    image_url=(item.get("img") or "").strip() or None,
                 )
             )
         return listings
@@ -122,9 +123,10 @@ class TripAdvisorProvider(BaseProvider):
                     }
                 }
                 const txt = (card ? card.innerText : a.innerText) || '';
+                const img = card ? (card.querySelector('img')?.src || card.querySelector('img')?.getAttribute('data-src') || null) : null;
                 const title = a.innerText.trim();
                 if (title && !title.includes('bong bóng') && !title.includes('đánh giá')) {
-                    byHref.set(clean, {name: title, url: clean, cardText: txt.replace(/\\n+/g, ' | ').trim()});
+                    byHref.set(clean, {name: title, url: clean, img, cardText: txt.replace(/\\n+/g, ' | ').trim()});
                 }
             }
         }

@@ -129,7 +129,7 @@ class BookingProvider(BaseProvider):
             price_text: c.querySelector('[data-testid="price-and-discounted-price"]')?.innerText?.trim() || '',
             review_text: c.querySelector('[data-testid="review-score"]')?.innerText?.trim() || '',
             avail_text: c.querySelector('[data-testid="availability-single"]')?.innerText?.trim() || '',
-            address: c.querySelector('[data-testid="address"]')?.innerText?.trim() || '',
+            address: c.querySelector('[data-testid="address"], [data-testid="location"], [data-testid="distance"]')?.innerText?.trim() || '',
             image_url: c.querySelector('img[data-testid="image"]')?.src || '',
             stars: starEls.length || null
         };
