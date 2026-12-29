@@ -5,7 +5,8 @@ from typing import Any
 
 from curl_cffi import requests
 
-from plane_ticket.models import FlightOption, FlightSearchResult, FlightSegment
+from plane_ticket.exceptions import ProviderError, ProviderHTTPError
+from plane_ticket.models import FlightOption, FlightSearchResult, FlightSegment, compute_layovers
 from plane_ticket.parser import format_duration
 
 _GRAPHQL_URL = "https://api.skypicker.com/umbrella/v2/graphql"
@@ -153,6 +154,10 @@ def parse_kiwi_itineraries(
             continue
 
         segments = [_parse_kiwi_segment(s) for s in raw_segments]
+        return_segments: list[FlightSegment] = []
+        if is_return:
+            inbound_raw = (item.get("inbound") or {}).get("sectorSegments") or []
+            return_segments = [_parse_kiwi_segment(s) for s in inbound_raw]
         airlines = list(dict.fromkeys(s.airline for s in segments if s.airline))
 
         duration_sec = int(sector.get("duration") or item.get("duration") or 0)
@@ -187,6 +192,8 @@ def parse_kiwi_itineraries(
                 booking_link=booking_link,
                 is_best=idx < 3,
                 segments=segments,
+                layovers=compute_layovers(segments),
+                return_segments=return_segments,
             )
         )
     return results
@@ -210,6 +217,8 @@ def search_kiwi_flights(
     return_date: str | None = None,
     currency: str = "USD",
     adults: int = 1,
+    children: int = 0,
+    infants: int = 0,
     cabin: str = "economy",
     nonstop: bool = False,
     limit: int = 20,
@@ -251,7 +260,7 @@ def search_kiwi_flights(
         variables = {
             "search": {
                 "itinerary": itinerary_input,
-                "passengers": {"adults": adults, "children": 0, "infants": 0},
+                "passengers": {"adults": adults, "children": children, "infants": infants},
                 "cabinClass": {
                     "cabinClass": _CABIN_MAP[cabin.strip().lower()],
                     "applyMixedClasses": False,
@@ -268,7 +277,7 @@ def search_kiwi_flights(
             timeout=timeout,
         )
         if resp.status_code != 200:
-            raise RuntimeError(f"Kiwi GraphQL request failed with HTTP {resp.status_code}")
+            raise ProviderHTTPError("kiwi", resp.status_code)
 
         payload = resp.json()
         node = (payload.get("data") or {}).get(field_name) or {}
@@ -276,7 +285,7 @@ def search_kiwi_flights(
             err_msg = str(node.get("error") or "Unknown Kiwi error")
             if "Currency not valid" in err_msg and attempt_curr != "usd":
                 continue
-            raise RuntimeError(f"Kiwi GraphQL error: {err_msg}")
+            raise ProviderError(f"Kiwi GraphQL error: {err_msg}")
 
         raw_itineraries = node.get("itineraries") or []
         final_curr = attempt_curr.upper()

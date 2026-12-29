@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "plane-ticket"
-version = "0.1.0"
+version = "0.4.0"
 description = "Search and compare flights in Vietnam and worldwide without Playwright or personal accounts."
 readme = "README.md"
 license = "MIT"
@@ -67,3 +67,6 @@ plane_ticket = ["py.typed"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = [
+    "live: tests that call real external flight APIs",
+]

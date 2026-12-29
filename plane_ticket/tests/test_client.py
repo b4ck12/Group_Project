@@ -127,16 +127,47 @@ def test_search_flights_parses_mocked_response():
     assert f.booking_link.startswith("https://www.google.com/travel/flights/booking?")
 
 
+def _dummy_result():
+    from plane_ticket.models import FlightOption, FlightSearchResult
+
+    opt = FlightOption(
+        airlines=["TestAir"],
+        origin="JFK",
+        destination="LHR",
+        departure_date="2027-02-10",
+        departure_time="10:00",
+        arrival_date="2027-02-10",
+        arrival_time="22:00",
+        duration_minutes=420,
+        duration_text="7h 00m",
+        stops=0,
+        price=500,
+        currency="USD",
+        booking_link="https://example.com",
+        is_best=True,
+        segments=[],
+    )
+    return FlightSearchResult(
+        origin="JFK",
+        destination="LHR",
+        departure_date="2027-02-10",
+        return_date=None,
+        currency="USD",
+        search_url="https://example.com",
+        flights=[opt],
+    )
+
+
 def test_auto_provider_prefers_google_first_even_for_usd(monkeypatch):
     calls = []
 
     def fake_google(*args, **kwargs):
         calls.append("google")
-        return SimpleNamespace(flights=[object()])
+        return _dummy_result()
 
     def fake_kiwi(*args, **kwargs):
         calls.append("kiwi")
-        return SimpleNamespace(flights=[object()])
+        return _dummy_result()
 
     import plane_ticket.client as client_mod
 
@@ -156,7 +187,7 @@ def test_auto_provider_falls_back_to_kiwi_when_google_fails(monkeypatch):
 
     def fake_kiwi(*args, **kwargs):
         calls.append("kiwi")
-        return SimpleNamespace(flights=[object()])
+        return _dummy_result()
 
     import plane_ticket.client as client_mod
 

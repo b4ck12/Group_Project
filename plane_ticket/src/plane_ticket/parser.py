@@ -5,7 +5,7 @@ import re
 import urllib.parse
 from typing import Any
 
-from plane_ticket.models import FlightOption, FlightSegment
+from plane_ticket.models import FlightOption, FlightSegment, compute_layovers
 
 _DS1_PATTERN = re.compile(
     r"AF_initDataCallback\(\{key:\s*'ds:1'[^}]*?data:(\[.*?\]),\s*sideChannel:",
@@ -128,6 +128,7 @@ def _parse_flight_entry(
         booking_link=build_booking_link(tfs, booking_token, currency, fallback_url),
         is_best=is_best,
         segments=segments,
+        layovers=compute_layovers(segments),
     )
 
 

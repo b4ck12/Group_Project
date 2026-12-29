@@ -64,6 +64,8 @@ def compare_flights(
     *,
     return_date: str | None = None,
     adults: int = 1,
+    children: int = 0,
+    infants: int = 0,
     cabin: str = "economy",
     nonstop: bool = False,
     airline_filter: str | None = None,
@@ -80,16 +82,23 @@ def compare_flights(
 
     for prov_name, curr in provider_specs:
         try:
+            search_kwargs: dict = {
+                "return_date": return_date,
+                "currency": curr,
+                "adults": adults,
+                "cabin": cabin,
+                "nonstop": nonstop,
+                "provider": prov_name,
+            }
+            if children:
+                search_kwargs["children"] = children
+            if infants:
+                search_kwargs["infants"] = infants
             res = search_fn(
                 origin,
                 destination,
                 departure_date,
-                return_date=return_date,
-                currency=curr,
-                adults=adults,
-                cabin=cabin,
-                nonstop=nonstop,
-                provider=prov_name,
+                **search_kwargs,
             )
             providers_checked.append(prov_name)
         except Exception as exc:

@@ -5,7 +5,7 @@ import json
 import sys
 
 from plane_ticket.airlines import get_airline_booking_url, matches_airline_query
-from plane_ticket.client import search_flights
+from plane_ticket.client import search_date_range, search_flights
 from plane_ticket.compare import compare_flights
 from plane_ticket.vna import search_vna_fare_matrix
 
@@ -27,6 +27,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--return-date", help="Optional return date (YYYY-MM-DD)")
     parser.add_argument("--currency", default="VND", help="Currency code (default: VND)")
     parser.add_argument("--adults", type=int, default=1, help="Number of adult passengers")
+    parser.add_argument("--children", type=int, default=0, help="Number of child passengers (2-11)")
+    parser.add_argument("--infants", type=int, default=0, help="Number of infant passengers (<2)")
     parser.add_argument(
         "--cabin",
         default="economy",
@@ -34,7 +36,18 @@ def main(argv: list[str] | None = None) -> int:
         help="Cabin class",
     )
     parser.add_argument("--nonstop", action="store_true", help="Only nonstop flights")
-    parser.add_argument("--airline", help="Filter by airline name (e.g. 'Vietnam Airlines')")
+    parser.add_argument("--max-stops", type=int, help="Maximum number of stops allowed")
+    parser.add_argument("--max-price", type=int, help="Maximum total price allowed")
+    parser.add_argument("--departure-after", help="Earliest departure time (HH:MM)")
+    parser.add_argument("--departure-before", help="Latest departure time (HH:MM)")
+    parser.add_argument("--arrival-after", help="Earliest arrival time (HH:MM)")
+    parser.add_argument("--arrival-before", help="Latest arrival time (HH:MM)")
+    parser.add_argument(
+        "--sort",
+        choices=["price", "duration", "departure"],
+        help="Sort results by price, duration, or departure time",
+    )
+    parser.add_argument("--airline", help="Filter by airline name or IATA code (e.g. 'vna', 'vietjet')")
     parser.add_argument(
         "--compare",
         action="store_true",
@@ -46,10 +59,59 @@ def main(argv: list[str] | None = None) -> int:
         choices=["auto", "google", "kiwi", "vna"],
         help="Search provider (default: auto; 'vna' queries official Vietnam Airlines fare-matrix)",
     )
+    parser.add_argument(
+        "--scan-days",
+        type=int,
+        help="Scan N consecutive days starting from departure_date to find the cheapest day",
+    )
+    parser.add_argument(
+        "--best-dates",
+        action="store_true",
+        help="Rank --scan-days results from cheapest/best date to most expensive",
+    )
     parser.add_argument("--limit", type=int, default=10, help="Max flights to display")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Output JSON")
 
     args = parser.parse_args(argv)
+    if args.scan_days:
+        summaries = search_date_range(
+            args.origin,
+            args.destination,
+            args.departure_date,
+            days=args.scan_days,
+            currency=args.currency,
+            adults=args.adults,
+            children=args.children,
+            infants=args.infants,
+            cabin=args.cabin,
+            nonstop=args.nonstop,
+            airline=args.airline,
+            max_price=args.max_price,
+            max_stops=args.max_stops,
+            departure_after=args.departure_after,
+            departure_before=args.departure_before,
+            arrival_after=args.arrival_after,
+            arrival_before=args.arrival_before,
+            sort_by="price" if args.best_dates else "date",
+            provider=args.provider if args.provider != "vna" else "auto",
+        )
+        if args.as_json:
+            print(json.dumps([s.to_dict() for s in summaries], indent=2, ensure_ascii=False))
+            return 0
+        print(f"Fare scan {args.origin} -> {args.destination} ({args.scan_days} days):")
+        for s in summaries:
+            if s.cheapest_flight:
+                airlines = ", ".join(s.cheapest_flight.airlines)
+                print(
+                    f"  {s.departure_date} | {_format_price(s.cheapest_price, s.currency)} "
+                    f"| {airlines} {s.cheapest_flight.departure_time}->{s.cheapest_flight.arrival_time} "
+                    f"({s.flights_count} flights)"
+                )
+            else:
+                reason = s.error or "No flights"
+                print(f"  {s.departure_date} | N/A ({reason})")
+        return 0
+
     if args.provider == "vna":
         if not args.return_date:
             parser.error("--provider vna requires --return-date YYYY-MM-DD")
@@ -59,6 +121,8 @@ def main(argv: list[str] | None = None) -> int:
             args.departure_date,
             args.return_date,
             adults=args.adults,
+            children=args.children,
+            infants=args.infants,
         )
         if args.as_json:
             print(json.dumps(vna_res.to_dict(), indent=2, ensure_ascii=False))
@@ -89,6 +153,8 @@ def main(argv: list[str] | None = None) -> int:
             args.departure_date,
             return_date=args.return_date,
             adults=args.adults,
+            children=args.children,
+            infants=args.infants,
             cabin=args.cabin,
             nonstop=args.nonstop,
             airline_filter=args.airline,
@@ -141,32 +207,47 @@ def main(argv: list[str] | None = None) -> int:
         return_date=args.return_date,
         currency=args.currency,
         adults=args.adults,
+        children=args.children,
+        infants=args.infants,
         cabin=args.cabin,
         nonstop=args.nonstop,
+        airline=args.airline,
+        max_price=args.max_price,
+        max_stops=args.max_stops,
+        departure_after=args.departure_after,
+        departure_before=args.departure_before,
+        arrival_after=args.arrival_after,
+        arrival_before=args.arrival_before,
+        sort_by=args.sort,
         provider=args.provider,
     )
-    flights = [f for f in result.flights if matches_airline_query(f.airlines, args.airline)]
+    flights = result.flights
 
     if args.as_json:
         data = result.to_dict()
-        data["flights"] = [
-            f for f in data["flights"] if matches_airline_query(f["airlines"], args.airline)
-        ][: args.limit]
+        data["flights"] = data["flights"][: args.limit]
         print(json.dumps(data, indent=2, ensure_ascii=False))
         return 0
 
+    pax = result.passengers
+    pax_str = f"{pax.total} pax (A:{pax.adults}, C:{pax.children}, I:{pax.infants})"
     print(
         f"Flights {result.origin} -> {result.destination} on {result.departure_date}"
         + (f" (return {result.return_date})" if result.return_date else "")
-        + f" [{len(flights)} found]"
+        + f" | {pax_str} [{len(flights)} found]"
     )
+    if result.group_info:
+        print(f"Group booking notice: {result.group_info.note}")
     for idx, f in enumerate(flights[: args.limit], start=1):
         airlines = ", ".join(f.airlines) or "Unknown"
         stops = "Nonstop" if f.stops == 0 else f"{f.stops} stop(s)"
+        price_str = _format_price(f.price, f.currency)
+        if f.price_per_person is not None and pax.total > 1:
+            price_str += f" (~{_format_price(f.price_per_person, f.currency)}/pax)"
         print(
             f"{idx:2d}. {airlines} | {f.departure_date} {f.departure_time} -> "
             f"{f.arrival_date} {f.arrival_time} | {f.duration_text} | {stops} | "
-            f"{_format_price(f.price, f.currency)}"
+            f"{price_str}"
         )
         print(f"    Book: {f.booking_link}")
         official_url = get_airline_booking_url(f.airlines[0]) if f.airlines else None

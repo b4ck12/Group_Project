@@ -1,8 +1,11 @@
 import re
 from datetime import date, timedelta
+import pytest
 
 from plane_ticket.client import search_flights
 from plane_ticket.vna import search_vna_fare_matrix
+
+pytestmark = pytest.mark.live
 
 
 def _future_date(days: int) -> str:
@@ -82,3 +85,19 @@ def test_live_vna_official_fare_matrix_han_to_dad():
     assert res.destination == "DAD"
     assert len(res.fares) > 0, "Expected at least 1 available fare from Vietnam Airlines official API"
     assert all(f.price > 0 for f in res.fares)
+
+
+def test_live_group_20_passengers_sgn_to_han():
+    dep = _future_date(25)
+    res = search_flights("SGN", "HAN", dep, adults=20, currency="VND", sort_by="price")
+    assert res.passengers.total == 20
+    assert res.group_info is not None
+    assert res.group_info.is_group_booking is True
+    assert res.group_info.max_verified_seats == 9
+    assert res.group_info.seats_confirmed is False
+    assert [b.total for b in res.group_info.batches] == [9, 9, 2]
+    assert len(res.flights) > 0
+    priced = [f for f in res.flights if f.price is not None]
+    assert len(priced) > 0
+    assert priced[0].price_per_person is not None
+    assert priced[0].price >= priced[0].price_per_person * 19
