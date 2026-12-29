@@ -17,7 +17,7 @@ from urllib.parse import unquote, urlencode
 
 from hotel_api.models import BookingOffer, HotelDetail, HotelListing, ReviewItem, ReviewSummary, SearchQuery
 from hotel_api.providers.base import BaseProvider
-from hotel_api.schedule import extract_checkin_checkout_times
+from hotel_api.schedule import build_stay_schedule, extract_checkin_checkout_times
 
 _OTA_PATTERNS: list[tuple[str, str]] = [
     ("Booking.com", r"https?://(?:www\.)?booking\.com/[^\s\"'<>\\]+"),
@@ -108,46 +108,193 @@ class GoogleHotelsProvider(BaseProvider):
             return collected[: query.limit]
         return collected
 
+    @staticmethod
+    def _parse_compact_count(raw: str) -> Optional[int]:
+        """Parse Google compact review counts like '2,5 N' (2500), '1.2K' (1200), '450' (450)."""
+        s = raw.replace("\u00a0", " ").strip()
+        m = re.match(r"([\d.,]+)\s*([NKMTr])?", s, re.I)
+        if not m:
+            return None
+        num_str = m.group(1)
+        unit = (m.group(2) or "").upper()
+        if unit in ("N", "K"):
+            try:
+                return int(round(float(num_str.replace(",", ".")) * 1000))
+            except ValueError:
+                return None
+        if unit in ("M", "T"):
+            try:
+                return int(round(float(num_str.replace(",", ".")) * 1_000_000))
+            except ValueError:
+                return None
+        digits = re.sub(r"[^\d]", "", num_str)
+        return int(digits) if digits else None
+
+    @staticmethod
+    def _extract_script_geo_and_times(html: str) -> dict[str, tuple[Optional[float], Optional[float], Optional[str], Optional[str]]]:
+        """Extract {normalized_name: (lat, lon, check_in_time, check_out_time)} from embedded Google script arrays."""
+        out: dict[str, tuple[Optional[float], Optional[float], Optional[str], Optional[str]]] = {}
+        # Pattern observed in Google Travel SSR script:
+        # [null,"Hotel Name",[[lat,lon], ... ["14:00","12:00"]
+        pat = re.compile(
+            r'\[null,"([^"\\]{3,120})",\[\[(-?\d{1,2}\.\d{3,8}),(-?\d{1,3}\.\d{3,8})\](.{0,600})',
+            re.S,
+        )
+        for m in pat.finditer(html):
+            name_raw = html_lib.unescape(m.group(1)).strip().lower()
+            try:
+                lat = float(m.group(2))
+                lon = float(m.group(3))
+            except ValueError:
+                continue
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                continue
+            tail = m.group(4)
+            ci_t: Optional[str] = None
+            co_t: Optional[str] = None
+            m_t = re.search(r'\["([012]?\d:\d{2})","([012]?\d:\d{2})"\]', tail)
+            if m_t:
+                ci_t, co_t = m_t.group(1), m_t.group(2)
+            out.setdefault(name_raw, (lat, lon, ci_t, co_t))
+        return out
+
     @classmethod
     def parse_search_html(cls, html: str, query: SearchQuery) -> list[HotelListing]:
-        # Extract unique entity IDs and real hotel names (aria-label may appear before OR after href)
-        entity_ids = list(dict.fromkeys(re.findall(r"/travel/(?:hotels/)?entity/([A-Za-z0-9_-]{20,})", html)))
+        # Locate unique entity IDs and their first occurrence in the DOM to slice each hotel card cleanly
+        entity_positions: list[tuple[str, int]] = []
+        seen_eids: set[str] = set()
+        for m in re.finditer(r"/travel/(?:hotels/)?entity/([A-Za-z0-9_-]{20,})", html):
+            eid = m.group(1)
+            if eid not in seen_eids:
+                seen_eids.add(eid)
+                entity_positions.append((eid, m.start()))
+
+        script_meta = cls._extract_script_geo_and_times(html)
+        lang = query.locale.split("-")[0] if query.locale else "vi"
+        country = query.locale.split("-")[1] if "-" in query.locale else "vn"
+        nights = max(1, query.nights)
+
         listings: list[HotelListing] = []
-        for eid in entity_ids:
+        for idx, (eid, start_pos) in enumerate(entity_positions):
+            next_pos = entity_positions[idx + 1][1] if idx + 1 < len(entity_positions) else min(len(html), start_pos + 18000)
+            card_html = html[max(0, start_pos - 400): min(next_pos, start_pos + 18000)]
+
             name = ""
             m_before = re.search(
                 rf'aria-label="([^"{{}}<>]{{3,120}})"[^>]*href="[^"]*/travel/(?:hotels/)?entity/{re.escape(eid)}',
-                html,
+                card_html,
             )
             if m_before:
                 name = html_lib.unescape(m_before.group(1)).strip()
             if not name:
                 m_after = re.search(
                     rf'href="[^"]*/travel/(?:hotels/)?entity/{re.escape(eid)}[^"]*"[^>]*aria-label="([^"]+)"',
-                    html,
+                    card_html,
                 )
                 if m_after:
                     name = html_lib.unescape(m_after.group(1)).strip()
             if not name:
+                m_h2 = re.search(r"<h2[^>]*>([^<]{3,120})</h2>", card_html)
+                if m_h2:
+                    name = html_lib.unescape(m_h2.group(1)).strip()
+            if not name:
                 m_near = re.search(
                     rf"/travel/(?:hotels/)?entity/{re.escape(eid)}[^>]*>([^<]{{3,80}})<",
-                    html,
+                    card_html,
                 )
                 if m_near:
                     name = html_lib.unescape(m_near.group(1)).strip()
             if not name:
                 name = f"Hotel ({eid[:10]})"
 
-            lang = query.locale.split("-")[0] if query.locale else "vi"
-            country = query.locale.split("-")[1] if "-" in query.locale else "vn"
+            plain = re.sub(r"<[^>]+>", " | ", card_html)
+            plain = html_lib.unescape(re.sub(r"(?:\s*\|\s*)+", " | ", plain))
+
+            # Price extraction (VND or USD)
+            price_per_night: Optional[float] = None
+            detected_currency = query.currency.upper()
+            vnd_prices = _extract_prices_vnd(plain)
+            if vnd_prices:
+                price_per_night = vnd_prices[0]
+                detected_currency = "VND"
+            else:
+                m_usd = re.search(r"\$\s*([\d,]+(?:\.\d+)?)", plain)
+                if m_usd:
+                    try:
+                        price_per_night = float(m_usd.group(1).replace(",", ""))
+                        detected_currency = "USD"
+                    except ValueError:
+                        pass
+
+            # Rating (/5) & compact review count (e.g. "4,6 | (2,5 N)" or "4.6 | (1.2K)")
+            rating: Optional[float] = None
+            review_count: Optional[int] = None
+            m_rat = re.search(
+                r"(?<![\d.,])([0-5][.,]\d)(?![\d.,])\s*\|\s*\(([\d.,]+(?:\s*[NKMTr])?)\)",
+                plain,
+                re.I,
+            )
+            if m_rat:
+                try:
+                    rv = float(m_rat.group(1).replace(",", "."))
+                    if 0 < rv <= 5.0:
+                        rating = rv
+                except ValueError:
+                    pass
+                review_count = cls._parse_compact_count(m_rat.group(2))
+
+            # Star rating (e.g. "Khách sạn 3 sao" / "4-star hotel")
+            star_rating: Optional[float] = None
+            m_star = re.search(r"(?:Khách sạn|Khu nghỉ dưỡng)\s+(\d(?:\.\d)?)\s*sao|(\d(?:\.\d)?)-star\s+(?:hotel|resort)", plain, re.I)
+            if m_star:
+                s_val = m_star.group(1) or m_star.group(2)
+                try:
+                    star_rating = float(s_val)
+                except ValueError:
+                    pass
+
+            # Amenities summary line
+            amenities: list[str] = []
+            m_am = re.search(r"Tiện nghi của [^:]+:\s*([^|]+)", plain)
+            if m_am:
+                amenities = [a.strip() for a in m_am.group(1).split(",") if a.strip()][:12]
+
+            # Image URL (handle both eager src= and lazy data-src=)
+            image_url: Optional[str] = None
+            m_img = re.search(r'(?:data-src|src)="(https://[^"]+(?:googleusercontent|gstatic|lh\d)[^"]+)"', card_html)
+            if m_img:
+                image_url = html_lib.unescape(m_img.group(1))
+
+            # GPS coordinates & check-in/check-out times from embedded script metadata
+            lat, lon, ci_t, co_t = script_meta.get(name.lower(), (None, None, None, None))
+            sched = (
+                build_stay_schedule(query.check_in, query.check_out, check_in_time=ci_t, check_out_time=co_t)
+                if (ci_t or co_t)
+                else None
+            )
+
             booking_url = f"{cls.BASE_URL}/travel/hotels/entity/{eid}?hl={lang}&gl={country}"
             listings.append(
                 HotelListing(
                     provider=cls.name,
                     hotel_id=eid,
                     name=name,
-                    currency=query.currency.upper(),
+                    latitude=lat,
+                    longitude=lon,
+                    star_rating=star_rating,
+                    price_per_night=price_per_night,
+                    total_price=round(price_per_night * nights, 2) if price_per_night is not None else None,
+                    currency=detected_currency,
+                    is_available=True if price_per_night is not None else None,
                     booking_url=booking_url,
+                    rating=rating,
+                    rating_scale=5.0 if rating is not None else None,
+                    review_count=review_count,
+                    image_url=image_url,
+                    amenities=amenities,
+                    check_in_time=ci_t,
+                    check_out_time=co_t,
+                    schedule=sched,
                 )
             )
         return listings

@@ -58,9 +58,15 @@ class AgodaBrowserProvider(BaseProvider):
 
             card_txt = item.get("cardText") or ""
             sc_txt = item.get("score") or card_txt
-            m_sc = re.search(r"(\d+[.,]\d+)(?:\s*(?:Tuyệt vời|Xuất sắc|Rất tốt|Tốt|Hài lòng|Trên cả tuyệt vời|Exceptional|Excellent|Very good|Good))?", sc_txt, re.I)
-            if not item.get("score"):
-                m_sc = re.search(r"(\d+[.,]\d+)\s*(?:Tuyệt vời|Xuất sắc|Rất tốt|Tốt|Hài lòng|Trên cả tuyệt vời|Exceptional|Excellent|Very good|Good)", card_txt, re.I)
+            m_sc = re.search(r"(\d+[.,]\d+)", sc_txt) if item.get("score") else None
+            if not m_sc:
+                m_sc = re.search(
+                    r"(\d+[.,]\d+)[\s|]+(?:Tuyệt vời|Xuất sắc|Rất tốt|Tốt|Hài lòng|Trên cả tuyệt vời|Exceptional|Excellent|Very good|Good)",
+                    card_txt,
+                    re.I,
+                )
+            if not m_sc:
+                m_sc = re.search(r"(?:^|\|\s*)([6-9][.,]\d|10[.,]0)(?:\s*\||\s*$)", card_txt)
             m_cnt = re.search(r"([\d.,]+)\s*(?:đánh giá|nhận xét|reviews?)", sc_txt, re.I)
             if not m_cnt:
                 m_cnt = re.search(r"([\d.,]+)\s*(?:đánh giá|nhận xét|reviews?)", card_txt, re.I)
@@ -88,6 +94,7 @@ class AgodaBrowserProvider(BaseProvider):
                     rating=rating_val,
                     rating_scale=10.0,
                     review_count=rev_cnt,
+                    image_url=(item.get("img") or "").strip() or None,
                 )
             )
         return listings
@@ -147,8 +154,9 @@ class AgodaBrowserProvider(BaseProvider):
         const area = el.querySelector('[data-selenium="area-city-text"]')?.innerText?.trim() || null;
         const score = el.querySelector('[data-testid="review-score"], [data-selenium="number-review"], [class*="ReviewScore"]')?.innerText?.replace(/\\n+/g, ' | ')?.trim() || null;
         const url = el.querySelector('a')?.href || null;
+        const img = el.querySelector('img')?.src || el.querySelector('img')?.getAttribute('data-src') || null;
         const starAttr = el.querySelector('[data-selenium="hotel-star-rating"]')?.getAttribute('aria-label') || '';
-        return {id, name, price, orig, area, score, url, starAttr, cardText: el.innerText.replace(/\\n+/g, ' | ').trim()};
+        return {id, name, price, orig, area, score, url, img, starAttr, cardText: el.innerText.replace(/\\n+/g, ' | ').trim()};
     })"""
 
     def _build_search_url(self, city_id: Any, query: SearchQuery) -> str:

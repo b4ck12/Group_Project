@@ -195,6 +195,15 @@ class AirbnbProvider(BaseProvider):
             if pics and isinstance(pics[0], dict):
                 image_url = pics[0].get("picture")
 
+            coord = ((item.get("demandStayListing") or {}).get("location") or {}).get("coordinate") or {}
+            lat = coord.get("latitude")
+            lon = coord.get("longitude")
+            if lat is None or lon is None:
+                listing_obj = item.get("listing") or {}
+                c2 = listing_obj.get("coordinate") or {}
+                lat = lat if lat is not None else c2.get("latitude")
+                lon = lon if lon is not None else c2.get("longitude")
+
             booking_params = urlencode(
                 {
                     "check_in": query.check_in,
@@ -211,6 +220,8 @@ class AirbnbProvider(BaseProvider):
                     hotel_id=listing_id,
                     name=name.strip(),
                     address=subtitle,
+                    latitude=float(lat) if lat is not None else None,
+                    longitude=float(lon) if lon is not None else None,
                     price_per_night=price_per_night,
                     total_price=total_price,
                     original_price=original_price,
