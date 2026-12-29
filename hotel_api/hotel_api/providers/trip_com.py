@@ -6,7 +6,15 @@ import re
 from typing import Any, Optional
 from urllib.parse import urlencode
 
-from hotel_api.models import HotelListing, SearchQuery
+from hotel_api.browser import detect_captcha, launch_sync_browser, parse_vnd_int
+from hotel_api.models import (
+    HotelDetail,
+    HotelListing,
+    ReviewItem,
+    ReviewSummary,
+    RoomOffer,
+    SearchQuery,
+)
 from hotel_api.providers.base import BaseProvider
 
 # Common city IDs on Trip.com (add more as needed or pass numeric ID directly)
@@ -69,7 +77,74 @@ class TripComProvider(BaseProvider):
         url = f"{self.BASE_URL}/hotels/list?{urlencode(params)}"
         resp = self.http.get(url, headers={"Accept": "text/html,application/xhtml+xml"})
         resp.raise_for_status()
-        return self.parse_search_html(resp.text, query)[: query.limit]
+        parsed = self.parse_search_html(resp.text, query)
+        if parsed:
+            return parsed[: query.limit] if query.limit is not None else parsed
+
+        # Fallback to headless browser when Trip.com serves a bot/CAPTCHA wall to plain HTTP
+        return self._search_with_browser(url, query)
+
+    def _search_with_browser(self, url: str, query: SearchQuery) -> list[HotelListing]:
+        with launch_sync_browser(self.browser_config) as browser:
+            ctx = browser.new_context(viewport=self.browser_config.viewport(), locale=query.locale or "vi-VN")
+            page = ctx.new_page()
+            try:
+                page.goto(url, wait_until="domcontentloaded", timeout=self.browser_config.timeout_ms)
+                page.wait_for_timeout(5000)
+                html = page.content()
+                parsed = self.parse_search_html(html, query)
+                if parsed:
+                    return parsed[: query.limit] if query.limit is not None else parsed
+
+                raw_cards = page.evaluate(
+                    """() => Array.from(document.querySelectorAll('.list-card-tagAndTitle, [class*="hotel-card"], [data-hotel-id], .compressmeta-hotel-wrap-v8')).map(el => {
+                        const a = el.querySelector('a[href*="hotelId="], a[href*="/hotels/detail"]');
+                        const title = el.querySelector('.name, h3, h2, [class*="hotelName"]')?.innerText?.trim() || a?.innerText?.trim() || '';
+                        const txt = el.innerText.replace(/\\n+/g, ' | ').trim();
+                        return {name: title, href: a?.href || '', text: txt, id: el.getAttribute('data-hotel-id') || ''};
+                    }).filter(x => x.name)"""
+                )
+                return self.parse_browser_cards(raw_cards, query)[: query.limit] if query.limit is not None else self.parse_browser_cards(raw_cards, query)
+            finally:
+                ctx.close()
+
+    @classmethod
+    def parse_browser_cards(cls, raw_cards: list[dict[str, Any]], query: SearchQuery) -> list[HotelListing]:
+        listings: list[HotelListing] = []
+        seen: set[str] = set()
+        nights = max(1, query.nights)
+        for c in raw_cards:
+            name = (c.get("name") or "").strip()
+            href = (c.get("href") or "").strip()
+            m_id = re.search(r"hotelId=(\d+)", href)
+            hid = str(c.get("id") or (m_id.group(1) if m_id else name))
+            if not name or hid in seen:
+                continue
+            seen.add(hid)
+            txt = c.get("text") or ""
+            m_p = re.search(r"(\d{1,3}(?:[.,]\d{3})+)\s*(?:₫|VND)", txt)
+            p_int = parse_vnd_int(m_p.group(1)) if m_p else None
+            price_val = float(p_int) if p_int is not None else None
+            m_sc = re.search(r"(\d+[.,]\d+)\s*/\s*(?:5|10)", txt)
+            rating = float(m_sc.group(1).replace(",", ".")) if m_sc else None
+            m_cnt = re.search(r"([\d.,]+)\s*(?:đánh giá|reviews?)", txt, re.I)
+            rev_cnt = int(re.sub(r"[^\d]", "", m_cnt.group(1))) if m_cnt else None
+            listings.append(
+                HotelListing(
+                    provider=cls.name,
+                    hotel_id=hid,
+                    name=name,
+                    price_per_night=price_val,
+                    total_price=round(price_val * nights, 2) if price_val is not None else None,
+                    currency=query.currency.upper(),
+                    is_available=True if price_val is not None else None,
+                    booking_url=href or f"{cls.BASE_URL}/hotels/detail?hotelId={hid}",
+                    rating=rating,
+                    rating_scale=5.0 if (rating is not None and rating <= 5.0) else 10.0,
+                    review_count=rev_cnt,
+                )
+            )
+        return listings
 
     @classmethod
     def parse_search_html(cls, html: str, query: SearchQuery) -> list[HotelListing]:

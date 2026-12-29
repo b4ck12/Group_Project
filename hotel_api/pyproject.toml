@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hotel-api"
-version = "0.1.0"
-description = "Lightweight, modular, Playwright-free hotel search library (Google Hotels, Agoda, Airbnb, Trip.com) with prices, room availability, booking links, contact phone numbers, and real guest reviews."
+version = "0.2.0"
+description = "Modular multi-OTA hotel search library combining fast HTTP providers (Google Hotels, Agoda, Airbnb, Trip.com) and optional CloakBrowser/Playwright headless providers (Traveloka, Booking.com, Expedia, Hotels.com, TripAdvisor, Agoda Browser)."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -14,7 +14,18 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+browser = [
+    "cloakbrowser>=0.8.0",
+    "playwright>=1.40.0",
+]
+cloakbrowser = [
+    "cloakbrowser>=0.8.0",
+]
 booking = [
+    "playwright>=1.40.0",
+]
+all = [
+    "cloakbrowser>=0.8.0",
     "playwright>=1.40.0",
 ]
 dev = [
