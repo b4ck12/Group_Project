@@ -10,6 +10,7 @@ import {
   Smile,
   ClipboardList,
   Reply,
+  UserPlus,
   X
 } from 'lucide-react';
 import { ChatMessage, ChatReplyRef, MemberRole, RoomMember } from '../../types';
@@ -36,6 +37,8 @@ interface ChatPanelProps {
   onSelectReply?: (reply: ChatReplyRef) => void;
   onClearReply?: () => void;
   onRequestJoin?: () => void;
+  onOpenInvite?: () => void;
+  pendingRequestCount?: number;
   onTriggerRainAdaptation?: () => void;
   prepState?: {
     dest: string;
@@ -97,6 +100,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onSelectReply,
   onClearReply,
   onRequestJoin: _onRequestJoin,
+  onOpenInvite,
+  pendingRequestCount = 0,
   onTriggerRainAdaptation,
   prepState,
   onSubmitTripPrep,
@@ -115,7 +120,15 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const [prepTheme, setPrepTheme] = useState(prepState?.theme || '');
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    const nextHeight = Math.min(140, Math.max(40, el.scrollHeight));
+    el.style.height = `${nextHeight}px`;
+  }, [inputMsg]);
 
   const mentionCandidates = React.useMemo(() => {
     const base: { id: string; tag: string; label: string; sub: string; isAi?: boolean }[] = [
@@ -422,6 +435,24 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         />
 
         <div className="flex items-center gap-2 shrink-0">
+          {onOpenInvite && (
+            <button
+              type="button"
+              data-no-drag="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={onOpenInvite}
+              title="Mời bạn bè tham gia & quản lý thành viên phòng"
+              className="relative h-7 px-2.5 rounded-[7px] bg-navy/10 hover:bg-navy text-navy hover:text-pureWhite border border-navy/20 text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors shrink-0"
+            >
+              <UserPlus className="w-3.5 h-3.5 shrink-0" />
+              <span>Mời</span>
+              {pendingRequestCount > 0 && (
+                <span className="min-w-[16px] h-4 px-1 rounded-full bg-terracotta text-pureWhite text-[10px] font-bold inline-flex items-center justify-center">
+                  {pendingRequestCount}
+                </span>
+              )}
+            </button>
+          )}
           <div className="hidden sm:flex -space-x-1.5 shrink-0 pt-1">
             {(members.length > 0
               ? members.slice(0, 4)
@@ -554,7 +585,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 </div>
               ) : (
               <div
-                className={`max-w-[94%] px-3.5 py-2.5 rounded-[10px] text-[13.5px] leading-[1.55] ${
+                className={`min-w-0 max-w-[94%] break-words px-3.5 py-2.5 rounded-[10px] text-[13.5px] leading-[1.55] ${
                   isUser
                     ? 'bg-surface text-ink'
                     : isAgent
@@ -820,7 +851,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             )}
 
             <form onSubmit={onSendChat} className="p-3">
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-end gap-1.5 min-w-0">
                 {onSubmitTripPrep && (
                   <button
                     type="button"
@@ -856,10 +887,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 >
                   <Smile className="w-4 h-4" />
                 </button>
-                <div className="relative flex-1 flex items-center">
-                  <input
+                <div className="relative flex-1 min-w-0 flex items-end">
+                  <textarea
                     ref={inputRef}
-                    type="text"
+                    rows={1}
                     value={inputMsg}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -886,16 +917,21 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         }
                         if (e.key === 'Escape') {
                           setMentionQuery(null);
+                          return;
                         }
+                      }
+                      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        e.currentTarget.form?.requestSubmit();
                       }
                     }}
                     placeholder={t('chat.placeholder')}
-                    className="w-full h-10 pl-3.5 pr-11 rounded-xl bg-canvas border border-[#dfd7c9] text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-navy"
+                    className="w-full min-h-[40px] max-h-[140px] py-2.5 pl-3.5 pr-11 rounded-xl bg-canvas border border-[#dfd7c9] text-[13px] leading-[1.4] text-ink placeholder:text-muted focus:outline-none focus:border-navy resize-none overflow-y-auto tm-scroll"
                   />
                   <button
                     type="submit"
-                    className="absolute right-1.5 w-8 h-8 rounded-lg bg-navy text-pureWhite hover:bg-navy/90 transition-colors flex items-center justify-center"
-                    title="Gửi tin nhắn"
+                    className="absolute right-1.5 bottom-1.5 w-8 h-8 rounded-lg bg-navy text-pureWhite hover:bg-navy/90 transition-colors flex items-center justify-center"
+                    title="Gửi tin nhắn (Enter để gửi, Shift+Enter xuống dòng)"
                   >
                     <Send className="w-3.5 h-3.5" />
                   </button>

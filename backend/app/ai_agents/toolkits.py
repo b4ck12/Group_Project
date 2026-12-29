@@ -3453,6 +3453,15 @@ def _parse_optional_backups(
         )
         est_cost_dec = _to_decimal(_sanitize_decimal_field(item.get("estimated_cost"))) or Decimal("0")
         dist_val = float(item.get("distance_km") or 0.0)
+        raw_addr = item.get("address")
+        parsed_addr = str(raw_addr).strip()[:500] if isinstance(raw_addr, str) and raw_addr.strip() else None
+        raw_lat = item.get("lat")
+        raw_lng = item.get("lng")
+        try:
+            parsed_lat = float(raw_lat) if raw_lat is not None else None
+            parsed_lng = float(raw_lng) if raw_lng is not None else None
+        except (TypeError, ValueError):
+            parsed_lat, parsed_lng = None, None
         parsed.append(
             BackupOption(
                 option_index=max(2, int(item.get("option_index") or idx)),
@@ -3461,6 +3470,9 @@ def _parse_optional_backups(
                 category=cat_enum,
                 estimated_cost=float(est_cost_dec),
                 distance_km=max(0.0, dist_val),
+                address=parsed_addr,
+                lat=parsed_lat,
+                lng=parsed_lng,
             )
         )
     return parsed

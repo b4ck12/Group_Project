@@ -655,6 +655,34 @@ async def swap_plan_stop(
     new_stop_id = str(uuid.uuid4())
     new_category = chosen_backup.get("category") or old_stop.category or StopCategory.OTHER
 
+    # Resolve real coordinates/address from backup option or matching candidate_options
+    resolved_address = chosen_backup.get("address")
+    resolved_lat = chosen_backup.get("lat")
+    resolved_lng = chosen_backup.get("lng")
+    chosen_ref = chosen_backup.get("place_ref_id")
+    chosen_name = str(chosen_backup.get("place_name") or "").strip().lower()
+    if resolved_lat is None or resolved_lng is None or not resolved_address:
+        for cand in (old_stop.candidate_options or []):
+            if not isinstance(cand, dict):
+                continue
+            cand_ref = cand.get("place_ref_id")
+            cand_name = str(cand.get("place_name") or "").strip().lower()
+            if (chosen_ref and cand_ref == chosen_ref) or (chosen_name and cand_name == chosen_name):
+                if resolved_address is None and cand.get("address"):
+                    resolved_address = cand.get("address")
+                if resolved_lat is None and cand.get("lat") is not None:
+                    resolved_lat = cand.get("lat")
+                if resolved_lng is None and cand.get("lng") is not None:
+                    resolved_lng = cand.get("lng")
+                break
+    same_venue = chosen_name == str(old_stop.place_name or "").strip().lower()
+    if not resolved_address and same_venue:
+        resolved_address = old_stop.address
+    if resolved_lat is None:
+        resolved_lat = old_stop.lat
+    if resolved_lng is None:
+        resolved_lng = old_stop.lng
+
     new_stop = PlanStop(
         id=new_stop_id,
         plan_id=plan_id,
@@ -664,14 +692,14 @@ async def swap_plan_stop(
         order_index=old_stop.order_index,
         place_name=chosen_backup.get("place_name", old_stop.place_name),
         place_ref_id=chosen_backup.get("place_ref_id"),
-        address=chosen_backup.get("address") or old_stop.address,
+        address=resolved_address,
         category=new_category,
         start_time=old_stop.start_time,
         end_time=old_stop.end_time,
         duration_minutes=old_stop.duration_minutes,
         estimated_cost=chosen_backup.get("estimated_cost", old_stop.estimated_cost),
-        lat=chosen_backup.get("lat", old_stop.lat),
-        lng=chosen_backup.get("lng", old_stop.lng),
+        lat=resolved_lat,
+        lng=resolved_lng,
         transport_mode=old_stop.transport_mode,
         transit_duration_minutes=old_stop.transit_duration_minutes,
         transit_distance_km=old_stop.transit_distance_km,
@@ -843,6 +871,9 @@ async def fetch_more_backup_options(
                     category=stop.category or StopCategory.OTHER,
                     estimated_cost=est_cost,
                     distance_km=round(dist_km, 2),
+                    address=poi.address,
+                    lat=poi.lat,
+                    lng=poi.lng,
                 ),
             )
         )
@@ -875,6 +906,7 @@ async def adapt_plan_stop(
     request: StopAdaptationRequest,
     member: EventMember = Depends(require_member),
     db: AsyncSession = Depends(get_db),
+    places_svc: GooglePlacesService = Depends(get_places_service),
 ):
     """Non-destructively adapt a stop on-the-go (rainy day), auto-cloning v2 -> v3 ONGOING (TASK-307)."""
     result = await PlanService.adapt_stop_on_trip(
@@ -884,6 +916,7 @@ async def adapt_plan_stop(
         stop_id=stop_id,
         request=request,
         actor_user_id=member.user_id,
+        places_svc=places_svc,
     )
     try:
         await room_socket_manager.broadcast_event(

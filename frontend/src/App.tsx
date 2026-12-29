@@ -453,6 +453,7 @@ export function App() {
   const [trips, setTrips] = useState<TripEvent[]>(INITIAL_TRIP_EVENTS);
   const tripsRef = useRef<TripEvent[]>(trips);
   tripsRef.current = trips;
+  const removedTripIdsRef = useRef<Set<string>>(new Set());
   const [, setHasSelectedRoom] = useState<boolean>(false);
   const [isCreatingNewRoom, setIsCreatingNewRoom] = useState<boolean>(false);
   const [blogTripFilter, setBlogTripFilter] = useState<string>('ALL');
@@ -465,6 +466,7 @@ export function App() {
   const [pendingRoomLaunch, setPendingRoomLaunch] = useState<PlanningLaunchPayload | 'open_trips' | null>(null);
   const [selectedFoodStop, setSelectedFoodStop] = useState<Stop | null>(null);
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [inviteModalInitialTab, setInviteModalInitialTab] = useState<'room' | 'requests' | 'friends'>('room');
   const [backupModalStop, setBackupModalStop] = useState<Stop | null>(null);
@@ -643,10 +645,13 @@ export function App() {
 
   useEffect(() => {
     if (!isLoggedIn || !remoteEvents) return;
+    const filteredRemote = remoteEvents.filter((ev) => !removedTripIdsRef.current.has(ev.id));
     setTrips((prev) => {
-      if (remoteEvents.length === 0) return prev;
+      if (filteredRemote.length === 0) {
+        return prev.filter((t) => t.id.startsWith('trip-') && !removedTripIdsRef.current.has(t.id));
+      }
       const byId = new Map(prev.map((t) => [t.id, t]));
-      const mergedRemote = remoteEvents.map((ev) => {
+      const mergedRemote = filteredRemote.map((ev) => {
         const existing = byId.get(ev.id);
         const fallbackMembers =
           ev.members.length > 0
@@ -677,11 +682,21 @@ export function App() {
         };
       });
       const remoteIds = new Set(mergedRemote.map((t) => t.id));
-      const pendingLocal = prev.filter((t) => !remoteIds.has(t.id) && t.id !== 'empty-room');
+      // Only preserve local demo rooms (trip-*); never resurrect deleted/left backend rooms
+      const pendingLocal = prev.filter(
+        (t) =>
+          !remoteIds.has(t.id) &&
+          !removedTripIdsRef.current.has(t.id) &&
+          t.id.startsWith('trip-')
+      );
       return [...pendingLocal, ...mergedRemote];
     });
-    if (!useAppStore.getState().activeTripId && remoteEvents.length > 0) {
-      setActiveTripId(remoteEvents[0].id);
+    if (
+      useAppStore.getState().currentTab === 'room' &&
+      !useAppStore.getState().activeTripId &&
+      filteredRemote.length > 0
+    ) {
+      setActiveTripId(filteredRemote[0].id);
     }
   }, [isLoggedIn, remoteEvents, userId, userProfile.fullName, currentUser, userEmail, setActiveTripId]);
 
@@ -1044,10 +1059,33 @@ export function App() {
         return;
       }
       if (evt.type === 'user:trips_updated') {
+        const evtRoomId = typeof p.event_id === 'string' ? p.event_id : '';
+        const actionStr = typeof p.action === 'string' ? p.action : '';
+        const isRemovedAction =
+          actionStr === 'left_and_deleted' ||
+          actionStr === 'deleted' ||
+          actionStr === 'kicked';
+        if (isRemovedAction && evtRoomId) {
+          removedTripIdsRef.current.add(evtRoomId);
+          setTrips((prev) => prev.filter((t) => t.id !== evtRoomId));
+          if (curState.activeTripId === evtRoomId) {
+            roomWsClient.disconnect();
+            setIsInviteModalOpen(false);
+            setActiveTripId('');
+            setActivePlanId('');
+            setHasSelectedRoom(false);
+            setIsCreatingNewRoom(false);
+            setCurrentTab('trips');
+            window.scrollTo(0, 0);
+          }
+          void refetchEvents();
+          void refetchMyJoinRequests();
+          return;
+        }
         void refetchEvents();
         void refetchMyJoinRequests();
         const curRoomId = curState.activeTripId;
-        if (curRoomId && curRoomId !== 'empty-room') {
+        if (curRoomId && curRoomId !== 'empty-room' && !removedTripIdsRef.current.has(curRoomId)) {
           void hydrateActiveRoom(curRoomId);
         }
         if (p.action === 'request_approved') {
@@ -1124,7 +1162,7 @@ export function App() {
     return () => {
       unsub();
     };
-  }, [isLoggedIn, refetchEvents, refetchMyJoinRequests, refetchMemories, hydrateActiveRoom, pushNotification]);
+  }, [isLoggedIn, refetchEvents, refetchMyJoinRequests, refetchMemories, hydrateActiveRoom, pushNotification, setActiveTripId, setCurrentTab]);
 
   // Clear unread counter whenever user opens/views that room
   useEffect(() => {
@@ -1522,7 +1560,8 @@ export function App() {
           action === 'stop_reopened_with_candidate' ||
           action === 'stop_reopened' ||
           action === 'stop_inserted' ||
-          action === 'stop_updated'
+          action === 'stop_updated' ||
+          action === 'stop_adapted'
         ) {
           setIsPhase2Curating(false);
           setPhase2Error(null);
@@ -1531,7 +1570,11 @@ export function App() {
             setActiveDayTab(`day${affectedDay}`);
           }
           const affectedStopId =
-            typeof payload.stop_id === 'string' && payload.stop_id
+            typeof payload.new_stop_id === 'string' && payload.new_stop_id
+              ? payload.new_stop_id
+              : typeof agentResult?.new_stop_id === 'string' && agentResult.new_stop_id
+              ? agentResult.new_stop_id
+              : typeof payload.stop_id === 'string' && payload.stop_id
               ? payload.stop_id
               : typeof agentResult?.stop_id === 'string' && agentResult.stop_id
               ? agentResult.stop_id
@@ -2343,14 +2386,24 @@ export function App() {
   const handleLeaveRoom = async () => {
     const targetId = activeTripId;
     if (!targetId || targetId === 'empty-room') return;
+
+    const finalizeExitRoom = () => {
+      removedTripIdsRef.current.add(targetId);
+      roomWsClient.disconnect();
+      setIsInviteModalOpen(false);
+      setTrips((prev) => prev.filter((t) => t.id !== targetId));
+      setActiveTripId('');
+      setActivePlanId('');
+      setHasSelectedRoom(false);
+      setIsCreatingNewRoom(false);
+      setCurrentTab('trips');
+      window.scrollTo(0, 0);
+    };
+
     if (isLoggedIn && !targetId.startsWith('trip-')) {
       try {
         const res = await tripApi.leaveEvent(targetId);
-        roomWsClient.disconnect();
-        setTrips((prev) => prev.filter((t) => t.id !== targetId));
-        setActiveTripId('');
-        setIsCreatingNewRoom(false);
-        setCurrentTab('trips');
+        finalizeExitRoom();
         void refetchEvents();
         if (res.room_deleted) {
           showNotice('Bạn đã rời nhóm và giải tán phòng trống.', 'info');
@@ -2361,37 +2414,55 @@ export function App() {
         }
         return;
       } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          finalizeExitRoom();
+          void refetchEvents();
+          showNotice('Phòng đã được giải tán. Đã chuyển về danh sách chuyến đi.', 'info');
+          return;
+        }
         showNotice(err instanceof ApiError ? err.message : 'Không thể rời khỏi phòng.', 'error');
         return;
       }
     }
-    setTrips((prev) => prev.filter((t) => t.id !== targetId));
-    setActiveTripId('');
-    setCurrentTab('trips');
+    finalizeExitRoom();
   };
 
   const handleDeleteRoom = async () => {
     const targetId = activeTripId;
     if (!targetId || targetId === 'empty-room') return;
+
+    const finalizeDeleteRoom = () => {
+      removedTripIdsRef.current.add(targetId);
+      roomWsClient.disconnect();
+      setIsInviteModalOpen(false);
+      setTrips((prev) => prev.filter((t) => t.id !== targetId));
+      setActiveTripId('');
+      setActivePlanId('');
+      setHasSelectedRoom(false);
+      setIsCreatingNewRoom(false);
+      setCurrentTab('trips');
+      window.scrollTo(0, 0);
+    };
+
     if (isLoggedIn && !targetId.startsWith('trip-')) {
       try {
         await tripApi.deleteEvent(targetId);
-        roomWsClient.disconnect();
-        setTrips((prev) => prev.filter((t) => t.id !== targetId));
-        setActiveTripId('');
-        setIsCreatingNewRoom(false);
-        setCurrentTab('trips');
+        finalizeDeleteRoom();
         void refetchEvents();
         showNotice('Đã xóa vĩnh viễn phòng chuyến đi.', 'info');
         return;
       } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          finalizeDeleteRoom();
+          void refetchEvents();
+          showNotice('Phòng đã được xóa. Đã chuyển về danh sách chuyến đi.', 'info');
+          return;
+        }
         showNotice(err instanceof ApiError ? err.message : 'Không thể xóa phòng.', 'error');
         return;
       }
     }
-    setTrips((prev) => prev.filter((t) => t.id !== targetId));
-    setActiveTripId('');
-    setCurrentTab('trips');
+    finalizeDeleteRoom();
   };
 
   // Post-Trip Memories & Ratings handlers (scoped explicitly per tripId)
@@ -3749,27 +3820,65 @@ export function App() {
 
   const handleSelectBackupReplacement = (stopId: string, opt: BackupOption) => {
     if (isLoggedIn && isLiveRoomId(activeTripId) && activePlanId) {
+      const oldStop =
+        Object.values(stopsByDay)
+          .flat()
+          .find((s) => s.id === stopId) ||
+        [...day1Stops, ...day2Stops, ...day3Stops].find((s) => s.id === stopId);
+      const isDifferentVenue =
+        Boolean(oldStop) &&
+        opt.name.trim().toLowerCase() !== (oldStop?.name || '').trim().toLowerCase();
+      const isSameOldCoords =
+        Boolean(oldStop) &&
+        Number.isFinite(opt.lat) &&
+        Number.isFinite(opt.lng) &&
+        Math.abs(opt.lat - (oldStop?.lat || 0)) < 1e-6 &&
+        Math.abs(opt.lng - (oldStop?.lng || 0)) < 1e-6;
+      const cleanAddress =
+        opt.address && !opt.address.trim().toLowerCase().startsWith('cách điểm gốc')
+          ? opt.address.trim()
+          : undefined;
+      const sendCoords =
+        Number.isFinite(opt.lat) &&
+        Number.isFinite(opt.lng) &&
+        (opt.lat !== 0 || opt.lng !== 0) &&
+        !(isDifferentVenue && isSameOldCoords);
+
+      let createdNewStopId = '';
       const apiCall = isFinalLocked
         ? tripApi
             .adaptStop(activeTripId, activePlanId, stopId, {
               new_place_name: opt.name,
               new_place_ref_id: opt.placeRefId || opt.name,
               change_reason: opt.reason || 'Thay bằng điểm dự phòng trong chuyến đi',
-              address: opt.address || undefined,
-              lat: Number.isFinite(opt.lat) && opt.lat !== 0 ? opt.lat : undefined,
-              lng: Number.isFinite(opt.lng) && opt.lng !== 0 ? opt.lng : undefined,
+              address: cleanAddress,
+              lat: sendCoords ? opt.lat : undefined,
+              lng: sendCoords ? opt.lng : undefined,
             })
             .then((adaptRes) => {
-              const clonedId = (adaptRes as { cloned_plan_id?: string | null } | null)?.cloned_plan_id;
-              if (typeof clonedId === 'string' && clonedId) {
-                setActivePlanId(clonedId);
+              const typedRes = adaptRes as {
+                cloned_plan_id?: string | null;
+                new_stop_id?: string | null;
+              } | null;
+              if (typeof typedRes?.cloned_plan_id === 'string' && typedRes.cloned_plan_id) {
+                setActivePlanId(typedRes.cloned_plan_id);
+              }
+              if (typeof typedRes?.new_stop_id === 'string' && typedRes.new_stop_id) {
+                createdNewStopId = typedRes.new_stop_id;
               }
             })
-        : tripApi.swapStop(activeTripId, activePlanId, stopId, {
-            target_backup_place_ref_id: opt.placeRefId || undefined,
-            cycle_next: !opt.placeRefId,
-            change_reason: opt.reason || 'Đổi sang điểm dự phòng',
-          });
+        : tripApi
+            .swapStop(activeTripId, activePlanId, stopId, {
+              target_backup_place_ref_id: opt.placeRefId || undefined,
+              cycle_next: !opt.placeRefId,
+              change_reason: opt.reason || 'Đổi sang điểm dự phòng',
+            })
+            .then((swapRes) => {
+              const typedRes = swapRes as { new_stop_id?: string | null } | null;
+              if (typeof typedRes?.new_stop_id === 'string' && typedRes.new_stop_id) {
+                createdNewStopId = typedRes.new_stop_id;
+              }
+            });
       apiCall
         .then(() => tripApi.listPlans(activeTripId))
         .then((plans) => {
@@ -3784,6 +3893,9 @@ export function App() {
           setDay2Stops(partitioned.day2);
           setDay3Stops(partitioned.day3);
           setStopsByDay(partitioned.byDay);
+          if (createdNewStopId) {
+            setActiveStopId(createdNewStopId);
+          }
           showNotice(`Đã đổi điểm sang "${opt.name}".`, 'info');
         })
         .catch((err) => {
@@ -3833,10 +3945,13 @@ export function App() {
           const mapped: BackupOption[] = (res.backup_options || []).map((b) => ({
             placeRefId: b.place_ref_id || undefined,
             name: b.place_name,
-            address: `Cách điểm gốc ~${b.distance_km} km`,
-            reason: `Phương án dự phòng trong bán kính ${b.distance_km} km`,
-            lat: 0,
-            lng: 0,
+            address: (b.address || '').trim(),
+            reason:
+              typeof b.distance_km === 'number' && b.distance_km > 0
+                ? `Phương án dự phòng · Cách điểm gốc ~${b.distance_km} km`
+                : 'Phương án dự phòng gần khu vực này',
+            lat: typeof b.lat === 'number' && Number.isFinite(b.lat) ? b.lat : 0,
+            lng: typeof b.lng === 'number' && Number.isFinite(b.lng) ? b.lng : 0,
             cost: formatCostVnd(b.estimated_cost),
           }));
           if (mapped.length === 0) {
@@ -3889,53 +4004,127 @@ export function App() {
     );
   };
 
-  const handleOpenPlanHistory = () => {
+  const handleOpenPlanHistory = async () => {
     setIsHistoryModalOpen(true);
-    if (isLoggedIn && isLiveRoomId(activeTripId) && activePlanId) {
-      tripApi
-        .getPlanStageHistory(activeTripId, activePlanId)
-        .then((hist) => {
-          const snapshots: PlanVersionSnapshot[] = (hist.version_chain || []).map((v) => ({
-            version: `v${v.version_number}` as 'v1' | 'v2' | 'v3',
+    if (!isLoggedIn || !isLiveRoomId(activeTripId)) return;
+
+    setIsHistoryLoading(true);
+    try {
+      let targetPlanId = activePlanId;
+      let allPlans: Awaited<ReturnType<typeof tripApi.listPlans>> = [];
+      if (!targetPlanId) {
+        allPlans = await tripApi.listPlans(activeTripId);
+        const latest = selectActivePlan(allPlans);
+        if (latest?.id) {
+          targetPlanId = latest.id;
+          setActivePlanId(latest.id);
+        }
+      }
+
+      if (!targetPlanId) {
+        setVersionHistory([]);
+        return;
+      }
+
+      const hist = await tripApi.getPlanStageHistory(activeTripId, targetPlanId);
+      const formatHistoryTime = (dayNum?: number | null, startIso?: string | null) => {
+        const hhmm = formatIsoToLocalHHMM(startIso) || '';
+        const dayPrefix = dayNum ? `Ngày ${dayNum}` : '';
+        return [dayPrefix, hhmm].filter(Boolean).join(' · ') || '--:--';
+      };
+
+      const snapshots: PlanVersionSnapshot[] = (hist.version_chain || []).map((v) => {
+        const bucket =
+          v.status === 'FINALIZED'
+            ? hist.finalized_stops
+            : v.status === 'ONGOING'
+            ? hist.ongoing_stops
+            : hist.initial_stops;
+        const resolvedStops =
+          bucket.length > 0
+            ? bucket
+            : hist.ongoing_stops.length > 0
+            ? hist.ongoing_stops
+            : hist.finalized_stops.length > 0
+            ? hist.finalized_stops
+            : hist.initial_stops;
+
+        return {
+          version: `v${v.version_number}`,
+          stageLabel:
+            v.status === 'FINALIZED'
+              ? 'Khóa lịch trình cuối'
+              : v.status === 'ONGOING'
+              ? 'Thích ứng trong chuyến đi'
+              : 'Lịch trình đang bình chọn',
+          status: (v.status === 'FINALIZED' || v.status === 'ONGOING'
+            ? v.status
+            : 'VOTING') as 'VOTING' | 'FINALIZED' | 'ONGOING',
+          createdAt: formatIsoToLocalHHMM(v.created_at) || '',
+          note: v.change_summary || 'Phiên bản lịch trình đã lưu trên hệ thống.',
+          day1Summary: resolvedStops.map((s) => ({
+            name: s.place_name,
+            time: formatHistoryTime(s.day_number, s.start_time),
+            status: (s.stop_status || 'VOTING_OPEN') as NonNullable<Stop['status']>,
+          })),
+          skippedNames: (hist.rejected_or_skipped_stops || []).map(
+            (s) => `${s.place_name}${s.change_reason ? ` (${s.change_reason})` : ''}`
+          ),
+        };
+      });
+
+      if (snapshots.length > 0) {
+        setVersionHistory(snapshots);
+      } else {
+        const plansFallback = allPlans.length > 0 ? allPlans : await tripApi.listPlans(activeTripId);
+        setVersionHistory(
+          plansFallback.map((p) => ({
+            version: `v${p.version_number}`,
             stageLabel:
-              v.status === 'FINALIZED'
+              p.status === 'FINALIZED'
                 ? 'Khóa lịch trình cuối'
-                : v.status === 'ONGOING'
+                : p.status === 'ONGOING'
                 ? 'Thích ứng trong chuyến đi'
                 : 'Lịch trình đang bình chọn',
-            status: (v.status === 'FINALIZED' || v.status === 'ONGOING'
-              ? v.status
+            status: (p.status === 'FINALIZED' || p.status === 'ONGOING'
+              ? p.status
               : 'VOTING') as 'VOTING' | 'FINALIZED' | 'ONGOING',
-            createdAt: formatIsoToLocalHHMM(v.created_at) || '',
-            note: v.change_summary || 'Phiên bản lịch trình đã lưu trên hệ thống.',
-            day1Summary: (v.status === 'FINALIZED'
-              ? hist.finalized_stops
-              : v.status === 'ONGOING'
-              ? hist.ongoing_stops
-              : hist.initial_stops
-            ).map((s) => ({
-              name: s.place_name,
-              time: formatIsoToLocalHHMM(s.start_time) || '',
-              status: (s.stop_status || 'VOTING_OPEN') as NonNullable<Stop['status']>,
-            })),
-            skippedNames: hist.rejected_or_skipped_stops.map(
-              (s) => `${s.place_name}${s.change_reason ? ` (${s.change_reason})` : ''}`
-            ),
-          }));
-          setVersionHistory(snapshots);
-        })
-        .catch(() => {
-          setVersionHistory([]);
-        });
+            createdAt: formatIsoToLocalHHMM(p.created_at) || '',
+            note: p.change_summary || p.title || 'Phiên bản lịch trình đã lưu trên hệ thống.',
+            day1Summary: (p.stops || [])
+              .filter((s) => s.stop_status !== 'REJECTED_IN_VOTE' && s.stop_status !== 'SKIPPED_ON_TRIP')
+              .map((s) => ({
+                name: s.place_name,
+                time: formatHistoryTime(s.day_number, s.start_time),
+                status: (s.stop_status || 'VOTING_OPEN') as NonNullable<Stop['status']>,
+              })),
+            skippedNames: (p.stops || [])
+              .filter((s) => s.stop_status === 'REJECTED_IN_VOTE' || s.stop_status === 'SKIPPED_ON_TRIP')
+              .map((s) => `${s.place_name}${s.change_reason ? ` (${s.change_reason})` : ''}`),
+          }))
+        );
+      }
+    } catch {
+      setVersionHistory([]);
+    } finally {
+      setIsHistoryLoading(false);
     }
   };
 
   const handleExportIcs = () => {
+    const allStops =
+      Object.keys(stopsByDay).length > 0
+        ? Object.keys(stopsByDay)
+            .map(Number)
+            .sort((a, b) => a - b)
+            .flatMap((d) => stopsByDay[d] || [])
+        : [...day1Stops, ...day2Stops, ...day3Stops];
     void exportItineraryIcs(
-      [...day1Stops, ...day2Stops, ...day3Stops],
+      allStops,
       tripTitle,
       activeTripId,
-      activeTrip.startDate
+      activeTrip.startDate,
+      activePlanId || undefined
     );
   };
 
@@ -3949,6 +4138,7 @@ export function App() {
       .filter((d) => d.theme);
     void exportItineraryPdf({
       eventId: activeTripId,
+      planId: activePlanId || undefined,
       tripTitle,
       destination: activeTrip.destination,
       scope: activeTrip.scope,
@@ -4346,6 +4536,11 @@ export function App() {
             handleSimulateJoinRequest(currentUser, 'Xin tham gia thành viên để cùng bình chọn và thảo luận.');
             setIsInviteModalOpen(true);
           }}
+          onOpenInvite={() => {
+            setInviteModalInitialTab('room');
+            setIsInviteModalOpen(true);
+          }}
+          pendingRequestCount={activeRole === 'host' ? pendingRequestCount : 0}
           onTriggerRainAdaptation={triggerRainAdaptation}
           prepState={prepState}
           onSubmitTripPrep={(input) => {
@@ -4709,7 +4904,9 @@ export function App() {
             setCurrentTab(item.targetTab);
           }
         }}
-        onOpenHistory={() => setIsHistoryModalOpen(true)}
+        onOpenHistory={() => {
+          void handleOpenPlanHistory();
+        }}
         onOpenInvite={() => {
           setInviteModalInitialTab('room');
           setIsInviteModalOpen(true);
@@ -5112,6 +5309,7 @@ export function App() {
       {isHistoryModalOpen && (
         <PlanHistoryModal
           versions={versionHistory}
+          isLoading={isHistoryLoading}
           onClose={() => setIsHistoryModalOpen(false)}
         />
       )}

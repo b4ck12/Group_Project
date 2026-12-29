@@ -55,6 +55,9 @@ export interface BackupOption {
   category: StopCategory;
   estimated_cost: number;
   distance_km: number;
+  address?: string | null;
+  lat?: number | null;
+  lng?: number | null;
 }
 
 export interface StopVoteRequest {

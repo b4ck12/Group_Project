@@ -273,9 +273,17 @@ async def test_select_plan_for_export_explicit_and_priority_order():
         )
     assert exc_404.value.status_code == 404
 
-    db_priority = _make_mock_db([_make_scalars_all_result([v1_voting, v3_ongoing, v2_final])])
-    selected_auto = await ExportService._select_plan_for_export(db=db_priority, event_id="evt_312")
-    assert selected_auto.id == "pln_v2"
+    db_priority_v2 = _make_mock_db([_make_scalars_all_result([v1_voting, v2_final])])
+    selected_v2 = await ExportService._select_plan_for_export(db=db_priority_v2, event_id="evt_312")
+    assert selected_v2.id == "pln_v2"
+
+    # Once v2 is frozen (is_active=False) and adapted v3 ONGOING is active, PDF export must use v3
+    v2_frozen = _sample_plan(
+        plan_id="pln_v2", version_number=2, status_val=PlanStatus.FINALIZED, is_active=False
+    )
+    db_priority_v3 = _make_mock_db([_make_scalars_all_result([v1_voting, v2_frozen, v3_ongoing])])
+    selected_v3 = await ExportService._select_plan_for_export(db=db_priority_v3, event_id="evt_312")
+    assert selected_v3.id == "pln_v3"
 
     db_empty = _make_mock_db([_make_scalars_all_result([])])
     with pytest.raises(HTTPException) as exc_no_plan:
@@ -577,5 +585,104 @@ def test_pdf_export_converts_utc_timestamps_to_vietnam_local_and_derives_dates_f
     assert "00:30 - 02:15" not in html_doc
     assert "22:45 - 01:00" not in html_doc
     assert "26/12/2026 – 27/12/2026" in html_doc
+
+
+def test_pdf_map_excludes_intercity_flight_outlier_and_separates_nearby_pins():
+    """Verify long-distance origin flight stops don't squash destination pins on PDF/SVG map or Google Maps route."""
+    from app.services.export_service import (
+        _build_export_data_from_db,
+        _partition_map_stops,
+        _project_and_spread_points,
+        _render_pdf_with_fpdf_sync,
+    )
+
+    event = Event(
+        id="evt_pq",
+        name="Chuyến đi Phú Quốc",
+        scope=EventScope.VACATION,
+        destination="Phú Quốc",
+        start_date=datetime(2027, 1, 1, 0, 0, tzinfo=timezone.utc),
+        end_date=datetime(2027, 1, 5, 0, 0, tzinfo=timezone.utc),
+    )
+    plan = _sample_plan(plan_id="pln_pq", event_id="evt_pq")
+    stops = [
+        PlanStop(
+            id="s_flight",
+            plan_id="pln_pq",
+            day_number=1,
+            order_index=1,
+            place_name="Hà Nội → Phú Quốc",
+            category=StopCategory.TRANSPORT,
+            lat=21.2187,
+            lng=105.8042,
+            stop_status=StopStatus.FINALIZED_LOCKED,
+        ),
+        PlanStop(
+            id="s_hotel",
+            plan_id="pln_pq",
+            day_number=1,
+            order_index=2,
+            place_name="Vinpearl Wonderworld Phu Quoc",
+            category=StopCategory.HOTEL,
+            lat=10.3350,
+            lng=103.8540,
+            stop_status=StopStatus.FINALIZED_LOCKED,
+        ),
+        PlanStop(
+            id="s_beach",
+            plan_id="pln_pq",
+            day_number=1,
+            order_index=3,
+            place_name="Bãi Dài",
+            category=StopCategory.ATTRACTION,
+            lat=10.3360,
+            lng=103.8545,
+            stop_status=StopStatus.FINALIZED_LOCKED,
+        ),
+        PlanStop(
+            id="s_food",
+            plan_id="pln_pq",
+            day_number=1,
+            order_index=4,
+            place_name="Nhà hàng Vua Hải Sản",
+            category=StopCategory.RESTAURANT,
+            lat=10.3352,
+            lng=103.8542,
+            stop_status=StopStatus.FINALIZED_LOCKED,
+        ),
+    ]
+
+    local_stops, long_dist = _partition_map_stops(stops)
+    assert len(local_stops) == 3
+    assert len(long_dist) == 1
+    assert long_dist[0].place_name == "Hà Nội → Phú Quốc"
+
+    # Pins within ~100m must be spread apart so none overlap
+    pts, _span_km = _project_and_spread_points(
+        local_stops, x_min=20.0, x_max=180.0, y_min=20.0, y_max=60.0, min_pin_dist=7.5
+    )
+    assert len(pts) == 3
+    for i in range(len(pts)):
+        for j in range(i + 1, len(pts)):
+            dist = ((pts[i][0] - pts[j][0]) ** 2 + (pts[i][1] - pts[j][1]) ** 2) ** 0.5
+            assert dist >= 6.5
+
+    # Route URL must only connect local Phu Quoc stops (not Hanoi airport!)
+    route_url = _build_google_maps_route_url(stops)
+    assert route_url is not None
+    assert "21.218700" not in route_url
+    assert "10.335000,103.854000" in route_url
+
+    # SVG includes transit note and 3 numbered local pins
+    svg = _build_inline_route_svg(stops)
+    assert "Chặng di chuyển liên vùng" in svg
+    assert "Hà Nội → Phú Quốc" in svg
+
+    # fpdf2 PDF renders valid PDF bytes cleanly
+    export_data = _build_export_data_from_db(event, plan, stops, member_names=["Host"])
+    pdf_bytes = _render_pdf_with_fpdf_sync(export_data)
+    assert pdf_bytes.startswith(b"%PDF-")
+    assert len(pdf_bytes) > 1500
+
 
 

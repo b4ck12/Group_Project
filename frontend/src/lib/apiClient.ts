@@ -852,6 +852,9 @@ export const tripApi = {
         category: string;
         estimated_cost: number;
         distance_km: number;
+        address?: string | null;
+        lat?: number | null;
+        lng?: number | null;
       }[];
       needs_clarification: boolean;
       clarification_question?: string | null;
@@ -878,10 +881,10 @@ export const tripApi = {
         locked_at?: string | null;
         created_at: string;
       }[];
-      initial_stops: { place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
-      finalized_stops: { place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
-      ongoing_stops: { place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
-      rejected_or_skipped_stops: { place_name: string; change_reason?: string | null; stop_status: string }[];
+      initial_stops: { day_number?: number | null; place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
+      finalized_stops: { day_number?: number | null; place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
+      ongoing_stops: { day_number?: number | null; place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
+      rejected_or_skipped_stops: { day_number?: number | null; place_name: string; change_reason?: string | null; stop_status: string }[];
     }>(`/events/${eventId}/plans/${planId}/history`);
   },
 
@@ -1075,9 +1078,12 @@ export const tripApi = {
   },
 
   // --- Export ---
-  async fetchExportCalendar(eventId: string): Promise<string> {
+  async fetchExportCalendar(eventId: string, planId?: string): Promise<string> {
     const token = getAuthToken();
-    const res = await fetch(`${API_BASE}/events/${eventId}/export/calendar`, {
+    const params = new URLSearchParams();
+    if (planId) params.set('plan_id', planId);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const res = await fetch(`${API_BASE}/events/${eventId}/export/calendar${qs}`, {
       credentials: 'include',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
@@ -1085,9 +1091,15 @@ export const tripApi = {
     return res.text();
   },
 
-  async fetchExportPdf(eventId: string, options: { requireStops?: boolean } = {}): Promise<Blob> {
+  async fetchExportPdf(
+    eventId: string,
+    options: { planId?: string; requireStops?: boolean } = {}
+  ): Promise<Blob> {
     const token = getAuthToken();
-    const qs = options.requireStops ? '?require_stops=true' : '';
+    const params = new URLSearchParams();
+    if (options.planId) params.set('plan_id', options.planId);
+    if (options.requireStops) params.set('require_stops', 'true');
+    const qs = params.toString() ? `?${params.toString()}` : '';
     const res = await fetch(`${API_BASE}/events/${eventId}/export/pdf${qs}`, {
       credentials: 'include',
       headers: token ? { Authorization: `Bearer ${token}` } : {},

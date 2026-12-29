@@ -77,6 +77,7 @@ function parseMinutes(raw?: string): number | undefined {
 
 export interface PdfExportContext {
   eventId?: string;
+  planId?: string;
   tripTitle?: string;
   destination?: string;
   scope?: string;
@@ -217,13 +218,14 @@ export async function exportItineraryIcs(
   stops: Stop[],
   tripTitle = 'TripMate-Itinerary',
   eventId?: string,
-  startDate?: string
+  startDate?: string,
+  planId?: string
 ): Promise<void> {
   const safeFile = sanitizeFileName(tripTitle);
 
   if (eventId && !eventId.startsWith('trip-') && eventId !== 'empty-room') {
     try {
-      const serverIcs = await tripApi.fetchExportCalendar(eventId);
+      const serverIcs = await tripApi.fetchExportCalendar(eventId, planId);
       if (serverIcs && serverIcs.includes('BEGIN:VCALENDAR')) {
         downloadBlob(new Blob([serverIcs], { type: 'text/calendar;charset=utf-8' }), `${safeFile}.ics`);
         return;
@@ -282,6 +284,7 @@ export async function exportItineraryPdf(
     // 1. Prefer DB-backed PDF when the room already has stored active stops
     try {
       const pdfBlob = await tripApi.fetchExportPdf(eventId, {
+        planId: ctx.planId,
         requireStops: snapshotStops.length > 0,
       });
       if (pdfBlob && pdfBlob.size > 0) {
