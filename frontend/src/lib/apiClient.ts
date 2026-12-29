@@ -881,10 +881,68 @@ export const tripApi = {
         locked_at?: string | null;
         created_at: string;
       }[];
-      initial_stops: { day_number?: number | null; place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
-      finalized_stops: { day_number?: number | null; place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
-      ongoing_stops: { day_number?: number | null; place_name: string; start_time?: string | null; end_time?: string | null; stop_status: string }[];
-      rejected_or_skipped_stops: { day_number?: number | null; place_name: string; change_reason?: string | null; stop_status: string }[];
+      initial_stops: {
+        id?: string;
+        plan_id?: string;
+        day_number?: number | null;
+        place_name: string;
+        start_time?: string | null;
+        end_time?: string | null;
+        stop_status: string;
+        up_votes?: number;
+        selected_candidate_id?: string | null;
+        candidate_options?: {
+          candidate_id: string;
+          place_name: string;
+          address?: string | null;
+          estimated_cost?: number;
+          votes?: string[];
+        }[] | null;
+      }[];
+      finalized_stops: {
+        id?: string;
+        plan_id?: string;
+        day_number?: number | null;
+        place_name: string;
+        start_time?: string | null;
+        end_time?: string | null;
+        stop_status: string;
+        up_votes?: number;
+        selected_candidate_id?: string | null;
+        candidate_options?: {
+          candidate_id: string;
+          place_name: string;
+          address?: string | null;
+          estimated_cost?: number;
+          votes?: string[];
+        }[] | null;
+      }[];
+      ongoing_stops: {
+        id?: string;
+        plan_id?: string;
+        day_number?: number | null;
+        place_name: string;
+        start_time?: string | null;
+        end_time?: string | null;
+        stop_status: string;
+        up_votes?: number;
+        selected_candidate_id?: string | null;
+        candidate_options?: {
+          candidate_id: string;
+          place_name: string;
+          address?: string | null;
+          estimated_cost?: number;
+          votes?: string[];
+        }[] | null;
+      }[];
+      rejected_or_skipped_stops: {
+        id?: string;
+        plan_id?: string;
+        day_number?: number | null;
+        place_name: string;
+        change_reason?: string | null;
+        stop_status: string;
+      }[];
     }>(`/events/${eventId}/plans/${planId}/history`);
   },
 

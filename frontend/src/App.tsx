@@ -4033,21 +4033,89 @@ export function App() {
         return [dayPrefix, hhmm].filter(Boolean).join(' · ') || '--:--';
       };
 
+      const mapHistoryStop = (s: {
+        id?: string;
+        day_number?: number | null;
+        place_name: string;
+        start_time?: string | null;
+        stop_status?: string;
+        up_votes?: number;
+        selected_candidate_id?: string | null;
+        candidate_options?: {
+          candidate_id: string;
+          place_name: string;
+          address?: string | null;
+          estimated_cost?: number;
+          votes?: string[];
+        }[] | null;
+      }) => {
+        const rawCandidates = Array.isArray(s.candidate_options) ? s.candidate_options : [];
+        const normalizedPlace = (s.place_name || '').trim().toLowerCase();
+        const mappedCandidates = rawCandidates.map((c) => {
+          const voters = Array.isArray(c.votes) ? c.votes.map(String).filter(Boolean) : [];
+          const isSelected = Boolean(
+            (s.selected_candidate_id && c.candidate_id === s.selected_candidate_id) ||
+              (!s.selected_candidate_id &&
+                c.place_name.trim().toLowerCase() === normalizedPlace)
+          );
+          return {
+            id: c.candidate_id,
+            name: c.place_name,
+            voters,
+            votesCount: voters.length,
+            isSelected,
+            cost:
+              typeof c.estimated_cost === 'number' && c.estimated_cost > 0
+                ? formatCostVnd(c.estimated_cost)
+                : undefined,
+            address: c.address || undefined,
+          };
+        });
+        return {
+          id: s.id,
+          name: s.place_name,
+          time: formatHistoryTime(s.day_number, s.start_time),
+          status: (s.stop_status || 'VOTING_OPEN') as NonNullable<Stop['status']>,
+          upVotes: typeof s.up_votes === 'number' ? s.up_votes : undefined,
+          candidates: mappedCandidates.length > 0 ? mappedCandidates : undefined,
+        };
+      };
+
+      const allStageStops = [
+        ...(hist.initial_stops || []),
+        ...(hist.finalized_stops || []),
+        ...(hist.ongoing_stops || []),
+      ];
+
       const snapshots: PlanVersionSnapshot[] = (hist.version_chain || []).map((v) => {
-        const bucket =
+        const byPlanId = allStageStops.filter((s) => s.plan_id === v.id);
+        const dedupedByPlanId = Array.from(
+          new Map(byPlanId.map((s, i) => [s.id || `${s.place_name}-${i}`, s])).values()
+        );
+        const stageBucket =
           v.status === 'FINALIZED'
             ? hist.finalized_stops
             : v.status === 'ONGOING'
             ? hist.ongoing_stops
             : hist.initial_stops;
         const resolvedStops =
-          bucket.length > 0
-            ? bucket
+          dedupedByPlanId.length > 0
+            ? dedupedByPlanId
+            : stageBucket.length > 0
+            ? stageBucket
             : hist.ongoing_stops.length > 0
             ? hist.ongoing_stops
             : hist.finalized_stops.length > 0
             ? hist.finalized_stops
             : hist.initial_stops;
+
+        const allSkipped = hist.rejected_or_skipped_stops || [];
+        const hasPlanIdsOnSkipped = allSkipped.some((s) => Boolean(s.plan_id));
+        const versionSkipped = hasPlanIdsOnSkipped
+          ? allSkipped.filter((s) => s.plan_id === v.id)
+          : v.status === 'ONGOING'
+          ? allSkipped
+          : [];
 
         return {
           version: `v${v.version_number}`,
@@ -4062,12 +4130,8 @@ export function App() {
             : 'VOTING') as 'VOTING' | 'FINALIZED' | 'ONGOING',
           createdAt: formatIsoToLocalHHMM(v.created_at) || '',
           note: v.change_summary || 'Phiên bản lịch trình đã lưu trên hệ thống.',
-          day1Summary: resolvedStops.map((s) => ({
-            name: s.place_name,
-            time: formatHistoryTime(s.day_number, s.start_time),
-            status: (s.stop_status || 'VOTING_OPEN') as NonNullable<Stop['status']>,
-          })),
-          skippedNames: (hist.rejected_or_skipped_stops || []).map(
+          day1Summary: resolvedStops.map(mapHistoryStop),
+          skippedNames: versionSkipped.map(
             (s) => `${s.place_name}${s.change_reason ? ` (${s.change_reason})` : ''}`
           ),
         };
@@ -4093,11 +4157,7 @@ export function App() {
             note: p.change_summary || p.title || 'Phiên bản lịch trình đã lưu trên hệ thống.',
             day1Summary: (p.stops || [])
               .filter((s) => s.stop_status !== 'REJECTED_IN_VOTE' && s.stop_status !== 'SKIPPED_ON_TRIP')
-              .map((s) => ({
-                name: s.place_name,
-                time: formatHistoryTime(s.day_number, s.start_time),
-                status: (s.stop_status || 'VOTING_OPEN') as NonNullable<Stop['status']>,
-              })),
+              .map(mapHistoryStop),
             skippedNames: (p.stops || [])
               .filter((s) => s.stop_status === 'REJECTED_IN_VOTE' || s.stop_status === 'SKIPPED_ON_TRIP')
               .map((s) => `${s.place_name}${s.change_reason ? ` (${s.change_reason})` : ''}`),
@@ -5309,6 +5369,8 @@ export function App() {
       {isHistoryModalOpen && (
         <PlanHistoryModal
           versions={versionHistory}
+          macroProposals={proposals}
+          selectedProposalKey={selectedProposalKey}
           isLoading={isHistoryLoading}
           onClose={() => setIsHistoryModalOpen(false)}
         />

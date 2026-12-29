@@ -516,3 +516,88 @@ async def test_plan_history_endpoints_block_non_members_with_403(path: str):
         assert resp.status_code == status.HTTP_403_FORBIDDEN
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_stage_history_enriches_candidate_voters_across_v1_and_cloned_v2():
+    """Verify get_plan_stage_history populates PlanVote voter names on v1 and cloned v2 stops."""
+    from types import SimpleNamespace
+
+    v1, v2, _ = _build_three_version_plans(event_id="evt_votes")
+    cand_opts = [
+        {
+            "candidate_id": "cand_1",
+            "place_name": "Ba Villa - nhà của Hạnh Phúc",
+            "place_ref_id": "ChIJ_ba_villa",
+            "category": "HOTEL",
+            "estimated_cost": 1200000.0,
+            "votes": [],
+        },
+        {
+            "candidate_id": "cand_2",
+            "place_name": "Melia Ba Vi Mountain Retreat",
+            "place_ref_id": "ChIJ_melia",
+            "category": "HOTEL",
+            "estimated_cost": 2500000.0,
+            "votes": [],
+        },
+    ]
+    s1 = PlanStop(
+        id="s_v1_hotel",
+        plan_id="pln_v1",
+        day_number=1,
+        order_index=1,
+        place_name="Ba Villa - nhà của Hạnh Phúc",
+        category=StopCategory.HOTEL,
+        stop_status=StopStatus.SELECTED_AFTER_VOTE,
+        is_initial_stop=True,
+        is_finalized_stop=False,
+        selected_candidate_id="cand_1",
+        candidate_options=cand_opts,
+        up_votes=2,
+        down_votes=0,
+    )
+    s2_cloned = PlanStop(
+        id="s_v2_hotel_clone",
+        plan_id="pln_v2",
+        day_number=1,
+        order_index=1,
+        place_name="Ba Villa - nhà của Hạnh Phúc",
+        category=StopCategory.HOTEL,
+        stop_status=StopStatus.FINALIZED_LOCKED,
+        is_initial_stop=False,
+        is_finalized_stop=True,
+        selected_candidate_id="cand_1",
+        candidate_options=cand_opts,
+        up_votes=2,
+        down_votes=0,
+    )
+
+    votes_res = MagicMock()
+    votes_res.all.return_value = [
+        (SimpleNamespace(stop_id="s_v1_hotel", candidate_id="cand_1", user_id="u1"), "Ánh Dương"),
+        (SimpleNamespace(stop_id="s_v1_hotel", candidate_id="cand_1", user_id="u2"), "Minh Đức"),
+        (SimpleNamespace(stop_id="s_v1_hotel", candidate_id="cand_2", user_id="u3"), "Tùng Dương"),
+    ]
+
+    mock_db = _make_mock_db(
+        [
+            _make_scalar_result("evt_votes"),
+            _make_scalars_all_result([v1, v2]),
+            _make_scalars_all_result([s1, s2_cloned]),
+            votes_res,
+        ]
+    )
+
+    hist = await PlanHistoryService.get_plan_stage_history(
+        db=mock_db, event_id="evt_votes", plan_id="pln_v2"
+    )
+    assert len(hist.initial_stops) == 1
+    assert hist.initial_stops[0].candidate_options[0].votes == ["Ánh Dương", "Minh Đức"]
+    assert hist.initial_stops[0].candidate_options[1].votes == ["Tùng Dương"]
+
+    # Cloned v2 stop inherits slot vote history cleanly even though its stop_id is new
+    assert len(hist.finalized_stops) == 1
+    assert hist.finalized_stops[0].candidate_options[0].votes == ["Ánh Dương", "Minh Đức"]
+    assert hist.finalized_stops[0].candidate_options[1].votes == ["Tùng Dương"]
+

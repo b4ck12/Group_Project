@@ -57,36 +57,82 @@ def _sort_stops(stops: Sequence[PlanStop]) -> List[PlanStop]:
     )
 
 
-async def _load_candidate_voters_map(
+async def _load_candidate_voters_map_for_stops(
     db: AsyncSession,
-    plans: Sequence[Plan],
-) -> Dict[tuple[str, str], List[str]]:
-    """Best-effort load persisted PlanVote voters grouped by (stop_id, candidate_id) (Issue 37)."""
-    stop_ids_with_candidates: List[str] = []
-    for plan in plans:
-        for stop in (getattr(plan, "stops", None) or []):
-            if getattr(stop, "candidate_options", None):
-                stop_ids_with_candidates.append(stop.id)
-    if not stop_ids_with_candidates:
-        return {}
+    stops: Sequence[PlanStop],
+) -> tuple[Dict[tuple[str, str], List[str]], Dict[tuple[int, int, str], List[str]]]:
+    """Best-effort load persisted PlanVote voters grouped by (stop_id, candidate_id) and (day, order, candidate_id)."""
+    stops_with_candidates = [s for s in stops if getattr(s, "candidate_options", None)]
+    if not stops_with_candidates:
+        return {}, {}
+    stop_ids = [s.id for s in stops_with_candidates]
+    stop_slot_by_id: Dict[str, tuple[int, int]] = {
+        s.id: (
+            s.day_number if s.day_number is not None else 0,
+            s.order_index if s.order_index is not None else 0,
+        )
+        for s in stops_with_candidates
+    }
     try:
         rows = (
             await db.execute(
                 select(PlanVote, User.full_name)
                 .outerjoin(User, PlanVote.user_id == User.id)
-                .where(PlanVote.stop_id.in_(stop_ids_with_candidates))
+                .where(PlanVote.stop_id.in_(stop_ids))
                 .order_by(PlanVote.created_at.asc())
             )
         ).all()
     except Exception:
-        return {}
+        return {}, {}
     voters_map: Dict[tuple[str, str], List[str]] = {}
+    slot_voters_map: Dict[tuple[int, int, str], List[str]] = {}
     for vote_row, full_name in rows:
         label = full_name or vote_row.user_id
         bucket = voters_map.setdefault((vote_row.stop_id, vote_row.candidate_id), [])
         if label not in bucket:
             bucket.append(label)
+        slot = stop_slot_by_id.get(vote_row.stop_id)
+        if slot is not None:
+            slot_bucket = slot_voters_map.setdefault((slot[0], slot[1], vote_row.candidate_id), [])
+            if label not in slot_bucket:
+                slot_bucket.append(label)
+    return voters_map, slot_voters_map
+
+
+async def _load_candidate_voters_map(
+    db: AsyncSession,
+    plans: Sequence[Plan],
+) -> Dict[tuple[str, str], List[str]]:
+    """Best-effort load persisted PlanVote voters grouped by (stop_id, candidate_id) (Issue 37)."""
+    all_stops: List[PlanStop] = []
+    for plan in plans:
+        all_stops.extend(getattr(plan, "stops", None) or [])
+    voters_map, _ = await _load_candidate_voters_map_for_stops(db, all_stops)
     return voters_map
+
+
+def _enrich_stop_dto_with_votes(
+    stop: PlanStop,
+    voters_map: Optional[Dict[tuple[str, str], List[str]]] = None,
+    slot_voters_map: Optional[Dict[tuple[int, int, str], List[str]]] = None,
+) -> PlanStopResponse:
+    stop_dto = PlanStopResponse.model_validate(stop)
+    if (voters_map or slot_voters_map) and stop_dto.candidate_options:
+        day_num = stop.day_number if stop.day_number is not None else 0
+        order_idx = stop.order_index if stop.order_index is not None else 0
+        enriched_opts = []
+        for opt in stop_dto.candidate_options:
+            persisted_voters = (
+                voters_map.get((stop.id, opt.candidate_id)) if voters_map else None
+            )
+            if persisted_voters is None and not opt.votes and slot_voters_map:
+                persisted_voters = slot_voters_map.get((day_num, order_idx, opt.candidate_id))
+            if persisted_voters is not None:
+                enriched_opts.append(opt.model_copy(update={"votes": persisted_voters}))
+            else:
+                enriched_opts.append(opt)
+        stop_dto = stop_dto.model_copy(update={"candidate_options": enriched_opts})
+    return stop_dto
 
 
 def _build_plan_response(
@@ -94,19 +140,10 @@ def _build_plan_response(
     voters_map: Optional[Dict[tuple[str, str], List[str]]] = None,
 ) -> PlanResponse:
     raw_stops = getattr(plan, "stops", None) or []
-    sorted_stops: List[PlanStopResponse] = []
-    for stop in _sort_stops(raw_stops):
-        stop_dto = PlanStopResponse.model_validate(stop)
-        if voters_map and stop_dto.candidate_options:
-            enriched_opts = []
-            for opt in stop_dto.candidate_options:
-                persisted_voters = voters_map.get((stop.id, opt.candidate_id))
-                if persisted_voters is not None:
-                    enriched_opts.append(opt.model_copy(update={"votes": persisted_voters}))
-                else:
-                    enriched_opts.append(opt)
-            stop_dto = stop_dto.model_copy(update={"candidate_options": enriched_opts})
-        sorted_stops.append(stop_dto)
+    sorted_stops: List[PlanStopResponse] = [
+        _enrich_stop_dto_with_votes(stop, voters_map=voters_map)
+        for stop in _sort_stops(raw_stops)
+    ]
     return PlanResponse(
         id=plan.id,
         event_id=plan.event_id,
@@ -258,13 +295,21 @@ class PlanHistoryService:
             ),
         )
 
+        voters_map, slot_voters_map = await _load_candidate_voters_map_for_stops(
+            db, ordered_stops
+        )
+
         initial_stops: List[PlanStopResponse] = []
         finalized_stops: List[PlanStopResponse] = []
         ongoing_stops: List[PlanStopResponse] = []
         rejected_or_skipped_stops: List[PlanStopResponse] = []
 
         for stop in ordered_stops:
-            stop_dto = PlanStopResponse.model_validate(stop)
+            stop_dto = _enrich_stop_dto_with_votes(
+                stop,
+                voters_map=voters_map,
+                slot_voters_map=slot_voters_map,
+            )
             if stop.is_initial_stop:
                 initial_stops.append(stop_dto)
             if stop.is_finalized_stop or stop.stop_status == StopStatus.FINALIZED_LOCKED:
