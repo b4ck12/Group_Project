@@ -2,7 +2,8 @@
 
 from dataclasses import asdict, dataclass
 from datetime import date
-import re
+from plane_ticket.airports import resolve_airport
+from plane_ticket.exceptions import ProviderHTTPError, ValidationError
 from typing import Any
 
 from curl_cffi import requests
@@ -12,7 +13,6 @@ _FARE_MATRIX_URL = (
     "/api/v1/public/flight/fare-matrix"
 )
 _VNA_HOME_URL = "https://www.vietnamairlines.com/vn/vi/home"
-_IATA_RE = re.compile(r"^[A-Za-z]{3}$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,17 +46,14 @@ class VnaFareMatrixResult:
 
 
 def _validate_iata(code: str, field_name: str) -> str:
-    cleaned = code.strip().upper()
-    if not _IATA_RE.fullmatch(cleaned):
-        raise ValueError(f"{field_name} must be a 3-letter IATA airport code, got {code!r}")
-    return cleaned
+    return resolve_airport(code, field_name)
 
 
 def _validate_date(value: str, field_name: str) -> date:
     try:
         return date.fromisoformat(value)
     except ValueError as exc:
-        raise ValueError(f"{field_name} must be in YYYY-MM-DD format, got {value!r}") from exc
+        raise ValidationError(f"{field_name} must be in YYYY-MM-DD format, got {value!r}") from exc
 
 
 def build_vna_booking_url(origin: str, destination: str) -> str:
@@ -109,6 +106,8 @@ def search_vna_fare_matrix(
     return_date: str,
     *,
     adults: int = 1,
+    children: int = 0,
+    infants: int = 0,
     flexibility: int = 3,
     country_code: str = "VN",
     timeout: float = 20.0,
@@ -128,8 +127,14 @@ def search_vna_fare_matrix(
         raise ValueError("return_date cannot be earlier than departure_date")
     if adults < 1:
         raise ValueError(f"adults must be >= 1, got {adults}")
+    if children < 0 or infants < 0 or infants > adults:
+        raise ValueError("Invalid children/infants count")
 
-    travelers = [{"passengerTypeCode": "ADT"} for _ in range(adults)]
+    travelers = (
+        [{"passengerTypeCode": "ADT"} for _ in range(adults)]
+        + [{"passengerTypeCode": "CHD"} for _ in range(children)]
+        + [{"passengerTypeCode": "INF"} for _ in range(infants)]
+    )
     body = {
         "originLocationCode": orig,
         "destinationLocationCode": dest,
@@ -158,7 +163,7 @@ def search_vna_fare_matrix(
         timeout=timeout,
     )
     if resp.status_code != 200:
-        raise RuntimeError(f"Vietnam Airlines fare-matrix failed with HTTP {resp.status_code}")
+        raise ProviderHTTPError("vna", resp.status_code)
 
     payload = resp.json()
     fares = parse_vna_fare_matrix(payload, orig, dest)

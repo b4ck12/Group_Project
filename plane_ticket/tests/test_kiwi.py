@@ -120,6 +120,8 @@ def test_parse_kiwi_roundtrip_itinerary():
     assert f.duration_minutes == 340
     assert f.price == 659
     assert len(f.segments) == 1
+    assert len(f.return_segments) == 1
+    assert f.return_segments[0].flight_number == "VJ823"
 
 
 def test_search_kiwi_flights_retries_with_usd_on_invalid_currency():
