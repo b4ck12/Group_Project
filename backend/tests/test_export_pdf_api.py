@@ -273,9 +273,17 @@ async def test_select_plan_for_export_explicit_and_priority_order():
         )
     assert exc_404.value.status_code == 404
 
-    db_priority = _make_mock_db([_make_scalars_all_result([v1_voting, v3_ongoing, v2_final])])
-    selected_auto = await ExportService._select_plan_for_export(db=db_priority, event_id="evt_312")
-    assert selected_auto.id == "pln_v2"
+    db_priority_v2 = _make_mock_db([_make_scalars_all_result([v1_voting, v2_final])])
+    selected_v2 = await ExportService._select_plan_for_export(db=db_priority_v2, event_id="evt_312")
+    assert selected_v2.id == "pln_v2"
+
+    # Once v2 is frozen (is_active=False) and adapted v3 ONGOING is active, PDF export must use v3
+    v2_frozen = _sample_plan(
+        plan_id="pln_v2", version_number=2, status_val=PlanStatus.FINALIZED, is_active=False
+    )
+    db_priority_v3 = _make_mock_db([_make_scalars_all_result([v1_voting, v2_frozen, v3_ongoing])])
+    selected_v3 = await ExportService._select_plan_for_export(db=db_priority_v3, event_id="evt_312")
+    assert selected_v3.id == "pln_v3"
 
     db_empty = _make_mock_db([_make_scalars_all_result([])])
     with pytest.raises(HTTPException) as exc_no_plan:

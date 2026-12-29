@@ -1078,9 +1078,12 @@ export const tripApi = {
   },
 
   // --- Export ---
-  async fetchExportCalendar(eventId: string): Promise<string> {
+  async fetchExportCalendar(eventId: string, planId?: string): Promise<string> {
     const token = getAuthToken();
-    const res = await fetch(`${API_BASE}/events/${eventId}/export/calendar`, {
+    const params = new URLSearchParams();
+    if (planId) params.set('plan_id', planId);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const res = await fetch(`${API_BASE}/events/${eventId}/export/calendar${qs}`, {
       credentials: 'include',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
@@ -1088,9 +1091,15 @@ export const tripApi = {
     return res.text();
   },
 
-  async fetchExportPdf(eventId: string, options: { requireStops?: boolean } = {}): Promise<Blob> {
+  async fetchExportPdf(
+    eventId: string,
+    options: { planId?: string; requireStops?: boolean } = {}
+  ): Promise<Blob> {
     const token = getAuthToken();
-    const qs = options.requireStops ? '?require_stops=true' : '';
+    const params = new URLSearchParams();
+    if (options.planId) params.set('plan_id', options.planId);
+    if (options.requireStops) params.set('require_stops', 'true');
+    const qs = params.toString() ? `?${params.toString()}` : '';
     const res = await fetch(`${API_BASE}/events/${eventId}/export/pdf${qs}`, {
       credentials: 'include',
       headers: token ? { Authorization: `Bearer ${token}` } : {},

@@ -1560,7 +1560,8 @@ export function App() {
           action === 'stop_reopened_with_candidate' ||
           action === 'stop_reopened' ||
           action === 'stop_inserted' ||
-          action === 'stop_updated'
+          action === 'stop_updated' ||
+          action === 'stop_adapted'
         ) {
           setIsPhase2Curating(false);
           setPhase2Error(null);
@@ -1569,7 +1570,11 @@ export function App() {
             setActiveDayTab(`day${affectedDay}`);
           }
           const affectedStopId =
-            typeof payload.stop_id === 'string' && payload.stop_id
+            typeof payload.new_stop_id === 'string' && payload.new_stop_id
+              ? payload.new_stop_id
+              : typeof agentResult?.new_stop_id === 'string' && agentResult.new_stop_id
+              ? agentResult.new_stop_id
+              : typeof payload.stop_id === 'string' && payload.stop_id
               ? payload.stop_id
               : typeof agentResult?.stop_id === 'string' && agentResult.stop_id
               ? agentResult.stop_id
@@ -4118,7 +4123,8 @@ export function App() {
       allStops,
       tripTitle,
       activeTripId,
-      activeTrip.startDate
+      activeTrip.startDate,
+      activePlanId || undefined
     );
   };
 
@@ -4132,6 +4138,7 @@ export function App() {
       .filter((d) => d.theme);
     void exportItineraryPdf({
       eventId: activeTripId,
+      planId: activePlanId || undefined,
       tripTitle,
       destination: activeTrip.destination,
       scope: activeTrip.scope,

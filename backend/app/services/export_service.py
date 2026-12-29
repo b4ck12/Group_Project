@@ -1205,8 +1205,8 @@ class ExportService:
             )
 
         priority = {
-            PlanStatus.FINALIZED: 0,
-            PlanStatus.ONGOING: 1,
+            PlanStatus.ONGOING: 0,
+            PlanStatus.FINALIZED: 1,
             PlanStatus.COMPLETED: 2,
             PlanStatus.CONFIRMED: 3,
             PlanStatus.VOTING: 4,
@@ -1215,7 +1215,7 @@ class ExportService:
             PlanStatus.ARCHIVED: 7,
         }
         plans.sort(
-            key=lambda p: (priority.get(p.status, 99), not p.is_active, -p.version_number)
+            key=lambda p: (not p.is_active, priority.get(p.status, 99), -p.version_number)
         )
         return plans[0]
 
