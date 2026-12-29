@@ -17,6 +17,7 @@ from urllib.parse import unquote, urlencode
 
 from hotel_api.models import BookingOffer, HotelDetail, HotelListing, ReviewItem, ReviewSummary, SearchQuery
 from hotel_api.providers.base import BaseProvider
+from hotel_api.schedule import extract_checkin_checkout_times
 
 _OTA_PATTERNS: list[tuple[str, str]] = [
     ("Booking.com", r"https?://(?:www\.)?booking\.com/[^\s\"'<>\\]+"),
@@ -335,6 +336,8 @@ class GoogleHotelsProvider(BaseProvider):
                 website = _clean_url(full_u)
                 break
 
+        ci_time, co_time = extract_checkin_checkout_times(html)
+
         return HotelDetail(
             provider=cls.name,
             hotel_id=hotel_id,
@@ -344,6 +347,8 @@ class GoogleHotelsProvider(BaseProvider):
             booking_url=booking_url or f"{cls.BASE_URL}/travel/hotels/entity/{hotel_id}",
             booking_offers=booking_offers,
             reviews=reviews,
+            check_in_time=ci_time,
+            check_out_time=co_time,
         )
 
     def find_contact_by_name(self, hotel_name: str, destination: str = "", locale: str = "vi-vn") -> Optional[HotelDetail]:

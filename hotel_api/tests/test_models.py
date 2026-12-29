@@ -91,25 +91,27 @@ def test_hotel_detail_contains_rooms_offers_and_reviews():
 
 
 def test_core_library_never_imports_playwright_at_toplevel():
-    """Core modules never import playwright; optional booking provider only lazy-imports it inside methods."""
+    """No module imports playwright/cloakbrowser at top-level; only browser.py lazy-imports them inside functions."""
     pkg_dir = Path(__file__).resolve().parent.parent / "hotel_api"
     py_files = list(pkg_dir.rglob("*.py"))
     assert py_files, "hotel_api package must contain Python files"
     for f in py_files:
         tree = ast.parse(f.read_text(encoding="utf-8"), filename=str(f))
-        if f.name == "booking.py":
-            # Only top-level module statements must not import playwright (lazy-import inside method is allowed)
-            for node in tree.body:
-                if isinstance(node, ast.Import):
-                    for alias in node.names:
-                        assert "playwright" not in alias.name.lower()
-                elif isinstance(node, ast.ImportFrom):
-                    assert "playwright" not in (node.module or "").lower()
+        for node in tree.body:
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    low = alias.name.lower()
+                    assert "playwright" not in low and "cloakbrowser" not in low, f"Top-level browser import in {f}"
+            elif isinstance(node, ast.ImportFrom):
+                mod = (node.module or "").lower()
+                assert "playwright" not in mod and "cloakbrowser" not in mod, f"Top-level browser import in {f}"
+        if f.name == "browser.py":
             continue
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
-                    assert "playwright" not in alias.name.lower(), f"Forbidden playwright import in {f}"
+                    low = alias.name.lower()
+                    assert "playwright" not in low and "cloakbrowser" not in low, f"Forbidden browser import in {f}"
             elif isinstance(node, ast.ImportFrom):
                 mod = (node.module or "").lower()
-                assert "playwright" not in mod, f"Forbidden playwright import in {f}"
+                assert "playwright" not in mod and "cloakbrowser" not in mod, f"Forbidden browser import in {f}"
