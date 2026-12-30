@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 import uuid
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_agents.grounding.map_verifier import haversine_km, is_valid_place_id
@@ -29,6 +29,7 @@ from app.models.plan import Plan
 from app.models.room_state import RoomLiveState
 from app.models.stop import PlanStop
 from app.models.user import User
+from app.models.vote import PlanVote
 from app.schemas.consensus import (
     BackupOption,
     CandidateOption,
@@ -2007,6 +2008,163 @@ class AgentPlanPersistenceService:
         }
 
     @staticmethod
+    async def remove_plan_stop_in_room(
+        db: AsyncSession,
+        event_id: str,
+        *,
+        stop_id: Optional[str] = None,
+        target_place_ref_id: Optional[str] = None,
+        target_place_name: Optional[str] = None,
+        day_number: Optional[int] = None,
+        order_index: Optional[int] = None,
+        allow_confirmed: bool = False,
+        plan_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Remove a single Stage 3 stop and re-index remaining active stops on that day 1..N (Issue 101)."""
+        ev_res = await db.execute(select(Event).where(Event.id == event_id))
+        event = ev_res.scalar_one_or_none()
+        if event is None:
+            raise ValueError(f"Event room '{event_id}' not found.")
+        if not event.macro_locked:
+            raise ValueError("Cannot remove stops before the macro plan is locked by the Host.")
+        if event.final_locked:
+            raise ValueError("Cannot remove stops because the itinerary is already final-locked.")
+
+        if plan_id:
+            plan_res = await db.execute(
+                select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
+            )
+        else:
+            plan_res = await db.execute(
+                select(Plan)
+                .where(Plan.event_id == event_id)
+                .order_by(Plan.is_active.desc(), Plan.version_number.desc())
+                .limit(1)
+            )
+        plan = plan_res.scalar_one_or_none()
+        if plan is None:
+            raise ValueError("No active plan found for this event.")
+        if plan.status in (PlanStatus.FINALIZED, PlanStatus.ONGOING):
+            raise ValueError("Cannot remove stops on a finalized or ongoing plan.")
+
+        all_active_stops = list(
+            (
+                await db.execute(
+                    select(PlanStop)
+                    .where(
+                        PlanStop.plan_id == plan.id,
+                        PlanStop.stop_status.not_in(_INACTIVE_STOP_STATUSES),
+                    )
+                    .order_by(PlanStop.day_number.asc(), PlanStop.order_index.asc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if not all_active_stops:
+            raise ValueError("No active stops exist in this plan.")
+
+        target_stop: Optional[PlanStop] = None
+        if stop_id:
+            target_stop = next((s for s in all_active_stops if s.id == stop_id), None)
+        if target_stop is None and target_place_ref_id:
+            target_stop = next(
+                (s for s in all_active_stops if s.place_ref_id == target_place_ref_id), None
+            )
+        if target_stop is None and day_number is not None and order_index is not None:
+            target_stop = next(
+                (
+                    s
+                    for s in all_active_stops
+                    if int(s.day_number or 1) == int(day_number)
+                    and int(s.order_index or 0) == int(order_index)
+                ),
+                None,
+            )
+        if target_stop is None and target_place_name:
+            needle = target_place_name.strip().lower()
+            target_stop = next(
+                (
+                    s
+                    for s in all_active_stops
+                    if needle in (s.place_name or "").lower()
+                    or needle in str((s.metadata_ or {}).get("slot_title") or "").lower()
+                ),
+                None,
+            )
+        if target_stop is None:
+            raise ValueError(
+                "Could not identify the target stop to remove. Specify stop_id, target_place_ref_id, "
+                "target_place_name, or (day_number, order_index)."
+            )
+
+        meta = target_stop.metadata_ if isinstance(target_stop.metadata_, dict) else {}
+        if get_overview_role(meta) is not None or is_fixed_anchor_stop(meta):
+            raise ValueError(
+                f"Stop '{target_stop.place_name}' is a protected trip logistics anchor "
+                "(flight, hotel booking, luggage drop, or hotel checkout) and cannot be deleted. "
+                "Use `update_open_stop` or `add_stop_candidate_option` to change its options instead."
+            )
+
+        if target_stop.stop_status == StopStatus.SELECTED_AFTER_VOTE:
+            if not allow_confirmed:
+                raise ValueError(
+                    f"Stop '{target_stop.place_name}' is already confirmed (SELECTED_AFTER_VOTE) "
+                    "and protected from AI deletion. Ask the Host to click 'Mở lại chọn' or delete "
+                    "the stop directly with the 'Xóa điểm' button."
+                )
+        elif target_stop.stop_status not in (StopStatus.VOTING_OPEN, StopStatus.INITIAL_PROPOSED):
+            raise ValueError(
+                f"Stop '{target_stop.place_name}' has status '{target_stop.stop_status.value}' "
+                "and cannot be removed."
+            )
+
+        removed_id = target_stop.id
+        removed_name = target_stop.place_name
+        removed_day = int(target_stop.day_number or 1)
+
+        await db.execute(delete(PlanVote).where(PlanVote.stop_id == removed_id))
+        await db.execute(
+            update(PlanStop)
+            .where(PlanStop.replaced_by_stop_id == removed_id)
+            .values(replaced_by_stop_id=None)
+        )
+        await db.delete(target_stop)
+
+        remaining_day_stops = [
+            s
+            for s in all_active_stops
+            if s.id != removed_id and int(s.day_number or 1) == removed_day
+        ]
+        sorted_day_stops = _reindex_day_stops_chronologically(remaining_day_stops)
+        await db.commit()
+
+        return {
+            "plan_id": plan.id,
+            "removed_stop_id": removed_id,
+            "removed_place_name": removed_name,
+            "day_number": removed_day,
+            "remaining_day_stops_count": len(sorted_day_stops),
+            "day_order": [
+                {
+                    "stop_id": s.id,
+                    "order_index": s.order_index,
+                    "place_name": s.place_name,
+                    "start_time": _to_vn_aware(s.start_time).strftime("%H:%M")
+                    if s.start_time
+                    else None,
+                    "end_time": _to_vn_aware(s.end_time).strftime("%H:%M")
+                    if s.end_time
+                    else None,
+                    "stop_status": (
+                        s.stop_status.value if hasattr(s.stop_status, "value") else str(s.stop_status)
+                    ),
+                }
+                for s in sorted_day_stops
+            ],
+        }
+
+    @staticmethod
     async def sync_micro_stops_to_plan(
         db: AsyncSession,
         event_id: str,
@@ -2603,6 +2761,13 @@ class AgentPlanPersistenceService:
                 if prep.get("isHotelPrebooked") != desires["is_hotel_prebooked"]:
                     prep["isHotelPrebooked"] = desires["is_hotel_prebooked"]
                     prep_changed = True
+
+            # Issue 107: Persist explicit user/agent-stated traveler count (`groupSize`) separately from DB room voters
+            if state.group_size is not None and 1 <= int(state.group_size) <= 100:
+                if "group_size" in last_updated or prep.get("groupSize") is not None:
+                    if prep.get("groupSize") != int(state.group_size):
+                        prep["groupSize"] = int(state.group_size)
+                        prep_changed = True
 
             if prep_changed:
                 rls.prep_state_json = prep

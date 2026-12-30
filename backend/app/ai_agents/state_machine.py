@@ -274,6 +274,9 @@ DEFAULT_NEXT_STOP_INSTRUCTIONS = (
     "your search results: Candidate #1 MUST be the primary stop itself, followed by 1-2 real alternatives.\n"
     "   - Populate 1-2 real nearby `backup_options` (distinct from primary) and 2-3 `recommended_dishes` "
     "for `RESTAURANT`/`CAFE` stops respecting group dietary notes.\n"
+    "   - STOP NOTE HYGIENE (Issue 110): Keep `stop.note` focused on venue highlights, dishes, or practical tips. "
+    "Do NOT write raw transit mode/distance/minutes claims (e.g. 'đi xe máy ~9 phút (0,75 km)') inside `stop.note`, "
+    "because the UI stop card header renders live OSRM transit mode, distance, and duration directly.\n"
     "6. CALL `commit_next_stop` IMMEDIATELY ONCE READY, then reply in concise natural Vietnamese "
     "(never print raw internal enum names). IMPORTANT: A newly curated stop is ALWAYS open for group "
     "voting (NOT yet confirmed by the Host) — NEVER announce it with '✅ Đã chốt' or 'Đã chốt điểm'! "
@@ -739,9 +742,16 @@ class TwoPhaseStateMachine:
         # Issue 27: enforce max_steps strictly PER TURN (run invocation) using local turn_steps,
         # keeping state.step_count purely as a lifetime telemetry counter so a room never deadlocks.
         # Issue 46: track consecutive identical tool errors to break infinite retry storms cleanly.
-        # Round 11 (Rec #1): Freeze turn_now_ctx once per turn so multi-step ReAct turns preserve
-        # a byte-identical system prefix for provider KV prompt caching.
+        # Round 11 (Rec #1) & Round 21 (Issue 112): Freeze BOTH `turn_now_ctx` and the default
+        # `Current TripMate AgentState Context` once per turn so mid-turn state mutations
+        # (`update_trip_facts`, `commit_macro_plan`) never invalidate the KV-cache prefix.
+        # The LLM already observes every mid-turn state change inside the appended ToolResult messages.
         turn_now_ctx = get_vietnam_now_context()
+        turn_state_context = (
+            self._serialize_state_context_block(state)
+            if (not self.extra_system_context and self.include_default_state_context)
+            else None
+        )
         turn_steps = 0
         consecutive_error_sig: Optional[tuple[str, str]] = None
         consecutive_error_count = 0
@@ -758,6 +768,7 @@ class TwoPhaseStateMachine:
                     usage_records=usage_records,
                     agent_trace=agent_trace,
                     turn_now_ctx=turn_now_ctx,
+                    frozen_state_context=turn_state_context,
                     step_index=turn_steps + 1,
                 )
             except asyncio.CancelledError:
@@ -869,6 +880,7 @@ class TwoPhaseStateMachine:
         turn_now_ctx: Optional[Dict[str, Any]] = None,
         extra_system_context: Optional[str] = None,
         include_default_state_context: Optional[bool] = None,
+        frozen_state_context: Optional[str] = None,
         step_index: Optional[int] = None,
     ) -> tuple[Optional[str], bool, bool]:
         """Execute one think-act cycle and return `(output, should_continue, paused_for_user)`."""
@@ -881,6 +893,7 @@ class TwoPhaseStateMachine:
             extra_system_context=extra_system_context,
             include_default_state_context=include_default_state_context,
             turn_now_ctx=turn_now_ctx,
+            frozen_state_context=frozen_state_context,
         )
         llm_response = await self.think(llm_request)
         if llm_response.usage_metadata:
@@ -1013,6 +1026,67 @@ class TwoPhaseStateMachine:
 
         return results
 
+    @staticmethod
+    def _serialize_state_context_block(state: AgentState) -> str:
+        """Serialize compact non-empty AgentState snapshot for system context (frozen per turn for KV-cache)."""
+        desires_map = state.user_desires or {}
+        prep_map = desires_map.get("prep_state") if isinstance(desires_map.get("prep_state"), dict) else {}
+        trip_theme_val = (
+            (str(desires_map.get("theme")).strip() if desires_map.get("theme") else None)
+            or (str(prep_map.get("theme")).strip() if prep_map.get("theme") else None)
+            or None
+        )
+        raw_state_context: Dict[str, Any] = {
+            "event_id": state.event_id,
+            "phase": state.phase.value,
+            "destination": state.destination,
+            "scope": state.scope.value if state.scope else None,
+            "start_date": state.start_date.isoformat() if state.start_date else None,
+            "end_date": state.end_date.isoformat() if state.end_date else None,
+            "group_size": state.group_size,
+            "members": desires_map.get("members"),
+            "budget_tier": state.budget_tier.value if state.budget_tier else None,
+            "total_budget": str(state.effective_total_budget())
+            if state.effective_total_budget() is not None
+            else None,
+            "origin_city": state.origin_city,
+            "transit_info": state.transit_info.model_dump(mode="json")
+            if state.transit_info
+            else None,
+            "trip_theme": trip_theme_val,
+            "outbound_time_window": desires_map.get("outbound_time_window"),
+            "return_time_window": desires_map.get("return_time_window"),
+            "flight_trip_type": desires_map.get("flight_trip_type"),
+            "preferred_airline": desires_map.get("preferred_airline"),
+            "rooms_count": desires_map.get("rooms_count"),
+            "hotel_preference": desires_map.get("hotel_preference"),
+            "is_hotel_prebooked": desires_map.get("is_hotel_prebooked"),
+            "macro_locked": state.macro_locked,
+            "final_locked": state.final_locked,
+            "dietary_preferences": state.dietary_preferences,
+            "recent_chat": [
+                f"[{item.get('author') or item.get('role')}]: {item.get('content')}"
+                for item in compact_chat_history_messages(
+                    (desires_map.get("recent_chat") or [])[-8:]
+                )
+            ],
+            "pending_questions": state.pending_questions,
+            "missing_fields": state.missing_fields,
+            "daily_themes_count": len(state.daily_themes),
+            "plan_stops_count": len(state.plan_stops),
+        }
+        compact_state = {
+            k: v
+            for k, v in raw_state_context.items()
+            if v is not None and v != [] and v != {}
+        }
+        state_context = json.dumps(
+            compact_state,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        return f"Current TripMate AgentState Context:\n{state_context}"
+
     def _build_llm_request(
         self,
         state: AgentState,
@@ -1024,6 +1098,7 @@ class TwoPhaseStateMachine:
         extra_system_context: Optional[str] = None,
         include_default_state_context: Optional[bool] = None,
         turn_now_ctx: Optional[Dict[str, Any]] = None,
+        frozen_state_context: Optional[str] = None,
     ) -> LlmRequest:
         """Assemble static-first system instructions, state summary, history, and tool schemas."""
         eff_extra = (
@@ -1041,63 +1116,11 @@ class TwoPhaseStateMachine:
         if eff_extra:
             sys_instructions.append(eff_extra)
         elif eff_include_default:
-            desires_map = state.user_desires or {}
-            prep_map = desires_map.get("prep_state") if isinstance(desires_map.get("prep_state"), dict) else {}
-            trip_theme_val = (
-                (str(desires_map.get("theme")).strip() if desires_map.get("theme") else None)
-                or (str(prep_map.get("theme")).strip() if prep_map.get("theme") else None)
-                or None
+            sys_instructions.append(
+                frozen_state_context
+                if frozen_state_context is not None
+                else self._serialize_state_context_block(state)
             )
-            raw_state_context: Dict[str, Any] = {
-                "event_id": state.event_id,
-                "phase": state.phase.value,
-                "destination": state.destination,
-                "scope": state.scope.value if state.scope else None,
-                "start_date": state.start_date.isoformat() if state.start_date else None,
-                "end_date": state.end_date.isoformat() if state.end_date else None,
-                "group_size": state.group_size,
-                "members": desires_map.get("members"),
-                "budget_tier": state.budget_tier.value if state.budget_tier else None,
-                "total_budget": str(state.effective_total_budget())
-                if state.effective_total_budget() is not None
-                else None,
-                "origin_city": state.origin_city,
-                "transit_info": state.transit_info.model_dump(mode="json")
-                if state.transit_info
-                else None,
-                "trip_theme": trip_theme_val,
-                "outbound_time_window": desires_map.get("outbound_time_window"),
-                "return_time_window": desires_map.get("return_time_window"),
-                "flight_trip_type": desires_map.get("flight_trip_type"),
-                "preferred_airline": desires_map.get("preferred_airline"),
-                "rooms_count": desires_map.get("rooms_count"),
-                "hotel_preference": desires_map.get("hotel_preference"),
-                "is_hotel_prebooked": desires_map.get("is_hotel_prebooked"),
-                "macro_locked": state.macro_locked,
-                "final_locked": state.final_locked,
-                "dietary_preferences": state.dietary_preferences,
-                "recent_chat": [
-                    f"[{item.get('author') or item.get('role')}]: {item.get('content')}"
-                    for item in compact_chat_history_messages(
-                        (desires_map.get("recent_chat") or [])[-8:]
-                    )
-                ],
-                "pending_questions": state.pending_questions,
-                "missing_fields": state.missing_fields,
-                "daily_themes_count": len(state.daily_themes),
-                "plan_stops_count": len(state.plan_stops),
-            }
-            compact_state = {
-                k: v
-                for k, v in raw_state_context.items()
-                if v is not None and v != [] and v != {}
-            }
-            state_context = json.dumps(
-                compact_state,
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )
-            sys_instructions.append(f"Current TripMate AgentState Context:\n{state_context}")
 
         now_ctx = turn_now_ctx if turn_now_ctx is not None else get_vietnam_now_context()
         sys_instructions.append(

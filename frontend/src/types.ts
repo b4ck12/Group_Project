@@ -217,6 +217,9 @@ export interface Stop {
   isLuggageDrop?: boolean;
   overviewRole?: 'outbound_flight' | 'return_flight' | 'hotel_booking';
   roomsCount?: number;
+  nights?: number;
+  priceUnknown?: boolean;
+  priceUnit?: string;
   checkInOutIsDefault?: boolean;
   hotelPhone?: string;
   agentUpdateNote?: string;
@@ -315,6 +318,7 @@ export interface PrepState {
   availableWindow: string;
   budget: string;
   budgetMode?: 'per_person' | 'total';
+  groupSize?: number;
   originCity?: string;
   transitMode?: '' | 'FLIGHT' | 'TRAIN' | 'INTERCITY_BUS' | 'NONE';
   isTransitPrebooked?: boolean;

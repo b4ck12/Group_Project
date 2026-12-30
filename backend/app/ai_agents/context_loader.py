@@ -364,6 +364,7 @@ class RoomContextSnapshot(BaseModel):
     macro_locked: bool = False
     final_locked: bool = False
     group_size: Optional[int] = None
+    room_member_count: Optional[int] = None
     members: List[RoomMemberContext] = Field(default_factory=list)
     group_readiness: Optional[GroupReadinessContext] = None
     dietary_preferences: Dict[str, Any] = Field(default_factory=dict)
@@ -687,7 +688,19 @@ class AgentContextLoader:
         if start_d and end_d and end_d < start_d:
             end_d = start_d
 
-        group_size = len(members) if members else None
+        room_member_count = len(members) if members else None
+        explicit_group_size: Optional[int] = None
+        raw_prep_pax = prep_state.get("groupSize")
+        if raw_prep_pax is None:
+            raw_prep_pax = prep_state.get("group_size")
+        if raw_prep_pax is not None and raw_prep_pax != "":
+            try:
+                parsed_pax = int(raw_prep_pax)
+                if 1 <= parsed_pax <= 100:
+                    explicit_group_size = parsed_pax
+            except (TypeError, ValueError):
+                pass
+        group_size = explicit_group_size if explicit_group_size is not None else room_member_count
         budget_mode = clean_optional_text(prep_state.get("budgetMode"))
         total_budget = _to_decimal(event.total_budget)
         if total_budget is None and active_plan_snapshot is not None:
@@ -727,6 +740,7 @@ class AgentContextLoader:
             macro_locked=bool(event.macro_locked),
             final_locked=bool(event.final_locked),
             group_size=group_size,
+            room_member_count=room_member_count,
             members=members,
             group_readiness=group_readiness,
             dietary_preferences=user_dietary_merged,
@@ -766,8 +780,24 @@ class AgentContextLoader:
             updates["start_date"] = snapshot.start_date
         if snapshot.end_date is not None:
             updates["end_date"] = snapshot.end_date
-        if snapshot.group_size is not None and snapshot.group_size > 0:
-            # Real member count in core.event_members is authoritative
+        # Issue 107: Separate room voter count (`room_member_count`) from trip traveler count (`group_size`).
+        # An explicit user/agent-stated `groupSize` in `prep_state` is authoritative; otherwise preserve
+        # any explicit `state.group_size` from checkpoint instead of blindly overwriting with `len(members)`.
+        explicit_prep_pax: Optional[int] = None
+        if isinstance(snapshot.prep_state, dict):
+            raw_gp = snapshot.prep_state.get("groupSize")
+            if raw_gp is None:
+                raw_gp = snapshot.prep_state.get("group_size")
+            if raw_gp is not None and raw_gp != "":
+                try:
+                    gp_int = int(raw_gp)
+                    if 1 <= gp_int <= 100:
+                        explicit_prep_pax = gp_int
+                except (TypeError, ValueError):
+                    pass
+        if explicit_prep_pax is not None:
+            updates["group_size"] = explicit_prep_pax
+        elif state.group_size is None and snapshot.group_size is not None and snapshot.group_size > 0:
             updates["group_size"] = min(100, max(1, snapshot.group_size))
         if snapshot.total_budget is not None:
             updates["total_budget"] = snapshot.total_budget
@@ -842,6 +872,8 @@ class AgentContextLoader:
             merged_desires["duration_days"] = snapshot.duration_days
         if snapshot.members:
             merged_desires["members"] = [m.model_dump(mode="json", exclude_none=True) for m in snapshot.members]
+        if snapshot.room_member_count is not None:
+            merged_desires["room_member_count"] = snapshot.room_member_count
         if snapshot.group_readiness is not None:
             merged_desires["group_readiness"] = snapshot.group_readiness.model_dump(mode="json")
         if snapshot.recent_messages:

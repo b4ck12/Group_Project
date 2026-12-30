@@ -2957,7 +2957,11 @@ def build_commit_next_stop_tool(
             ):
                 hop = last_guard_hop
             else:
-                hop = await clustering.estimate_hop_metrics_async(prev_stop, grounded_stop)
+                hop = await clustering.estimate_hop_metrics_async(
+                    prev_stop,
+                    grounded_stop,
+                    group_size=state.group_size,
+                )
             grounded_stop = grounded_stop.model_copy(
                 update={
                     "transport_mode": hop.transport_mode,
@@ -4100,6 +4104,15 @@ def build_insert_plan_stop_tool(
                 "lat": {"type": "number", "description": "Real latitude from search_places."},
                 "lng": {"type": "number", "description": "Real longitude from search_places."},
                 "estimated_cost": {"type": "number", "description": "Estimated total group cost in VND (>= 0)."},
+                "overview_role": {
+                    "type": "string",
+                    "enum": ["outbound_flight", "return_flight", "hotel_booking"],
+                    "description": (
+                        "Optional Stage 3 Overview logistics role. Pass 'outbound_flight' or 'return_flight' "
+                        "when inserting a missing round-trip flight stop (or 'hotel_booking' for lodging) "
+                        "so it renders on the Overview ('Tổng Quan') voting tab instead of only Day 1..N."
+                    ),
+                },
                 "note": {"type": "string", "description": "Short helpful description in Vietnamese."},
                 "candidate_options": {
                     "type": "array",
@@ -4166,6 +4179,7 @@ def build_insert_plan_stop_tool(
         stop_date: Optional[str] = None,
         slot_title: Optional[str] = None,
         estimated_cost: Optional[Any] = 0,
+        overview_role: Optional[Literal["outbound_flight", "return_flight", "hotel_booking"]] = None,
         note: Optional[str] = None,
         candidate_options: Optional[List[Dict[str, Any]]] = None,
         backup_options: Optional[List[Dict[str, Any]]] = None,
@@ -4177,18 +4191,28 @@ def build_insert_plan_stop_tool(
         if session_factory is None:
             raise ValueError("Database session_factory is required to insert a PlanStop.")
 
-        clean_ref = (place_ref_id or "").strip()
-        if not is_valid_place_id(clean_ref):
-            raise ValueError(
-                f"Invalid `place_ref_id='{place_ref_id}'`. Call `search_places` first and use its exact real `place_id`."
-            )
-
         norm_cat = _normalize_enum_str(category)
         if norm_cat not in StopCategory._value2member_map_:
             raise ValueError(
                 f"Invalid category '{category}'. Allowed: {[c.value for c in StopCategory]}."
             )
         cat_enum = StopCategory(norm_cat)
+
+        clean_ref = (place_ref_id or "").strip()
+        clean_overview_role = (overview_role or "").strip().lower() or None
+        if clean_overview_role not in (None, "outbound_flight", "return_flight", "hotel_booking"):
+            raise ValueError(
+                "overview_role must be one of 'outbound_flight', 'return_flight', or 'hotel_booking'."
+            )
+        is_flight_or_transport = cat_enum == StopCategory.TRANSPORT or clean_overview_role in (
+            "outbound_flight",
+            "return_flight",
+        )
+        is_ota_hotel_ref = cat_enum == StopCategory.HOTEL and is_ota_hotel_ref_id(clean_ref)
+        if not clean_ref or (not is_flight_or_transport and not is_ota_hotel_ref and not is_valid_place_id(clean_ref)):
+            raise ValueError(
+                f"Invalid `place_ref_id='{place_ref_id}'`. Call `search_places` first and use its exact real `place_id`."
+            )
 
         norm_slot = _normalize_enum_str(time_slot)
         if norm_slot not in TimeSlot._value2member_map_:
@@ -4215,6 +4239,20 @@ def build_insert_plan_stop_tool(
         )
         parsed_backups = _parse_optional_backups(backup_options, fallback_category=cat_enum)
 
+        stop_metadata: Dict[str, Any] = {}
+        if isinstance(slot_title, str) and slot_title.strip():
+            stop_metadata["slot_title"] = slot_title.strip()[:120]
+        if clean_overview_role:
+            stop_metadata["overview_role"] = clean_overview_role
+            if clean_overview_role == "outbound_flight":
+                stop_metadata["flight_leg"] = "outbound"
+                stop_metadata["price_unit"] = "per_person"
+            elif clean_overview_role == "return_flight":
+                stop_metadata["flight_leg"] = "return"
+                stop_metadata["price_unit"] = "per_person"
+            elif clean_overview_role == "hotel_booking":
+                stop_metadata["price_unit"] = "total_stay"
+
         candidate_dto = PlaceStopDTO(
             day_number=int(day_number),
             stop_date=parsed_stop_date,
@@ -4235,12 +4273,18 @@ def build_insert_plan_stop_tool(
             lat=float(lat),
             lng=float(lng),
             estimated_cost=cost_dec,
+            transport_mode=(
+                TransportMode.FLIGHT
+                if clean_overview_role in ("outbound_flight", "return_flight")
+                else TransportMode.TAXI_GRAB
+            ),
             stop_status=StopStatus.VOTING_OPEN,
             is_initial_stop=True,
             is_finalized_stop=False,
             candidate_options=parsed_cands,
             backup_options=parsed_backups,
             note=note.strip()[:500] if isinstance(note, str) and note.strip() else None,
+            metadata=stop_metadata,
         )
 
         # Round 8 local +07:00 date, time-slot, and pre-dawn dining guards (mid-day insert: no append-only prev_end)
@@ -4280,16 +4324,19 @@ def build_insert_plan_stop_tool(
                     "Choose a free gap or call `update_open_stop` to shift the conflicting open stop first."
                 )
 
-        # Tier-2 live map & opening-hours check
-        ver = await verifier.verify_stop(candidate_dto, destination=state.destination)
-        if not ver.is_verified:
-            reasons = "; ".join(ver.rejection_reasons) or ver.status.value
-            raise ValueError(
-                f"Tier-2 verification rejected '{candidate_dto.place_name}' "
-                f"({candidate_dto.place_ref_id}) [{ver.status.value}]: {reasons}. "
-                "Pick another real venue from search_places."
-            )
-        grounded_stop = ver.apply_to_stop(candidate_dto)
+        # Tier-2 live map & opening-hours check (bypass for TRANSPORT / Overview flight legs)
+        if is_flight_or_transport or is_ota_hotel_ref:
+            grounded_stop = candidate_dto
+        else:
+            ver = await verifier.verify_stop(candidate_dto, destination=state.destination)
+            if not ver.is_verified:
+                reasons = "; ".join(ver.rejection_reasons) or ver.status.value
+                raise ValueError(
+                    f"Tier-2 verification rejected '{candidate_dto.place_name}' "
+                    f"({candidate_dto.place_ref_id}) [{ver.status.value}]: {reasons}. "
+                    "Pick another real venue from search_places."
+                )
+            grounded_stop = ver.apply_to_stop(candidate_dto)
 
         # Tier-3 category-/OSRM-aware Distance Guard against same-(day_number, half_day) DESTINATION neighbors
         # Issue 74: Exclude StopCategory.TRANSPORT intercity stops from destination clustering.
@@ -4325,7 +4372,11 @@ def build_insert_plan_stop_tool(
         ]
         if preceding:
             prev_stop = max(preceding, key=lambda s: _to_vn_local(s.end_time))
-            hop = await clustering.estimate_hop_metrics_async(prev_stop, grounded_stop)
+            hop = await clustering.estimate_hop_metrics_async(
+                prev_stop,
+                grounded_stop,
+                group_size=state.group_size,
+            )
             grounded_stop = grounded_stop.model_copy(
                 update={
                     "transport_mode": hop.transport_mode,
@@ -4780,7 +4831,11 @@ def build_update_open_stop_tool(
             ]
             if preceding:
                 prev_stop = max(preceding, key=lambda s: _to_vn_local(s.end_time))
-                hop = await clustering.estimate_hop_metrics_async(prev_stop, grounded_dto)
+                hop = await clustering.estimate_hop_metrics_async(
+                    prev_stop,
+                    grounded_dto,
+                    group_size=state.group_size,
+                )
                 updated_tmode = hop.transport_mode
                 updated_tdur = hop.duration_minutes
                 updated_tdist = hop.road_distance_km
@@ -4860,6 +4915,103 @@ def build_update_open_stop_tool(
     return FunctionTool(
         func=update_open_stop,
         name="update_open_stop",
+        description=description,
+        tool_definition=tool_def,
+    )
+
+
+def build_remove_open_stop_tool(
+    session_factory: Optional[Callable[[], Any]] = None,
+) -> FunctionTool:
+    """Guarded Stage 3 chat tool to cancel/remove an unconfirmed VOTING_OPEN stop (Issue 101)."""
+    description = (
+        "Remove/cancel an unwanted unconfirmed (`VOTING_OPEN` / `INITIAL_PROPOSED`) stop in Stage 3 "
+        "(`macro_locked == True`, `final_locked == False`) and re-index remaining stops on that day `1..N`. "
+        "Protects Host-confirmed (`SELECTED_AFTER_VOTE`) stops and trip logistics anchors (flights, hotel "
+        "booking, luggage drop, hotel checkout). Prefer `update_open_stop` when the user wants to edit/move "
+        "a stop instead of cancelling it."
+    )
+    tool_def = format_tool_definition(
+        name="remove_open_stop",
+        description=description,
+        parameters={
+            "type": "object",
+            "properties": {
+                "stop_id": {
+                    "type": "string",
+                    "description": "Target PlanStop UUID from `active_plan_summary.stops`.",
+                },
+                "target_place_name": {
+                    "type": "string",
+                    "description": "Target stop's place_name or slot_title if stop_id is omitted.",
+                },
+                "target_place_ref_id": {
+                    "type": "string",
+                    "description": "Target stop's place_ref_id if stop_id is omitted.",
+                },
+                "day_number": {
+                    "type": "integer",
+                    "description": "Target stop's 1-based day number (paired with order_index).",
+                },
+                "order_index": {
+                    "type": "integer",
+                    "description": "Target stop's 1-based order index on day_number.",
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Brief user-stated reason for removing this stop.",
+                },
+            },
+        },
+    )
+
+    async def remove_open_stop(
+        state: AgentState,
+        stop_id: Optional[str] = None,
+        target_place_name: Optional[str] = None,
+        target_place_ref_id: Optional[str] = None,
+        day_number: Optional[int] = None,
+        order_index: Optional[int] = None,
+        reason: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        if not state.macro_locked:
+            raise ValueError("Cannot remove stops before the macro plan is locked by the Host.")
+        if state.final_locked:
+            raise ValueError("Cannot remove stops because the itinerary is already final-locked.")
+        if session_factory is None:
+            raise ValueError("Database session_factory is required to remove a PlanStop.")
+
+        async with session_factory() as db_session:
+            res = await AgentPlanPersistenceService.remove_plan_stop_in_room(
+                db_session,
+                state.event_id,
+                stop_id=stop_id,
+                target_place_ref_id=target_place_ref_id,
+                target_place_name=target_place_name,
+                day_number=day_number,
+                order_index=order_index,
+                allow_confirmed=False,
+            )
+
+        _queue_room_ui_broadcast(
+            state,
+            "plan:updated",
+            {
+                "action": "stop_removed",
+                "plan_id": res["plan_id"],
+                "stop_id": res["removed_stop_id"],
+                "day_number": res["day_number"],
+            },
+        )
+        return {
+            "status": "removed",
+            "reason": (reason or "").strip() or None,
+            **res,
+        }
+
+    return FunctionTool(
+        func=remove_open_stop,
+        name="remove_open_stop",
         description=description,
         tool_definition=tool_def,
     )

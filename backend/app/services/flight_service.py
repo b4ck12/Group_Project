@@ -16,6 +16,7 @@ import pybreaker
 
 from app.core.config import settings
 from app.services import cache_service
+from app.services.currency_service import CurrencyService
 from app.services.places_service import call_with_breaker
 
 logger = logging.getLogger(__name__)
@@ -173,6 +174,24 @@ _CITY_TO_IATA: Dict[str, str] = {
     "ha long": "VDO",
     "halong": "VDO",
     "quang ninh": "VDO",
+    # Regional coastal / resort hubs served by nearby commercial airports (Issue 106)
+    "ba ria vung tau": "SGN",
+    "ba ria": "SGN",
+    "vung tau": "SGN",
+    "vungtau": "SGN",
+    "ho tram": "SGN",
+    "long hai": "SGN",
+    "binh chau": "SGN",
+    "mui ne": "SGN",
+    "muine": "SGN",
+    "phan thiet": "SGN",
+    "phanthiet": "SGN",
+    "binh thuan": "SGN",
+    "phan rang": "CXR",
+    "vinh hy": "CXR",
+    "ninh thuan": "CXR",
+    "mang den": "PXU",
+    "kon tum": "PXU",
     # Major ASEAN & East Asia hubs
     "bangkok": "BKK",
     "singapore": "SIN",
@@ -195,6 +214,114 @@ _CITY_TO_IATA: Dict[str, str] = {
 }
 
 _SORTED_CITY_KEYS = sorted(_CITY_TO_IATA.keys(), key=len, reverse=True)
+
+# Non-airport mountain/inland destinations mapped to their nearest commercial hub ONLY when
+# `allow_nearest_hub=True` (preserves strict `None` for direct airport checks like Tam Đảo / Sa Pa).
+_NEAREST_HUB_CITY_TO_IATA: Dict[str, str] = {
+    "sa pa": "HAN",
+    "sapa": "HAN",
+    "lao cai": "HAN",
+    "ninh binh": "HAN",
+    "trang an": "HAN",
+    "tam coc": "HAN",
+    "moc chau": "HAN",
+    "son la": "HAN",
+    "mai chau": "HAN",
+    "hoa binh": "HAN",
+    "tam dao": "HAN",
+    "vinh phuc": "HAN",
+    "ha giang": "HAN",
+    "cao bang": "HAN",
+}
+_SORTED_NEAREST_HUB_KEYS = sorted(_NEAREST_HUB_CITY_TO_IATA.keys(), key=len, reverse=True)
+
+# Destinations whose flight hub is in a different city/province so callers can disclose transfer info.
+_HUB_TRANSFER_DESTINATIONS: Dict[str, str] = {
+    "hoi an": "DAD",
+    "hoian": "DAD",
+    "cat ba": "HPH",
+    "ba ria vung tau": "SGN",
+    "ba ria": "SGN",
+    "vung tau": "SGN",
+    "vungtau": "SGN",
+    "ho tram": "SGN",
+    "long hai": "SGN",
+    "binh chau": "SGN",
+    "mui ne": "SGN",
+    "muine": "SGN",
+    "phan thiet": "SGN",
+    "phanthiet": "SGN",
+    "binh thuan": "SGN",
+    "phan rang": "CXR",
+    "vinh hy": "CXR",
+    "ninh thuan": "CXR",
+    "mang den": "PXU",
+    "kon tum": "PXU",
+    **_NEAREST_HUB_CITY_TO_IATA,
+}
+
+# Coordinates of major Vietnamese commercial airports for nearest-airport coordinate fallback.
+_VN_AIRPORT_COORDS: Dict[str, tuple[float, float]] = {
+    "HAN": (21.2212, 105.8072),
+    "SGN": (10.8188, 106.6519),
+    "DAD": (16.0439, 108.1994),
+    "DLI": (11.7506, 108.3736),
+    "PQC": (10.1698, 103.9931),
+    "CXR": (11.9982, 109.2194),
+    "HUI": (16.4015, 107.7026),
+    "HPH": (20.8194, 106.7250),
+    "UIH": (13.9550, 109.0422),
+    "VII": (18.7376, 105.6708),
+    "VCA": (10.0851, 105.7119),
+    "BMV": (12.6683, 108.1203),
+    "PXU": (14.0045, 108.0172),
+    "THD": (19.9017, 105.4678),
+    "VDH": (17.5150, 106.5906),
+    "VCL": (15.4061, 108.7056),
+    "TBB": (13.0496, 109.3337),
+    "VCS": (8.7318, 106.6289),
+    "VDO": (21.1178, 107.4142),
+}
+
+
+def resolve_nearest_airport_by_coords(
+    lat: float,
+    lng: float,
+    *,
+    max_distance_km: float = 350.0,
+) -> Optional[str]:
+    """Return the nearest commercial airport IATA code within `max_distance_km` of (lat, lng)."""
+    from math import asin, cos, radians, sin, sqrt
+
+    def _hav(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+        dlat = radians(lat2 - lat1)
+        dlon = radians(lon2 - lon1)
+        a = sin(dlat / 2) ** 2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlon / 2) ** 2
+        return 6371.0 * 2.0 * asin(sqrt(min(1.0, a)))
+
+    best_code: Optional[str] = None
+    best_dist = float("inf")
+    for code, (a_lat, a_lng) in _VN_AIRPORT_COORDS.items():
+        d = _hav(lat, lng, a_lat, a_lng)
+        if d < best_dist:
+            best_dist = d
+            best_code = code
+    if best_code is not None and best_dist <= max_distance_km:
+        return best_code
+    return None
+
+
+def is_hub_transfer_destination(location: Optional[str]) -> bool:
+    """Return True if `location` is served via a regional hub airport in another city."""
+    if not location:
+        return False
+    norm = _strip_accents_lower(str(location))
+    if not norm:
+        return False
+    if norm in _HUB_TRANSFER_DESTINATIONS:
+        return True
+    padded = f" {norm} "
+    return any(f" {key} " in padded for key in _HUB_TRANSFER_DESTINATIONS)
 
 
 def _build_exact_pt_airport_map() -> Dict[str, str]:
@@ -230,17 +357,29 @@ def _sanitize_hhmm(value: Optional[str]) -> Optional[str]:
     return None
 
 
-def resolve_airport_iata(location: Optional[str]) -> Optional[str]:
+def resolve_airport_iata(
+    location: Optional[str],
+    *,
+    allow_nearest_hub: bool = False,
+    coords: Optional[tuple[float, float]] = None,
+) -> Optional[str]:
     """Resolve an explicit 3-letter IATA code or city name to its IATA airport code.
 
     Uses curated Vietnam/ASEAN `_CITY_TO_IATA` first, then falls back to `plane_ticket.airports.AIRPORTS`
     on **exact normalized city/alias equality only** (never substring matching, preventing false matches
     on non-airport mountain towns like 'Tam Đảo' or 'Sa Pa').
+    When `allow_nearest_hub=True` (used for flight-first Overview seeding once the group explicitly
+    chose `FLIGHT`), also resolves regional nearest-hub destinations (e.g., Sa Pa / Ninh Bình -> HAN)
+    and optional `(lat, lng)` coordinates to the nearest commercial airport.
     """
     if not location:
+        if allow_nearest_hub and coords is not None:
+            return resolve_nearest_airport_by_coords(coords[0], coords[1])
         return None
     raw = str(location).strip()
     if not raw:
+        if allow_nearest_hub and coords is not None:
+            return resolve_nearest_airport_by_coords(coords[0], coords[1])
         return None
     # Explicit 3-letter IATA code
     if _IATA_CODE_RE.fullmatch(raw):
@@ -270,6 +409,15 @@ def resolve_airport_iata(location: Optional[str]) -> Optional[str]:
     # Exact-only global fallback via plane_ticket.airports.AIRPORTS (Issue 92)
     if norm in _PT_EXACT_AIRPORT_MAP:
         return _PT_EXACT_AIRPORT_MAP[norm]
+
+    if allow_nearest_hub:
+        if norm in _NEAREST_HUB_CITY_TO_IATA:
+            return _NEAREST_HUB_CITY_TO_IATA[norm]
+        for key in _SORTED_NEAREST_HUB_KEYS:
+            if f" {key} " in padded:
+                return _NEAREST_HUB_CITY_TO_IATA[key]
+        if coords is not None:
+            return resolve_nearest_airport_by_coords(coords[0], coords[1])
     return None
 
 
@@ -356,12 +504,71 @@ class FlightService:
         vna_matrix_fn: Optional[Callable[..., Any]] = None,
         breaker: Optional[pybreaker.CircuitBreaker] = None,
         enabled: Optional[bool] = None,
+        currency_service: Optional[Any] = None,
     ) -> None:
         self._search_fn = search_fn if search_fn is not None else _pt_search_flights
         self._compare_fn = compare_fn if compare_fn is not None else _pt_compare_flights
         self._vna_matrix_fn = vna_matrix_fn if vna_matrix_fn is not None else _pt_search_vna_fare_matrix
         self.breaker = breaker or flight_api_breaker
         self.enabled = bool(settings.FLIGHT_API_ENABLED if enabled is None else enabled)
+        self._currency_service = currency_service
+
+    async def _convert_flights_to_vnd(
+        self,
+        flights: List[Dict[str, Any]],
+    ) -> None:
+        """Convert non-VND flight fares (e.g., Kiwi USD fallback) to VND using live exchange rates (Issue 102)."""
+        foreign_currencies = {
+            str(fl.get("currency") or "").strip().upper()
+            for fl in flights
+            if str(fl.get("currency") or "VND").strip().upper() not in ("", "VND")
+            and (
+                (isinstance(fl.get("price"), (int, float)) and fl["price"] > 0)
+                or (isinstance(fl.get("price_per_person"), (int, float)) and fl["price_per_person"] > 0)
+            )
+        }
+        if not foreign_currencies:
+            return
+
+        svc = self._currency_service if self._currency_service is not None else CurrencyService()
+        rates_to_vnd: Dict[str, float] = {}
+        for src_curr in foreign_currencies:
+            try:
+                rate_resp = await asyncio.wait_for(
+                    svc.get_exchange_rates(base=src_curr, target="VND"),
+                    timeout=4.0,
+                )
+                rate_map = getattr(rate_resp, "rates", None)
+                rate_val = rate_map.get("VND") if isinstance(rate_map, dict) else None
+                if isinstance(rate_val, (int, float)) and rate_val > 0:
+                    rates_to_vnd[src_curr] = float(rate_val)
+            except Exception as exc:
+                logger.warning(
+                    "Live FX conversion %s -> VND skipped for flight fares: %s",
+                    src_curr,
+                    exc,
+                )
+
+        for fl in flights:
+            src_curr = str(fl.get("currency") or "VND").strip().upper()
+            if src_curr in ("", "VND"):
+                continue
+            rate = rates_to_vnd.get(src_curr)
+            if rate is None or rate <= 0:
+                fl["converted_to_vnd"] = False
+                continue
+            raw_price = fl.get("price")
+            raw_pp = fl.get("price_per_person")
+            fl["original_currency"] = src_curr
+            if isinstance(raw_price, (int, float)) and raw_price > 0:
+                fl["original_price"] = raw_price
+                fl["price"] = int(round(float(raw_price) * rate))
+            if isinstance(raw_pp, (int, float)) and raw_pp > 0:
+                fl["original_price_per_person"] = raw_pp
+                fl["price_per_person"] = int(round(float(raw_pp) * rate))
+            fl["currency"] = "VND"
+            fl["converted_to_vnd"] = True
+            fl["fx_rate_to_vnd"] = round(rate, 2)
 
     async def search_flights(
         self,
@@ -569,6 +776,21 @@ class FlightService:
             ]
 
         serialized = [_serialize_flight_option(f) for f in raw_flights[:eff_limit]]
+        if eff_currency == "VND" and serialized:
+            await self._convert_flights_to_vnd(serialized)
+
+        effective_flight_currencies = {
+            str(f.get("currency") or "").strip().upper()
+            for f in serialized
+            if str(f.get("currency") or "").strip()
+        }
+        if effective_flight_currencies == {"VND"}:
+            resolved_currency = "VND"
+        elif len(effective_flight_currencies) == 1:
+            resolved_currency = next(iter(effective_flight_currencies))
+        else:
+            resolved_currency = str(getattr(raw_res, "currency", eff_currency) or eff_currency).strip().upper()
+
         priced = [f["price"] for f in serialized if isinstance(f.get("price"), (int, float)) and f["price"] > 0]
         lowest_price = min(priced) if priced else None
         per_person_prices = [
@@ -613,7 +835,7 @@ class FlightService:
             "destination_iata": dest_iata,
             "departure_date": clean_dep,
             "return_date": clean_ret,
-            "currency": getattr(raw_res, "currency", eff_currency) or eff_currency,
+            "currency": resolved_currency,
             "adults": eff_adults,
             "children": eff_children,
             "infants": eff_infants,

@@ -865,8 +865,9 @@ async def test_issue_100_order_independent_idempotent_anchors_and_reopen_cleanup
         cos = [s for s in stops_list if is_fixed_checkout_stop(s.metadata_)]
         assert len(lugs) == 1, f"{label} must have exactly 1 luggage drop"
         assert len(cos) == 1, f"{label} must have exactly 1 checkout"
-        assert lugs[0].start_time.astimezone(VN_TIMEZONE).strftime("%H:%M") == "08:10"
-        assert lugs[0].end_time.astimezone(VN_TIMEZONE).strftime("%H:%M") == "08:40"
+        # Issue 109: Flight arrival (07:40) + 25m deplane + 30m default transfer = 08:35 luggage drop
+        assert lugs[0].start_time.astimezone(VN_TIMEZONE).strftime("%H:%M") == "08:35"
+        assert lugs[0].end_time.astimezone(VN_TIMEZONE).strftime("%H:%M") == "09:05"
         assert lugs[0].estimated_cost == 0.0
         assert cos[0].day_number == 3
         assert cos[0].end_time.astimezone(VN_TIMEZONE).strftime("%H:%M") == "12:00"
@@ -887,14 +888,14 @@ async def test_issue_100_order_independent_idempotent_anchors_and_reopen_cleanup
     assert co_updated.place_name == "HAIAN Beach Hotel"
     assert co_updated.end_time.astimezone(VN_TIMEZONE).strftime("%H:%M") == "11:00"
 
-    # 3. Reopen flight and switch to afternoon arrival (13:00–14:25 >= 12:00) -> removes stale luggage drop & shifts check-in!
+    # 3. Reopen flight and switch to afternoon arrival (13:00–14:25) -> removes stale luggage drop & shifts check-in past transfer (15:20)!
     fl_hf.start_time = datetime(2027, 1, 3, 13, 0, tzinfo=VN_TIMEZONE)
     fl_hf.end_time = datetime(2027, 1, 3, 14, 25, tzinfo=VN_TIMEZONE)
     await _sync_overview_logistics_anchors(
         make_db_hf(), event_id="evt-sync", plan=plan_hf, locked_stop=fl_hf, now=datetime.now(timezone.utc)
     )
     assert len([s for s in stops_hf if is_luggage_drop_stop(s.metadata_)]) == 0
-    assert hotel_hf.start_time.astimezone(VN_TIMEZONE).strftime("%H:%M") == "15:00"
+    assert hotel_hf.start_time.astimezone(VN_TIMEZONE).strftime("%H:%M") == "15:20"
 
 
 @pytest.mark.asyncio

@@ -71,12 +71,51 @@ from app.services.room_socket_manager import room_socket_manager
 router = APIRouter(tags=["plans"])
 
 
+def _infer_flight_transit_from_proposal(proposal: Dict[str, Any]) -> bool:
+    """Detect if a winning Stage 2 proposal explicitly prescribes flying (Issue 106)."""
+    explicit_mode = str(
+        proposal.get("transitMode") or proposal.get("transit_mode") or ""
+    ).strip().upper()
+    if explicit_mode == "FLIGHT":
+        return True
+    chunks: List[str] = [
+        str(proposal.get("title") or ""),
+        str(proposal.get("vibe") or ""),
+        str(proposal.get("tag") or ""),
+    ]
+    for h in proposal.get("highlights") or []:
+        chunks.append(str(h))
+    for d in proposal.get("daysOverview") or []:
+        if isinstance(d, dict):
+            chunks.append(str(d.get("title") or ""))
+            chunks.append(str(d.get("desc") or ""))
+    haystack = " ".join(chunks).lower()
+    return any(
+        kw in haystack
+        for kw in (
+            "máy bay",
+            "chuyến bay",
+            "bay thẳng",
+            "bay sớm",
+            "bay về",
+            "bay đi",
+            "sân bay",
+            "tân sơn nhất",
+            "nội bài",
+            "flight",
+        )
+    )
+
+
 async def _sync_room_plan_stage_best_effort(
     db: AsyncSession,
     event_id: str,
     plan_stage: str,
+    *,
+    event: Optional[Event] = None,
+    plan: Optional[Plan] = None,
 ) -> Optional[RoomLiveState]:
-    """Update RoomLiveState.plan_stage on real DBs without breaking fixed-mock unit tests."""
+    """Update RoomLiveState.plan_stage (and sync winning Stage 2 proposal on macro-lock) safely."""
     try:
         rls_res = await db.execute(
             select(RoomLiveState).where(RoomLiveState.event_id == event_id)
@@ -84,6 +123,45 @@ async def _sync_room_plan_stage_best_effort(
         rls = rls_res.scalar_one_or_none()
         if isinstance(rls, RoomLiveState):
             rls.plan_stage = plan_stage
+            # Issue 106: When locking Stage 2 -> Stage 3, sync the winning proposal's destination
+            # and transit mode (when set or explicitly prescribed in the proposal) onto Event/prep_state
+            # before CURATE_NEXT_STOP seeds Overview flights & hotels.
+            if plan_stage == "detailed" and isinstance(rls.proposals_json, list) and rls.proposals_json:
+                valid_props = [p for p in rls.proposals_json if isinstance(p, dict)]
+                if valid_props:
+                    winning_prop = max(
+                        valid_props,
+                        key=lambda p: len(p.get("votes") or [])
+                        if isinstance(p.get("votes"), list)
+                        else 0,
+                    )
+                    prep = dict(rls.prep_state_json or {}) if isinstance(rls.prep_state_json, dict) else {}
+                    prep_mutated = False
+                    prop_dest = str(winning_prop.get("destination") or "").strip()
+                    if prop_dest:
+                        if event is not None and (event.destination or "").strip() != prop_dest:
+                            event.destination = prop_dest[:255]
+                        if str(prep.get("dest") or "").strip() != prop_dest:
+                            prep["dest"] = prop_dest[:255]
+                            prep_mutated = True
+
+                    explicit_tmode = str(
+                        winning_prop.get("transitMode") or winning_prop.get("transit_mode") or ""
+                    ).strip().upper()
+                    if explicit_tmode in {"FLIGHT", "TRAIN", "INTERCITY_BUS", "NONE"}:
+                        if str(prep.get("transitMode") or "").strip().upper() != explicit_tmode:
+                            prep["transitMode"] = explicit_tmode
+                            prep_mutated = True
+                    elif (
+                        str(prep.get("transitMode") or "").strip().upper() != "FLIGHT"
+                        and _infer_flight_transit_from_proposal(winning_prop)
+                    ):
+                        prep["transitMode"] = "FLIGHT"
+                        prep_mutated = True
+
+                    if prep_mutated:
+                        rls.prep_state_json = prep
+
             rls.updated_at = datetime.now(timezone.utc)
             await db.commit()
             return rls
@@ -387,7 +465,7 @@ async def macro_lock_plan(
     await db.refresh(event)
     await db.refresh(plan)
 
-    await _sync_room_plan_stage_best_effort(db, event.id, "detailed")
+    await _sync_room_plan_stage_best_effort(db, event.id, "detailed", event=event, plan=plan)
 
     acquired = await acquire_curate_next_stop_lock(event.id, plan.id)
     if acquired:
@@ -1339,6 +1417,53 @@ async def reopen_plan_stop(
         next_unlocked_stop_id=None,
         candidates=candidates_summary,
     )
+
+
+@router.delete(
+    "/events/{event_id}/plans/{plan_id}/stops/{stop_id}",
+)
+async def delete_plan_stop(
+    event_id: str,
+    plan_id: str,
+    stop_id: str,
+    host: EventMember = Depends(require_host),
+    db: AsyncSession = Depends(get_db),
+):
+    """Host deletes a single eligible Stage 3 stop and re-indexes that day 1..N (Issue 101)."""
+    from app.ai_agents.persistence import AgentPlanPersistenceService
+
+    try:
+        res = await AgentPlanPersistenceService.remove_plan_stop_in_room(
+            db,
+            event_id,
+            stop_id=stop_id,
+            allow_confirmed=True,
+            plan_id=plan_id,
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        status_code = 404 if "not found" in msg.lower() or "could not identify" in msg.lower() else 400
+        raise HTTPException(status_code=status_code, detail=msg) from exc
+
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id=host.user_id,
+            payload={
+                "action": "stop_removed",
+                "plan_id": res["plan_id"],
+                "stop_id": res["removed_stop_id"],
+                "day_number": res["day_number"],
+            },
+        )
+    except Exception:
+        pass
+
+    return {
+        "status": "deleted",
+        **res,
+    }
 
 
 @router.post(

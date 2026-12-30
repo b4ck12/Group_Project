@@ -66,7 +66,7 @@ class CandidateOption(BaseModel):
     address: Optional[str] = None
     lat: Optional[float] = None
     lng: Optional[float] = None
-    estimated_cost: float = Field(default=0.0, ge=0.0)
+    estimated_cost: Optional[float] = Field(default=0.0, ge=0.0)
     distance_km: Optional[float] = Field(default=None, ge=0.0)
     image_url: Optional[str] = None
     description: Optional[str] = None

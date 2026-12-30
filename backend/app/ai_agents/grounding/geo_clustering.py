@@ -123,16 +123,46 @@ class DistanceGuardReport(BaseModel):
 def _derive_osrm_transit_fields(
     distance_km: float,
     duration_minutes: float,
+    *,
+    preferred_mode: Optional[TransportMode] = None,
+    group_size: Optional[int] = None,
 ) -> Tuple[TransportMode, int, Decimal]:
-    """Derive transport mode, rounded duration, and VND fare from OSRM driving matrix metrics."""
+    """Derive transport mode, rounded duration, and VND fare from OSRM driving matrix metrics (Issues 72, 110).
+
+    Respects an explicit realistic `preferred_mode` when provided and never forces `MOTORBIKE`
+    onto large groups (`group_size >= 6`).
+    """
     dist = max(0.0, round(float(distance_km), 2))
     dur = max(1, round(float(duration_minutes)))
+    is_large_group = group_size is not None and group_size >= 6
+
+    if preferred_mode == TransportMode.WALKING and dist <= 2.0:
+        walk_dur = max(2, round(dist * 12))
+        return TransportMode.WALKING, walk_dur, Decimal("0")
+    if preferred_mode in (TransportMode.TAXI_GRAB, TransportMode.CAR, TransportMode.BUS):
+        raw_cost = (
+            max(20000, int(round(dist * 15000, -3)))
+            if preferred_mode != TransportMode.BUS
+            else Decimal("10000")
+        )
+        return preferred_mode, dur, Decimal(str(raw_cost))
+    if preferred_mode == TransportMode.MOTORBIKE:
+        if is_large_group:
+            raw_cost = max(25000, int(round(dist * 15000, -3)))
+            return TransportMode.TAXI_GRAB, dur, Decimal(str(raw_cost))
+        if dist > 0.3:
+            raw_cost = max(15000, int(round(dist * 12000, -3)))
+            return TransportMode.MOTORBIKE, dur, Decimal(str(raw_cost))
+
     if dist <= 0.8:
         # OSRM table queries use the driving profile; derive realistic ~5 km/h walking duration
         # instead of keeping a 1-2 min car driving time for pedestrian hops (Issue 72).
         walk_dur = max(2, round(dist * 12))
         return TransportMode.WALKING, walk_dur, Decimal("0")
     if dist <= 5.0:
+        if is_large_group:
+            raw_cost = max(25000, int(round(dist * 15000, -3)))
+            return TransportMode.TAXI_GRAB, dur, Decimal(str(raw_cost))
         raw_cost = max(15000, int(round(dist * 12000, -3)))
         return TransportMode.MOTORBIKE, dur, Decimal(str(raw_cost))
     raw_cost = max(30000, int(round(dist * 15000, -3)))
@@ -148,13 +178,20 @@ def estimate_hop_metrics(
     osrm_distance_km: Optional[float] = None,
     osrm_duration_minutes: Optional[float] = None,
     route_source: Literal["osrm", "google_routes"] = "osrm",
+    preferred_mode: Optional[TransportMode] = None,
+    group_size: Optional[int] = None,
 ) -> TransitHopMetrics:
     """Compute hop metrics using Haversine baseline or optional OSRM/Routes road metrics."""
     straight_km = round(haversine_km(stop_a.lat, stop_a.lng, stop_b.lat, stop_b.lng), 3)
 
     if osrm_distance_km is not None and osrm_duration_minutes is not None:
         road_km = max(0.0, round(float(osrm_distance_km), 2))
-        mode, dur, cost = _derive_osrm_transit_fields(road_km, osrm_duration_minutes)
+        mode, dur, cost = _derive_osrm_transit_fields(
+            road_km,
+            osrm_duration_minutes,
+            preferred_mode=preferred_mode,
+            group_size=group_size,
+        )
         source: Literal["haversine", "osrm", "google_routes"] = route_source
     else:
         baseline = estimate_transit_between_coords(stop_a.lat, stop_a.lng, stop_b.lat, stop_b.lng)
@@ -162,6 +199,13 @@ def estimate_hop_metrics(
         dur = baseline.transit_duration_minutes
         mode = baseline.transport_mode
         cost = baseline.transit_cost
+        if preferred_mode is not None or (group_size is not None and group_size >= 6):
+            mode, dur, cost = _derive_osrm_transit_fields(
+                road_km,
+                dur,
+                preferred_mode=preferred_mode,
+                group_size=group_size,
+            )
         source = "haversine"
 
     within_guard = straight_km <= max_radius_km and dur <= max_transit_minutes
@@ -520,6 +564,7 @@ class GeoClusteringService:
         max_radius: float,
         day_order_counter: int,
         osrm_cells: Optional[Dict[Tuple[int, int], Tuple[Optional[float], Optional[float]]]] = None,
+        group_size: Optional[int] = None,
     ) -> Tuple[HalfDayCluster, List[str], int]:
         """Compute hop metrics, update transit/order fields on kept stops, and check guard rules."""
         violations: List[str] = []
@@ -550,6 +595,7 @@ class GeoClusteringService:
                 osrm_distance_km=osrm_dist,
                 osrm_duration_minutes=osrm_dur,
                 route_source=self._last_matrix_source,
+                group_size=group_size,
             )
             hops.append(hop)
             total_dist_km = round(total_dist_km + hop.road_distance_km, 2)
@@ -645,6 +691,8 @@ class GeoClusteringService:
         stop_b: PlaceStopDTO,
         *,
         use_osrm: bool = True,
+        preferred_mode: Optional[TransportMode] = None,
+        group_size: Optional[int] = None,
     ) -> TransitHopMetrics:
         """Compute hop metrics between two stops using OSRM/Routes matrix with Haversine fallback."""
         osrm_dist: Optional[float] = None
@@ -663,6 +711,8 @@ class GeoClusteringService:
             osrm_distance_km=osrm_dist,
             osrm_duration_minutes=osrm_dur,
             route_source=self._last_matrix_source,
+            preferred_mode=preferred_mode,
+            group_size=group_size,
         )
 
     def enforce_distance_guard(
@@ -731,6 +781,7 @@ class GeoClusteringService:
         *,
         anchor_coords: Optional[Tuple[float, float]] = None,
         use_osrm: bool = True,
+        group_size: Optional[int] = None,
     ) -> DistanceGuardReport:
         """Async Distance Guard optionally enriching hop metrics via GeoMasterService OSRM matrix."""
         if not stops:
@@ -775,6 +826,7 @@ class GeoClusteringService:
                 max_radius=max_radius,
                 day_order_counter=day_start_order,
                 osrm_cells=osrm_cells,
+                group_size=group_size,
             )
             day_counters[day_number] = next_order
             clusters.append(cluster)

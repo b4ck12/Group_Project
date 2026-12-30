@@ -283,11 +283,13 @@ async def test_issue_67_four_stage_qa_prompt_and_tool_scoping_and_generate_plan_
     assert st2 == "stage2_proposals"
     assert wt2 == frozenset({"update_trip_facts", "upsert_macro_proposal", "upsert_day_theme_option"})
 
-    # Stage 3 detailed: add_stop_candidate_option + insert_plan_stop + update_open_stop
+    # Stage 3 detailed: add_stop_candidate_option + insert_plan_stop + update_open_stop + remove_open_stop (Issue 101)
     s3 = AgentState(event_id="evt_stage_3", macro_locked=True, final_locked=False)
     st3, _, wt3 = resolve_qa_stage(s3)
     assert st3 == "stage3_detailed"
-    assert wt3 == frozenset({"add_stop_candidate_option", "insert_plan_stop", "update_open_stop"})
+    assert wt3 == frozenset(
+        {"add_stop_candidate_option", "insert_plan_stop", "update_open_stop", "remove_open_stop"}
+    )
 
     # Stage 4 finalized: adapt_finalized_stop ONLY
     s4 = AgentState(event_id="evt_stage_4", macro_locked=True, final_locked=True)

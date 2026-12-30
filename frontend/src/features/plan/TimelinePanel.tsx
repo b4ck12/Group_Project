@@ -22,7 +22,8 @@ import {
   ExternalLink,
   MapPin,
   Eye,
-  EyeOff
+  EyeOff,
+  Trash2
 } from 'lucide-react';
 import { Stop, ProposalOption, TripScope, FlightSelection, HotelSelection, Destination, MemberRole, RoomMember, PrepState } from '../../types';
 import { PaneHeaderControls, PaneHeaderTitleGroup } from '../../components/WorkspaceDock';
@@ -105,6 +106,7 @@ interface TimelinePanelProps {
   onVoteCandidate?: (stopId: string, candidateId: string) => void;
   onConfirmStop?: (stopId: string) => void;
   onReopenStop?: (stopId: string) => void;
+  onDeleteStop?: (stopId: string) => void;
   onOpenFoodModal: (stop: Stop) => void;
   onOpenBackupModal: (stop: Stop) => void;
   onOpenHistory: () => void;
@@ -128,8 +130,8 @@ interface TimelinePanelProps {
   isCuratingStops?: boolean;
   curatingError?: string | null;
   isItineraryComplete?: boolean;
-  onCurateNextStop?: () => void;
-  onRetryMicroCuration?: () => void;
+  onCurateNextStop?: (targetDay?: number) => void;
+  onRetryMicroCuration?: (targetDay?: number) => void;
   isLiveRoom?: boolean;
   totalDay1?: number;
   totalDay2?: number;
@@ -184,6 +186,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   onVoteCandidate,
   onConfirmStop,
   onReopenStop,
+  onDeleteStop,
   onOpenFoodModal,
   onOpenBackupModal,
   onOpenHistory: _onOpenHistory,
@@ -772,6 +775,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         })();
 
   const totalAllStops = resolvedDaySummaries.reduce((acc, item) => acc + item.stopsCount, 0);
+  const activeDayNumber = activeDayTab.startsWith('day')
+    ? Number(activeDayTab.slice(3)) || undefined
+    : undefined;
   const triggerCurateNext = onCurateNextStop || onRetryMicroCuration;
   const showCuratingError = isLiveRoom && !isFinalLocked && Boolean(curatingError);
   const showCuratingPlaceholder =
@@ -982,7 +988,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 {triggerCurateNext && (
                   <button
                     type="button"
-                    onClick={triggerCurateNext}
+                    onClick={() => triggerCurateNext(activeDayNumber)}
                     className="h-8 px-3.5 rounded-[8px] bg-navy text-pureWhite text-[12px] font-medium hover:bg-navy/90 inline-flex items-center gap-1.5"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
@@ -1396,7 +1402,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     onClick={() => {
                       setActiveDayTab('day1');
                       if (!hasDay1ActivityStops && triggerCurateNext) {
-                        triggerCurateNext();
+                        triggerCurateNext(1);
                       }
                     }}
                     className="h-8 px-3.5 rounded-[8px] bg-navy text-pureWhite text-[12px] font-semibold hover:bg-navy/90 inline-flex items-center gap-1.5 shrink-0"
@@ -1551,7 +1557,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               {isLiveRoom && !isFinalLocked && triggerCurateNext && (
                 <button
                   type="button"
-                  onClick={triggerCurateNext}
+                  onClick={() => triggerCurateNext(activeDayNumber)}
                   className="h-8 px-3.5 rounded-[8px] bg-navy text-pureWhite text-[12px] font-medium hover:bg-navy/90 inline-flex items-center gap-1.5"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -1770,24 +1776,42 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                 </a>
                               )}
                             </p>
-                            {isLiveRoom && !isFinalLocked && activeRole === 'host' && onReopenStop && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setCollapsedPendingIds((prev) => {
-                                    if (!prev[stop.id]) return prev;
-                                    const next = { ...prev };
-                                    delete next[stop.id];
-                                    return next;
-                                  });
-                                  onReopenStop(stop.id);
-                                }}
-                                className="h-7 px-2.5 rounded-[7px] bg-pureWhite border border-[#dfd7c9] text-[12px] font-medium text-ink hover:bg-surface hover:border-navy/40 inline-flex items-center gap-1 shrink-0 transition-colors"
-                              >
-                                <RotateCcw className="w-3.5 h-3.5 text-navy" />
-                                <span>Mở lại chọn</span>
-                              </button>
+                            {isLiveRoom && !isFinalLocked && activeRole === 'host' && (onReopenStop || onDeleteStop) && (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {onReopenStop && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setCollapsedPendingIds((prev) => {
+                                        if (!prev[stop.id]) return prev;
+                                        const next = { ...prev };
+                                        delete next[stop.id];
+                                        return next;
+                                      });
+                                      onReopenStop(stop.id);
+                                    }}
+                                    className="h-7 px-2.5 rounded-[7px] bg-pureWhite border border-[#dfd7c9] text-[12px] font-medium text-ink hover:bg-surface hover:border-navy/40 inline-flex items-center gap-1 shrink-0 transition-colors"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5 text-navy" />
+                                    <span>Mở lại chọn</span>
+                                  </button>
+                                )}
+                                {onDeleteStop && !stop.overviewRole && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onDeleteStop(stop.id);
+                                    }}
+                                    className="h-7 px-2.5 rounded-[7px] bg-pureWhite border border-[#dfd7c9] text-[12px] font-medium text-terracotta hover:bg-terracotta/10 hover:border-terracotta/40 inline-flex items-center gap-1 shrink-0 transition-colors"
+                                    title="Xóa điểm dừng này khỏi lịch trình"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Xóa điểm</span>
+                                  </button>
+                                )}
+                              </div>
                             )}
                           </div>
                         ) : (
@@ -1950,6 +1974,22 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                       <span>{activeRole === 'host' ? 'Chốt điểm này' : 'Chỉ Host chốt'}</span>
                                     </button>
                                   )}
+
+                                  {isLiveRoom &&
+                                    !isFinalLocked &&
+                                    activeRole === 'host' &&
+                                    onDeleteStop &&
+                                    !stop.overviewRole && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onDeleteStop(stop.id)}
+                                        className="h-8 px-2.5 rounded-[7px] bg-pureWhite border border-[#dfd7c9] text-[12px] font-medium text-terracotta hover:bg-terracotta/10 hover:border-terracotta/40 inline-flex items-center gap-1"
+                                        title="Xóa điểm dừng này khỏi lịch trình"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                        <span>Xóa điểm</span>
+                                      </button>
+                                    )}
                                 </div>
                               )
                             )}
@@ -2020,7 +2060,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                   {triggerCurateNext && (
                     <button
                       type="button"
-                      onClick={triggerCurateNext}
+                      onClick={() => triggerCurateNext(activeDayNumber)}
                       className="h-8 px-3 rounded-[8px] bg-navy text-pureWhite text-[12px] font-medium hover:bg-navy/90 inline-flex items-center gap-1.5"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
@@ -2059,7 +2099,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={triggerCurateNext}
+                    onClick={() => triggerCurateNext(activeDayNumber)}
                     className="h-8 px-3 rounded-[8px] bg-navy text-pureWhite text-[12px] font-medium hover:bg-navy/90 inline-flex items-center gap-1.5"
                   >
                     <Plus className="w-3.5 h-3.5" />

@@ -5,6 +5,8 @@ Vote Service for TASK-304 & TASK-305:
 Owner: Ta Quang Huy (Backend Core Dev & Two-Stage Consensus Architect).
 """
 
+import asyncio
+import logging
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Dict, List, Optional
@@ -14,6 +16,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai_agents.grounding.map_verifier import haversine_km
 from app.ai_agents.persistence import (
     _reindex_day_stops_chronologically,
     backfill_stop_backup_options_on_lock,
@@ -22,7 +25,7 @@ from app.ai_agents.persistence import (
     is_fixed_checkout_stop,
     is_luggage_drop_stop,
 )
-from app.models.enums import EventRole, PlanStatus, StopCategory, StopStatus, TimeSlot
+from app.models.enums import EventRole, PlanStatus, StopCategory, StopStatus, TimeSlot, TransportMode
 from app.models.event import Event, EventMember
 from app.models.plan import Plan
 from app.models.stop import PlanStop
@@ -34,9 +37,84 @@ from app.schemas.consensus import (
     StopVoteRequest,
     StopVoteResponse,
 )
+from app.services.flight_service import _VN_AIRPORT_COORDS, resolve_airport_iata
+from app.services.routing_and_reviews_service import GeoMasterService
+
+logger = logging.getLogger(__name__)
 
 QUORUM_THRESHOLD = 0.60
 _VN_TZ = timezone(timedelta(hours=7))
+
+
+async def _estimate_arrival_to_hotel_transfer_minutes(
+    locked_arrival: PlanStop,
+    locked_hotel: PlanStop,
+    *,
+    geo_service: Optional[GeoMasterService] = None,
+) -> int:
+    """Estimate realistic transfer minutes from Day 1 arrival point/airport to hotel (Issue 109).
+
+    Uses live GeoMasterService road routing with tight fail-open Haversine fallback (bounded 15..180 min),
+    plus a 25-minute deplaning & baggage-claim buffer for FLIGHT arrivals.
+    """
+    is_flight = locked_arrival.transport_mode == TransportMode.FLIGHT or get_overview_role(
+        locked_arrival.metadata_
+    ) == "outbound_flight"
+    deplane_buffer = 25 if is_flight else 0
+
+    h_lat = float(locked_hotel.lat) if locked_hotel.lat is not None else 0.0
+    h_lng = float(locked_hotel.lng) if locked_hotel.lng is not None else 0.0
+    has_hotel_coords = (h_lat != 0.0 or h_lng != 0.0)
+
+    arr_coords: Optional[tuple[float, float]] = None
+    if is_flight:
+        arr_meta = locked_arrival.metadata_ if isinstance(locked_arrival.metadata_, dict) else {}
+        dest_iata = str(arr_meta.get("destination_iata") or "").strip().upper()
+        if not dest_iata and locked_arrival.address and "→" in locked_arrival.address:
+            dest_part = locked_arrival.address.split("→", 1)[1].strip()
+            dest_iata = resolve_airport_iata(dest_part, allow_nearest_hub=True) or ""
+        if dest_iata and dest_iata in _VN_AIRPORT_COORDS:
+            arr_coords = _VN_AIRPORT_COORDS[dest_iata]
+    if arr_coords is None:
+        a_lat = float(locked_arrival.lat) if locked_arrival.lat is not None else 0.0
+        a_lng = float(locked_arrival.lng) if locked_arrival.lng is not None else 0.0
+        if a_lat != 0.0 or a_lng != 0.0:
+            arr_coords = (a_lat, a_lng)
+
+    if not has_hotel_coords or arr_coords is None:
+        return 30 + deplane_buffer if is_flight else 30
+
+    straight_km = haversine_km(arr_coords[0], arr_coords[1], h_lat, h_lng)
+    # If arrival coords already coincide with destination/hotel area (< 0.5 km), keep a crisp local transfer
+    if straight_km < 0.5:
+        return 15 + deplane_buffer
+
+    road_minutes: Optional[int] = None
+    try:
+        geo = geo_service or GeoMasterService()
+        route_resp = await asyncio.wait_for(
+            geo.compute_route(
+                f"{arr_coords[0]},{arr_coords[1]}",
+                f"{h_lat},{h_lng}",
+                mode="driving",
+                near_lat=arr_coords[0],
+                near_lng=arr_coords[1],
+            ),
+            timeout=2.5,
+        )
+        if route_resp.duration_minutes is not None and route_resp.duration_minutes > 0:
+            road_minutes = int(round(float(route_resp.duration_minutes)))
+    except Exception as exc:
+        logger.debug("Arrival-to-hotel route lookup fell back to Haversine: %s", exc)
+
+    if road_minutes is None:
+        # Mode-aware Haversine road estimate (~32 km/h urban <= 25km, ~48 km/h highway > 25km, 1.3x road factor)
+        road_km = straight_km * 1.3
+        speed_kmh = 48.0 if straight_km > 25.0 else 32.0
+        road_minutes = int(round((road_km / speed_kmh) * 60.0))
+
+    clamped_road = max(15, min(180, road_minutes))
+    return clamped_road + deplane_buffer
 
 
 def _parse_candidate_datetime(raw: Any) -> Optional[datetime]:
@@ -291,18 +369,23 @@ async def _sync_overview_logistics_anchors(
             None,
         )
 
-        # Sync early-arrival luggage drop & check-in time when Day 1 arrival is locked
+        # Sync early-arrival luggage drop & check-in time when Day 1 arrival is locked (Issue 109)
         if locked_arrival is not None and locked_arrival.end_time is not None:
             arr_end_vn = _to_vn_dt_safe(locked_arrival.end_time)
-            if arr_end_vn + timedelta(minutes=30) > desired_ci_start:
-                desired_ci_start = arr_end_vn + timedelta(minutes=30)
+            transfer_minutes = await _estimate_arrival_to_hotel_transfer_minutes(
+                locked_arrival, locked_hotel
+            )
+            estimated_hotel_arrival = arr_end_vn + timedelta(minutes=transfer_minutes)
+            if estimated_hotel_arrival > desired_ci_start:
+                desired_ci_start = estimated_hotel_arrival
 
-            if arr_end_vn.hour < 12:
-                lug_start = arr_end_vn + timedelta(minutes=30)
+            if estimated_hotel_arrival <= desired_ci_start - timedelta(minutes=60):
+                lug_start = estimated_hotel_arrival
                 lug_end = lug_start + timedelta(minutes=30)
                 lug_slot = TimeSlot.MORNING if lug_start.hour < 12 else TimeSlot.AFTERNOON
                 lug_note = (
-                    f"Ghé lễ tân {locked_hotel.place_name} gửi hành lý trước khi đi ăn sáng/tham quan; "
+                    f"Ghé lễ tân {locked_hotel.place_name} gửi hành lý (ước tính ~{transfer_minutes} phút "
+                    f"di chuyển từ điểm đến/sân bay) trước khi đi ăn/tham quan; "
                     f"quay lại nhận phòng lúc {ci_label} (gọi trước lễ tân để xác nhận gửi đồ)."
                 )
                 lug_meta = {
@@ -311,6 +394,7 @@ async def _sync_overview_logistics_anchors(
                     "is_luggage_drop": True,
                     "check_in_time": ci_label,
                     "check_in_out_is_default": is_default_times,
+                    "transfer_minutes": transfer_minutes,
                 }
                 if existing_luggage is not None:
                     existing_luggage.place_name = locked_hotel.place_name
@@ -362,7 +446,7 @@ async def _sync_overview_logistics_anchors(
                     db.add(new_lug)
                     day1_stops.append(new_lug)
             elif existing_luggage is not None:
-                # Arrival shifted to >= 12:00 (e.g. flight reopened & switched to afternoon) -> drop stale luggage anchor
+                # Estimated hotel arrival is within 60 minutes of check-in -> drop stale luggage anchor
                 await db.delete(existing_luggage)
                 day1_stops = [s for s in day1_stops if s.id != existing_luggage.id]
 

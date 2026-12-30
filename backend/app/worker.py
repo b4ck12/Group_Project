@@ -80,6 +80,7 @@ from app.ai_agents.toolkits import (
     build_macro_toolkit,
     build_micro_toolkit,
     build_next_stop_toolkit,
+    build_remove_open_stop_tool,
     build_update_open_stop_tool,
     build_update_trip_facts_tool,
     build_upsert_checklist_items_tool,
@@ -87,7 +88,12 @@ from app.ai_agents.toolkits import (
     build_upsert_macro_proposal_tool,
 )
 from app.services.external_travel_service import ExternalTravelService
-from app.services.flight_service import FlightService, resolve_airport_iata
+from app.services.flight_service import (
+    FlightService,
+    _VN_AIRPORT_COORDS,
+    is_hub_transfer_destination,
+    resolve_airport_iata,
+)
 from app.services.routing_and_reviews_service import GeoMasterService
 from app.core.database import AsyncSessionLocal
 from app.core.http_client import close_http_client, init_http_client
@@ -332,7 +338,9 @@ STAGE_3_DETAILED_QA_INSTRUCTIONS = (
     "  2. `insert_plan_stop`: use when the user wants to ADD A BRAND-NEW activity/stop into a free "
     "non-overlapping time gap on a day (`search_places` first, explicit `+07:00` local timestamps, "
     "concise 2–6 word Vietnamese activity `slot_title` like 'Tham quan & chụp ảnh', and 2–3 real "
-    "nearby `candidate_options`).\n"
+    "nearby `candidate_options`). When inserting a missing round-trip flight leg on Stage 3 (e.g., if "
+    "Overview flight seeding was skipped), pass `overview_role='outbound_flight'` or `'return_flight'` "
+    "so it appears directly on tab 'Tổng Quan'.\n"
     "  3. `update_open_stop`: use to MOVE THE TIME (`start_time`/`end_time`/`time_slot`/`slot_title`) "
     "or CHANGE THE VENUE/ACTIVITY/FLIGHT/HOTEL OPTIONS of an unconfirmed `VOTING_OPEN` stop (including "
     "open `Tổng Quan` flight or hotel stops!). When the group asks to change flight hours/airlines "
@@ -346,7 +354,15 @@ STAGE_3_DETAILED_QA_INSTRUCTIONS = (
     "(`SELECTED_AFTER_VOTE`) and preserving its confirmed venue! (Changing the venue of a confirmed "
     "stop still requires `add_stop_candidate_option` or the Host clicking 'Mở lại chọn'.) NEVER stuff "
     "an afternoon sightseeing venue into a dinner stop's candidates — use `insert_plan_stop` (and "
-    "`update_open_stop` to shift dinner if needed)."
+    "`update_open_stop` to shift dinner if needed).\n"
+    "  4. `remove_open_stop`: use when the user asks to CANCEL / DELETE an unwanted unconfirmed "
+    "`VOTING_OPEN` stop (e.g. 'thôi hủy cái cuối của ngày 1 đi', 'xóa điểm cafe chiều nhé'). "
+    "Confirmed (`SELECTED_AFTER_VOTE`) stops and protected logistics anchors (flights, hotel booking, "
+    "luggage drop, checkout) cannot be deleted by AI — if the user asks to remove a confirmed stop, "
+    "remind them that the Host can click 'Mở lại chọn' or 'Xóa điểm' directly on the stop card.\n"
+    "- STOP NOTE HYGIENE (Issue 110): When setting `note` in `insert_plan_stop` or `update_open_stop`, "
+    "focus on venue highlights, dishes, or practical tips — do NOT write raw transit mode/minutes claims "
+    "inside `note` because the stop card badge renders live OSRM transit metrics directly."
 )
 
 STAGE_4_FINALIZED_QA_INSTRUCTIONS = (
@@ -385,7 +401,14 @@ def resolve_qa_stage(state: AgentState) -> tuple[str, str, frozenset[str]]:
         return (
             "stage3_detailed",
             STAGE_3_DETAILED_QA_INSTRUCTIONS,
-            frozenset({"add_stop_candidate_option", "insert_plan_stop", "update_open_stop"}),
+            frozenset(
+                {
+                    "add_stop_candidate_option",
+                    "insert_plan_stop",
+                    "update_open_stop",
+                    "remove_open_stop",
+                }
+            ),
         )
     desires = state.user_desires or {}
     plan_stage = str(desires.get("plan_stage") or "").strip().lower()
@@ -676,10 +699,13 @@ def _compute_next_slot_target(
         last_on_latest = latest_day_stops[-1]
         last_end_vn = _to_vn_dt(last_on_latest.end_time)
         prev_day_complete = bool(desires.get("is_day_complete", False))
+        # Issue 108: Do not auto-jump to Day N+1 purely because len(stops) >= 3 (e.g., after 19:45 dinner).
+        # Only auto-advance when `target_day_hint` is omitted AND the evening is genuinely late (>= 21:45)
+        # or the previous curation explicitly marked `is_day_complete=True`.
         evening_finished = (
             not is_overview_logistics_stop(last_on_latest.metadata)
             and last_on_latest.time_slot == TimeSlot.EVENING
-            and (last_end_vn.hour >= 20 or len(latest_day_stops) >= 3)
+            and (last_end_vn.hour >= 22 or (last_end_vn.hour == 21 and last_end_vn.minute >= 45))
         )
         if latest_day < total_days and (prev_day_complete or evening_finished):
             target_day = latest_day + 1
@@ -1126,9 +1152,9 @@ def _build_votable_flight_stop_dto(
     stop_date: date,
     leg: str = "outbound",
 ) -> Optional[PlaceStopDTO]:
-    """Build a votable `StopCategory.TRANSPORT` (`VOTING_OPEN`) stop carrying 2-3 real flights with per-candidate times (Issue 94)."""
+    """Build a votable `StopCategory.TRANSPORT` (`VOTING_OPEN`) stop carrying 1-3 real flights with per-candidate times (Issues 94, 106)."""
     raw_cands = route_info.get("flight_candidates")
-    if not isinstance(raw_cands, list) or len(raw_cands) < 2:
+    if not isinstance(raw_cands, list) or len(raw_cands) < 1:
         return None
     origin_label = str(route_info.get("origin_city") or "").strip()
     dest_label = str(route_info.get("destination") or "").strip()
@@ -1182,21 +1208,33 @@ def _build_votable_flight_stop_dto(
         cand_label = f"{airlines}{code_tag}{time_tag}"[:255]
         price_pp = fl.get("price_per_person") or fl.get("price")
         price_total = fl.get("price")
+        fl_curr = str(fl.get("currency") or "VND").strip().upper()
+        is_vnd = fl_curr == "VND"
         cand_cost_val = float(price_pp) if isinstance(price_pp, (int, float)) and price_pp > 0 else 0.0
         price_note = ""
         if cand_cost_val > 0:
-            price_note = f"Giá tham khảo ~{int(round(cand_cost_val)):,}đ/người"
-            if isinstance(price_total, (int, float)) and price_total > cand_cost_val:
-                price_note += f" (tổng nhóm ~{int(round(price_total)):,}đ)"
+            if is_vnd:
+                price_note = f"Giá tham khảo ~{int(round(cand_cost_val)):,}đ/người"
+                if isinstance(price_total, (int, float)) and price_total > cand_cost_val:
+                    price_note += f" (tổng nhóm ~{int(round(price_total)):,}đ)"
+            else:
+                price_note = f"Giá tham khảo ~{cand_cost_val:g} {fl_curr}/người"
+                if isinstance(price_total, (int, float)) and price_total > cand_cost_val:
+                    price_note += f" (tổng nhóm ~{price_total:g} {fl_curr})"
+        else:
+            price_note = "Chưa có giá trực tuyến (kiểm tra link đặt vé)"
         stops_label = "Bay thẳng" if fl.get("stops") == 0 else f"{fl.get('stops')} điểm dừng"
+        hub_note = str(route_info.get("hub_transfer_note") or "").strip()
         desc_parts = [
             f"{fl.get('origin') or origin_label} → {fl.get('destination') or dest_label}",
             stops_label,
             fl.get("duration_text") or f"{real_dur} phút",
             price_note,
+            hub_note,
             "Kiểm tra lại giá & hành lý trực tiếp trên hãng/Google Flights trước khi xuất vé.",
         ]
         cand_ref = f"flight-{leg}-{state.event_id[:8]}-d{day_number}-{idx}"
+        cand_est_vnd: Optional[float] = round(cand_cost_val, 0) if (is_vnd and cand_cost_val > 0) else None
         candidate_objs.append(
             CandidateOption(
                 candidate_id=f"cand-flight-{leg}-d{day_number}-{idx}",
@@ -1206,7 +1244,7 @@ def _build_votable_flight_stop_dto(
                 address=f"{origin_label} → {dest_label}",
                 lat=stop_lat,
                 lng=stop_lng,
-                estimated_cost=round(cand_cost_val, 0),
+                estimated_cost=cand_est_vnd,
                 distance_km=round(dist_km_val, 2),
                 description=" · ".join(p for p in desc_parts if p),
                 start_time=c_start,
@@ -1221,7 +1259,11 @@ def _build_votable_flight_stop_dto(
             primary_dur = real_dur
             primary_name = cand_label
             primary_ref = cand_ref
-            primary_price_pp = Decimal(str(int(round(cand_cost_val)))) if cand_cost_val > 0 else Decimal("0")
+            primary_price_pp = (
+                Decimal(str(int(round(cand_cost_val))))
+                if (is_vnd and cand_cost_val > 0)
+                else Decimal("0")
+            )
 
     if primary_start_dt is None or primary_end_dt is None:
         return None
@@ -1270,7 +1312,23 @@ def _build_votable_flight_stop_dto(
             if leg == "outbound"
             else f"Chọn chuyến bay về {origin_label} → {dest_label} cho ngày cuối."
         ),
-        metadata={"flight_leg": leg, "overview_role": overview_role, "slot_title": slot_title},
+        metadata={
+            "flight_leg": leg,
+            "overview_role": overview_role,
+            "slot_title": slot_title,
+            "price_unit": "per_person",
+            "price_unknown": primary_price_pp <= Decimal("0"),
+            **(
+                {"origin_iata": route_info.get("origin_iata")}
+                if route_info.get("origin_iata")
+                else {}
+            ),
+            **(
+                {"destination_iata": route_info.get("destination_iata")}
+                if route_info.get("destination_iata")
+                else {}
+            ),
+        },
     )
 
 
@@ -1359,11 +1417,46 @@ def _build_votable_hotel_stop_dto(
     if not isinstance(raw_hotels, list) or not raw_hotels:
         return None
 
-    # Prefer available hotels first, preserving live quality/price order within each tier
-    ranked = sorted(
-        (h for h in raw_hotels if isinstance(h, dict) and str(h.get("name") or "").strip()),
-        key=lambda h: (0 if h.get("is_available") is True else 1),
-    )
+    eff_nights = max(1, int(nights))
+    eff_rooms = max(1, int(rooms_count))
+
+    # Issue 103: Compute soft accommodation stay budget ceiling so Overview hotel ranking prioritizes
+    # priced, available, budget-aligned properties instead of unpriced motels or extreme luxury outliers.
+    target_stay_budget_vnd: Optional[float] = None
+    if state.budget_breakdown is not None and state.budget_breakdown.accommodation > Decimal("0"):
+        target_stay_budget_vnd = float(state.budget_breakdown.accommodation)
+    else:
+        eff_total_b = state.effective_total_budget()
+        if eff_total_b is not None and eff_total_b > Decimal("0"):
+            target_stay_budget_vnd = float(eff_total_b) * 0.35
+
+    def _hotel_total_quote(item: Dict[str, Any]) -> Optional[float]:
+        tot_raw = item.get("total_price")
+        if isinstance(tot_raw, (int, float)) and tot_raw > 0:
+            return float(tot_raw)
+        ppn_raw = item.get("price_per_night")
+        if isinstance(ppn_raw, (int, float)) and ppn_raw > 0:
+            return float(ppn_raw) * eff_nights * eff_rooms
+        return None
+
+    valid_hotels = [
+        (idx, h)
+        for idx, h in enumerate(raw_hotels)
+        if isinstance(h, dict) and str(h.get("name") or "").strip()
+    ]
+
+    def _hotel_rank_key(pair: tuple[int, Dict[str, Any]]) -> tuple[int, int, int, int]:
+        orig_idx, h = pair
+        avail_rank = 0 if h.get("is_available") is True else 1
+        quote = _hotel_total_quote(h)
+        has_price_rank = 0 if (quote is not None and quote > 0) else 1
+        over_budget_rank = 0
+        if quote is not None and target_stay_budget_vnd is not None and target_stay_budget_vnd > 0:
+            if quote > target_stay_budget_vnd * 1.35:
+                over_budget_rank = 1
+        return (has_price_rank, avail_rank, over_budget_rank, orig_idx)
+
+    ranked = [h for _, h in sorted(valid_hotels, key=_hotel_rank_key)]
 
     picked: List[Dict[str, Any]] = []
     seen_names: set[str] = set()
@@ -1383,8 +1476,6 @@ def _build_votable_hotel_stop_dto(
     dest_coords = _lookup_city_coords(state.destination or "")
     fallback_lat = dest_coords[0] if dest_coords else 16.0544
     fallback_lng = dest_coords[1] if dest_coords else 108.2022
-    eff_nights = max(1, int(nights))
-    eff_rooms = max(1, int(rooms_count))
 
     candidate_objs: List[CandidateOption] = []
     hotel_candidates_meta: Dict[str, Dict[str, Any]] = {}
@@ -1419,7 +1510,8 @@ def _build_votable_hotel_stop_dto(
         tot_val = float(tot_p) if isinstance(tot_p, (int, float)) and tot_p > 0 else None
         if tot_val is None and ppn_val is not None:
             tot_val = ppn_val * eff_nights * eff_rooms
-        est_cost_val = round(tot_val, 0) if tot_val is not None else 0.0
+        est_cost_val: Optional[float] = round(tot_val, 0) if tot_val is not None else None
+        price_unknown = est_cost_val is None
 
         raw_ci = str(h.get("check_in_time") or "").strip()
         raw_co = str(h.get("check_out_time") or "").strip()
@@ -1441,12 +1533,14 @@ def _build_votable_hotel_stop_dto(
         if isinstance(rating, (int, float)) and rating > 0:
             desc_parts.append(f"Đánh giá {rating:g}/{int(rating_scale)}")
         if ppn_val is not None:
-            price_seg = f"~{int(round(ppn_val)):,}đ/đêm"
+            price_seg = f"~{int(round(ppn_val)):,}đ/phòng/đêm"
             if tot_val is not None and (eff_nights > 1 or eff_rooms > 1):
                 price_seg += f" (tổng {eff_nights} đêm · {eff_rooms} phòng ~{int(round(tot_val)):,}đ)"
             desc_parts.append(price_seg)
         elif tot_val is not None:
             desc_parts.append(f"Tổng {eff_nights} đêm · {eff_rooms} phòng ~{int(round(tot_val)):,}đ")
+        else:
+            desc_parts.append("Chưa có giá trực tuyến (kiểm tra link đặt phòng)")
         time_note = (
             f"Nhận {ci_label} – Trả {co_label} (giờ chuẩn tham khảo, xác nhận lại lễ tân)"
             if is_def
@@ -1485,6 +1579,7 @@ def _build_votable_hotel_stop_dto(
             "booking_url": h.get("booking_url"),
             "price_per_night": ppn_val,
             "total_price": tot_val,
+            "price_unknown": price_unknown,
             "rooms_count": eff_rooms,
             "nights": eff_nights,
             "provider": prov or None,
@@ -1498,7 +1593,11 @@ def _build_votable_hotel_stop_dto(
             primary_addr = addr
             primary_lat = h_lat
             primary_lng = h_lng
-            primary_cost = Decimal(str(int(round(est_cost_val)))) if est_cost_val > 0 else Decimal("0")
+            primary_cost = (
+                Decimal(str(int(round(est_cost_val))))
+                if (est_cost_val is not None and est_cost_val > 0)
+                else Decimal("0")
+            )
             primary_ci = ci_label
             primary_co = co_label
             primary_is_def = is_def
@@ -1557,6 +1656,8 @@ def _build_votable_hotel_stop_dto(
         metadata={
             "overview_role": "hotel_booking",
             "slot_title": slot_title,
+            "price_unit": "total_stay",
+            "price_unknown": primary_cost <= Decimal("0"),
             "rooms_count": eff_rooms,
             "nights": eff_nights,
             "check_in_time": primary_ci,
@@ -1574,8 +1675,9 @@ def _build_overview_logistics_fallback_message(
     overview_stops: Sequence[PlaceStopDTO],
     group_size: Optional[int],
     has_default_hotel_times: bool,
+    missing_flights_notice: Optional[str] = None,
 ) -> str:
-    """Solo/group-aware deterministic fail-open intro when the 1-shot LLM composer times out or fails (Issue 98)."""
+    """Solo/group-aware deterministic fail-open intro when the 1-shot LLM composer times out or fails (Issue 98, 106)."""
     is_solo = group_size == 1
     labels: List[str] = []
     for s in overview_stops:
@@ -1593,16 +1695,17 @@ def _build_overview_logistics_fallback_message(
         if has_default_hotel_times
         else ""
     )
+    flight_notice = f" {missing_flights_notice}" if missing_flights_notice else ""
     if is_solo:
         return (
             f"Mình đã chuẩn bị sẵn {joined} trên tab **Tổng Quan** để bạn chọn trước khi lên lịch từng ngày! "
             "Giá vé và giá phòng là ảnh chụp thời điểm hiện tại nên bạn nhớ kiểm tra lại trước khi đặt."
-            f"{default_time_note} Chọn phương án ưng ý rồi bấm **Chốt điểm này** (hoặc nhắn **@TripMate** nếu muốn lọc giờ bay / khu vực khác), sau đó mình sẽ xếp chi tiết **Ngày 1** sát theo giờ thực tế nhé."
+            f"{flight_notice}{default_time_note} Chọn phương án ưng ý rồi bấm **Chốt điểm này** (hoặc nhắn **@TripMate** nếu muốn lọc giờ bay / khu vực khác), sau đó mình sẽ xếp chi tiết **Ngày 1** sát theo giờ thực tế nhé."
         )
     return (
         f"Mình đã chuẩn bị sẵn {joined} trên tab **Tổng Quan** để cả nhóm bình chọn trước khi lên lịch từng ngày! "
         "Giá vé và giá phòng là ảnh chụp thời điểm hiện tại nên cả nhóm nhớ kiểm tra lại trước khi đặt."
-        f"{default_time_note} Cả nhóm cứ thả tim chọn phương án ưng ý rồi Trưởng nhóm bấm **Chốt điểm này** (hoặc tag **@TripMate** nếu muốn lọc giờ bay / khách sạn khác), xong phần Tổng Quan mình sẽ xếp chi tiết **Ngày 1** thật khớp giờ nhé!"
+        f"{flight_notice}{default_time_note} Cả nhóm cứ thả tim chọn phương án ưng ý rồi Trưởng nhóm bấm **Chốt điểm này** (hoặc tag **@TripMate** nếu muốn lọc giờ bay / khách sạn khác), xong phần Tổng Quan mình sẽ xếp chi tiết **Ngày 1** thật khớp giờ nhé!"
     )
 
 
@@ -1630,21 +1733,47 @@ async def _precompute_intercity_departure_route(
     dest_coords = _lookup_city_coords(dest)
 
     # Flights use live flight schedule duration/fare snapshot (fail-open) or air distance + check-in buffer
-    if transport_enum == TransportMode.FLIGHT and orig_coords is not None and dest_coords is not None:
-        air_km = round(haversine_km(orig_coords[0], orig_coords[1], dest_coords[0], dest_coords[1]), 1)
+    if transport_enum == TransportMode.FLIGHT:
+        orig_iata = resolve_airport_iata(origin, allow_nearest_hub=True, coords=orig_coords)
+        dest_iata = resolve_airport_iata(dest, allow_nearest_hub=True, coords=dest_coords)
+        if orig_coords is None and orig_iata:
+            orig_coords = _VN_AIRPORT_COORDS.get(orig_iata)
+        if dest_coords is None and dest_iata:
+            dest_coords = _VN_AIRPORT_COORDS.get(dest_iata)
+        if orig_coords is not None and dest_coords is not None:
+            air_km = round(haversine_km(orig_coords[0], orig_coords[1], dest_coords[0], dest_coords[1]), 1)
+        else:
+            air_km = 500.0
         flight_min = max(60, round((air_km / 700.0) * 60)) + 90
         source = "flight_estimate"
         sample_flight: Optional[Dict[str, Any]] = None
         flight_candidates: List[Dict[str, Any]] = []
+        flight_lookup_failed = False
 
-        if state.start_date is not None:
-            orig_iata = resolve_airport_iata(origin)
-            dest_iata = resolve_airport_iata(dest)
-            if orig_iata and dest_iata and orig_iata != dest_iata:
-                f_svc = flight_service or FlightService()
-                has_explicit_window = bool(dep_after or dep_before)
-                fetch_limit = 10 if has_explicit_window else 15
-                try:
+        if state.start_date is not None and orig_iata and dest_iata and orig_iata != dest_iata:
+            f_svc = flight_service or FlightService()
+            has_explicit_window = bool(dep_after or dep_before)
+            fetch_limit = 10 if has_explicit_window else 15
+            try:
+                flight_snap = await asyncio.wait_for(
+                    f_svc.search_flights(
+                        orig_iata,
+                        dest_iata,
+                        state.start_date.isoformat(),
+                        currency="VND",
+                        adults=max(1, int(state.group_size or 1)),
+                        departure_after=dep_after,
+                        departure_before=dep_before,
+                        limit=fetch_limit,
+                        timeout=8.0,
+                    ),
+                    timeout=9.0,
+                )
+                flights_list = flight_snap.get("flights") if isinstance(flight_snap, dict) else None
+                # If time-window filter yielded 0 results, fail open once without time window
+                used_window_fallback = False
+                if (not flights_list) and has_explicit_window:
+                    used_window_fallback = True
                     flight_snap = await asyncio.wait_for(
                         f_svc.search_flights(
                             orig_iata,
@@ -1652,79 +1781,75 @@ async def _precompute_intercity_departure_route(
                             state.start_date.isoformat(),
                             currency="VND",
                             adults=max(1, int(state.group_size or 1)),
-                            departure_after=dep_after,
-                            departure_before=dep_before,
-                            limit=fetch_limit,
-                            timeout=3.5,
+                            limit=15,
+                            timeout=6.0,
                         ),
-                        timeout=4.0,
+                        timeout=7.0,
                     )
                     flights_list = flight_snap.get("flights") if isinstance(flight_snap, dict) else None
-                    # If time-window filter yielded 0 results, fail open once without time window
-                    used_window_fallback = False
-                    if (not flights_list) and has_explicit_window:
-                        used_window_fallback = True
-                        flight_snap = await asyncio.wait_for(
-                            f_svc.search_flights(
-                                orig_iata,
-                                dest_iata,
-                                state.start_date.isoformat(),
-                                currency="VND",
-                                adults=max(1, int(state.group_size or 1)),
-                                limit=15,
-                                timeout=3.5,
-                            ),
-                            timeout=4.0,
-                        )
-                        flights_list = flight_snap.get("flights") if isinstance(flight_snap, dict) else None
-                    if flight_snap.get("available") and flights_list:
-                        flight_candidates = _select_distinct_flight_candidates(
-                            flights_list,
-                            max_items=3,
-                            diversify_time_buckets=(not has_explicit_window or used_window_fallback),
-                            leg="outbound",
-                            preferred_airline=preferred_airline,
-                        )
-                        top = flights_list[0]
-                        live_dur = top.get("duration_minutes")
-                        if isinstance(live_dur, (int, float)) and live_dur > 0:
-                            flight_min = max(60, int(round(live_dur))) + 90
-                            source = "live_flight_schedule"
-                        sample_flight = {
-                            "airlines": top.get("airlines"),
-                            "flight_numbers": top.get("flight_numbers"),
-                            "departure_time": top.get("departure_time"),
-                            "arrival_time": top.get("arrival_time"),
-                            "duration_minutes": live_dur,
-                            "price": top.get("price"),
-                            "price_per_person": top.get("price_per_person"),
-                            "currency": top.get("currency", "VND"),
-                        }
-                except Exception as exc:
-                    logger.info(
-                        "Intercity live flight lookup skipped for %s -> %s: %s",
-                        orig_iata,
-                        dest_iata,
-                        exc,
+                if flight_snap.get("available") and flights_list:
+                    flight_candidates = _select_distinct_flight_candidates(
+                        flights_list,
+                        max_items=3,
+                        diversify_time_buckets=(not has_explicit_window or used_window_fallback),
+                        leg="outbound",
+                        preferred_airline=preferred_airline,
                     )
+                    top = flights_list[0]
+                    live_dur = top.get("duration_minutes")
+                    if isinstance(live_dur, (int, float)) and live_dur > 0:
+                        flight_min = max(60, int(round(live_dur))) + 90
+                        source = "live_flight_schedule"
+                    sample_flight = {
+                        "airlines": top.get("airlines"),
+                        "flight_numbers": top.get("flight_numbers"),
+                        "departure_time": top.get("departure_time"),
+                        "arrival_time": top.get("arrival_time"),
+                        "duration_minutes": live_dur,
+                        "price": top.get("price"),
+                        "price_per_person": top.get("price_per_person"),
+                        "currency": top.get("currency", "VND"),
+                    }
+                else:
+                    flight_lookup_failed = True
+            except Exception as exc:
+                flight_lookup_failed = True
+                logger.info(
+                    "Intercity live flight lookup skipped for %s -> %s: %s",
+                    orig_iata,
+                    dest_iata,
+                    exc,
+                )
+        elif state.start_date is not None and (not orig_iata or not dest_iata):
+            flight_lookup_failed = True
 
         hours, mins = divmod(flight_min, 60)
         dur_text = f"{hours} giờ {mins} phút" if hours else f"{mins} phút"
+        hub_transfer_note = (
+            f"Hạ cánh sân bay gần nhất ({dest_iata}) — cần trung chuyển tiếp tới {dest}"
+            if dest_iata and is_hub_transfer_destination(dest)
+            else None
+        )
         out: Dict[str, Any] = {
             "origin_city": origin,
             "destination": dest,
+            "origin_iata": orig_iata,
+            "destination_iata": dest_iata,
             "route_mode": "flight",
             "transport_mode": TransportMode.FLIGHT.value,
             "distance_km": air_km,
             "duration_minutes": flight_min,
             "duration_text": dur_text,
-            "origin_lat": orig_coords[0],
-            "origin_lng": orig_coords[1],
-            "dest_lat": dest_coords[0],
-            "dest_lng": dest_coords[1],
+            "origin_lat": orig_coords[0] if orig_coords else None,
+            "origin_lng": orig_coords[1] if orig_coords else None,
+            "dest_lat": dest_coords[0] if dest_coords else None,
+            "dest_lng": dest_coords[1] if dest_coords else None,
             "source": source,
             "preferred_departure_hhmm": pref_hhmm,
+            "flight_lookup_failed": flight_lookup_failed,
         }
+        if hub_transfer_note:
+            out["hub_transfer_note"] = hub_transfer_note
         if sample_flight is not None:
             out["sample_flight"] = sample_flight
         if flight_candidates:
@@ -1827,20 +1952,45 @@ async def _precompute_intercity_return_route(
     orig_coords = _lookup_city_coords(origin_back)
     dest_coords = _lookup_city_coords(dest_back)
 
-    if transport_enum == TransportMode.FLIGHT and orig_coords is not None and dest_coords is not None:
-        air_km = round(haversine_km(orig_coords[0], orig_coords[1], dest_coords[0], dest_coords[1]), 1)
+    if transport_enum == TransportMode.FLIGHT:
+        orig_iata = resolve_airport_iata(origin_back, allow_nearest_hub=True, coords=orig_coords)
+        dest_iata = resolve_airport_iata(dest_back, allow_nearest_hub=True, coords=dest_coords)
+        if orig_coords is None and orig_iata:
+            orig_coords = _VN_AIRPORT_COORDS.get(orig_iata)
+        if dest_coords is None and dest_iata:
+            dest_coords = _VN_AIRPORT_COORDS.get(dest_iata)
+        if orig_coords is not None and dest_coords is not None:
+            air_km = round(haversine_km(orig_coords[0], orig_coords[1], dest_coords[0], dest_coords[1]), 1)
+        else:
+            air_km = 500.0
         flight_min = max(60, round((air_km / 700.0) * 60)) + 90
         source = "flight_estimate"
         flight_candidates: List[Dict[str, Any]] = []
+        flight_lookup_failed = False
         eff_ret_date = return_date_iso or (state.end_date.isoformat() if state.end_date else None)
-        if eff_ret_date:
-            orig_iata = resolve_airport_iata(origin_back)
-            dest_iata = resolve_airport_iata(dest_back)
-            if orig_iata and dest_iata and orig_iata != dest_iata:
-                f_svc = flight_service or FlightService()
-                has_explicit_window = bool(dep_after or dep_before)
-                fetch_limit = 10 if has_explicit_window else 15
-                try:
+        if eff_ret_date and orig_iata and dest_iata and orig_iata != dest_iata:
+            f_svc = flight_service or FlightService()
+            has_explicit_window = bool(dep_after or dep_before)
+            fetch_limit = 10 if has_explicit_window else 15
+            try:
+                flight_snap = await asyncio.wait_for(
+                    f_svc.search_flights(
+                        orig_iata,
+                        dest_iata,
+                        eff_ret_date,
+                        currency="VND",
+                        adults=max(1, int(state.group_size or 1)),
+                        departure_after=dep_after,
+                        departure_before=dep_before,
+                        limit=fetch_limit,
+                        timeout=8.0,
+                    ),
+                    timeout=9.0,
+                )
+                flights_list = flight_snap.get("flights") if isinstance(flight_snap, dict) else None
+                used_window_fallback = False
+                if (not flights_list) and has_explicit_window:
+                    used_window_fallback = True
                     flight_snap = await asyncio.wait_for(
                         f_svc.search_flights(
                             orig_iata,
@@ -1848,61 +1998,59 @@ async def _precompute_intercity_return_route(
                             eff_ret_date,
                             currency="VND",
                             adults=max(1, int(state.group_size or 1)),
-                            departure_after=dep_after,
-                            departure_before=dep_before,
-                            limit=fetch_limit,
-                            timeout=3.5,
+                            limit=15,
+                            timeout=6.0,
                         ),
-                        timeout=4.0,
+                        timeout=7.0,
                     )
                     flights_list = flight_snap.get("flights") if isinstance(flight_snap, dict) else None
-                    used_window_fallback = False
-                    if (not flights_list) and has_explicit_window:
-                        used_window_fallback = True
-                        flight_snap = await asyncio.wait_for(
-                            f_svc.search_flights(
-                                orig_iata,
-                                dest_iata,
-                                eff_ret_date,
-                                currency="VND",
-                                adults=max(1, int(state.group_size or 1)),
-                                limit=15,
-                                timeout=3.5,
-                            ),
-                            timeout=4.0,
-                        )
-                        flights_list = flight_snap.get("flights") if isinstance(flight_snap, dict) else None
-                    if flight_snap.get("available") and flights_list:
-                        flight_candidates = _select_distinct_flight_candidates(
-                            flights_list,
-                            max_items=3,
-                            diversify_time_buckets=(not has_explicit_window or used_window_fallback),
-                            leg="return",
-                            preferred_airline=preferred_airline,
-                        )
-                        top_dur = flights_list[0].get("duration_minutes")
-                        if isinstance(top_dur, (int, float)) and top_dur > 0:
-                            flight_min = max(60, int(round(top_dur))) + 90
-                            source = "live_flight_schedule"
-                except Exception as exc:
-                    logger.info("Return flight lookup skipped (%s -> %s): %s", orig_iata, dest_iata, exc)
+                if flight_snap.get("available") and flights_list:
+                    flight_candidates = _select_distinct_flight_candidates(
+                        flights_list,
+                        max_items=3,
+                        diversify_time_buckets=(not has_explicit_window or used_window_fallback),
+                        leg="return",
+                        preferred_airline=preferred_airline,
+                    )
+                    top_dur = flights_list[0].get("duration_minutes")
+                    if isinstance(top_dur, (int, float)) and top_dur > 0:
+                        flight_min = max(60, int(round(top_dur))) + 90
+                        source = "live_flight_schedule"
+                else:
+                    flight_lookup_failed = True
+            except Exception as exc:
+                flight_lookup_failed = True
+                logger.info("Return flight lookup skipped (%s -> %s): %s", orig_iata, dest_iata, exc)
+        elif eff_ret_date and (not orig_iata or not dest_iata):
+            flight_lookup_failed = True
         hours, mins = divmod(flight_min, 60)
-        return {
+        hub_transfer_note = (
+            f"Khởi hành từ sân bay gần nhất ({orig_iata}) — nhớ tính thời gian di chuyển từ {origin_back} ra sân bay"
+            if orig_iata and is_hub_transfer_destination(origin_back)
+            else None
+        )
+        out_ret: Dict[str, Any] = {
             "origin_city": origin_back,
             "destination": dest_back,
+            "origin_iata": orig_iata,
+            "destination_iata": dest_iata,
             "route_mode": "flight",
             "transport_mode": TransportMode.FLIGHT.value,
             "distance_km": air_km,
             "duration_minutes": flight_min,
             "duration_text": f"{hours} giờ {mins} phút" if hours else f"{mins} phút",
-            "origin_lat": orig_coords[0],
-            "origin_lng": orig_coords[1],
-            "dest_lat": dest_coords[0],
-            "dest_lng": dest_coords[1],
+            "origin_lat": orig_coords[0] if orig_coords else None,
+            "origin_lng": orig_coords[1] if orig_coords else None,
+            "dest_lat": dest_coords[0] if dest_coords else None,
+            "dest_lng": dest_coords[1] if dest_coords else None,
             "source": source,
             "preferred_departure_hhmm": pref_hhmm,
             "flight_candidates": flight_candidates,
+            "flight_lookup_failed": flight_lookup_failed,
         }
+        if hub_transfer_note:
+            out_ret["hub_transfer_note"] = hub_transfer_note
+        return out_ret
 
     if orig_coords is not None and dest_coords is not None:
         fallback = _estimate_mode_aware_haversine_route(
@@ -1996,6 +2144,7 @@ class AgentWorkerRuntime:
                 map_verifier=qa_map_verifier,
                 geo_clustering=qa_geo_clustering,
             ),
+            build_remove_open_stop_tool(session_factory),
             build_adapt_finalized_stop_tool(
                 session_factory,
                 map_verifier=qa_map_verifier,
@@ -3166,6 +3315,7 @@ class AgentWorkerRuntime:
         confirmed_road_stop: Optional[PlaceStopDTO],
         recent_chat: Sequence[str],
         user_id: Optional[str],
+        missing_flights_notice: Optional[str] = None,
     ) -> str:
         """Lightweight 1-shot zero-tool LLM message composer for Stage 3 Overview logistics with 5s fail-open fallback (Issue 98)."""
         has_default_hotel_times = False
@@ -3219,6 +3369,7 @@ class AgentWorkerRuntime:
             },
             "overview_cards": compact_overview,
             "has_any_default_hotel_times": has_default_hotel_times,
+            "missing_flights_notice": missing_flights_notice,
             "recent_chat": list(recent_chat)[-6:],
         }
         if confirmed_road_stop is not None:
@@ -3276,6 +3427,7 @@ class AgentWorkerRuntime:
             overview_stops=overview_stops,
             group_size=state.group_size,
             has_default_hotel_times=has_default_hotel_times,
+            missing_flights_notice=missing_flights_notice,
         )
 
     async def _execute_curate_next_stop(
@@ -3478,9 +3630,11 @@ class AgentWorkerRuntime:
                 confirmed_road_stop: Optional[PlaceStopDTO] = None
                 ov_trace: List[str] = []
 
+                out_flight_added = False
+                ret_flight_added = False
                 if out_route_res is not None:
                     out_cands = out_route_res.get("flight_candidates")
-                    if need_outbound_flight and isinstance(out_cands, list) and len(out_cands) >= 2:
+                    if need_outbound_flight and isinstance(out_cands, list) and len(out_cands) >= 1:
                         out_flight_dto = _build_votable_flight_stop_dto(
                             state=state,
                             route_info=out_route_res,
@@ -3491,6 +3645,7 @@ class AgentWorkerRuntime:
                         if out_flight_dto is not None:
                             created_stops.append(out_flight_dto)
                             votable_overview_stops.append(out_flight_dto)
+                            out_flight_added = True
                             ov_trace.append("search_flights (outbound Tổng Quan) -> ok")
                     elif not need_outbound_flight and is_intercity_init:
                         confirmed_road_stop = _build_confirmed_road_departure_stop_dto(
@@ -3503,7 +3658,7 @@ class AgentWorkerRuntime:
 
                 if ret_route_res is not None and need_return_flight:
                     ret_cands = ret_route_res.get("flight_candidates")
-                    if isinstance(ret_cands, list) and len(ret_cands) >= 2:
+                    if isinstance(ret_cands, list) and len(ret_cands) >= 1:
                         ret_flight_dto = _build_votable_flight_stop_dto(
                             state=state,
                             route_info=ret_route_res,
@@ -3514,7 +3669,23 @@ class AgentWorkerRuntime:
                         if ret_flight_dto is not None:
                             created_stops.append(ret_flight_dto)
                             votable_overview_stops.append(ret_flight_dto)
+                            ret_flight_added = True
                             ov_trace.append("search_flights (return Tổng Quan) -> ok")
+
+                missing_flight_legs: List[str] = []
+                if need_outbound_flight and not out_flight_added:
+                    missing_flight_legs.append("chuyến bay đi")
+                    ov_trace.append("search_flights (outbound Tổng Quan) -> unavailable")
+                if need_return_flight and not ret_flight_added:
+                    missing_flight_legs.append("chuyến bay về")
+                    ov_trace.append("search_flights (return Tổng Quan) -> unavailable")
+                missing_flights_notice: Optional[str] = None
+                if missing_flight_legs:
+                    missing_flights_notice = (
+                        f"Hiện hệ thống chưa lấy được giá trực tiếp cho {' và '.join(missing_flight_legs)} "
+                        "(nguồn vé tạm chậm hoặc không có chuyến khớp khung giờ); bạn có thể tag **@TripMate** "
+                        "để tìm lại hoặc nhập mã sân bay mong muốn để thêm vào tab **Tổng Quan**."
+                    )
 
                 cached_hotels_list: List[Dict[str, Any]] = []
                 if isinstance(hotel_res, dict) and isinstance(hotel_res.get("hotels"), list) and hotel_res["hotels"]:
@@ -3594,6 +3765,7 @@ class AgentWorkerRuntime:
                         confirmed_road_stop=confirmed_road_stop,
                         recent_chat=rc_lines_ov,
                         user_id=user_id,
+                        missing_flights_notice=missing_flights_notice,
                     )
                     saved_intro_msg = await self._persist_with_session(
                         event_id,

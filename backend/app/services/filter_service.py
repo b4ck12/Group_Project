@@ -101,6 +101,21 @@ _CHITCHAT_EXACT_PHRASES = frozenset(
 }
 )
 
+# Issue 111: Conversational confirmation/acknowledgment phrases that SHOULD reach Worker AGENT_QA
+# when explicitly addressed to @TripMate / replying to AI (e.g. "@TripMate ok nhé", "@TripMate được đó")
+# instead of being dropped or downgraded to read-only SSE.
+_ADDRESSED_CONVERSATIONAL_ALLOWLIST = frozenset(
+    {
+        "ok nhe",
+        "oke nhe",
+        "ok ban",
+        "duoc do",
+        "cam on",
+        "thanks",
+        "thank you",
+    }
+)
+
 _PLAN_TRIGGER_RE = re.compile(
     r"\b(?:"
     r"(?:len|lap|tao|goi y|lam|xay dung|thiet ke)\s+"
@@ -627,6 +642,18 @@ class InputFilterService:
                     use_event_fallback=use_event_fallback,
                     reference_date=ref_date,
                     filter_reason="bare_agent_mention",
+                )
+            # Issue 111: Allow addressed conversational confirmations/replies (e.g. "@TripMate ok nhé",
+            # "@TripMate được đó") through to Worker AGENT_QA while still filtering pure spam/greetings.
+            cleaned_addressed = _strip_punctuation(_fold_text(without_mention))
+            if cleaned_addressed in _ADDRESSED_CONVERSATIONAL_ALLOWLIST:
+                return cls._build_qa_result(
+                    content=raw_content,
+                    metadata=metadata,
+                    event_context=event_context,
+                    use_event_fallback=use_event_fallback,
+                    reference_date=ref_date,
+                    filter_reason="addressed_agent_qa",
                 )
             if _is_noise_or_chitchat(raw_content):
                 return InputFilterResult(

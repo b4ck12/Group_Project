@@ -126,7 +126,10 @@ function parseSortableTimeMs(iso?: string | null): number {
   return Number.isNaN(ms) ? Number.MAX_SAFE_INTEGER : ms;
 }
 
-function partitionStopsByDay(stops: PlanStopResponse[]): {
+function partitionStopsByDay(
+  stops: PlanStopResponse[],
+  groupSize?: number
+): {
   day1: Stop[];
   day2: Stop[];
   day3: Stop[];
@@ -146,7 +149,7 @@ function partitionStopsByDay(stops: PlanStopResponse[]): {
   for (const dto of sortedDtos) {
     const dayNum = Math.max(1, dto.day_number || 1);
     if (!byDay[dayNum]) byDay[dayNum] = [];
-    byDay[dayNum].push(mapStopDtoToStop(dto));
+    byDay[dayNum].push(mapStopDtoToStop(dto, { groupSize }));
   }
   return {
     day1: byDay[1] || [],
@@ -637,6 +640,7 @@ export function App() {
   });
   const prepStateLatestRef = useRef<PrepState>(prepState);
   prepStateLatestRef.current = prepState;
+  const activeTripMembersLenRef = useRef<number>(1);
   const [readyMembers, setReadyMembers] = useState<Record<string, boolean>>({});
 
   const handleToggleReadyMember = async (_memberKey?: string) => {
@@ -955,7 +959,16 @@ export function App() {
       }));
 
       const latestPlan = selectActivePlan(planDtos);
-      const partitioned = partitionStopsByDay(latestPlan?.stops || []);
+      const rawHydratedGroupSize = (
+        roomStateDto?.prep_state as Record<string, unknown> | undefined
+      )?.groupSize;
+      const hydratedGroupSize =
+        typeof rawHydratedGroupSize === 'number' &&
+        rawHydratedGroupSize >= 1 &&
+        rawHydratedGroupSize <= 100
+          ? Math.round(rawHydratedGroupSize)
+          : Math.max(1, mappedMembers.length);
+      const partitioned = partitionStopsByDay(latestPlan?.stops || [], hydratedGroupSize);
       const allRealStops = Object.values(partitioned.byDay).flat();
       setActivePlanId(latestPlan?.id || '');
       setActivePlanBudgetVnd(
@@ -1068,6 +1081,10 @@ export function App() {
                 ps.budgetMode === 'total' || ps.budgetMode === 'per_person'
                   ? ps.budgetMode
                   : prev.budgetMode,
+              groupSize:
+                typeof ps.groupSize === 'number' && ps.groupSize >= 1 && ps.groupSize <= 100
+                  ? Math.round(ps.groupSize)
+                  : prev.groupSize,
               originCity: typeof ps.originCity === 'string' ? ps.originCity : prev.originCity,
               transitMode:
                 ps.transitMode === 'FLIGHT' ||
@@ -1515,6 +1532,10 @@ export function App() {
               ps.budgetMode === 'total' || ps.budgetMode === 'per_person'
                 ? ps.budgetMode
                 : prev.budgetMode,
+            groupSize:
+              typeof ps.groupSize === 'number' && ps.groupSize >= 1 && ps.groupSize <= 100
+                ? Math.round(ps.groupSize)
+                : prev.groupSize,
             originCity: typeof ps.originCity === 'string' ? ps.originCity : prev.originCity,
             transitMode:
               ps.transitMode === 'FLIGHT' ||
@@ -1542,6 +1563,14 @@ export function App() {
               ps.flightTripType === ''
                 ? ps.flightTripType
                 : prev.flightTripType,
+            preferredAirline:
+              typeof ps.preferredAirline === 'string'
+                ? ps.preferredAirline
+                : prev.preferredAirline,
+            roomsCount:
+              typeof ps.roomsCount === 'number' && ps.roomsCount >= 1
+                ? ps.roomsCount
+                : prev.roomsCount,
             hotelPreference:
               typeof ps.hotelPreference === 'string'
                 ? ps.hotelPreference
@@ -1827,7 +1856,11 @@ export function App() {
               setPlanStage((prev) => (prev === 'empty' ? 'proposals' : prev));
             }
             if (latest.stops?.length) {
-              const partitioned = partitionStopsByDay(latest.stops);
+              const effectiveGroupSize =
+                prepStateLatestRef.current.groupSize && prepStateLatestRef.current.groupSize >= 1
+                  ? prepStateLatestRef.current.groupSize
+                  : activeTripMembersLenRef.current;
+              const partitioned = partitionStopsByDay(latest.stops, effectiveGroupSize);
               const allStops = Object.values(partitioned.byDay).flat();
               setDay1Stops(partitioned.day1);
               setDay2Stops(partitioned.day2);
@@ -1849,6 +1882,14 @@ export function App() {
                 setPlanStage('detailed');
                 setPlanVersionLabel(`Bản ${latest.version_number} · Đang bình chọn`);
               }
+            } else if (action === 'stop_removed') {
+              setDay1Stops([]);
+              setDay2Stops([]);
+              setDay3Stops([]);
+              setStopsByDay({});
+              setHotelInfo(undefined);
+              setIsPhase2Curating(false);
+              setPhase2Error(null);
             }
           })
           .catch(() => {});
@@ -1899,6 +1940,7 @@ export function App() {
     tripsWithMemories.find((t) => t.id === activeTripId) ||
     tripsWithMemories[0] ||
     EMPTY_TRIP_FALLBACK;
+  activeTripMembersLenRef.current = Math.max(1, activeTrip.members.length);
   const activeRole: MemberRole =
     activeTrip.members.find(
       (m) =>
@@ -2993,7 +3035,12 @@ export function App() {
       const realOrigin = cleanFrontendPlaceholder(prepState.originCity) || undefined;
       const realTransit = prepState.transitMode || undefined;
       const realPrebooked = Boolean(prepState.isTransitPrebooked);
-      const memberCount = Math.max(1, activeTrip.members.length);
+      const memberCount = Math.max(
+        1,
+        prepState.groupSize && prepState.groupSize >= 1
+          ? prepState.groupSize
+          : activeTrip.members.length
+      );
       const { start_date, end_date } = resolveGeneratePlanDates(
         activeTrip.startDate,
         activeTrip.endDate,
@@ -3118,7 +3165,11 @@ export function App() {
             if (!plans) return;
             const latest = selectActivePlan(plans);
             if (!latest?.stops?.length) return;
-            const partitioned = partitionStopsByDay(latest.stops);
+            const effectiveGroupSize =
+              prepStateLatestRef.current.groupSize && prepStateLatestRef.current.groupSize >= 1
+                ? prepStateLatestRef.current.groupSize
+                : Math.max(1, activeTrip.members.length);
+            const partitioned = partitionStopsByDay(latest.stops, effectiveGroupSize);
             setDay1Stops(partitioned.day1);
             setDay2Stops(partitioned.day2);
             setDay3Stops(partitioned.day3);
@@ -3200,16 +3251,22 @@ export function App() {
   };
 
   const handleVoteProposal = (key: string) => {
+    // Issue 105: Enforce single-choice voting per user across Stage 2 Phần 1 proposals
+    // (clicking an already-liked proposal toggles it off; clicking another moves the vote cleanly).
     setProposals((prev) => {
+      const target = prev.find((p) => p.key === key);
+      const alreadyVotedTarget = Boolean(target?.votes?.includes(currentUser));
       const next = prev.map((p) => {
-        if (p.key !== key) return p;
-        const votes = p.votes || [];
-        const exists = votes.includes(currentUser);
-        const nextVotes = exists ? votes.filter((v) => v !== currentUser) : [...votes, currentUser];
+        const cleanedVotes = (p.votes || []).filter((v) => v !== currentUser);
+        if (p.key !== key) {
+          return { ...p, votes: cleanedVotes };
+        }
         return {
           ...p,
-          votes: nextVotes,
-          dislikes: exists ? p.dislikes : (p.dislikes || []).filter((v) => v !== currentUser),
+          votes: alreadyVotedTarget ? cleanedVotes : [...cleanedVotes, currentUser],
+          dislikes: alreadyVotedTarget
+            ? p.dislikes
+            : (p.dislikes || []).filter((v) => v !== currentUser),
         };
       });
       syncLiveRoomState({ proposals: next });
@@ -3782,7 +3839,11 @@ export function App() {
         .then((plans) => {
           const latest = selectActivePlan(plans);
           if (!latest?.stops) return;
-          const partitioned = partitionStopsByDay(latest.stops);
+          const effectiveGroupSize =
+            prepStateLatestRef.current.groupSize && prepStateLatestRef.current.groupSize >= 1
+              ? prepStateLatestRef.current.groupSize
+              : Math.max(1, activeTrip.members.length);
+          const partitioned = partitionStopsByDay(latest.stops, effectiveGroupSize);
           const allActive = Object.values(partitioned.byDay).flat();
           setDay1Stops(partitioned.day1);
           setDay2Stops(partitioned.day2);
@@ -3861,7 +3922,11 @@ export function App() {
       const plans = await tripApi.listPlans(activeTripId);
       const latest = selectActivePlan(plans);
       if (latest?.stops) {
-        const partitioned = partitionStopsByDay(latest.stops);
+        const effectiveGroupSize =
+          prepStateLatestRef.current.groupSize && prepStateLatestRef.current.groupSize >= 1
+            ? prepStateLatestRef.current.groupSize
+            : Math.max(1, activeTrip.members.length);
+        const partitioned = partitionStopsByDay(latest.stops, effectiveGroupSize);
         const allActive = Object.values(partitioned.byDay).flat();
         setDay1Stops(partitioned.day1);
         setDay2Stops(partitioned.day2);
@@ -3876,6 +3941,54 @@ export function App() {
         err instanceof ApiError
           ? `Không thể mở lại điểm dừng: ${err.message}`
           : 'Không thể mở lại điểm dừng trên máy chủ.',
+        'error'
+      );
+    }
+  };
+
+  const handleDeleteStop = async (stopId: string) => {
+    const isLive = Boolean(isLoggedIn && isLiveRoomId(activeTripId));
+    if (!isLive || activeRole !== 'host' || isFinalLocked) return;
+
+    let targetPlanId = activePlanId;
+    if (!targetPlanId) {
+      try {
+        const fetched = await tripApi.listPlans(activeTripId);
+        const latest = selectActivePlan(fetched);
+        if (latest?.id) {
+          targetPlanId = latest.id;
+          setActivePlanId(latest.id);
+        }
+      } catch {
+        // Handled below
+      }
+    }
+    if (!targetPlanId) {
+      showNotice('Chưa tìm thấy mã lịch trình đang hoạt động để xóa điểm dừng.', 'error');
+      return;
+    }
+
+    try {
+      await tripApi.deleteStop(activeTripId, targetPlanId, stopId);
+      const plans = await tripApi.listPlans(activeTripId);
+      const latest = selectActivePlan(plans);
+      const effectiveGroupSize =
+        prepStateLatestRef.current.groupSize && prepStateLatestRef.current.groupSize >= 1
+          ? prepStateLatestRef.current.groupSize
+          : Math.max(1, activeTrip.members.length);
+      const partitioned = partitionStopsByDay(latest?.stops || [], effectiveGroupSize);
+      const allActive = Object.values(partitioned.byDay).flat();
+      setDay1Stops(partitioned.day1);
+      setDay2Stops(partitioned.day2);
+      setDay3Stops(partitioned.day3);
+      setStopsByDay(partitioned.byDay);
+      setHotelInfo(deriveHotelFromStops(allActive));
+      showNotice('Đã xóa điểm dừng khỏi lịch trình.', 'info');
+    } catch (err) {
+      showNotice(
+        err instanceof ApiError
+          ? `Không thể xóa điểm dừng: ${err.message}`
+          : 'Không thể xóa điểm dừng trên máy chủ.',
         'error'
       );
     }
@@ -3908,7 +4021,11 @@ export function App() {
           final_locked: true,
         });
         if (finalizedPlan?.id) setActivePlanId(finalizedPlan.id);
-        const partitioned = partitionStopsByDay(finalizedPlan?.stops || []);
+        const effectiveGroupSize =
+          prepStateLatestRef.current.groupSize && prepStateLatestRef.current.groupSize >= 1
+            ? prepStateLatestRef.current.groupSize
+            : Math.max(1, activeTrip.members.length);
+        const partitioned = partitionStopsByDay(finalizedPlan?.stops || [], effectiveGroupSize);
         const allStops = Object.values(partitioned.byDay).flat();
         setDay1Stops(partitioned.day1);
         setDay2Stops(partitioned.day2);
@@ -4091,7 +4208,11 @@ export function App() {
           if (latest.status === 'ONGOING') {
             setPlanVersionLabel(`Bản ${latest.version_number} · Đang thích ứng`);
           }
-          const partitioned = partitionStopsByDay(latest.stops);
+          const effectiveGroupSize =
+            prepStateLatestRef.current.groupSize && prepStateLatestRef.current.groupSize >= 1
+              ? prepStateLatestRef.current.groupSize
+              : Math.max(1, activeTrip.members.length);
+          const partitioned = partitionStopsByDay(latest.stops, effectiveGroupSize);
           setDay1Stops(partitioned.day1);
           setDay2Stops(partitioned.day2);
           setDay3Stops(partitioned.day3);
@@ -4558,7 +4679,7 @@ export function App() {
           const aiEnqueued = Boolean(inputFilter?.ai_enqueued);
           const taskType = typeof inputFilter?.task_type === 'string' ? inputFilter.task_type : '';
 
-          if (decision === 'NEEDS_CLARIFICATION') {
+          if (decision === 'NEEDS_CLARIFICATION' || decision === 'PASS_CHAT_ONLY') {
             setIsConciergeTyping(false);
             setAgentLiveStatus('');
             return;
@@ -4573,72 +4694,14 @@ export function App() {
             return;
           }
 
-          // Fallback to unified SSE streaming (reads AgentCheckpoint + RoomContextSnapshot)
-          const cleanPrompt = text.replace(/@tripmate|@agent/gi, '').trim() || text.trim();
-          const streamMsgId = Date.now() + 1;
-          const streamClientMsgId = `ai-sse-${streamMsgId}-${Math.random().toString(36).slice(2, 7)}`;
-          let accumulated = '';
-          setAgentLiveStatus('@TripMate AI đang phản hồi trực tiếp...');
-          tripApi
-            .streamAiChat(
-              {
-                prompt: cleanPrompt,
-                eventId: activeTripId,
-                destination: prepState.dest.trim() || activeTrip.destination || undefined,
-              },
-              {
-                onToken: (token) => {
-                  accumulated += token;
-                  setIsConciergeTyping(false);
-                  setMessages((prev) => {
-                    const exists = prev.some((m) => m.id === streamMsgId);
-                    if (exists) {
-                      return prev.map((m) => (m.id === streamMsgId ? { ...m, text: accumulated } : m));
-                    }
-                    return [
-                      ...prev,
-                      {
-                        id: streamMsgId,
-                        clientMsgId: streamClientMsgId,
-                        sender: 'concierge',
-                        name: '@TripMate',
-                        time: 'Vừa xong',
-                        text: accumulated,
-                      },
-                    ];
-                  });
-                },
-                onDone: (meta) => {
-                  setIsConciergeTyping(false);
-                  setAgentLiveStatus('');
-                  const trace = Array.isArray(meta?.agentTrace)
-                    ? (meta.agentTrace as string[])
-                    : undefined;
-                  if (trace && trace.length > 0) {
-                    setMessages((prev) =>
-                      prev.map((m) =>
-                        m.id === streamMsgId ? { ...m, agentTrace: trace } : m
-                      )
-                    );
-                  }
-                },
-                onError: (detail) => {
-                  setIsConciergeTyping(false);
-                  setAgentLiveStatus('');
-                  showNotice(`@TripMate AI gặp lỗi: ${detail}`, 'error');
-                },
-              }
-            )
-            .catch((err) => {
-              setIsConciergeTyping(false);
-              setAgentLiveStatus('');
-              showNotice(
-                err instanceof ApiError
-                  ? `@TripMate AI gặp lỗi: ${err.message}`
-                  : 'Không thể kết nối luồng phản hồi @TripMate AI.',
-                'error'
-              );
-            });
+          // Issue 111: Do NOT silently fall back to read-only SSE /api/v1/ai/chat/stream inside a
+          // live room — surface an honest notice if the Worker queue failed to enqueue the task.
+          setIsConciergeTyping(false);
+          setAgentLiveStatus('');
+          showNotice(
+            'Không thể gửi yêu cầu tới @TripMate AI lúc này (hàng đợi xử lý tạm gián đoạn). Vui lòng thử lại.',
+            'error'
+          );
         })
         .catch((err) => {
           if (triggersAgent) {
@@ -4882,7 +4945,12 @@ export function App() {
 
       const budgetSummaryLabel = (() => {
         if (activePlanBudgetVnd && activePlanBudgetVnd > 0) {
-          const pax = Math.max(1, activeTrip.members.length);
+          const pax = Math.max(
+            1,
+            prepState.groupSize && prepState.groupSize >= 1
+              ? prepState.groupSize
+              : activeTrip.members.length
+          );
           const formatted = `${Math.round(activePlanBudgetVnd).toLocaleString('vi-VN')}đ`;
           return pax > 1 ? `Dự kiến ${formatted} (${pax} người)` : `Dự kiến ${formatted}`;
         }
@@ -5023,6 +5091,7 @@ export function App() {
           onVoteCandidate={voteCandidateInList}
           onConfirmStop={confirmStopInList}
           onReopenStop={handleReopenStop}
+          onDeleteStop={handleDeleteStop}
           onOpenFoodModal={setSelectedFoodStop}
           onOpenBackupModal={setBackupModalStop}
           onOpenHistory={handleOpenPlanHistory}
@@ -5040,16 +5109,22 @@ export function App() {
           isCuratingStops={isPhase2Curating}
           curatingError={phase2Error}
           isItineraryComplete={isItineraryComplete}
-          onCurateNextStop={() => {
+          onCurateNextStop={(targetDay) => {
             if (!isLiveRoomId(activeTripId) || !activePlanId || isFinalLocked) return;
             setPhase2Error(null);
             setIsPhase2Curating(true);
             setIsConciergeTyping(true);
             setAgentLiveStatus(
-              '@TripMate AI đang tìm & kiểm chứng điểm dừng tiếp theo (bám sát tọa độ đã chốt)...'
+              targetDay
+                ? `@TripMate AI đang tìm & kiểm chứng điểm dừng tiếp theo cho Ngày ${targetDay}...`
+                : '@TripMate AI đang tìm & kiểm chứng điểm dừng tiếp theo (bám sát tọa độ đã chốt)...'
             );
             tripApi
-              .curateNextStop(activeTripId, activePlanId)
+              .curateNextStop(
+                activeTripId,
+                activePlanId,
+                targetDay && targetDay >= 1 ? { target_day: targetDay } : {}
+              )
               .catch((err) => {
                 setIsPhase2Curating(false);
                 setIsConciergeTyping(false);
@@ -5061,14 +5136,18 @@ export function App() {
                 );
               });
           }}
-          onRetryMicroCuration={() => {
+          onRetryMicroCuration={(targetDay) => {
             if (!isLiveRoomId(activeTripId) || !activePlanId || isFinalLocked) return;
             setPhase2Error(null);
             setIsPhase2Curating(true);
             setIsConciergeTyping(true);
             setAgentLiveStatus('@TripMate AI đang thử tìm & kiểm chứng lại điểm dừng này...');
             tripApi
-              .curateNextStop(activeTripId, activePlanId)
+              .curateNextStop(
+                activeTripId,
+                activePlanId,
+                targetDay && targetDay >= 1 ? { target_day: targetDay } : {}
+              )
               .catch((err) => {
                 setIsPhase2Curating(false);
                 setIsConciergeTyping(false);
