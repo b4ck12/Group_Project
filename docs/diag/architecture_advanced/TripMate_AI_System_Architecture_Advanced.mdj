@@ -1,0 +1,5759 @@
+{
+	"_type": "Project",
+	"_id": "AAAAAAFF+h6SjaM2Hec=",
+	"name": "Untitled",
+	"ownedElements": [
+		{
+			"_type": "C4Model",
+			"_id": "AAAAAAGiyADjfh/HzxA=",
+			"_parent": {
+				"$ref": "AAAAAAFF+h6SjaM2Hec="
+			},
+			"name": "C4Model1",
+			"ownedElements": [
+				{
+					"_type": "C4Diagram",
+					"_id": "AAAAAAGiyADjfh/Izk8=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "TripMate AI - Detailed System Architecture Diagram",
+					"ownedViews": [
+						{
+							"_type": "RoundRectView",
+							"_id": "AAAAAAGiyAEiRh/Pte8=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"lineColor": "#3B82F6",
+							"fillColor": "#EFF6FF",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"showShadow": false,
+							"left": 470,
+							"top": 55,
+							"width": 1310,
+							"height": 290
+						},
+						{
+							"_type": "RoundRectView",
+							"_id": "AAAAAAGiyAEibR/ScrE=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"lineColor": "#16A34A",
+							"fillColor": "#F0FDF4",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"showShadow": false,
+							"left": 40,
+							"top": 435,
+							"width": 910,
+							"height": 560
+						},
+						{
+							"_type": "RoundRectView",
+							"_id": "AAAAAAGiyAEikx/V4Ao=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"lineColor": "#D97706",
+							"fillColor": "#FFFBEB",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"showShadow": false,
+							"left": 1080,
+							"top": 435,
+							"width": 430,
+							"height": 560
+						},
+						{
+							"_type": "RoundRectView",
+							"_id": "AAAAAAGiyAEiux/YioU=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"lineColor": "#9333EA",
+							"fillColor": "#FAF5FF",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"showShadow": false,
+							"left": 1640,
+							"top": 435,
+							"width": 880,
+							"height": 560
+						},
+						{
+							"_type": "RoundRectView",
+							"_id": "AAAAAAGiyAEi4h/bFQI=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"lineColor": "#0D9488",
+							"fillColor": "#F0FDFA",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"showShadow": false,
+							"left": 620,
+							"top": 1075,
+							"width": 855,
+							"height": 260
+						},
+						{
+							"_type": "RoundRectView",
+							"_id": "AAAAAAGiyAEjCh/eC8s=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"lineColor": "#4F46E5",
+							"fillColor": "#EEF2FF",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"showShadow": false,
+							"left": 1500,
+							"top": 1075,
+							"width": 650,
+							"height": 260
+						},
+						{
+							"_type": "RoundRectView",
+							"_id": "AAAAAAGiyAEjLB/hQPA=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"lineColor": "#64748B",
+							"fillColor": "#F8FAFC",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"showShadow": false,
+							"left": 40,
+							"top": 1415,
+							"width": 2480,
+							"height": 270
+						},
+						{
+							"_type": "UMLTextView",
+							"_id": "AAAAAAGiyAEjTB/kX4c=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"fontColor": "#0F172A",
+							"font": "Arial;20;1",
+							"parentStyle": false,
+							"left": 470,
+							"top": 10,
+							"width": 880,
+							"height": 34,
+							"text": "TripMate AI — Detailed System Architecture Diagram"
+						},
+						{
+							"_type": "UMLTextView",
+							"_id": "AAAAAAGiyAEjcB/oGec=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"fontColor": "#1D4ED8",
+							"font": "Arial;13;1",
+							"parentStyle": false,
+							"left": 490,
+							"top": 65,
+							"width": 560,
+							"height": 27,
+							"text": "1. Client & Edge Tier (Vercel CDN / Browser)"
+						},
+						{
+							"_type": "UMLTextView",
+							"_id": "AAAAAAGiyAEjmB/sa+Q=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"fontColor": "#15803D",
+							"font": "Arial;13;1",
+							"parentStyle": false,
+							"left": 60,
+							"top": 445,
+							"width": 660,
+							"height": 27,
+							"text": "2. Backend Gateway (tripmate-gateway · Render.com / Docker)"
+						},
+						{
+							"_type": "UMLTextView",
+							"_id": "AAAAAAGiyAEjvR/watg=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"fontColor": "#B45309",
+							"font": "Arial;13;1",
+							"parentStyle": false,
+							"left": 1098,
+							"top": 445,
+							"width": 402,
+							"height": 27,
+							"text": "3. Async Bus & Cache (Upstash Redis TLS)"
+						},
+						{
+							"_type": "UMLTextView",
+							"_id": "AAAAAAGiyAEj4h/0qjg=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"fontColor": "#7E22CE",
+							"font": "Arial;13;1",
+							"parentStyle": false,
+							"left": 1660,
+							"top": 445,
+							"width": 720,
+							"height": 27,
+							"text": "4. AI Agent Worker (tripmate-ai-worker · Render.com / Docker <= 512MB)"
+						},
+						{
+							"_type": "UMLTextView",
+							"_id": "AAAAAAGiyAEkCh/4MW0=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"fontColor": "#0F766E",
+							"font": "Arial;13;1",
+							"parentStyle": false,
+							"left": 640,
+							"top": 1085,
+							"width": 530,
+							"height": 27,
+							"text": "5. Data Persistence Tier (Supabase PostgreSQL 15)"
+						},
+						{
+							"_type": "UMLTextView",
+							"_id": "AAAAAAGiyAEkOh/86do=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"fontColor": "#4338CA",
+							"font": "Arial;13;1",
+							"parentStyle": false,
+							"left": 1520,
+							"top": 1085,
+							"width": 560,
+							"height": 27,
+							"text": "6. Embedded Travel SDKs (Shared PYTHONPATH)"
+						},
+						{
+							"_type": "UMLTextView",
+							"_id": "AAAAAAGiyAEkZyAAWXA=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"fontColor": "#334155",
+							"font": "Arial;13;1",
+							"parentStyle": false,
+							"left": 60,
+							"top": 1425,
+							"width": 560,
+							"height": 27,
+							"text": "7. External Cloud Services & Third-Party APIs"
+						},
+						{
+							"_type": "C4PersonView",
+							"_id": "AAAAAAGiyAFt7SArxbc=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAFt7SAphLo="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAFt7SAsDgk=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAFt7SArxbc="
+									},
+									"lineColor": "#2563EB",
+									"fillColor": "#DBEAFE",
+									"fontColor": "#1E3A8A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 48,
+									"top": 143,
+									"width": 304,
+									"height": 13,
+									"text": "Travelers (Guest / Member / Host)",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAFt7SAtX2o=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAFt7SArxbc="
+									},
+									"lineColor": "#2563EB",
+									"fillColor": "#DBEAFE",
+									"fontColor": "#1E3A8A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 48,
+									"top": 158,
+									"width": 304,
+									"height": 13,
+									"text": "[Person]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAFt7SAuN+Y=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAFt7SArxbc="
+									},
+									"lineColor": "#2563EB",
+									"fillColor": "#DBEAFE",
+									"fontColor": "#1E3A8A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 48,
+									"top": 181,
+									"width": 304,
+									"height": 26,
+									"text": "Browse trips, chat with @TripMate, vote in Consensus 1 & 2, checklists, memories & exports",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#2563EB",
+							"fillColor": "#DBEAFE",
+							"fontColor": "#1E3A8A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 40,
+							"top": 20,
+							"width": 320,
+							"height": 195,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAFt7SAsDgk="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAFt7SAtX2o="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAFt7SAuN+Y="
+							}
+						},
+						{
+							"_type": "C4PersonView",
+							"_id": "AAAAAAGiyAFuqSA+xPA=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAFuqCA8E+o="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAFuqSA/8mg=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAFuqSA+xPA="
+									},
+									"lineColor": "#DC2626",
+									"fillColor": "#FEE2E2",
+									"fontColor": "#7F1D1D",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 48,
+									"top": 351,
+									"width": 304,
+									"height": 13,
+									"text": "System Admin",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAFuqSBAZ0Y=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAFuqSA+xPA="
+									},
+									"lineColor": "#DC2626",
+									"fillColor": "#FEE2E2",
+									"fontColor": "#7F1D1D",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 48,
+									"top": 366,
+									"width": 304,
+									"height": 13,
+									"text": "[Person]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAFuqSBBahg=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAFuqSA+xPA="
+									},
+									"lineColor": "#DC2626",
+									"fillColor": "#FEE2E2",
+									"fontColor": "#7F1D1D",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 48,
+									"top": 389,
+									"width": 304,
+									"height": 26,
+									"text": "Manage platform users, all trip rooms & AI token/latency telemetry dashboard",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#DC2626",
+							"fillColor": "#FEE2E2",
+							"fontColor": "#7F1D1D",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 40,
+							"top": 228,
+							"width": 320,
+							"height": 195,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAFuqSA/8mg="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAFuqSBAZ0Y="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAFuqSBBahg="
+							}
+						},
+						{
+							"_type": "C4ContainerView",
+							"_id": "AAAAAAGiyAFvbyBRCVg=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAFvbyBPSfk="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAFvbyBSdfA=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAFvbyBRCVg="
+									},
+									"lineColor": "#2563EB",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 503,
+									"top": 135,
+									"width": 674,
+									"height": 13,
+									"text": "TripMate AI Web SPA",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAFvbyBTizY=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAFvbyBRCVg="
+									},
+									"lineColor": "#2563EB",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 503,
+									"top": 150,
+									"width": 674,
+									"height": 13,
+									"text": "[Container: React 19 · TypeScript · Vite 8 · Tailwind CSS]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAFvcCBUx1I=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAFvbyBRCVg="
+									},
+									"lineColor": "#2563EB",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 503,
+									"top": 173,
+									"width": 674,
+									"height": 13,
+									"text": "Zustand + TanStack Query, i18n (vi/en), JWT REST Client & Auto-Reconnect WS Client (/ws/rooms, /ws/user)",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#2563EB",
+							"fillColor": "#FFFFFF",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 495,
+							"top": 105,
+							"width": 690,
+							"height": 215,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAFvbyBSdfA="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAFvbyBTizY="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAFvcCBUx1I="
+							}
+						},
+						{
+							"_type": "C4ComponentView",
+							"_id": "AAAAAAGiyAFwSyBlW6w=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAFwSyBj6A0="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAFwSyBmIfo=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAFwSyBlW6w="
+									},
+									"lineColor": "#3B82F6",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 1323,
+									"top": 113,
+									"width": 419,
+									"height": 13,
+									"text": "Interactive Map Panel",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAFwSyBnc+w=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAFwSyBlW6w="
+									},
+									"lineColor": "#3B82F6",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1323,
+									"top": 128,
+									"width": 419,
+									"height": 13,
+									"text": "[Component: Leaflet 1.9]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAFwSyBop1E=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAFwSyBlW6w="
+									},
+									"lineColor": "#3B82F6",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1323,
+									"top": 151,
+									"width": 419,
+									"height": 26,
+									"text": "Interactive itinerary stop markers, route polylines, Standard & Satellite tile switching",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#3B82F6",
+							"fillColor": "#FFFFFF",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 1315,
+							"top": 105,
+							"width": 435,
+							"height": 215,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAFwSyBmIfo="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAFwSyBnc+w="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAFwSyBop1E="
+							}
+						},
+						{
+							"_type": "C4SoftwareSystemView",
+							"_id": "AAAAAAGiyAFxUSB5THE=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAFxUSB3SJE="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAFxUSB6GNw=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAFxUSB5THE="
+									},
+									"lineColor": "#475569",
+									"fillColor": "#F1F5F9",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 1903,
+									"top": 113,
+									"width": 609,
+									"height": 13,
+									"text": "Map Tile Providers",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAFxUSB7w3Y=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAFxUSB5THE="
+									},
+									"lineColor": "#475569",
+									"fillColor": "#F1F5F9",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1903,
+									"top": 128,
+									"width": 609,
+									"height": 13,
+									"text": "[Software System: OpenStreetMap · Esri World Imagery]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAFxUSB8MhE=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAFxUSB5THE="
+									},
+									"lineColor": "#475569",
+									"fillColor": "#F1F5F9",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1903,
+									"top": 151,
+									"width": 609,
+									"height": 13,
+									"text": "Live raster map tiles fetched directly by the user browser for Standard & Satellite map views",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#475569",
+							"fillColor": "#F1F5F9",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 1895,
+							"top": 105,
+							"width": 625,
+							"height": 215,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAFxUSB6GNw="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAFxUSB7w3Y="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAFxUSB8MhE="
+							}
+						},
+						{
+							"_type": "C4ComponentView",
+							"_id": "AAAAAAGiyAG5jCCN+7k=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAG5jCCLI1w="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAG5jCCOrZ8=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAG5jCCN+7k="
+									},
+									"lineColor": "#16A34A",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 73,
+									"top": 498,
+									"width": 394,
+									"height": 13,
+									"text": "Security & Middleware Pipeline",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAG5jCCPD2Q=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAG5jCCN+7k="
+									},
+									"lineColor": "#16A34A",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 73,
+									"top": 513,
+									"width": 394,
+									"height": 13,
+									"text": "[Component: Starlette ASGI · OTel · Redis]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAG5jCCQBKI=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAG5jCCN+7k="
+									},
+									"lineColor": "#16A34A",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 73,
+									"top": 536,
+									"width": 394,
+									"height": 26,
+									"text": "TrustedHost, CORS, HSTS/CSP Headers, OTel W3C Tracing, Auth Rate Limiter & Prompt Input Filter",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#16A34A",
+							"fillColor": "#FFFFFF",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 65,
+							"top": 490,
+							"width": 410,
+							"height": 130,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAG5jCCOrZ8="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAG5jCCPD2Q="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAG5jCCQBKI="
+							}
+						},
+						{
+							"_type": "C4ComponentView",
+							"_id": "AAAAAAGiyAG66CChMm0=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAG66CCfWk8="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAG66CCiqw4=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAG66CChMm0="
+									},
+									"lineColor": "#16A34A",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 523,
+									"top": 498,
+									"width": 394,
+									"height": 13,
+									"text": "WebSocket Hub & Pub/Sub Listener",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAG66CCjFTU=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAG66CChMm0="
+									},
+									"lineColor": "#16A34A",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 523,
+									"top": 513,
+									"width": 394,
+									"height": 13,
+									"text": "[Component: FastAPI WS · RoomSocketManager]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAG66CCkUpk=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAG66CChMm0="
+									},
+									"lineColor": "#16A34A",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 523,
+									"top": 536,
+									"width": 394,
+									"height": 26,
+									"text": "Room (/ws/rooms/{id}) & User (/ws/user) sockets, <80ms ACK, presence & plan:updated fan-out",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#16A34A",
+							"fillColor": "#FFFFFF",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 515,
+							"top": 490,
+							"width": 410,
+							"height": 130,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAG66CCiqw4="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAG66CCjFTU="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAG66CCkUpk="
+							}
+						},
+						{
+							"_type": "C4ComponentView",
+							"_id": "AAAAAAGiyAG8NyC1Hl4=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAG8NyCzsg8="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAG8NyC271Q=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAG8NyC1Hl4="
+									},
+									"lineColor": "#16A34A",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 73,
+									"top": 668,
+									"width": 844,
+									"height": 13,
+									"text": "REST API v1 Routers (17 Modules)",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAG8NyC3mag=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAG8NyC1Hl4="
+									},
+									"lineColor": "#16A34A",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 73,
+									"top": 683,
+									"width": 844,
+									"height": 13,
+									"text": "[Component: FastAPI · Pydantic v2 · Async]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAG8NyC4Tv4=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAG8NyC1Hl4="
+									},
+									"lineColor": "#16A34A",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 73,
+									"top": 706,
+									"width": 844,
+									"height": 26,
+									"text": "Auth/OAuth2/OTP, Users, Events, Plans, Votes, Chat, AI, Places, Checklist, Invitations, Friends, Memories, RoomState, Export, Utils, Admin, Healthz",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#16A34A",
+							"fillColor": "#FFFFFF",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 65,
+							"top": 660,
+							"width": 860,
+							"height": 125,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAG8NyC271Q="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAG8NyC3mag="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAG8NyC4Tv4="
+							}
+						},
+						{
+							"_type": "C4ComponentView",
+							"_id": "AAAAAAGiyAG9uyDJUDc=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAG9uyDHcgc="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAG9uyDKrdY=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAG9uyDJUDc="
+									},
+									"lineColor": "#16A34A",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 73,
+									"top": 833,
+									"width": 394,
+									"height": 13,
+									"text": "Core Domain, Auth & Export Services",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAG9uyDLxZs=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAG9uyDJUDc="
+									},
+									"lineColor": "#16A34A",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 73,
+									"top": 848,
+									"width": 394,
+									"height": 13,
+									"text": "[Component: Python Async · ReportLab · ICS · SMTP]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAG9uyDMM6g=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAG9uyDJUDc="
+									},
+									"lineColor": "#16A34A",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 73,
+									"top": 871,
+									"width": 394,
+									"height": 26,
+									"text": "JWT Auth, OAuth2/OTP, Consensus Votes, Plan History, PDF/ICS Export, SMTP Email & MetricsLogger",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#16A34A",
+							"fillColor": "#FFFFFF",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 65,
+							"top": 825,
+							"width": 410,
+							"height": 145,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAG9uyDKrdY="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAG9uyDLxZs="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAG9uyDMM6g="
+							}
+						},
+						{
+							"_type": "C4ComponentView",
+							"_id": "AAAAAAGiyAG/ZyDdHYU=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAG/ZyDbomI="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAG/ZyDe2fo=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAG/ZyDdHYU="
+									},
+									"lineColor": "#16A34A",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 523,
+									"top": 833,
+									"width": 394,
+									"height": 13,
+									"text": "Travel & Utility Services (PyBreaker)",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAG/ZyDf5LY=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAG/ZyDdHYU="
+									},
+									"lineColor": "#16A34A",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 523,
+									"top": 848,
+									"width": 394,
+									"height": 13,
+									"text": "[Component: HTTPX Async · PyBreaker · @cache_response]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAG/ZyDg4IU=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAG/ZyDdHYU="
+									},
+									"lineColor": "#16A34A",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 523,
+									"top": 871,
+									"width": 394,
+									"height": 26,
+									"text": "Places, GeoMaster Routes/Reviews, Hotels, Flights (via Shared SDKs), Weather & FX with Circuit Breakers",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#16A34A",
+							"fillColor": "#FFFFFF",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 515,
+							"top": 825,
+							"width": 410,
+							"height": 145,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAG/ZyDe2fo="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAG/ZyDf5LY="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAG/ZyDg4IU="
+							}
+						},
+						{
+							"_type": "C4ContainerView",
+							"_id": "AAAAAAGiyAHA5CDxaBg=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAHA5CDv/ZI="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHA5SDyQLA=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHA5CDxaBg="
+									},
+									"lineColor": "#D97706",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 1113,
+									"top": 498,
+									"width": 364,
+									"height": 13,
+									"text": "Redis Pub/Sub (plan:updated)",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHA5SDzZTI=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHA5CDxaBg="
+									},
+									"lineColor": "#D97706",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1113,
+									"top": 513,
+									"width": 364,
+									"height": 13,
+									"text": "[Container: Upstash Redis Pub/Sub]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHA5SD0ww8=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHA5CDxaBg="
+									},
+									"lineColor": "#D97706",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1113,
+									"top": 536,
+									"width": 364,
+									"height": 26,
+									"text": "Real-time broadcast channel syncing AI plans, stop locks & votes across Gateway WS rooms",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#D97706",
+							"fillColor": "#FFFFFF",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 1105,
+							"top": 490,
+							"width": 380,
+							"height": 130,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAHA5SDyQLA="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAHA5SDzZTI="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAHA5SD0ww8="
+							}
+						},
+						{
+							"_type": "C4ContainerView",
+							"_id": "AAAAAAGiyAHCkiEFJ4s=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAHCkiEDWwE="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHCkiEGyCY=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHCkiEFJ4s="
+									},
+									"lineColor": "#D97706",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 1113,
+									"top": 668,
+									"width": 364,
+									"height": 13,
+									"text": "Redis Streams (ai:tasks)",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHCkyEH4Lo=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHCkiEFJ4s="
+									},
+									"lineColor": "#D97706",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1113,
+									"top": 683,
+									"width": 364,
+									"height": 13,
+									"text": "[Container: Upstash Redis Streams]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHCkyEI9B0=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHCkiEFJ4s="
+									},
+									"lineColor": "#D97706",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1113,
+									"top": 706,
+									"width": 364,
+									"height": 26,
+									"text": "Durable async AI task queue (XADD / XREADGROUP) carrying W3C traceparent context",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#D97706",
+							"fillColor": "#FFFFFF",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 1105,
+							"top": 660,
+							"width": 380,
+							"height": 125,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAHCkiEGyCY="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAHCkyEH4Lo="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAHCkyEI9B0="
+							}
+						},
+						{
+							"_type": "C4ContainerView",
+							"_id": "AAAAAAGiyAHEQiEZikU=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAHEQiEXztA="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHEQiEa2Uc=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHEQiEZikU="
+									},
+									"lineColor": "#D97706",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 1113,
+									"top": 869,
+									"width": 364,
+									"height": 13,
+									"text": "L2 Cache, Rate Limits & Locks",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHEQiEb4YA=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHEQiEZikU="
+									},
+									"lineColor": "#D97706",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1113,
+									"top": 884,
+									"width": 364,
+									"height": 13,
+									"text": "[Container: Redis Key-Value TTL]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHEQiEcDmE=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHEQiEZikU="
+									},
+									"lineColor": "#D97706",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1113,
+									"top": 907,
+									"width": 364,
+									"height": 26,
+									"text": "L2 Cache (POIs 24h, FX 12h, Reviews 6h, Weather 3h, Routes/Hotels/Flights), Rate Limits & Curate Locks",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#D97706",
+							"fillColor": "#FFFFFF",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 1105,
+							"top": 825,
+							"width": 380,
+							"height": 145,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAHEQiEa2Uc="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAHEQiEb4YA="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAHEQiEcDmE="
+							}
+						},
+						{
+							"_type": "C4ComponentView",
+							"_id": "AAAAAAGiyAHGLCEtA+o=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAHGLCEr3F4="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHGLCEu1x4=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHGLCEtA+o="
+									},
+									"lineColor": "#9333EA",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 1673,
+									"top": 498,
+									"width": 379,
+									"height": 13,
+									"text": "AsyncIO Consumer & Context Loader",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHGLCEvcQo=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHGLCEtA+o="
+									},
+									"lineColor": "#9333EA",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1673,
+									"top": 513,
+									"width": 379,
+									"height": 13,
+									"text": "[Component: Python 3.11 AsyncIO · app.worker]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHGLCEwPPI=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHGLCEtA+o="
+									},
+									"lineColor": "#9333EA",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1673,
+									"top": 536,
+									"width": 379,
+									"height": 26,
+									"text": "Consumer Group tripmate-ai-workers, AgentContextLoader, 4-stage QA guards, MetricsLogger (tokens/TTFT) & OTel Spans",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#9333EA",
+							"fillColor": "#FFFFFF",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 1665,
+							"top": 490,
+							"width": 395,
+							"height": 260,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAHGLCEu1x4="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAHGLCEvcQo="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAHGLCEwPPI="
+							}
+						},
+						{
+							"_type": "C4ComponentView",
+							"_id": "AAAAAAGiyAHISiFBqL4=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAHISiE/dgc="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHISiFC8UI=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHISiFBqL4="
+									},
+									"lineColor": "#9333EA",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 2118,
+									"top": 498,
+									"width": 369,
+									"height": 13,
+									"text": "Two-Phase State Machine (ReAct)",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHISyFDHkk=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHISiFBqL4="
+									},
+									"lineColor": "#9333EA",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 2118,
+									"top": 513,
+									"width": 369,
+									"height": 13,
+									"text": "[Component: Pure Python AsyncIO · Tool Calling]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHISyFE5Is=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHISiFBqL4="
+									},
+									"lineColor": "#9333EA",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 2118,
+									"top": 536,
+									"width": 369,
+									"height": 26,
+									"text": "MacroPlannerNode (Consensus 1), MicroCuratorNode (Next Stop / Consensus 2) & AdaptiveReplannerNode (Living Swap)",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#9333EA",
+							"fillColor": "#FFFFFF",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 2110,
+							"top": 490,
+							"width": 385,
+							"height": 260,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAHISiFC8UI="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAHISyFDHkk="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAHISyFE5Is="
+							}
+						},
+						{
+							"_type": "C4ComponentView",
+							"_id": "AAAAAAGiyAHKSiFVmes=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAHKSiFT07U="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHKSiFWcsM=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHKSiFVmes="
+									},
+									"lineColor": "#9333EA",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 1673,
+									"top": 803,
+									"width": 379,
+									"height": 13,
+									"text": "Grounding & Persistence Bridge",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHKSiFXVL4=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHKSiFVmes="
+									},
+									"lineColor": "#9333EA",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1673,
+									"top": 818,
+									"width": 379,
+									"height": 13,
+									"text": "[Component: MapVerifier · GeoClustering · DAL]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHKSiFY0D8=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHKSiFVmes="
+									},
+									"lineColor": "#9333EA",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1673,
+									"top": 841,
+									"width": 379,
+									"height": 26,
+									"text": "Tier-2 MapVerifier, Tier-3 GeoClustering (Haversine/OSRM, 2-opt), AgentCheckpointDAL & PlanPersistenceBridge",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#9333EA",
+							"fillColor": "#FFFFFF",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 1665,
+							"top": 795,
+							"width": 395,
+							"height": 175,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAHKSiFWcsM="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAHKSiFXVL4="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAHKSiFY0D8="
+							}
+						},
+						{
+							"_type": "C4ComponentView",
+							"_id": "AAAAAAGiyAHMdSFp+zs=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAHMdSFny44="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHMdSFq55E=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHMdSFp+zs="
+									},
+									"lineColor": "#9333EA",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 2118,
+									"top": 803,
+									"width": 369,
+									"height": 13,
+									"text": "LLM Model Abstraction Layer",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHMdSFrREY=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHMdSFp+zs="
+									},
+									"lineColor": "#9333EA",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 2118,
+									"top": 818,
+									"width": 369,
+									"height": 13,
+									"text": "[Component: OpenAI SDK (AsyncOpenAI)]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAHMdSFs9nE=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAHMdSFp+zs="
+									},
+									"lineColor": "#9333EA",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 2118,
+									"top": 841,
+									"width": 369,
+									"height": 26,
+									"text": "Multi-provider failover (DeepSeek primary -> OpenAI GPT-4o -> Google Gemini) & per-step token attribution",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#9333EA",
+							"fillColor": "#FFFFFF",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 2110,
+							"top": 795,
+							"width": 385,
+							"height": 175,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAHMdSFq55E="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAHMdSFrREY="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAHMdSFs9nE="
+							}
+						},
+						{
+							"_type": "C4ContainerView",
+							"_id": "AAAAAAGiyAIP9iF9a18=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAIP9iF7EWQ="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIP9yF+5rs=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIP9iF9a18="
+									},
+									"lineColor": "#0D9488",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 646,
+									"top": 1133,
+									"width": 199,
+									"height": 13,
+									"text": "Supavisor Pooler & Alembic",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIP9yF/OLE=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIP9iF9a18="
+									},
+									"lineColor": "#0D9488",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 646,
+									"top": 1148,
+									"width": 199,
+									"height": 26,
+									"text": "[Container: SQLAlchemy 2.0 · asyncpg]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIP9yGAhOM=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIP9iF9a18="
+									},
+									"lineColor": "#0D9488",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 646,
+									"top": 1184,
+									"width": 199,
+									"height": 39,
+									"text": "Transaction Pooler (:6543, no stmt cache) for app traffic; Direct (:5432) for Alembic migrations",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#0D9488",
+							"fillColor": "#FFFFFF",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 638,
+							"top": 1125,
+							"width": 215,
+							"height": 190,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAIP9yF+5rs="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAIP9yF/OLE="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAIP9yGAhOM="
+							}
+						},
+						{
+							"_type": "C4ContainerView",
+							"_id": "AAAAAAGiyAISHyGRbT8=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAISHyGPtFg="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAISHyGSMGA=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAISHyGRbT8="
+									},
+									"lineColor": "#0D9488",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 928,
+									"top": 1179,
+									"width": 214,
+									"height": 13,
+									"text": "Core Schema (core.*)",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAISHyGTwmE=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAISHyGRbT8="
+									},
+									"lineColor": "#0D9488",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 928,
+									"top": 1194,
+									"width": 214,
+									"height": 26,
+									"text": "[Container: PostgreSQL 15 (16 Tables)]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAISHyGUjJg=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAISHyGRbT8="
+									},
+									"lineColor": "#0D9488",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 928,
+									"top": 1230,
+									"width": 214,
+									"height": 39,
+									"text": "users, events, members, plans, stops, votes, chat, checklist, friends, memories, room_states, agent_logs",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#0D9488",
+							"fillColor": "#FFFFFF",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 920,
+							"top": 1125,
+							"width": 230,
+							"height": 190,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAISHyGSMGA="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAISHyGTwmE="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAISHyGUjJg="
+							}
+						},
+						{
+							"_type": "C4ContainerView",
+							"_id": "AAAAAAGiyAIUoCGlih4=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAIUoCGjsDs="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIUoCGmvTU=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIUoCGlih4="
+									},
+									"lineColor": "#0D9488",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 1233,
+									"top": 1179,
+									"width": 214,
+									"height": 13,
+									"text": "Checkpoints (checkpoints.*)",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIUoCGnoGA=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIUoCGlih4="
+									},
+									"lineColor": "#0D9488",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1233,
+									"top": 1194,
+									"width": 214,
+									"height": 13,
+									"text": "[Container: PostgreSQL 15 JSONB]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIUoCGoNBY=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIUoCGlih4="
+									},
+									"lineColor": "#0D9488",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1233,
+									"top": 1217,
+									"width": 214,
+									"height": 39,
+									"text": "agent_checkpoints: versioned typed JSONB AgentState snapshots for crash recovery & state resume",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#0D9488",
+							"fillColor": "#FFFFFF",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 1225,
+							"top": 1125,
+							"width": 230,
+							"height": 190,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAIUoCGmvTU="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAIUoCGnoGA="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAIUoCGoNBY="
+							}
+						},
+						{
+							"_type": "C4ContainerView",
+							"_id": "AAAAAAGiyAIW9yG5AX8=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAIW9yG3NZg="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIW9yG6AIw=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIW9yG5AX8="
+									},
+									"lineColor": "#4F46E5",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 1528,
+									"top": 1133,
+									"width": 179,
+									"height": 13,
+									"text": "GG_Place (gmaps)",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIW9yG7EHY=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIW9yG5AX8="
+									},
+									"lineColor": "#4F46E5",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1528,
+									"top": 1148,
+									"width": 179,
+									"height": 13,
+									"text": "[Container: Python · curl_cffi]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIW9yG8ad4=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIW9yG5AX8="
+									},
+									"lineColor": "#4F46E5",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1528,
+									"top": 1171,
+									"width": 179,
+									"height": 39,
+									"text": "Keyless Google Maps Web places, reviews, autocomplete, geocoding & routes",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#4F46E5",
+							"fillColor": "#FFFFFF",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 1520,
+							"top": 1125,
+							"width": 195,
+							"height": 190,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAIW9yG6AIw="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAIW9yG7EHY="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAIW9yG8ad4="
+							}
+						},
+						{
+							"_type": "C4ContainerView",
+							"_id": "AAAAAAGiyAIZniHNR/Y=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAIZniHLmkE="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIZniHO1y8=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIZniHNR/Y="
+									},
+									"lineColor": "#4F46E5",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 1738,
+									"top": 1133,
+									"width": 179,
+									"height": 13,
+									"text": "hotel_api",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIZniHPnPY=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIZniHNR/Y="
+									},
+									"lineColor": "#4F46E5",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1738,
+									"top": 1148,
+									"width": 179,
+									"height": 26,
+									"text": "[Container: Python · HTTP / Headless]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIZniHQga4=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIZniHNR/Y="
+									},
+									"lineColor": "#4F46E5",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1738,
+									"top": 1184,
+									"width": 179,
+									"height": 39,
+									"text": "Multi-OTA hotel search (Agoda, Booking, Airbnb, Traveloka, Trip.com, Expedia)",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#4F46E5",
+							"fillColor": "#FFFFFF",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 1730,
+							"top": 1125,
+							"width": 195,
+							"height": 190,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAIZniHO1y8="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAIZniHPnPY="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAIZniHQga4="
+							}
+						},
+						{
+							"_type": "C4ContainerView",
+							"_id": "AAAAAAGiyAIcBCHhS9Q=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAIcBCHfZWE="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIcBCHisDQ=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIcBCHhS9Q="
+									},
+									"lineColor": "#4F46E5",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 1948,
+									"top": 1133,
+									"width": 174,
+									"height": 13,
+									"text": "plane_ticket",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIcBCHjQDM=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIcBCHhS9Q="
+									},
+									"lineColor": "#4F46E5",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1948,
+									"top": 1148,
+									"width": 174,
+									"height": 26,
+									"text": "[Container: Python · No-Playwright]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIcBCHk9J4=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIcBCHhS9Q="
+									},
+									"lineColor": "#4F46E5",
+									"fillColor": "#FFFFFF",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1948,
+									"top": 1184,
+									"width": 174,
+									"height": 39,
+									"text": "Live flight search & fare compare (Google Flights, Kiwi, VNA Fare Matrix)",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#4F46E5",
+							"fillColor": "#FFFFFF",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 1940,
+							"top": 1125,
+							"width": 190,
+							"height": 190,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAIcBCHisDQ="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAIcBCHjQDM="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAIcBCHk9J4="
+							}
+						},
+						{
+							"_type": "C4SoftwareSystemView",
+							"_id": "AAAAAAGiyAIewyH1Pbk=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAIewyHzw2U="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIewyH2JrE=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIewyH1Pbk="
+									},
+									"lineColor": "#475569",
+									"fillColor": "#F1F5F9",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 73,
+									"top": 1473,
+									"width": 394,
+									"height": 13,
+									"text": "Identity & Email Providers",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIewyH3tCo=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIewyH1Pbk="
+									},
+									"lineColor": "#475569",
+									"fillColor": "#F1F5F9",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 73,
+									"top": 1488,
+									"width": 394,
+									"height": 13,
+									"text": "[Software System: Google OAuth2 · Facebook Graph · SMTP]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIewyH4JMQ=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIewyH1Pbk="
+									},
+									"lineColor": "#475569",
+									"fillColor": "#F1F5F9",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 73,
+									"top": 1511,
+									"width": 394,
+									"height": 26,
+									"text": "Social SSO token verification & Gmail STARTTLS/SSL email delivery (OTP, password reset)",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#475569",
+							"fillColor": "#F1F5F9",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 65,
+							"top": 1465,
+							"width": 410,
+							"height": 195,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAIewyH2JrE="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAIewyH3tCo="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAIewyH4JMQ="
+							}
+						},
+						{
+							"_type": "C4SoftwareSystemView",
+							"_id": "AAAAAAGiyAIhgSIJwa4=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAIhgSIHXYA="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIhgSIKfAc=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIhgSIJwa4="
+									},
+									"lineColor": "#475569",
+									"fillColor": "#F1F5F9",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 513,
+									"top": 1473,
+									"width": 424,
+									"height": 13,
+									"text": "Observability / OTel Collector",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIhgSILa/0=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIhgSIJwa4="
+									},
+									"lineColor": "#475569",
+									"fillColor": "#F1F5F9",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 513,
+									"top": 1488,
+									"width": 424,
+									"height": 13,
+									"text": "[Software System: OpenTelemetry OTLP/HTTP (Jaeger/Tempo)]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIhgSIM6YA=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIhgSIJwa4="
+									},
+									"lineColor": "#475569",
+									"fillColor": "#F1F5F9",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 513,
+									"top": 1511,
+									"width": 424,
+									"height": 26,
+									"text": "End-to-end 5-stage distributed tracing across Gateway, Redis, AI Worker, DB & WebSockets",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#475569",
+							"fillColor": "#F1F5F9",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 505,
+							"top": 1465,
+							"width": 440,
+							"height": 195,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAIhgSIKfAc="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAIhgSILa/0="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAIhgSIM6YA="
+							}
+						},
+						{
+							"_type": "C4SoftwareSystemView",
+							"_id": "AAAAAAGiyAIkYSIdM/g=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAIkYSIbC7k="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIkYSIee6c=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIkYSIdM/g="
+									},
+									"lineColor": "#475569",
+									"fillColor": "#F1F5F9",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 983,
+									"top": 1473,
+									"width": 484,
+									"height": 13,
+									"text": "Geo, Places & Routing APIs",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIkYSIfKC0=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIkYSIdM/g="
+									},
+									"lineColor": "#475569",
+									"fillColor": "#F1F5F9",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 983,
+									"top": 1488,
+									"width": 484,
+									"height": 13,
+									"text": "[Software System: Google Places v1 · OSRM · Nominatim]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIkYSIgz7E=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIkYSIdM/g="
+									},
+									"lineColor": "#475569",
+									"fillColor": "#F1F5F9",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 983,
+									"top": 1511,
+									"width": 484,
+									"height": 26,
+									"text": "Official Google Places API v1 fallback, OSRM road distance/time matrix & OSM Nominatim geocoding",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#475569",
+							"fillColor": "#F1F5F9",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 975,
+							"top": 1465,
+							"width": 500,
+							"height": 195,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAIkYSIee6c="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAIkYSIfKC0="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAIkYSIgz7E="
+							}
+						},
+						{
+							"_type": "C4SoftwareSystemView",
+							"_id": "AAAAAAGiyAInGyIxY8U=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAInGyIv3PA="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAInGyIy8ao=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAInGyIxY8U="
+									},
+									"lineColor": "#475569",
+									"fillColor": "#F1F5F9",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 1513,
+									"top": 1473,
+									"width": 544,
+									"height": 13,
+									"text": "Weather, FX & OTA / Flight Portals",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAInGyIznUM=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAInGyIxY8U="
+									},
+									"lineColor": "#475569",
+									"fillColor": "#F1F5F9",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1513,
+									"top": 1488,
+									"width": 544,
+									"height": 13,
+									"text": "[Software System: Open-Meteo · OpenWeather · ER-API · OTAs]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAInGyI0Dwk=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAInGyIxY8U="
+									},
+									"lineColor": "#475569",
+									"fillColor": "#F1F5F9",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 1513,
+									"top": 1511,
+									"width": 544,
+									"height": 13,
+									"text": "Live weather & rain alerts, ASEAN FX rates, plus live OTA hotel & airline web endpoints",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#475569",
+							"fillColor": "#F1F5F9",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 1505,
+							"top": 1465,
+							"width": 560,
+							"height": 195,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAInGyIy8ao="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAInGyIznUM="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAInGyI0Dwk="
+							}
+						},
+						{
+							"_type": "C4SoftwareSystemView",
+							"_id": "AAAAAAGiyAIqFCJFaGs=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAIqFCJDKCE="
+							},
+							"subViews": [
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIqFCJGC0I=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIqFCJFaGs="
+									},
+									"lineColor": "#475569",
+									"fillColor": "#F1F5F9",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;1",
+									"parentStyle": true,
+									"left": 2103,
+									"top": 1473,
+									"width": 384,
+									"height": 13,
+									"text": "LLM Providers (OpenAI-Compatible)",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIqFSJHhdQ=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIqFCJFaGs="
+									},
+									"lineColor": "#475569",
+									"fillColor": "#F1F5F9",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 2103,
+									"top": 1488,
+									"width": 384,
+									"height": 13,
+									"text": "[Software System: DeepSeek · OpenAI GPT-4o · Gemini]",
+									"wordWrap": true
+								},
+								{
+									"_type": "LabelView",
+									"_id": "AAAAAAGiyAIqFSJIl3M=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAIqFCJFaGs="
+									},
+									"lineColor": "#475569",
+									"fillColor": "#F1F5F9",
+									"fontColor": "#0F172A",
+									"font": "Arial;13;0",
+									"parentStyle": true,
+									"left": 2103,
+									"top": 1511,
+									"width": 384,
+									"height": 26,
+									"text": "Primary reasoning & tool-calling chat completions with automatic multi-provider failover",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#475569",
+							"fillColor": "#F1F5F9",
+							"fontColor": "#0F172A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"left": 2095,
+							"top": 1465,
+							"width": 400,
+							"height": 195,
+							"nameLabel": {
+								"$ref": "AAAAAAGiyAIqFCJGC0I="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAIqFSJHhdQ="
+							},
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAIqFSJIl3M="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAJqqyJZodI=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAJqqyJX1FI="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAJqqyJafyg=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAJqqyJZodI="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAJqqyJX1FI="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 429,
+									"top": 136,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAJqqyJZodI="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAJqqyJbJHg=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAJqqyJZodI="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAJqqyJX1FI="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 400,
+									"top": 159,
+									"width": 49.83544921875,
+									"height": 13,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAJqqyJZodI="
+									},
+									"edgePosition": 1,
+									"text": "[HTTPS]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#2563EB",
+							"fontColor": "#1E3A8A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAFvbyBRCVg="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAFt7SArxbc="
+							},
+							"lineStyle": 1,
+							"points": "361:141;494:161",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAJqqyJafyg="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAJqqyJbJHg="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAJtFyJqZl4=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAJtFyJozTw="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAJtFyJrLQg=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAJtFyJqZl4="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAJtFyJozTw="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 424,
+									"top": 270,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAJtFyJqZl4="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAJtFyJsxrs=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAJtFyJqZl4="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAJtFyJozTw="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 405,
+									"top": 293,
+									"width": 49.83544921875,
+									"height": 13,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAJtFyJqZl4="
+									},
+									"edgePosition": 1,
+									"text": "[HTTPS]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#DC2626",
+							"fontColor": "#7F1D1D",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAFvbyBRCVg="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAFuqSA+xPA="
+							},
+							"lineStyle": 1,
+							"points": "361:297;494:273",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAJtFyJrLQg="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAJtFyJsxrs="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAJvsSJ7SOk=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAJvsSJ53CI="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAJvsSJ8JUg=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAJvsSJ7SOk="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAJvsSJ53CI="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1250,
+									"top": 197,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAJvsSJ7SOk="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAJvsSJ9vEw=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAJvsSJ7SOk="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAJvsSJ53CI="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1227,
+									"top": 221,
+									"width": 46.25537109375,
+									"height": 13,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAJvsSJ7SOk="
+									},
+									"edgePosition": 1,
+									"text": "[Leaflet]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#3B82F6",
+							"fontColor": "#1E3A8A",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAFwSyBlW6w="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAFvbyBRCVg="
+							},
+							"lineStyle": 1,
+							"points": "1186:212;1314:212",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAJvsSJ8JUg="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAJvsSJ9vEw="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAJx4yKMg5g=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAJx4yKKC1c="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAJx4yKNqKM=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAJx4yKMg5g="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAJx4yKKC1c="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1822,
+									"top": 197,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAJx4yKMg5g="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAJx4yKOpH4=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAJx4yKMg5g="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAJx4yKKC1c="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1799,
+									"top": 214,
+									"width": 46.2236328125,
+									"height": 26,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAJx4yKMg5g="
+									},
+									"edgePosition": 1,
+									"text": "[HTTPS Tiles]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#475569",
+							"fontColor": "#334155",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAFxUSB5THE="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAFwSyBlW6w="
+							},
+							"lineStyle": 1,
+							"points": "1751:212;1894:212",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAJx4yKNqKM="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAJx4yKOpH4="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAJ0YSKdwZQ=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAJ0YSKbgec="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAJ0YSKeMlM=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAJ0YSKdwZQ="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAJ0YSKbgec="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 526,
+									"top": 417,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAJ0YSKdwZQ="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAJ0YSKfng0=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAJ0YSKdwZQ="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAJ0YSKbgec="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 488,
+									"top": 373,
+									"width": 46.2236328125,
+									"height": 39,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAJ0YSKdwZQ="
+									},
+									"edgePosition": 1,
+									"text": "[HTTPS REST / JWT]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#16A34A",
+							"fontColor": "#15803D",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAG5jCCN+7k="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAFvbyBRCVg="
+							},
+							"lineStyle": 1,
+							"points": "659:321;380:489",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAJ0YSKeMlM="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAJ0YSKfng0="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAJ27SKuBnA=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAJ27SKsA0c="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAJ27SKvVyM=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAJ27SKuBnA="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAJ27SKsA0c="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 786,
+									"top": 409,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAJ27SKuBnA="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAJ27SKwq2M=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAJ27SKuBnA="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAJ27SKsA0c="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 736,
+									"top": 381,
+									"width": 43.341796875,
+									"height": 39,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAJ27SKuBnA="
+									},
+									"edgePosition": 1,
+									"text": "[WSS /rooms, /user]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#16A34A",
+							"fontColor": "#15803D",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAG66CChMm0="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAFvbyBRCVg="
+							},
+							"lineStyle": 1,
+							"points": "802:321;743:489",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAJ27SKvVyM="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAJ27SKwq2M="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAJ5OSK//lU=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAJ5OSK9s58="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAJ5OSLANQk=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAJ5OSK//lU="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAJ5OSK9s58="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 392,
+									"top": 627,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAJ5OSK//lU="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAJ5OSLB514=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAJ5OSK//lU="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAJ5OSK9s58="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 356,
+									"top": 646,
+									"width": 38.2890625,
+									"height": 13,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAJ5OSK//lU="
+									},
+									"edgePosition": 1,
+									"text": "[ASGI]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#16A34A",
+							"fontColor": "#15803D",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAG8NyC1Hl4="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAG5jCCN+7k="
+							},
+							"lineStyle": 1,
+							"points": "359:621;410:659",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAJ5OSLANQk="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAJ5OSLB514="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAJ7hSLQ/tU=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAJ7hCLOVEU="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAJ7hSLRfOI=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAJ7hSLQ/tU="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAJ7hCLOVEU="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 397,
+									"top": 816,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAJ7hSLQ/tU="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAJ7hSLSXB0=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAJ7hSLQ/tU="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAJ7hCLOVEU="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 356,
+									"top": 780,
+									"width": 44.08447265625,
+									"height": 26,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAJ7hSLQ/tU="
+									},
+									"edgePosition": 1,
+									"text": "[Async Python]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#16A34A",
+							"fontColor": "#15803D",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAG9uyDJUDc="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAG8NyC1Hl4="
+							},
+							"lineStyle": 1,
+							"points": "413:786;364:824",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAJ7hSLRfOI="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAJ7hSLSXB0="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAJ98iLhTQE=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAJ98iLf+KM="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAJ98iLiTlg=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAJ98iLhTQE="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAJ98iLf+KM="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 610,
+									"top": 793,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAJ98iLhTQE="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAJ98iLjato=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAJ98iLhTQE="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAJ98iLf+KM="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 569,
+									"top": 803,
+									"width": 44.08447265625,
+									"height": 26,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAJ98iLhTQE="
+									},
+									"edgePosition": 1,
+									"text": "[Async Python]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#16A34A",
+							"fontColor": "#15803D",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAG/ZyDdHYU="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAG8NyC1Hl4="
+							},
+							"lineStyle": 1,
+							"points": "577:786;626:824",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAJ98iLiTlg="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAJ98iLjato="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAKAbyLy/FE=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAKAbyLwUL0="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAKAbyLzDCU=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAKAbyLy/FE="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAKAbyLwUL0="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1014,
+									"top": 570,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAKAbyLy/FE="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAKAbyL0rNw=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAKAbyLy/FE="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAKAbyLwUL0="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 976,
+									"top": 527,
+									"width": 78.79345703125,
+									"height": 26,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAKAbyLy/FE="
+									},
+									"edgePosition": 1,
+									"text": "[Pub/Sub plan:updated]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#D97706",
+							"fontColor": "#B45309",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAG66CChMm0="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAHA5CDxaBg="
+							},
+							"lineStyle": 1,
+							"points": "1104:555;926:555",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAKAbyLzDCU="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAKAbyL0rNw="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAKCuiMDHnw=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAKCuiMBnUE="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAKCuiMEs3k=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAKCuiMDHnw="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAKCuiMBnUE="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1015,
+									"top": 707,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAKCuiMDHnw="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAKCuiMFn/0=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAKCuiMDHnw="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAKCuiMBnUE="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 992,
+									"top": 724,
+									"width": 47.68359375,
+									"height": 26,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAKCuiMDHnw="
+									},
+									"edgePosition": 1,
+									"text": "[XADD ai:tasks]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#D97706",
+							"fontColor": "#B45309",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAHCkiEFJ4s="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAG8NyC1Hl4="
+							},
+							"lineStyle": 1,
+							"points": "926:722;1104:722",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAKCuiMEs3k="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAKCuiMFn/0="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAKFOiMUWhk=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAKFOiMS59k="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAKFOiMV01Q=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAKFOiMUWhk="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAKFOiMS59k="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1015,
+									"top": 882,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAKFOiMUWhk="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAKFOiMW1Ps=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAKFOiMUWhk="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAKFOiMS59k="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 995,
+									"top": 893,
+									"width": 41.18994140625,
+									"height": 39,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAKFOiMUWhk="
+									},
+									"edgePosition": 1,
+									"text": "[Redis L2 Cache]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#D97706",
+							"fontColor": "#B45309",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAHEQiEZikU="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAG/ZyDdHYU="
+							},
+							"lineStyle": 1,
+							"points": "926:897;1104:897",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAKFOiMV01Q="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAKFOiMW1Ps="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAKHnCMlJkc=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAKHnCMjPec="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAKHnCMmyAk=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAKHnCMlJkc="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAKHnCMjPec="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1573,
+									"top": 601,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAKHnCMlJkc="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAKHnCMnCyo=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAKHnCMlJkc="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAKHnCMjPec="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1537,
+									"top": 559,
+									"width": 78.79345703125,
+									"height": 26,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAKHnCMlJkc="
+									},
+									"edgePosition": 1,
+									"text": "[PUBLISH plan:updated]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#9333EA",
+							"fontColor": "#7E22CE",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAHA5CDxaBg="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAHGLCEtA+o="
+							},
+							"lineStyle": 1,
+							"points": "1664:597;1486:577",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAKHnCMmyAk="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAKHnCMnCyo="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAKKBCM2U6c=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAKKBCM0FA8="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAKKBCM38Fw=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAKKBCM2U6c="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAKKBCM0FA8="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1572,
+									"top": 657,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAKKBCM2U6c="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAKKBCM4YIg=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAKKBCM2U6c="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAKKBCM0FA8="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1528,
+									"top": 680,
+									"width": 99.68359375,
+									"height": 13,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAKKBCM2U6c="
+									},
+									"edgePosition": 1,
+									"text": "[XREADGROUP]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#9333EA",
+							"fontColor": "#7E22CE",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAHGLCEtA+o="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAHCkiEFJ4s="
+							},
+							"lineStyle": 1,
+							"points": "1486:688;1664:656",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAKKBCM38Fw="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAKKBCM4YIg="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAKMYiNHFF8=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAKMYiNFMaU="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAKMYiNINRI=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAKMYiNHFF8="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAKMYiNFMaU="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 2085,
+									"top": 605,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAKMYiNHFF8="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAKMYiNJN4Y=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAKMYiNHFF8="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAKMYiNFMaU="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 2057,
+									"top": 629,
+									"width": 56.34814453125,
+									"height": 13,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAKMYiNHFF8="
+									},
+									"edgePosition": 1,
+									"text": "[AsyncIO]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#9333EA",
+							"fontColor": "#7E22CE",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAHISiFBqL4="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAHGLCEtA+o="
+							},
+							"lineStyle": 1,
+							"points": "2061:620;2109:620",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAKMYiNINRI="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAKMYiNJN4Y="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyALityNYdjo=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyALitiNWnVw="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyALityNZFXE=",
+									"_parent": {
+										"$ref": "AAAAAAGiyALityNYdjo="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyALitiNWnVw="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1575,
+									"top": 903,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyALityNYdjo="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyALityNaydo=",
+									"_parent": {
+										"$ref": "AAAAAAGiyALityNYdjo="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyALitiNWnVw="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1553,
+									"top": 855,
+									"width": 42.630859375,
+									"height": 39,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyALityNYdjo="
+									},
+									"edgePosition": 1,
+									"text": "[Curate Locks / Cache]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#D97706",
+							"fontColor": "#B45309",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAHEQiEZikU="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAHKSiFVmes="
+							},
+							"lineStyle": 1,
+							"points": "1664:887;1486:892",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyALityNZFXE="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyALityNaydo="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyALlsSNpcSc=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyALlsSNnXG8="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyALlsSNq2ps=",
+									"_parent": {
+										"$ref": "AAAAAAGiyALlsSNpcSc="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyALlsSNnXG8="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 2066,
+									"top": 776,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyALlsSNpcSc="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyALlsSNruig=",
+									"_parent": {
+										"$ref": "AAAAAAGiyALlsSNpcSc="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyALlsSNnXG8="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 2033,
+									"top": 732,
+									"width": 37.07666015625,
+									"height": 39,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyALlsSNpcSc="
+									},
+									"edgePosition": 1,
+									"text": "[Tier-2 / Tier-3]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#9333EA",
+							"fontColor": "#7E22CE",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAHKSiFVmes="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAHISiFBqL4="
+							},
+							"lineStyle": 1,
+							"points": "2109:735;2010:794",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyALlsSNq2ps="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyALlsSNruig="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyALoHSN6xkQ=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyALoHSN4MVc="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyALoHSN7lvs=",
+									"_parent": {
+										"$ref": "AAAAAAGiyALoHSN6xkQ="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyALoHSN4MVc="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 2316,
+									"top": 771,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyALoHSN6xkQ="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyALoHSN86iI=",
+									"_parent": {
+										"$ref": "AAAAAAGiyALoHSN6xkQ="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyALoHSN4MVc="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 2249,
+									"top": 766,
+									"width": 76.5908203125,
+									"height": 13,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyALoHSN6xkQ="
+									},
+									"edgePosition": 1,
+									"text": "[LlmRequest]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#9333EA",
+							"fontColor": "#7E22CE",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAHMdSFp+zs="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAHISiFBqL4="
+							},
+							"lineStyle": 1,
+							"points": "2302:751;2302:794",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyALoHSN7lvs="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyALoHSN86iI="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyALqziOLEzA=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyALqziOJw+Q="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyALqziOMASA=",
+									"_parent": {
+										"$ref": "AAAAAAGiyALqziOLEzA="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyALqziOJw+Q="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 746,
+									"top": 1045,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyALqziOLEzA="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyALqziONzyw=",
+									"_parent": {
+										"$ref": "AAAAAAGiyALqziOLEzA="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyALqziOJw+Q="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 678,
+									"top": 1035,
+									"width": 79.47265625,
+									"height": 26,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyALqziOLEzA="
+									},
+									"edgePosition": 1,
+									"text": "[SQLAlchemy Async]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#0D9488",
+							"fontColor": "#0F766E",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAIP9iF9a18="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAG/ZyDdHYU="
+							},
+							"lineStyle": 1,
+							"points": "726:971;738:1124",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyALqziOMASA="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyALqziONzyw="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyALtYSOcwyw=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyALtYSOaLCQ="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyALtYSOd3wY=",
+									"_parent": {
+										"$ref": "AAAAAAGiyALtYSOcwyw="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyALtYSOaLCQ="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 285,
+									"top": 1216,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyALtYSOcwyw="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyALtYSOeTwA=",
+									"_parent": {
+										"$ref": "AAAAAAGiyALtYSOcwyw="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyALtYSOaLCQ="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 232,
+									"top": 1198,
+									"width": 47.6962890625,
+									"height": 39,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyALtYSOcwyw="
+									},
+									"edgePosition": 1,
+									"text": "[OAuth2 / SMTP]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#475569",
+							"fontColor": "#334155",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAIewyH1Pbk="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAG9uyDJUDc="
+							},
+							"lineStyle": 1,
+							"points": "270:971;270:1464",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyALtYSOd3wY="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyALtYSOeTwA="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyALv0SOt6lM=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyALv0SOr1/4="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyALv0SOubbg=",
+									"_parent": {
+										"$ref": "AAAAAAGiyALv0SOt6lM="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyALv0SOr1/4="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 501,
+									"top": 1208,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyALv0SOt6lM="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyALv0SOv6zo=",
+									"_parent": {
+										"$ref": "AAAAAAGiyALv0SOt6lM="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyALv0SOr1/4="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 439,
+									"top": 1212,
+									"width": 75.1181640625,
+									"height": 26,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyALv0SOt6lM="
+									},
+									"edgePosition": 1,
+									"text": "[OTLP/HTTP Spans]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#475569",
+							"fontColor": "#334155",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAIhgSIJwa4="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAG9uyDJUDc="
+							},
+							"lineStyle": 1,
+							"points": "321:971;658:1464",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyALv0SOubbg="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyALv0SOv6zo="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyALyeyO+8Hc=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyALyeyO8/SA="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyALyeyO/c5s=",
+									"_parent": {
+										"$ref": "AAAAAAGiyALyeyO+8Hc="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyALyeyO8/SA="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 886,
+									"top": 1205,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyALyeyO+8Hc="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyALyeyPAVKs=",
+									"_parent": {
+										"$ref": "AAAAAAGiyALyeyO+8Hc="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyALyeyO8/SA="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 860,
+									"top": 1222,
+									"width": 52.03173828125,
+									"height": 26,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyALyeyO+8Hc="
+									},
+									"edgePosition": 1,
+									"text": "[asyncpg :6543]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#0D9488",
+							"fontColor": "#0F766E",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAISHyGRbT8="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAIP9iF9a18="
+							},
+							"lineStyle": 1,
+							"points": "854:1220;919:1220",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyALyeyO/c5s="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyALyeyPAVKs="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAL1ICPPvro=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAL1ICPNdQk="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAL1ICPQzDI=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAL1ICPPvro="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAL1ICPNdQk="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1598,
+									"top": 1070,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAL1ICPPvro="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAL1ICPRc9c=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAL1ICPPvro="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAL1ICPNdQk="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1516,
+									"top": 1039,
+									"width": 131.5234375,
+									"height": 13,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAL1ICPPvro="
+									},
+									"edgePosition": 1,
+									"text": "[AgentCheckpointDAL]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#0D9488",
+							"fontColor": "#0F766E",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAIUoCGlih4="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAHKSiFVmes="
+							},
+							"lineStyle": 1,
+							"points": "1725:971;1456:1145",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAL1ICPQzDI="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAL1ICPRc9c="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAL3ryPgfa8=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAL3ryPeVOw="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAL3ryPhsP4=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAL3ryPgfa8="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAL3ryPeVOw="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1186,
+									"top": 1235,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAL3ryPgfa8="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAL3ryPi8bs=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAL3ryPgfa8="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAL3ryPeVOw="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1152,
+									"top": 1192,
+									"width": 71.53173828125,
+									"height": 26,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAL3ryPgfa8="
+									},
+									"edgePosition": 1,
+									"text": "[Persistence Bridge]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#0D9488",
+							"fontColor": "#0F766E",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAISHyGRbT8="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAIUoCGlih4="
+							},
+							"lineStyle": 1,
+							"points": "1224:1220;1151:1220",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAL3ryPhsP4="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAL3ryPi8bs="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAL6NiPxjuA=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAL6NiPvNFY="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAL6NiPySsI=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAL6NiPxjuA="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAL6NiPvNFY="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1754,
+									"top": 1055,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAL6NiPxjuA="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAL6NiPzSIY=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAL6NiPxjuA="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAL6NiPvNFY="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1707,
+									"top": 1025,
+									"width": 44.08447265625,
+									"height": 26,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAL6NiPxjuA="
+									},
+									"edgePosition": 1,
+									"text": "[Python SDK]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#4F46E5",
+							"fontColor": "#4338CA",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAIW9yG5AX8="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAHKSiFVmes="
+							},
+							"lineStyle": 1,
+							"points": "1797:971;1687:1124",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAL6NiPySsI="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAL6NiPzSIY="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAL8+SQCfxU=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAL8+SQAU/8="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAL8+SQDbrQ=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAL8+SQCfxU="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAL8+SQAU/8="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1859,
+									"top": 1048,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAL8+SQCfxU="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAL8+SQEeKU=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAL8+SQCfxU="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAL8+SQAU/8="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1808,
+									"top": 1032,
+									"width": 44.08447265625,
+									"height": 26,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAL8+SQCfxU="
+									},
+									"edgePosition": 1,
+									"text": "[Python SDK]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#4F46E5",
+							"fontColor": "#4338CA",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAIZniHNR/Y="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAHKSiFVmes="
+							},
+							"lineStyle": 1,
+							"points": "1853:971;1837:1124",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAL8+SQDbrQ="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAL8+SQEeKU="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAL/uyQTL+M=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAL/uyQRzpM="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAL/uyQUIa8=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAL/uyQTL+M="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAL/uyQRzpM="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1960,
+									"top": 1040,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAL/uyQTL+M="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAL/uyQVqSE=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAL/uyQTL+M="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAL/uyQRzpM="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1911,
+									"top": 1040,
+									"width": 44.08447265625,
+									"height": 26,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAL/uyQTL+M="
+									},
+									"edgePosition": 1,
+									"text": "[Python SDK]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#4F46E5",
+							"fontColor": "#4338CA",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAIcBCHhS9Q="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAHKSiFVmes="
+							},
+							"lineStyle": 1,
+							"points": "1908:971;1986:1124",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAL/uyQUIa8="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAL/uyQVqSE="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAMCpyQkQbM=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAMCpyQiqdE="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAMCqCQljto=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAMCpyQkQbM="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAMCpyQiqdE="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1437,
+									"top": 1396,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAMCpyQkQbM="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAMCqCQmvCA=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAMCpyQkQbM="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAMCpyQiqdE="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1395,
+									"top": 1354,
+									"width": 46.2236328125,
+									"height": 39,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAMCpyQkQbM="
+									},
+									"edgePosition": 1,
+									"text": "[HTTPS / OSRM]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#475569",
+							"fontColor": "#334155",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAIkYSIdM/g="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAIW9yG5AX8="
+							},
+							"lineStyle": 1,
+							"points": "1519:1306;1337:1464",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAMCqCQljto="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAMCqCQmvCA="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAMFaSQ1s4M=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAMFaSQzqak="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAMFaSQ2mc4=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAMFaSQ1s4M="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAMFaSQzqak="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1820,
+									"top": 1391,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAMFaSQ1s4M="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAMFaSQ3Um0=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAMFaSQ1s4M="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAMFaSQzqak="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1768,
+									"top": 1375,
+									"width": 46.2236328125,
+									"height": 26,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAMFaSQ1s4M="
+									},
+									"edgePosition": 1,
+									"text": "[HTTPS OTAs]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#475569",
+							"fontColor": "#334155",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAInGyIxY8U="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAIZniHNR/Y="
+							},
+							"lineStyle": 1,
+							"points": "1815:1316;1797:1464",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAMFaSQ2mc4="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAMFaSQ3Um0="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAMIPSRG/4U=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAMIPSRE99s="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAMIPSRHSQw=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAMIPSRG/4U="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAMIPSRE99s="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1923,
+									"top": 1398,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAMIPSRG/4U="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAMIPSRI+Ls=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAMIPSRG/4U="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAMIPSRE99s="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 1875,
+									"top": 1368,
+									"width": 46.2236328125,
+									"height": 26,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAMIPSRG/4U="
+									},
+									"edgePosition": 1,
+									"text": "[HTTPS Flights]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#475569",
+							"fontColor": "#334155",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAInGyIxY8U="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAIcBCHhS9Q="
+							},
+							"lineStyle": 1,
+							"points": "1965:1316;1857:1464",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAMIPSRHSQw="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAMIPSRI+Ls="
+							}
+						},
+						{
+							"_type": "C4RelationshipView",
+							"_id": "AAAAAAGiyAMK3SRXKW8=",
+							"_parent": {
+								"$ref": "AAAAAAGiyADjfh/Izk8="
+							},
+							"model": {
+								"$ref": "AAAAAAGiyAMK3SRVLGQ="
+							},
+							"subViews": [
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAMK3SRYhlQ=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAMK3SRXKW8="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAMK3SRVLGQ="
+									},
+									"visible": false,
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 2312,
+									"top": 1217,
+									"alpha": 1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAMK3SRXKW8="
+									},
+									"edgePosition": 1,
+									"wordWrap": true
+								},
+								{
+									"_type": "EdgeLabelView",
+									"_id": "AAAAAAGiyAMK3iRZ5yE=",
+									"_parent": {
+										"$ref": "AAAAAAGiyAMK3SRXKW8="
+									},
+									"model": {
+										"$ref": "AAAAAAGiyAMK3SRVLGQ="
+									},
+									"font": "Arial;13;0",
+									"parentStyle": false,
+									"left": 2260,
+									"top": 1197,
+									"width": 47.6962890625,
+									"height": 39,
+									"alpha": -1.5707963267948966,
+									"distance": 15,
+									"hostEdge": {
+										"$ref": "AAAAAAGiyAMK3SRXKW8="
+									},
+									"edgePosition": 1,
+									"text": "[OpenAI SDK / HTTPS]",
+									"wordWrap": true
+								}
+							],
+							"lineColor": "#475569",
+							"fontColor": "#334155",
+							"font": "Arial;13;0",
+							"parentStyle": false,
+							"head": {
+								"$ref": "AAAAAAGiyAIqFCJFaGs="
+							},
+							"tail": {
+								"$ref": "AAAAAAGiyAHMdSFp+zs="
+							},
+							"lineStyle": 1,
+							"points": "2301:971;2296:1464",
+							"descriptionLabel": {
+								"$ref": "AAAAAAGiyAMK3SRYhlQ="
+							},
+							"technologyLabel": {
+								"$ref": "AAAAAAGiyAMK3iRZ5yE="
+							}
+						}
+					]
+				},
+				{
+					"_type": "C4Person",
+					"_id": "AAAAAAGiyAFt7SAphLo=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "Travelers (Guest / Member / Host)",
+					"ownedElements": [
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAJqqyJX1FI=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAFt7SAphLo="
+							},
+							"name": "Uses Web App",
+							"source": {
+								"$ref": "AAAAAAGiyAFt7SAphLo="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAFvbyBPSfk="
+							},
+							"technology": "HTTPS"
+						}
+					],
+					"description": "Browse trips, chat with @TripMate, vote in Consensus 1 & 2, checklists, memories & exports"
+				},
+				{
+					"_type": "C4Person",
+					"_id": "AAAAAAGiyAFuqCA8E+o=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "System Admin",
+					"ownedElements": [
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAJtFyJozTw=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAFuqCA8E+o="
+							},
+							"name": "Admin Console",
+							"source": {
+								"$ref": "AAAAAAGiyAFuqCA8E+o="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAFvbyBPSfk="
+							},
+							"technology": "HTTPS"
+						}
+					],
+					"description": "Manage platform users, all trip rooms & AI token/latency telemetry dashboard"
+				},
+				{
+					"_type": "C4Container",
+					"_id": "AAAAAAGiyAFvbyBPSfk=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "TripMate AI Web SPA",
+					"ownedElements": [
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAJvsSJ53CI=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAFvbyBPSfk="
+							},
+							"name": "Renders Map",
+							"source": {
+								"$ref": "AAAAAAGiyAFvbyBPSfk="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAFwSyBj6A0="
+							},
+							"technology": "Leaflet"
+						},
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAJ0YSKbgec=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAFvbyBPSfk="
+							},
+							"name": "REST API",
+							"source": {
+								"$ref": "AAAAAAGiyAFvbyBPSfk="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAG5jCCLI1w="
+							},
+							"technology": "HTTPS REST / JWT"
+						},
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAJ27SKsA0c=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAFvbyBPSfk="
+							},
+							"name": "WebSocket Sync",
+							"source": {
+								"$ref": "AAAAAAGiyAFvbyBPSfk="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAG66CCfWk8="
+							},
+							"technology": "WSS /rooms, /user"
+						}
+					],
+					"technology": "React 19 · TypeScript · Vite 8 · Tailwind CSS",
+					"description": "Zustand + TanStack Query, i18n (vi/en), JWT REST Client & Auto-Reconnect WS Client (/ws/rooms, /ws/user)",
+					"kind": "client-webapp"
+				},
+				{
+					"_type": "C4Component",
+					"_id": "AAAAAAGiyAFwSyBj6A0=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "Interactive Map Panel",
+					"ownedElements": [
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAJx4yKKC1c=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAFwSyBj6A0="
+							},
+							"name": "Map Tiles",
+							"source": {
+								"$ref": "AAAAAAGiyAFwSyBj6A0="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAFxUSB3SJE="
+							},
+							"technology": "HTTPS Tiles"
+						}
+					],
+					"technology": "Leaflet 1.9",
+					"description": "Interactive itinerary stop markers, route polylines, Standard & Satellite tile switching"
+				},
+				{
+					"_type": "C4SoftwareSystem",
+					"_id": "AAAAAAGiyAFxUSB3SJE=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "Map Tile Providers",
+					"technology": "OpenStreetMap · Esri World Imagery",
+					"description": "Live raster map tiles fetched directly by the user browser for Standard & Satellite map views"
+				},
+				{
+					"_type": "C4Component",
+					"_id": "AAAAAAGiyAG5jCCLI1w=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "Security & Middleware Pipeline",
+					"ownedElements": [
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAJ5OSK9s58=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAG5jCCLI1w="
+							},
+							"name": "ASGI Pipeline",
+							"source": {
+								"$ref": "AAAAAAGiyAG5jCCLI1w="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAG8NyCzsg8="
+							},
+							"technology": "ASGI"
+						}
+					],
+					"technology": "Starlette ASGI · OTel · Redis",
+					"description": "TrustedHost, CORS, HSTS/CSP Headers, OTel W3C Tracing, Auth Rate Limiter & Prompt Input Filter"
+				},
+				{
+					"_type": "C4Component",
+					"_id": "AAAAAAGiyAG66CCfWk8=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "WebSocket Hub & Pub/Sub Listener",
+					"technology": "FastAPI WS · RoomSocketManager",
+					"description": "Room (/ws/rooms/{id}) & User (/ws/user) sockets, <80ms ACK, presence & plan:updated fan-out"
+				},
+				{
+					"_type": "C4Component",
+					"_id": "AAAAAAGiyAG8NyCzsg8=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "REST API v1 Routers (17 Modules)",
+					"ownedElements": [
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAJ7hCLOVEU=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAG8NyCzsg8="
+							},
+							"name": "Core Logic",
+							"source": {
+								"$ref": "AAAAAAGiyAG8NyCzsg8="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAG9uyDHcgc="
+							},
+							"technology": "Async Python"
+						},
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAJ98iLf+KM=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAG8NyCzsg8="
+							},
+							"name": "Travel Logic",
+							"source": {
+								"$ref": "AAAAAAGiyAG8NyCzsg8="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAG/ZyDbomI="
+							},
+							"technology": "Async Python"
+						},
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAKCuiMBnUE=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAG8NyCzsg8="
+							},
+							"name": "Enqueue Tasks",
+							"source": {
+								"$ref": "AAAAAAGiyAG8NyCzsg8="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAHCkiEDWwE="
+							},
+							"technology": "XADD ai:tasks"
+						}
+					],
+					"technology": "FastAPI · Pydantic v2 · Async",
+					"description": "Auth/OAuth2/OTP, Users, Events, Plans, Votes, Chat, AI, Places, Checklist, Invitations, Friends, Memories, RoomState, Export, Utils, Admin, Healthz"
+				},
+				{
+					"_type": "C4Component",
+					"_id": "AAAAAAGiyAG9uyDHcgc=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "Core Domain, Auth & Export Services",
+					"ownedElements": [
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyALtYSOaLCQ=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAG9uyDHcgc="
+							},
+							"name": "SSO & Email OTP",
+							"source": {
+								"$ref": "AAAAAAGiyAG9uyDHcgc="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAIewyHzw2U="
+							},
+							"technology": "OAuth2 / SMTP"
+						},
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyALv0SOr1/4=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAG9uyDHcgc="
+							},
+							"name": "Export W3C Spans",
+							"source": {
+								"$ref": "AAAAAAGiyAG9uyDHcgc="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAIhgSIHXYA="
+							},
+							"technology": "OTLP/HTTP Spans"
+						}
+					],
+					"technology": "Python Async · ReportLab · ICS · SMTP",
+					"description": "JWT Auth, OAuth2/OTP, Consensus Votes, Plan History, PDF/ICS Export, SMTP Email & MetricsLogger"
+				},
+				{
+					"_type": "C4Component",
+					"_id": "AAAAAAGiyAG/ZyDbomI=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "Travel & Utility Services (PyBreaker)",
+					"ownedElements": [
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAKFOiMS59k=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAG/ZyDbomI="
+							},
+							"name": "Cache & Locks",
+							"source": {
+								"$ref": "AAAAAAGiyAG/ZyDbomI="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAHEQiEXztA="
+							},
+							"technology": "Redis L2 Cache"
+						},
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyALqziOJw+Q=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAG/ZyDbomI="
+							},
+							"name": "Reads / Writes DB",
+							"source": {
+								"$ref": "AAAAAAGiyAG/ZyDbomI="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAIP9iF7EWQ="
+							},
+							"technology": "SQLAlchemy Async"
+						}
+					],
+					"technology": "HTTPX Async · PyBreaker · @cache_response",
+					"description": "Places, GeoMaster Routes/Reviews, Hotels, Flights (via Shared SDKs), Weather & FX with Circuit Breakers"
+				},
+				{
+					"_type": "C4Container",
+					"_id": "AAAAAAGiyAHA5CDv/ZI=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "Redis Pub/Sub (plan:updated)",
+					"ownedElements": [
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAKAbyLwUL0=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAHA5CDv/ZI="
+							},
+							"name": "Fan-Out Events",
+							"source": {
+								"$ref": "AAAAAAGiyAHA5CDv/ZI="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAG66CCfWk8="
+							},
+							"technology": "Pub/Sub plan:updated"
+						}
+					],
+					"technology": "Upstash Redis Pub/Sub",
+					"description": "Real-time broadcast channel syncing AI plans, stop locks & votes across Gateway WS rooms",
+					"kind": "etc"
+				},
+				{
+					"_type": "C4Container",
+					"_id": "AAAAAAGiyAHCkiEDWwE=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "Redis Streams (ai:tasks)",
+					"ownedElements": [
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAKKBCM0FA8=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAHCkiEDWwE="
+							},
+							"name": "Consume Tasks",
+							"source": {
+								"$ref": "AAAAAAGiyAHCkiEDWwE="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAHGLCEr3F4="
+							},
+							"technology": "XREADGROUP"
+						}
+					],
+					"technology": "Upstash Redis Streams",
+					"description": "Durable async AI task queue (XADD / XREADGROUP) carrying W3C traceparent context",
+					"kind": "etc"
+				},
+				{
+					"_type": "C4Container",
+					"_id": "AAAAAAGiyAHEQiEXztA=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "L2 Cache, Rate Limits & Locks",
+					"technology": "Redis Key-Value TTL",
+					"description": "L2 Cache (POIs 24h, FX 12h, Reviews 6h, Weather 3h, Routes/Hotels/Flights), Rate Limits & Curate Locks",
+					"kind": "database"
+				},
+				{
+					"_type": "C4Component",
+					"_id": "AAAAAAGiyAHGLCEr3F4=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "AsyncIO Consumer & Context Loader",
+					"ownedElements": [
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAKHnCMjPec=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAHGLCEr3F4="
+							},
+							"name": "Publish Events",
+							"source": {
+								"$ref": "AAAAAAGiyAHGLCEr3F4="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAHA5CDv/ZI="
+							},
+							"technology": "PUBLISH plan:updated"
+						},
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAKMYiNFMaU=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAHGLCEr3F4="
+							},
+							"name": "Orchestrates",
+							"source": {
+								"$ref": "AAAAAAGiyAHGLCEr3F4="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAHISiE/dgc="
+							},
+							"technology": "AsyncIO"
+						}
+					],
+					"technology": "Python 3.11 AsyncIO · app.worker",
+					"description": "Consumer Group tripmate-ai-workers, AgentContextLoader, 4-stage QA guards, MetricsLogger (tokens/TTFT) & OTel Spans"
+				},
+				{
+					"_type": "C4Component",
+					"_id": "AAAAAAGiyAHISiE/dgc=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "Two-Phase State Machine (ReAct)",
+					"ownedElements": [
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyALlsSNnXG8=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAHISiE/dgc="
+							},
+							"name": "Verify & Persist",
+							"source": {
+								"$ref": "AAAAAAGiyAHISiE/dgc="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAHKSiFT07U="
+							},
+							"technology": "Tier-2 / Tier-3"
+						},
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyALoHSN4MVc=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAHISiE/dgc="
+							},
+							"name": "Tool-Calling Loop",
+							"source": {
+								"$ref": "AAAAAAGiyAHISiE/dgc="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAHMdSFny44="
+							},
+							"technology": "LlmRequest"
+						}
+					],
+					"technology": "Pure Python AsyncIO · Tool Calling",
+					"description": "MacroPlannerNode (Consensus 1), MicroCuratorNode (Next Stop / Consensus 2) & AdaptiveReplannerNode (Living Swap)"
+				},
+				{
+					"_type": "C4Component",
+					"_id": "AAAAAAGiyAHKSiFT07U=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "Grounding & Persistence Bridge",
+					"ownedElements": [
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyALitiNWnVw=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAHKSiFT07U="
+							},
+							"name": "Locks & Cache",
+							"source": {
+								"$ref": "AAAAAAGiyAHKSiFT07U="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAHEQiEXztA="
+							},
+							"technology": "Curate Locks / Cache"
+						},
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAL1ICPNdQk=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAHKSiFT07U="
+							},
+							"name": "Save / Resume State",
+							"source": {
+								"$ref": "AAAAAAGiyAHKSiFT07U="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAIUoCGjsDs="
+							},
+							"technology": "AgentCheckpointDAL"
+						},
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAL6NiPvNFY=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAHKSiFT07U="
+							},
+							"name": "Places & Routes",
+							"source": {
+								"$ref": "AAAAAAGiyAHKSiFT07U="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAIW9yG3NZg="
+							},
+							"technology": "Python SDK"
+						},
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAL8+SQAU/8=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAHKSiFT07U="
+							},
+							"name": "Hotel Search",
+							"source": {
+								"$ref": "AAAAAAGiyAHKSiFT07U="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAIZniHLmkE="
+							},
+							"technology": "Python SDK"
+						},
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAL/uyQRzpM=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAHKSiFT07U="
+							},
+							"name": "Flight Search",
+							"source": {
+								"$ref": "AAAAAAGiyAHKSiFT07U="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAIcBCHfZWE="
+							},
+							"technology": "Python SDK"
+						}
+					],
+					"technology": "MapVerifier · GeoClustering · DAL",
+					"description": "Tier-2 MapVerifier, Tier-3 GeoClustering (Haversine/OSRM, 2-opt), AgentCheckpointDAL & PlanPersistenceBridge"
+				},
+				{
+					"_type": "C4Component",
+					"_id": "AAAAAAGiyAHMdSFny44=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "LLM Model Abstraction Layer",
+					"ownedElements": [
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAMK3SRVLGQ=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAHMdSFny44="
+							},
+							"name": "Chat Completions",
+							"source": {
+								"$ref": "AAAAAAGiyAHMdSFny44="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAIqFCJDKCE="
+							},
+							"technology": "OpenAI SDK / HTTPS"
+						}
+					],
+					"technology": "OpenAI SDK (AsyncOpenAI)",
+					"description": "Multi-provider failover (DeepSeek primary -> OpenAI GPT-4o -> Google Gemini) & per-step token attribution"
+				},
+				{
+					"_type": "C4Container",
+					"_id": "AAAAAAGiyAIP9iF7EWQ=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "Supavisor Pooler & Alembic",
+					"ownedElements": [
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyALyeyO8/SA=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAIP9iF7EWQ="
+							},
+							"name": "Pooled SQL",
+							"source": {
+								"$ref": "AAAAAAGiyAIP9iF7EWQ="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAISHyGPtFg="
+							},
+							"technology": "asyncpg :6543"
+						}
+					],
+					"technology": "SQLAlchemy 2.0 · asyncpg",
+					"description": "Transaction Pooler (:6543, no stmt cache) for app traffic; Direct (:5432) for Alembic migrations",
+					"kind": "etc"
+				},
+				{
+					"_type": "C4Container",
+					"_id": "AAAAAAGiyAISHyGPtFg=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "Core Schema (core.*)",
+					"technology": "PostgreSQL 15 (16 Tables)",
+					"description": "users, events, members, plans, stops, votes, chat, checklist, friends, memories, room_states, agent_logs",
+					"kind": "database"
+				},
+				{
+					"_type": "C4Container",
+					"_id": "AAAAAAGiyAIUoCGjsDs=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "Checkpoints (checkpoints.*)",
+					"ownedElements": [
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAL3ryPeVOw=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAIUoCGjsDs="
+							},
+							"name": "Sync Plans & Stops",
+							"source": {
+								"$ref": "AAAAAAGiyAIUoCGjsDs="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAISHyGPtFg="
+							},
+							"technology": "Persistence Bridge"
+						}
+					],
+					"technology": "PostgreSQL 15 JSONB",
+					"description": "agent_checkpoints: versioned typed JSONB AgentState snapshots for crash recovery & state resume",
+					"kind": "database"
+				},
+				{
+					"_type": "C4Container",
+					"_id": "AAAAAAGiyAIW9yG3NZg=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "GG_Place (gmaps)",
+					"ownedElements": [
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAMCpyQiqdE=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAIW9yG3NZg="
+							},
+							"name": "Maps / OSRM / OSM",
+							"source": {
+								"$ref": "AAAAAAGiyAIW9yG3NZg="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAIkYSIbC7k="
+							},
+							"technology": "HTTPS / OSRM"
+						}
+					],
+					"technology": "Python · curl_cffi",
+					"description": "Keyless Google Maps Web places, reviews, autocomplete, geocoding & routes",
+					"kind": "etc"
+				},
+				{
+					"_type": "C4Container",
+					"_id": "AAAAAAGiyAIZniHLmkE=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "hotel_api",
+					"ownedElements": [
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAMFaSQzqak=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAIZniHLmkE="
+							},
+							"name": "OTA Hotel Feeds",
+							"source": {
+								"$ref": "AAAAAAGiyAIZniHLmkE="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAInGyIv3PA="
+							},
+							"technology": "HTTPS OTAs"
+						}
+					],
+					"technology": "Python · HTTP / Headless",
+					"description": "Multi-OTA hotel search (Agoda, Booking, Airbnb, Traveloka, Trip.com, Expedia)",
+					"kind": "etc"
+				},
+				{
+					"_type": "C4Container",
+					"_id": "AAAAAAGiyAIcBCHfZWE=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "plane_ticket",
+					"ownedElements": [
+						{
+							"_type": "C4Relationship",
+							"_id": "AAAAAAGiyAMIPSRE99s=",
+							"_parent": {
+								"$ref": "AAAAAAGiyAIcBCHfZWE="
+							},
+							"name": "Flight Fares",
+							"source": {
+								"$ref": "AAAAAAGiyAIcBCHfZWE="
+							},
+							"target": {
+								"$ref": "AAAAAAGiyAInGyIv3PA="
+							},
+							"technology": "HTTPS Flights"
+						}
+					],
+					"technology": "Python · No-Playwright",
+					"description": "Live flight search & fare compare (Google Flights, Kiwi, VNA Fare Matrix)",
+					"kind": "etc"
+				},
+				{
+					"_type": "C4SoftwareSystem",
+					"_id": "AAAAAAGiyAIewyHzw2U=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "Identity & Email Providers",
+					"technology": "Google OAuth2 · Facebook Graph · SMTP",
+					"description": "Social SSO token verification & Gmail STARTTLS/SSL email delivery (OTP, password reset)"
+				},
+				{
+					"_type": "C4SoftwareSystem",
+					"_id": "AAAAAAGiyAIhgSIHXYA=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "Observability / OTel Collector",
+					"technology": "OpenTelemetry OTLP/HTTP (Jaeger/Tempo)",
+					"description": "End-to-end 5-stage distributed tracing across Gateway, Redis, AI Worker, DB & WebSockets"
+				},
+				{
+					"_type": "C4SoftwareSystem",
+					"_id": "AAAAAAGiyAIkYSIbC7k=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "Geo, Places & Routing APIs",
+					"technology": "Google Places v1 · OSRM · Nominatim",
+					"description": "Official Google Places API v1 fallback, OSRM road distance/time matrix & OSM Nominatim geocoding"
+				},
+				{
+					"_type": "C4SoftwareSystem",
+					"_id": "AAAAAAGiyAInGyIv3PA=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "Weather, FX & OTA / Flight Portals",
+					"technology": "Open-Meteo · OpenWeather · ER-API · OTAs",
+					"description": "Live weather & rain alerts, ASEAN FX rates, plus live OTA hotel & airline web endpoints"
+				},
+				{
+					"_type": "C4SoftwareSystem",
+					"_id": "AAAAAAGiyAIqFCJDKCE=",
+					"_parent": {
+						"$ref": "AAAAAAGiyADjfh/HzxA="
+					},
+					"name": "LLM Providers (OpenAI-Compatible)",
+					"technology": "DeepSeek · OpenAI GPT-4o · Gemini",
+					"description": "Primary reasoning & tool-calling chat completions with automatic multi-provider failover"
+				}
+			]
+		}
+	],
+	"documentVersion": 1
+}
