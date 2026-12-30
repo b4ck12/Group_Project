@@ -1,16 +1,14 @@
 \documentclass[11pt,a4paper]{report}
 
 % ==============================================================================
-% TripMate AI — USTH ICT Group Project Report Skeleton
-% Structure synthesized from USTH GP2526 Group 30, Group 49, and Tourism Thesis.
-% Numbering & layout follow ISO 2145 / ISO 7144 and report-outline guidelines.
+% TripMate AI — USTH ICT Group Project Report
+% Optimized for fast compilation on Overleaf Free Tier (< 3 seconds).
 % ==============================================================================
 
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
 \usepackage[english]{babel}
-\usepackage{lmodern}
-\usepackage{microtype}
+\usepackage{newtxtext,newtxmath}
 \usepackage[a4paper,top=2.5cm,bottom=2.5cm,left=2.5cm,right=2.5cm]{geometry}
 
 \usepackage{graphicx}
@@ -18,7 +16,8 @@
 \usepackage{tabularx}
 \usepackage{longtable}
 \usepackage{array}
-\usepackage{amsmath,amssymb}
+\usepackage{ragged2e}
+\usepackage{amsmath}
 \usepackage{siunitx}
 \usepackage{float}
 \usepackage{enumitem}
@@ -26,10 +25,32 @@
 \usepackage{fancyhdr}
 \usepackage{caption}
 \usepackage{subcaption}
-\usepackage{csquotes}
+\usepackage{cite}
+\usepackage{xurl}
+\usepackage{hyphenat}
+\urlstyle{same}
 
-\usepackage[backend=biber,style=ieee]{biblatex}
-\addbibresource{references.bib}
+% Prevent right-margin overflow (Overfull \hbox) in prose and tables
+\emergencystretch=3em
+\tolerance=1000
+\hbadness=10000
+\newcolumntype{L}{>{\RaggedRight\arraybackslash}X}
+\newcolumntype{C}{>{\Centering\arraybackslash}X}
+\newcolumntype{P}[1]{>{\RaggedRight\arraybackslash}p{#1}}
+
+% Clean framed placeholder for diagrams to be inserted later
+% Usage: \diagramplaceholder{fig:label}{figures/file.png}{What to draw}{Figure caption}
+\newcommand{\diagramplaceholder}[4]{%
+  \begin{figure}[H]
+  \centering
+  \fbox{\parbox{0.92\textwidth}{\centering\vspace{1.6cm}%
+    \textbf{[DIAGRAM PLACEHOLDER: \path{#2}]}\\[0.5em]%
+    \small\textit{Content to draw: #3}%
+    \vspace{1.6cm}}}
+  \caption{#4}
+  \label{#1}
+  \end{figure}%
+}
 
 \usepackage[hidelinks,colorlinks=true,linkcolor=black,citecolor=blue!60!black,urlcolor=blue!60!black]{hyperref}
 \usepackage[capitalise,noabbrev]{cleveref}
@@ -38,7 +59,7 @@
 \setcounter{secnumdepth}{2}
 \setcounter{tocdepth}{2}
 
-\graphicspath{{./}{../diag/}{../backend/app/ai_agents/diagrams/}{figures/}}
+\graphicspath{{./}{figures/}}
 
 \captionsetup[figure]{labelfont=bf,labelsep=period}
 \captionsetup[table]{labelfont=bf,labelsep=period,position=top}
@@ -55,17 +76,14 @@
   pdfauthor={Ta Quang Huy, Ha Dang Huy, Pham Dinh Anh Duong, Nguyen Minh Duc, Nguyen Tung Duong, Dinh Tien Luan}
 }
 
-% Uncomment to compile a single chapter while drafting:
-% \includeonly{chapters/01-introduction}
-
 \begin{document}
 
 % ==============================================================================
 % FRONT MATTER (Roman numerals, unnumbered headings)
 % ==============================================================================
-\pagenumbering{roman}
-
+\pagenumbering{Alph}
 \include{chapters/00-cover}
+\pagenumbering{roman}
 \include{chapters/00-acknowledgements}
 \include{chapters/00-abstract}
 
@@ -92,9 +110,13 @@
 \include{chapters/07-conclusion}
 
 % ==============================================================================
-% REFERENCES
+% REFERENCES (Fast BibTeX IEEE style)
 % ==============================================================================
-\printbibliography[heading=bibnumbered,title=References]
+\clearpage
+\phantomsection
+\addcontentsline{toc}{chapter}{References}
+\bibliographystyle{IEEEtran}
+\bibliography{references}
 
 % ==============================================================================
 % APPENDICES

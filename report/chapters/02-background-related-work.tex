@@ -12,21 +12,9 @@ Long-running AI requests should not block HTTP threads or WebSocket event loops.
 
 \section{LLM Agents and Grounding Techniques}\label{sec:llm-grounding}
 
-Early LLM agents followed text-based ReAct prompting, where the model wrote free-form \texttt{Thought}, \texttt{Action}, and \texttt{Observation} lines \cite{yao2023react}. Parsing free-form text is fragile because small formatting mistakes break tool execution. Modern agent systems replace regex text parsing with native structured tool-calling APIs. \Cref{fig:react-to-toolcalling} shows this shift from text-based ReAct to structured tool-calling, and \Cref{fig:openai-toolcalling} illustrates the standard request-response cycle implemented through the OpenAI-compatible SDK.
+Early LLM agents followed text-based ReAct prompting, where the model wrote free-form \texttt{Thought}, \texttt{Action}, and \texttt{Observation} lines \cite{yao2023react}. Parsing free-form text is fragile because small formatting mistakes break tool execution. Modern agent systems replace regex text parsing with native structured tool-calling APIs through the OpenAI-compatible SDK, where tool arguments and results are exchanged as typed JSON payloads (\Cref{fig:react-to-toolcalling}).
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=0.92\textwidth]{fig-2-1-react-to-toolcalling.png}
-\caption{Evolution from free-text ReAct prompting to structured tool-calling agent loops.}
-\label{fig:react-to-toolcalling}
-\end{figure}
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=0.92\textwidth]{fig-2-2-openai-toolcalling.png}
-\caption{Structured tool-calling request and response cycle using the OpenAI-compatible SDK.}
-\label{fig:openai-toolcalling}
-\end{figure}
+\diagramplaceholder{fig:react-to-toolcalling}{figures/fig-2-1-react-to-toolcalling.png}{Two-part diagram: (a) evolution from fragile text-based ReAct prompting to structured JSON tool-calling; (b) AsyncOpenAI tool-calling request/response loop with typed Pydantic arguments.}{Evolution from text-based ReAct prompting to structured OpenAI-SDK tool-calling.}
 
 Even with structured tool-calling, LLMs still hallucinate travel facts. Prior benchmarks such as TravelPlanner show that ungrounded models often invent venues or violate budget and time constraints \cite{xie2024travelplanner}. To prevent this, TripMate AI applies a Four-Tier Grounding Pipeline:
 
@@ -41,13 +29,17 @@ External APIs can time out or hit rate limits. To keep the system stable, all ex
 
 \section{Technology Stack}\label{sec:tech-stack}
 
-We chose technologies that support asynchronous Python execution, strong TypeScript typing, and zero-cost cloud deployment for student projects. \Cref{tab:tech-stack} lists the verified libraries and services used in the codebase (matching \texttt{backend/requirements.txt} and \texttt{frontend/package.json}).
+We chose technologies that support asynchronous Python execution, strong TypeScript typing, and zero-cost cloud deployment for student projects. \Cref{fig:tech-stack-layers} summarizes the layered stack and \Cref{tab:tech-stack} lists the verified libraries and services used in the codebase (matching \path{backend/requirements.txt} and \path{frontend/package.json}).
+
+\diagramplaceholder{fig:tech-stack-layers}{figures/fig-2-2-tech-stack-layers.png}{Layered technology stack with official logos: Presentation (React 19, Vite 8, Tailwind, Leaflet), Gateway \& Worker (FastAPI, SQLAlchemy Async, OpenAI SDK, DeepSeek, PyBreaker, fpdf2), Data \& Messaging (Supabase PostgreSQL, Upstash Redis), External APIs (GG\_Place, OSM, OSRM, Weather), Deployment (Vercel, Render, GitHub Actions).}{Layered technology stack of TripMate AI.}
 
 \begin{table}[H]
 \centering
+\small
+\setlength{\tabcolsep}{5pt}
 \caption{Technology stack of TripMate AI verified against project dependency manifests.}
 \label{tab:tech-stack}
-\begin{tabularx}{\textwidth}{@{}p{2.8cm}p{4.4cm}X@{}}
+\begin{tabularx}{\textwidth}{@{}P{2.4cm}P{4.2cm}L@{}}
 \toprule
 \textbf{Layer} & \textbf{Technologies} & \textbf{Selection Rationale} \\
 \midrule
@@ -69,15 +61,17 @@ Existing solutions fall into three groups. First, general messaging and map apps
 
 \begin{table}[H]
 \centering
+\small
+\setlength{\tabcolsep}{4pt}
 \caption{Feature comparison between existing travel planning tools and TripMate AI.}
 \label{tab:related-work}
-\begin{tabularx}{\textwidth}{@{}p{3.0cm}cccccc@{}}
+\begin{tabularx}{\textwidth}{@{}P{3.1cm}CCCCCC@{}}
 \toprule
 \textbf{System / Approach} & \textbf{Multi-User Room} & \textbf{Two-Stage Lock} & \textbf{Live POI Check} & \textbf{OSRM Routing} & \textbf{1-Click Swap} & \textbf{PDF / .ics Export} \\
 \midrule
 Chat + Google Maps & Yes & No & Manual & Manual & No & No \\
 ChatGPT / General LLM & No & No & Partial & No & No & No \\
-Wanderlog / Mindtrip & Partial & No & Yes & Partial & No & Paid / Partial \\
+Wanderlog / Mindtrip & Partial & No & Yes & Partial & No & Partial \\
 TripMate AI (Ours) & Yes & Yes & Yes & Yes & Yes & Yes \\
 \bottomrule
 \end{tabularx}

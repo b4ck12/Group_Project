@@ -20,27 +20,29 @@ Developers can run TripMate AI locally with Docker Compose (PostgreSQL 15 and Re
 
 \begin{table}[H]
 \centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
 \caption{Complete REST API and WebSocket endpoint reference by router module.}
 \label{tab:app-api-full}
-\begin{tabularx}{\textwidth}{@{}p{2.6cm}p{4.1cm}p{2.2cm}X@{}}
+\begin{tabularx}{\textwidth}{@{}P{2.2cm}P{4.5cm}P{1.9cm}L@{}}
 \toprule
 \textbf{Module} & \textbf{Key Endpoints} & \textbf{Auth / Role} & \textbf{Description} \\
 \midrule
-\texttt{auth.py} & \texttt{POST /auth/register}, \texttt{/login}, \texttt{/refresh-token}, \texttt{/verify-otp}, \texttt{/oauth/*} & Public / JWT & Account registration, JWT cookie rotation, OTP, Google/Facebook OAuth2. \\
-\texttt{users.py} & \texttt{GET/PATCH /users/me}, \texttt{/users/\{id\}}, \texttt{/users/me/posts} & Member & Profile settings, dietary tags, public user profile and posts. \\
-\texttt{events.py} & \texttt{GET/POST /events}, \texttt{/events/join-by-code}, \texttt{/events/\{id\}/members} & Member / Host & Room CRUD (returns \texttt{my\_role}, \texttt{member\_count}), join policies, member roles. \\
-\texttt{invitations.py} & \texttt{POST/GET /invitations}, \texttt{/invitations/\{id\}/accept} & Member / Host & Direct and email room invitations with expiry checks. \\
-\texttt{friends.py} & \texttt{GET /friends}, \texttt{/friends/search}, \texttt{/friends/requests} & Member & Social search, two-way friend requests, room friend invites. \\
-\texttt{room\_state.py} & \texttt{GET/PUT /events/\{id\}/room-state} & Member & Prep Form state and per-member readiness synchronization. \\
-\texttt{chat.py} & \texttt{GET/POST /events/\{id\}/messages} & Member & Persistent room messages, replies, and \texttt{@TripMate} mentions. \\
-\texttt{plans.py} & \texttt{GET/POST /events/\{id\}/plans}, \texttt{/macro-lock}, \texttt{/final-lock}, \texttt{/adapt} & Member / Host & Two-Stage Consensus locks, plan history, and \texttt{v2 -> v3} adaptation. \\
-\texttt{votes.py} & \texttt{POST /stops/\{id\}/vote}, \texttt{/swap}, \texttt{/lock} & Member / Host & Candidate UP/DOWN voting, 1-click backup swap, stop lock. \\
-\texttt{ai.py} & \texttt{POST /ai/chat/stream} & Member & Read-only SSE streaming assistant with room context hydration. \\
-\texttt{places.py}, \texttt{utils.py} & \texttt{GET /places/search}, \texttt{/utils/weather}, \texttt{/utils/currency}, \texttt{/utils/route} & Member & POI lookup, weather forecast, exchange rates, OSRM routing. \\
-\texttt{export.py} & \texttt{GET/POST /export/pdf}, \texttt{GET /export/ics} & Member & Vietnamese PDF (\texttt{fpdf2} + snapshot fallback) and \texttt{.ics} calendar export. \\
-\texttt{checklist.py}, \texttt{memories.py} & \texttt{CRUD /events/\{id\}/checklist}, \texttt{CRUD /memories} & Member & Shared packing checklist and post-trip memory posts with comments. \\
-\texttt{admin.py} & \texttt{GET /admin/metrics}, \texttt{/users}, \texttt{/events}, \texttt{/logs} & System Admin & Platform analytics, user role management, \texttt{agent\_logs} audit. \\
-\texttt{ws.py}, \texttt{healthz.py} & \texttt{WS /ws/rooms/\{id\}}, \texttt{WS /ws/user}, \texttt{GET /api/healthz} & JWT / Public & Real-time room broadcast, user alerts, and service health probe. \\
+\path{auth.py} & \path{POST /auth/register}, \path{/login}, \path{/refresh-token}, \path{/verify-otp}, \path{/oauth/*} & Public / JWT & Account registration, JWT cookie rotation, OTP, Google/Facebook OAuth2. \\
+\path{users.py} & \path{GET/PATCH /users/me}, \path{/users/{id}}, \path{/users/me/posts} & Member & Profile settings, dietary tags, public user profile and posts. \\
+\path{events.py} & \path{GET/POST /events}, \path{/events/join-by-code}, \path{/events/{id}/members} & Member / Host & Room CRUD (returns \path{my_role}, \path{member_count}), join policies, member roles. \\
+\path{invitations.py} & \path{POST/GET /invitations}, \path{/invitations/{id}/accept} & Member / Host & Direct and email room invitations with expiry checks. \\
+\path{friends.py} & \path{GET /friends}, \path{/friends/search}, \path{/friends/requests} & Member & Social search, two-way friend requests, room friend invites. \\
+\path{room_state.py} & \path{GET/PATCH /events/{id}/room-state}, \path{POST /uploads/image} & Member & Prep Form sync, readiness flags, and photo uploads for blog/avatars. \\
+\path{chat.py} & \path{GET/POST /events/{id}/chat} & Member & Persistent room messages, replies, and \texttt{@TripMate} mentions. \\
+\path{plans.py} & \path{GET/POST /events/{id}/plans}, \path{/macro-lock}, \path{/final-lock}, \path{/history} & Member / Host & Two-Stage Consensus locks, plan history, clone/versioning, and \texttt{v2 -> v3} adaptation. \\
+\path{votes.py} & \path{POST /stops/{id}/vote}, \path{/swap}, \path{/lock} & Member / Host & Candidate UP/DOWN voting, 1-click backup swap, stop lock. \\
+\path{ai.py} & \path{GET /ai/chat/stream} & Member & Read-only SSE streaming assistant with room context hydration. \\
+\path{places.py}, \path{utils.py} & \path{GET /places/search}, \path{/hotels/compare}, \path{/tours/search}, \path{/routes/matrix}, \path{/utils/weather} & Member & POI lookup, hotel/tour search, OSRM routing matrix, weather, exchange rates. \\
+\path{export.py} & \path{GET/POST /export/pdf}, \path{GET /export/ics} & Member & Vietnamese PDF (\texttt{fpdf2} + snapshot fallback) and \texttt{.ics} calendar export. \\
+\path{checklist.py}, \path{memories.py} & \path{CRUD /events/{id}/checklist}, \path{CRUD /memories} & Member & Shared packing checklist and post-trip memory posts with comments. \\
+\path{admin.py} & \path{GET /admin/dashboard/stats}, \path{/admin/users}, \path{/admin/events}, \path{/admin/usage/tokens} & System Admin & Platform analytics, user role management, \path{agent_logs} telemetry. \\
+\path{ws.py}, \path{healthz.py} & \path{WS /ws/rooms/{id}}, \path{WS /ws/user}, \path{GET /api/healthz} & JWT / Public & Real-time room broadcast, user alerts, and service health probe. \\
 \bottomrule
 \end{tabularx}
 \end{table}
