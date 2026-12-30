@@ -78,6 +78,8 @@ export interface EventResponse {
   macro_locked: boolean;
   final_locked: boolean;
   created_by?: string | null;
+  my_role?: EventRole | null;
+  member_count?: number | null;
   created_at: string;
   updated_at?: string;
 }

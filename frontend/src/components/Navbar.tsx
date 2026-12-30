@@ -649,11 +649,11 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={() => setLayoutMenuOpen((o) => !o)}
-                className="h-[40px] lg:h-[60px] px-1 text-[13px] font-medium text-muted hover:text-ink transition-colors inline-flex items-center gap-1.5"
-                title={isEn ? 'Customize pane layout, hide/show or float panels' : 'Tùy chỉnh bố cục, ẩn/hiện hoặc thả nổi các khung'}
+                aria-label={isEn ? 'Layout' : 'Bố cục'}
+                className="w-9 h-9 rounded-full hover:bg-canvas text-ink flex items-center justify-center transition-colors"
+                title={isEn ? 'Layout · Customize, hide/show or float panels' : 'Bố cục · Tùy chỉnh, ẩn/hiện hoặc thả nổi các khung'}
               >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span>{isEn ? 'Layout' : 'Bố cục'}</span>
+                <LayoutGrid className="w-4 h-4 text-navy" />
               </button>
 
               {layoutMenuOpen && (
@@ -759,11 +759,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={onOpenHistory}
-              className="h-8 px-2.5 rounded-[8px] border border-transparent hover:border-[#dfd7c9] hover:bg-canvas text-[12.5px] font-medium text-graphite hover:text-ink transition-colors inline-flex items-center gap-1.5 shrink-0"
-              title="Lịch sử thay đổi lịch trình"
+              aria-label={t('nav.history')}
+              className="w-9 h-9 rounded-full hover:bg-canvas text-ink flex items-center justify-center transition-colors shrink-0"
+              title={isEn ? 'Itinerary history' : 'Lịch sử thay đổi lịch trình'}
             >
-              <History className="w-3.5 h-3.5 text-navy" />
-              <span className="hidden md:inline">{t('nav.history')}</span>
+              <History className="w-4 h-4 text-navy" />
             </button>
           )}
 
@@ -771,14 +771,14 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={onOpenInvite}
-              className="h-8 px-2.5 rounded-[8px] bg-navy/10 hover:bg-navy text-navy hover:text-pureWhite border border-navy/20 text-[12.5px] font-medium transition-colors inline-flex items-center gap-1.5 shrink-0"
-              title="Quản lý phòng, thành viên & mời bạn"
+              aria-label={t('nav.manage')}
+              className="relative w-9 h-9 rounded-full hover:bg-canvas text-ink flex items-center justify-center transition-colors shrink-0"
+              title={isEn ? 'Manage room, members & invite' : 'Quản lý phòng, thành viên & mời bạn'}
             >
-              <Users className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t('nav.manage')}</span>
+              <Users className="w-4 h-4 text-navy" />
               {activeRole === 'host' && pendingRequestCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-terracotta text-pureWhite text-[10px] font-semibold">
-                  {pendingRequestCount}
+                <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-terracotta text-pureWhite text-[10px] font-semibold flex items-center justify-center tabular-nums">
+                  {pendingRequestCount > 99 ? '99+' : pendingRequestCount}
                 </span>
               )}
             </button>

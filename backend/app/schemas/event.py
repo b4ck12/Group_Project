@@ -98,6 +98,8 @@ class EventResponse(EventBase):
     macro_locked: bool = False
     final_locked: bool = False
     created_by: Optional[str] = None
+    my_role: Optional[EventRole] = None
+    member_count: Optional[int] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
 
