@@ -63,7 +63,7 @@ from app.worker import (
     AgentWorkerRuntime,
     _build_votable_flight_stop_dto,
     _build_votable_hotel_stop_dto,
-    _compute_next_slot_target,
+    _build_schedule_context,
     _select_distinct_flight_candidates,
 )
 
@@ -951,12 +951,16 @@ async def test_issue_100_gap_aware_cursor_and_commit_next_stop_before_checkin_an
     )
     base_stops = [out_fl, lug_drop, hotel_ci, day3_co, day3_ret]
 
-    # 1. Cursor targets Day 1 gap 08:40 -> 14:00 (NEVER skips to 15:00 and NEVER jumps to Day 3!)
-    t1 = _compute_next_slot_target(state, base_stops)
-    assert t1["target_day"] == 1
-    assert t1["min_start_time_vn"] == "2027-01-03T08:40:00+07:00"
-    assert t1["max_end_time_vn"] == "2027-01-03T14:00:00+07:00"
-    assert t1["anchor_stop"]["place_name"] == "Sala Danang Beach Hotel"
+    # 1. Schedule context exposes all Day 1 & Day 3 pre-anchored boundary stops cleanly (zero heuristics)
+    s1 = _build_schedule_context(state, base_stops)
+    assert s1["total_days"] == 3
+    assert s1["has_hotel_in_plan"] is True
+    assert s1["needs_return_transit"] is False
+    assert [st["time"] for st in s1["days"][0]["stops"]] == ["06:15–07:40", "08:10–08:40", "14:00–15:00"]
+    assert s1["days"][0]["stops"][2]["overview_role"] == "hotel_booking"
+    assert [st["time"] for st in s1["days"][2]["stops"]] == ["11:00–12:00", "17:00–18:25"]
+    assert s1["days"][2]["stops"][0]["fixed"] is True
+    assert s1["days"][2]["stops"][1]["overview_role"] == "return_flight"
 
     # 2. commit_next_stop ACCEPTS Day 1 breakfast at 09:00-10:00 BEFORE the 14:00 hotel check-in!
     st_commit = state.model_copy(update={"plan_stops": list(base_stops)})
@@ -995,30 +999,11 @@ async def test_issue_100_gap_aware_cursor_and_commit_next_stop_before_checkin_an
     )
     assert bf_res["status"] == "committed"
 
-    # 3. Once morning/lunch fills up to 13:15 (< 60m left before 14:00), cursor cleanly steps over 14:00-15:00!
-    lunch = _make_stop(
-        day_number=1, order_index=4, start_hm=(12, 0), end_hm=(13, 15),
-        place_name="Bánh Tráng Thịt Heo", place_ref_id="ChIJBanhTrang01",
-    )
-    t_after_lunch = _compute_next_slot_target(state, [*base_stops, lunch])
-    assert t_after_lunch["target_day"] == 1
-    assert t_after_lunch["min_start_time_vn"] == "2027-01-03T15:00:00+07:00"
-    assert t_after_lunch["max_end_time_vn"] is None
-
-    # 4. On Day 3: morning window before 11:00 checkout, then afternoon window 12:00 -> 15:30 (90m airport buffer)
-    t_d3_morn = _compute_next_slot_target(state, base_stops, target_day_hint=3)
-    assert t_d3_morn["target_day"] == 3
-    assert t_d3_morn["min_start_time_vn"] is None
-    assert t_d3_morn["max_end_time_vn"] == "2027-01-05T11:00:00+07:00"
-    assert t_d3_morn["needs_return_transit"] is False
-
-    d3_morn_stop = _make_stop(
-        day_number=3, order_index=1, stop_date=date(2027, 1, 5), start_hm=(8, 30), end_hm=(10, 15),
-        place_name="Chợ Hàn", place_ref_id="ChIJChoHan001", category=StopCategory.SHOPPING,
-    )
-    t_d3_aft = _compute_next_slot_target(state, [*base_stops, d3_morn_stop], target_day_hint=3)
-    assert t_d3_aft["min_start_time_vn"] == "2027-01-05T12:00:00+07:00"
-    assert t_d3_aft["max_end_time_vn"] == "2027-01-05T15:30:00+07:00"
+    # 3. Explicit requested_target_day=3 locks Day 3 while preserving Day 3 boundary facts
+    s_d3 = _build_schedule_context(state, base_stops, requested_target_day=3)
+    assert s_d3["requested_target_day"] == 3
+    assert s_d3["target_day_locked"] is True
+    assert s_d3["needs_return_transit"] is False
 
     # commit_next_stop REJECTS a Day 3 stop violating the 90-minute airport check-in buffer (ending at 16:00 > 15:30)
     with pytest.raises(ValueError, match="90-minute airport check-in buffer"):

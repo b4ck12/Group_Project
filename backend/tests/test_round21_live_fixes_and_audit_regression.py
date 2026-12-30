@@ -65,7 +65,7 @@ from app.services.vote_service import (
 from app.worker import (
     _build_votable_flight_stop_dto,
     _build_votable_hotel_stop_dto,
-    _compute_next_slot_target,
+    _build_schedule_context,
     _precompute_intercity_departure_route,
     resolve_qa_stage,
 )
@@ -728,14 +728,16 @@ def test_issue_108_no_premature_day2_auto_jump_after_1945_dinner():
             stop_status=StopStatus.SELECTED_AFTER_VOTE,
         ),
     ]
-    # Even without target_day_hint, 19:45 dinner should stay on Day 1 (not auto-jump to Day 2)
-    target = _compute_next_slot_target(state, day1_stops)
-    assert target["target_day"] == 1
-    assert target["min_start_time_vn"].endswith("19:45:00+07:00")
+    # Without requested_target_day, full Day 1 timeline up to 19:45 is exposed with zero auto-day-jump
+    sched = _build_schedule_context(state, day1_stops)
+    assert sched["requested_target_day"] is None
+    assert sched["target_day_locked"] is False
+    assert sched["days"][0]["stops"][-1]["time"] == "18:00–19:45"
 
-    # Explicit target_day_hint=2 cleanly targets Day 2
-    target_d2 = _compute_next_slot_target(state, day1_stops, target_day_hint=2)
-    assert target_d2["target_day"] == 2
+    # Explicit requested_target_day=2 cleanly locks Day 2
+    sched_d2 = _build_schedule_context(state, day1_stops, requested_target_day=2)
+    assert sched_d2["requested_target_day"] == 2
+    assert sched_d2["target_day_locked"] is True
 
 
 # ---------------------------------------------------------------------------

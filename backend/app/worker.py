@@ -30,10 +30,7 @@ from app.ai_agents.context_loader import (
     compact_chat_history_messages,
 )
 from app.ai_agents.dal import AgentCheckpointDAL, CheckpointNotFoundError
-from app.ai_agents.grounding.geo_clustering import (
-    GeoClusteringService,
-    get_half_day_bucket,
-)
+from app.ai_agents.grounding.geo_clustering import GeoClusteringService
 from app.ai_agents.grounding.map_verifier import MapVerifierService, haversine_km
 from app.ai_agents.model_abstraction import (
     LLMModelAbstraction,
@@ -53,7 +50,6 @@ from app.ai_agents.persistence import (
     AgentPlanPersistenceService,
     get_overview_role,
     is_fixed_anchor_stop,
-    is_fixed_checkout_stop,
     is_overview_logistics_stop,
 )
 from app.ai_agents.schemas import SingleStopAdaptationOutput
@@ -316,9 +312,10 @@ STAGE_3_DETAILED_QA_INSTRUCTIONS = (
     "user/group explicitly asks to add/curate the next stop (e.g., 'tìm điểm tiếp theo', 'lên điểm "
     "ăn trưa tiếp đi', 'lên lịch chặng tiếp theo') OR clearly finished deciding the next activity in "
     "`recent_chat` and summoned `@TripMate` to put it onto the timeline. When adding the next "
-    "chronological stop while `open_stops_count == 0`, anchor strictly to `next_slot_target` "
-    "(`target_day`, `target_date`, `min_start_time_vn`, `anchor_stop`, `today_category_counts`, "
-    "`remaining_budget_vnd`), avoid duplicating any venue already in `active_plan_summary.stops`, "
+    "chronological stop while `open_stops_count == 0`, inspect `schedule_context` (`days`, "
+    "`total_days`, `remaining_budget_vnd`, `is_multi_day_trip`, `has_hotel_in_plan`, "
+    "`needs_return_transit`), choose a natural non-overlapping free window matching the day's theme "
+    "and `recent_chat`, avoid duplicating any venue already in `active_plan_summary.stops`, "
     "and include a concise 2–6 word Vietnamese activity `slot_title` plus 2–3 real nearby "
     "`candidate_options`.\n"
     "- AUTHORITATIVE DB TRUTH (Issue 70): ALWAYS take every stop's current `place_name`, `slot_title`, "
@@ -609,21 +606,37 @@ def _parse_time_window_hhmm(
     return None, None, None
 
 
-def _compute_next_slot_target(
+def _build_schedule_context(
     state: AgentState,
     active_stops: Sequence[PlaceStopDTO],
     *,
-    target_day_hint: Optional[int] = None,
+    requested_target_day: Optional[int] = None,
     remaining_vnd: Optional[Decimal] = None,
 ) -> Dict[str, Any]:
-    """Deterministically pre-compute gap-aware authoritative scheduling anchors for CURATE_NEXT_STOP (Rec #4, Issues 94, 95, 100)."""
+    """Build a compact, pure-facts multi-day schedule snapshot for Stage 3 curation & QA (Issue 114).
+
+    Emits authoritative DB facts only — zero guessed gap windows or auto-day-jumping heuristics.
+    """
     max_theme_day = max((t.day for t in (state.daily_themes or [])), default=1)
+    max_stop_day = max((s.day_number for s in active_stops), default=1)
     span_days = (
         int((state.end_date - state.start_date).days) + 1
         if (state.start_date and state.end_date and state.end_date >= state.start_date)
         else 1
     )
-    total_days = max(1, max_theme_day, span_days)
+    total_days = max(1, max_theme_day, max_stop_day, span_days)
+
+    parsed_req_day: Optional[int] = None
+    if requested_target_day is not None:
+        try:
+            day_val = int(requested_target_day)
+            if day_val >= 1:
+                parsed_req_day = day_val
+                if day_val > total_days:
+                    total_days = day_val
+        except (TypeError, ValueError):
+            parsed_req_day = None
+
     is_multi_day_trip = total_days >= 2
 
     desires = state.user_desires or {}
@@ -633,118 +646,12 @@ def _compute_next_slot_target(
         if isinstance(desires.get("is_hotel_prebooked"), bool)
         else prep.get("isHotelPrebooked", False)
     )
-    hotel_preference = clean_optional_text(
-        desires.get("hotel_preference") or prep.get("hotelPreference")
-    )
-    preferred_airline = clean_optional_text(
-        desires.get("preferred_airline") or prep.get("preferredAirline")
-    )
-    raw_rooms = desires.get("rooms_count") if desires.get("rooms_count") is not None else prep.get("roomsCount")
-    rooms_count: Optional[int] = None
-    if raw_rooms is not None:
-        try:
-            r_int = int(raw_rooms)
-            if 1 <= r_int <= 30:
-                rooms_count = r_int
-        except (TypeError, ValueError):
-            pass
-
     flight_trip_type = clean_optional_text(
         desires.get("flight_trip_type") or prep.get("flightTripType")
     )
     if flight_trip_type:
         flight_trip_type = flight_trip_type.upper()
 
-    has_open_overview_stops = any(
-        get_overview_role(s.metadata) is not None
-        and s.stop_status in (StopStatus.VOTING_OPEN, StopStatus.INITIAL_PROPOSED)
-        for s in active_stops
-    )
-
-    def _is_boundary_stop(stop_obj: PlaceStopDTO) -> bool:
-        if is_fixed_checkout_stop(stop_obj.metadata, stop_obj.slot_title):
-            return True
-        ov_r = get_overview_role(stop_obj.metadata)
-        if ov_r in ("hotel_booking", "return_flight"):
-            return True
-        return False
-
-    # Ignore pre-anchored fixed anchors AND Day N return_flight when determining active curation progress (Issues 95 & 100)
-    progress_stops = [
-        s
-        for s in active_stops
-        if not is_fixed_anchor_stop(s.metadata, s.slot_title)
-        and get_overview_role(s.metadata) != "return_flight"
-    ]
-
-    parsed_hint: Optional[int] = None
-    if target_day_hint is not None:
-        try:
-            hint_val = int(target_day_hint)
-            if hint_val >= 1:
-                parsed_hint = hint_val
-        except (TypeError, ValueError):
-            parsed_hint = None
-
-    if parsed_hint is not None:
-        target_day = parsed_hint
-    elif not progress_stops:
-        target_day = 1
-    else:
-        latest_day = max(s.day_number for s in progress_stops)
-        latest_day_stops = sorted(
-            (s for s in progress_stops if s.day_number == latest_day),
-            key=lambda s: (_to_vn_dt(s.start_time), s.order_index),
-        )
-        last_on_latest = latest_day_stops[-1]
-        last_end_vn = _to_vn_dt(last_on_latest.end_time)
-        prev_day_complete = bool(desires.get("is_day_complete", False))
-        # Issue 108: Do not auto-jump to Day N+1 purely because len(stops) >= 3 (e.g., after 19:45 dinner).
-        # Only auto-advance when `target_day_hint` is omitted AND the evening is genuinely late (>= 21:45)
-        # or the previous curation explicitly marked `is_day_complete=True`.
-        evening_finished = (
-            not is_overview_logistics_stop(last_on_latest.metadata)
-            and last_on_latest.time_slot == TimeSlot.EVENING
-            and (last_end_vn.hour >= 22 or (last_end_vn.hour == 21 and last_end_vn.minute >= 45))
-        )
-        if latest_day < total_days and (prev_day_complete or evening_finished):
-            target_day = latest_day + 1
-        else:
-            target_day = latest_day
-
-    same_day_all = sorted(
-        (s for s in active_stops if s.day_number == target_day),
-        key=lambda s: (_to_vn_dt(s.start_time), s.order_index),
-    )
-    same_day_curated = [
-        s for s in same_day_all if not is_fixed_checkout_stop(s.metadata, s.slot_title)
-    ]
-    fixed_anchors_today = [
-        {
-            "place_name": s.place_name,
-            "slot_title": s.slot_title or (s.metadata or {}).get("slot_title") or "Mốc cố định",
-            "overview_role": get_overview_role(s.metadata),
-            "start_time": _to_vn_dt(s.start_time).isoformat(timespec="seconds"),
-            "end_time": _to_vn_dt(s.end_time).isoformat(timespec="seconds"),
-        }
-        for s in same_day_all
-        if is_fixed_anchor_stop(s.metadata, s.slot_title)
-        or get_overview_role(s.metadata) in ("hotel_booking", "return_flight")
-    ]
-
-    target_date: Optional[str] = None
-    if state.start_date is not None:
-        target_date = (state.start_date + timedelta(days=target_day - 1)).isoformat()
-    elif same_day_all and same_day_all[-1].stop_date is not None:
-        target_date = same_day_all[-1].stop_date.isoformat()
-    elif active_stops:
-        ref = next((s for s in active_stops if s.stop_date is not None), None)
-        if ref is not None and ref.stop_date is not None:
-            target_date = (ref.stop_date + timedelta(days=target_day - ref.day_number)).isoformat()
-
-    next_order_index = max((s.order_index for s in same_day_all), default=0) + 1
-
-    # Primary hotel reference (used for Day 1/Day N anchoring and metadata)
     primary_hotel = next(
         (
             s
@@ -754,195 +661,92 @@ def _compute_next_slot_target(
         ),
         None,
     )
-
-    # Gap-aware intra-day cursor (Issue 100):
-    # Partition target_day by pre-anchored boundary blocks (`hotel_booking`, `is_hotel_checkout`,
-    # `return_flight` with 90-min airport buffer) and pick the earliest free gap >= 60 minutes.
-    boundary_stops = [s for s in same_day_all if _is_boundary_stop(s)]
-    non_boundary_stops = [s for s in same_day_all if not _is_boundary_stop(s)]
-
-    min_start_time_vn: Optional[str] = None
-    max_end_time_vn: Optional[str] = None
-    anchor_stop: Optional[Dict[str, Any]] = None
-
-    def _to_anchor_dict(s: PlaceStopDTO) -> Dict[str, Any]:
-        return {
-            "place_name": s.place_name,
-            "lat": s.lat,
-            "lng": s.lng,
-            "time_slot": s.time_slot.value,
-            "half_day": get_half_day_bucket(s.time_slot),
-        }
-
-    if boundary_stops:
-        # Build sorted list of (effective_block_start, effective_block_end, is_terminal, stop_dto)
-        blocks: List[tuple[datetime, datetime, bool, PlaceStopDTO]] = []
-        for b in boundary_stops:
-            b_start = _to_vn_dt(b.start_time)
-            b_end = _to_vn_dt(b.end_time)
-            is_ret = get_overview_role(b.metadata) == "return_flight"
-            eff_start = b_start - timedelta(minutes=90) if is_ret else b_start
-            blocks.append((eff_start, b_end, is_ret, b))
-        blocks.sort(key=lambda item: item[0])
-
-        ref_date_obj = (
-            date.fromisoformat(target_date)
-            if target_date
-            else _to_vn_dt(boundary_stops[0].start_time).date()
-        )
-        default_morning_floor = datetime.combine(ref_date_obj, dt_time(8, 0), tzinfo=VN_TIMEZONE)
-
-        found_window = False
-        prev_block_end: Optional[datetime] = None
-        prev_block_stop: Optional[PlaceStopDTO] = None
-
-        for idx_b, (b_start, b_end, is_ret, b_stop) in enumerate(blocks):
-            in_win_stops = [
-                s
-                for s in non_boundary_stops
-                if _to_vn_dt(s.start_time) < b_start
-                and (prev_block_end is None or _to_vn_dt(s.start_time) >= prev_block_end)
-            ]
-            if in_win_stops:
-                latest_in_win = max(in_win_stops, key=lambda s: (_to_vn_dt(s.end_time), s.order_index))
-                cursor_dt = _to_vn_dt(latest_in_win.end_time)
-                has_explicit_floor = True
-            elif prev_block_end is not None:
-                latest_in_win = None
-                cursor_dt = prev_block_end
-                has_explicit_floor = True
-            else:
-                latest_in_win = None
-                cursor_dt = default_morning_floor
-                has_explicit_floor = False
-
-            free_mins = int((b_start - cursor_dt).total_seconds() // 60)
-            if free_mins >= 60:
-                min_start_time_vn = cursor_dt.isoformat(timespec="seconds") if has_explicit_floor else None
-                max_end_time_vn = b_start.isoformat(timespec="seconds")
-                dest_in_win = [s for s in in_win_stops if s.category != StopCategory.TRANSPORT]
-                if dest_in_win:
-                    anchor_stop = _to_anchor_dict(dest_in_win[-1])
-                elif prev_block_stop is not None and prev_block_stop.category != StopCategory.TRANSPORT:
-                    anchor_stop = _to_anchor_dict(prev_block_stop)
-                elif primary_hotel is not None:
-                    anchor_stop = _to_anchor_dict(primary_hotel)
-                found_window = True
-                break
-
-            prev_block_end = b_end
-            prev_block_stop = b_stop
-            if is_ret:
-                # Never schedule destination activities after a locked return flight
-                found_window = True
-                min_start_time_vn = None
-                max_end_time_vn = b_start.isoformat(timespec="seconds")
-                break
-
-        if not found_window and prev_block_end is not None:
-            after_last = [
-                s for s in non_boundary_stops if _to_vn_dt(s.start_time) >= prev_block_end
-            ]
-            if after_last:
-                last_after = max(after_last, key=lambda s: (_to_vn_dt(s.end_time), s.order_index))
-                min_start_time_vn = _to_vn_dt(last_after.end_time).isoformat(timespec="seconds")
-                dest_after = [s for s in after_last if s.category != StopCategory.TRANSPORT]
-                if dest_after:
-                    anchor_stop = _to_anchor_dict(dest_after[-1])
-                elif prev_block_stop is not None and prev_block_stop.category != StopCategory.TRANSPORT:
-                    anchor_stop = _to_anchor_dict(prev_block_stop)
-            else:
-                min_start_time_vn = prev_block_end.isoformat(timespec="seconds")
-                if prev_block_stop is not None and prev_block_stop.category != StopCategory.TRANSPORT:
-                    anchor_stop = _to_anchor_dict(prev_block_stop)
-                elif primary_hotel is not None:
-                    anchor_stop = _to_anchor_dict(primary_hotel)
-    elif same_day_curated:
-        last_stop = same_day_curated[-1]
-        min_start_time_vn = _to_vn_dt(last_stop.end_time).isoformat(timespec="seconds")
-        dest_same_day = [s for s in same_day_curated if s.category != StopCategory.TRANSPORT]
-        if dest_same_day:
-            anchor_stop = _to_anchor_dict(dest_same_day[-1])
-        elif primary_hotel is not None:
-            anchor_stop = _to_anchor_dict(primary_hotel)
-
-    today_category_counts: Dict[str, int] = {}
-    for stop in same_day_curated:
-        if is_fixed_anchor_stop(stop.metadata, stop.slot_title):
-            continue
-        cat_key = stop.category.value
-        today_category_counts[cat_key] = today_category_counts.get(cat_key, 0) + 1
-
-    # Issue 95: Hotel check-in/out anchors (Option A)
-    has_hotel_stop_in_plan = primary_hotel is not None
-    hotel_meta = (primary_hotel.metadata or {}) if primary_hotel else {}
-    hotel_check_in_time = (
-        str(hotel_meta.get("check_in_time")).strip()
-        if isinstance(hotel_meta.get("check_in_time"), str) and hotel_meta.get("check_in_time").strip()
-        else None
-    )
-    hotel_check_out_time = (
-        str(hotel_meta.get("check_out_time")).strip()
-        if isinstance(hotel_meta.get("check_out_time"), str) and hotel_meta.get("check_out_time").strip()
-        else None
-    )
-
-    needs_hotel_checkin_now = False
-    if is_multi_day_trip and target_day == 1 and not has_hotel_stop_in_plan and not is_hotel_prebooked:
-        day1_dest_count = sum(1 for s in same_day_curated if s.category != StopCategory.TRANSPORT)
-        arrival_minutes: Optional[int] = None
-        if same_day_curated:
-            last_end_vn = _to_vn_dt(same_day_curated[-1].end_time)
-            arrival_minutes = last_end_vn.hour * 60 + last_end_vn.minute
-        if (arrival_minutes is not None and arrival_minutes >= 11 * 60 + 30) or day1_dest_count >= 1:
-            needs_hotel_checkin_now = True
-
-    has_checkout_on_final_day = any(
-        s.day_number == total_days and is_fixed_checkout_stop(s.metadata, s.slot_title)
+    has_hotel_in_plan = primary_hotel is not None
+    has_open_overview_stops = any(
+        get_overview_role(s.metadata) is not None
+        and s.stop_status in (StopStatus.VOTING_OPEN, StopStatus.INITIAL_PROPOSED)
         for s in active_stops
     )
-    needs_hotel_checkout_on_final_day = bool(
-        is_multi_day_trip
-        and target_day == total_days
-        and has_hotel_stop_in_plan
-        and not has_checkout_on_final_day
-    )
-
-    # Issue 94 & 100: Final-day return transit / return flight anchor (False when already seeded on Overview!)
     has_return_transport_on_final_day = any(
         s.day_number == total_days and s.category == StopCategory.TRANSPORT
         for s in active_stops
     )
     needs_return_transit = bool(
-        target_day == total_days
-        and _is_intercity_trip(state)
+        _is_intercity_trip(state)
         and flight_trip_type != "ONE_WAY"
         and not has_return_transport_on_final_day
     )
 
+    themes_by_day: Dict[int, str] = {}
+    for t in state.daily_themes or []:
+        if t.theme:
+            themes_by_day[t.day] = t.theme
+
+    ref_stop_with_date = next((s for s in active_stops if s.stop_date is not None), None)
+
+    days_list: List[Dict[str, Any]] = []
+    for day_num in range(1, total_days + 1):
+        day_stops = sorted(
+            (s for s in active_stops if s.day_number == day_num),
+            key=lambda s: (_to_vn_dt(s.start_time), s.order_index),
+        )
+        day_date: Optional[str] = None
+        if state.start_date is not None:
+            day_date = (state.start_date + timedelta(days=day_num - 1)).isoformat()
+        elif day_stops and day_stops[0].stop_date is not None:
+            day_date = day_stops[0].stop_date.isoformat()
+        elif ref_stop_with_date is not None and ref_stop_with_date.stop_date is not None:
+            day_date = (
+                ref_stop_with_date.stop_date + timedelta(days=day_num - ref_stop_with_date.day_number)
+            ).isoformat()
+
+        cat_counts: Dict[str, int] = {}
+        compact_stops: List[Dict[str, Any]] = []
+        for s in day_stops:
+            is_fixed = bool(is_fixed_anchor_stop(s.metadata, s.slot_title))
+            ov_role = get_overview_role(s.metadata)
+            if not is_fixed:
+                cat_key = s.category.value
+                cat_counts[cat_key] = cat_counts.get(cat_key, 0) + 1
+            start_vn = _to_vn_dt(s.start_time)
+            end_vn = _to_vn_dt(s.end_time)
+            entry: Dict[str, Any] = {
+                "order": s.order_index,
+                "time": f"{start_vn.strftime('%H:%M')}–{end_vn.strftime('%H:%M')}",
+                "slot": s.time_slot.value,
+                "cat": s.category.value,
+                "title": s.slot_title or (s.metadata or {}).get("slot_title") or s.place_name,
+                "place": s.place_name,
+                "lat": round(float(s.lat), 5),
+                "lng": round(float(s.lng), 5),
+            }
+            if is_fixed:
+                entry["fixed"] = True
+            if ov_role:
+                entry["overview_role"] = ov_role
+            compact_stops.append(entry)
+
+        days_list.append(
+            {
+                "day": day_num,
+                "date": day_date,
+                "theme": themes_by_day.get(day_num),
+                "category_counts": cat_counts,
+                "stops": compact_stops,
+            }
+        )
+
     return {
-        "target_day": target_day,
+        "requested_target_day": parsed_req_day,
+        "target_day_locked": parsed_req_day is not None,
         "total_days": total_days,
-        "target_date": target_date,
-        "next_order_index": next_order_index,
-        "min_start_time_vn": min_start_time_vn,
-        "max_end_time_vn": max_end_time_vn,
-        "anchor_stop": anchor_stop,
-        "today_category_counts": today_category_counts,
         "remaining_budget_vnd": str(remaining_vnd) if remaining_vnd is not None else None,
         "is_multi_day_trip": is_multi_day_trip,
-        "has_hotel_stop_in_plan": has_hotel_stop_in_plan,
+        "has_hotel_in_plan": has_hotel_in_plan,
         "is_hotel_prebooked": is_hotel_prebooked,
-        "hotel_preference": hotel_preference,
-        "preferred_airline": preferred_airline,
-        "rooms_count": rooms_count,
-        "hotel_check_in_time": hotel_check_in_time,
-        "hotel_check_out_time": hotel_check_out_time,
-        "needs_hotel_checkin_now": needs_hotel_checkin_now,
-        "needs_hotel_checkout_on_final_day": needs_hotel_checkout_on_final_day,
-        "needs_return_transit": needs_return_transit,
         "has_open_overview_stops": has_open_overview_stops,
-        "fixed_anchors_today": fixed_anchors_today,
+        "needs_return_transit": needs_return_transit,
+        "days": days_list,
     }
 
 
@@ -2478,7 +2282,7 @@ class AgentWorkerRuntime:
                         if budget_limit is not None
                         else None
                     )
-                    stage3_extra["next_slot_target"] = _compute_next_slot_target(
+                    stage3_extra["schedule_context"] = _build_schedule_context(
                         qa_state,
                         stage3_active_stops,
                         remaining_vnd=remaining_vnd,
@@ -3854,19 +3658,32 @@ class AgentWorkerRuntime:
             day_bucket[cat_key] = day_bucket.get(cat_key, 0) + 1
 
         target_day_hint = payload.get("target_day")
-        next_slot_target = _compute_next_slot_target(
+        schedule_context = _build_schedule_context(
             state,
             active_stops,
-            target_day_hint=target_day_hint,
+            requested_target_day=target_day_hint,
             remaining_vnd=remaining_vnd,
         )
+        # Issue 114: Persist per-turn requested_target_day on state.user_desires so commit_next_stop
+        # deterministically enforces day locking when the user clicks '+ Tìm điểm tiếp theo' on a Day tab.
+        state.user_desires = {
+            **(state.user_desires or {}),
+            "requested_target_day": schedule_context["requested_target_day"],
+        }
 
-        # Issue 94: Pre-compute reverse return route / live return flights on Day N when needed
+        # Issue 94 & 114: Pre-compute reverse return route / live return flights on Day N when needed
         intercity_return_route: Optional[Dict[str, Any]] = None
-        if next_slot_target.get("needs_return_transit"):
+        if schedule_context["needs_return_transit"] and schedule_context[
+            "requested_target_day"
+        ] in (None, schedule_context["total_days"]):
+            final_day_date = (
+                schedule_context["days"][-1]["date"]
+                if schedule_context["days"]
+                else None
+            )
             intercity_return_route = await _precompute_intercity_return_route(
                 state,
-                return_date_iso=next_slot_target.get("target_date"),
+                return_date_iso=final_day_date,
             )
 
         # Issue 73 & Issue 89: Inject speaker-attributed recent_chat (last 15 messages) so CURATE_NEXT_STOP
@@ -3920,7 +3737,7 @@ class AgentWorkerRuntime:
             "dietary_preferences": state.dietary_preferences,
             "daily_themes": [t.model_dump(mode="json") for t in state.daily_themes],
             "day_category_counts": day_category_counts,
-            "next_slot_target": next_slot_target,
+            "schedule_context": schedule_context,
             "intercity_departure_route": intercity_departure_route,
             "intercity_return_route": intercity_return_route,
             "recent_chat": formatted_recent_chat,
@@ -3957,8 +3774,10 @@ class AgentWorkerRuntime:
         short_prompt_parts = [
             "Hãy tuyển chọn & kiểm chứng đúng 1 điểm dừng tiếp theo theo thứ tự thời gian và gọi `commit_next_stop`."
         ]
-        if target_day_hint is not None:
-            short_prompt_parts.append(f"Ưu tiên Ngày {target_day_hint}.")
+        if schedule_context["target_day_locked"]:
+            short_prompt_parts.append(
+                f"BẮT BUỘC xếp đúng vào Ngày {schedule_context['requested_target_day']}."
+            )
         if user_note_hint:
             short_prompt_parts.append(f"Ghi chú: {user_note_hint[:240]}")
         curate_prompt = " ".join(short_prompt_parts)[:480]

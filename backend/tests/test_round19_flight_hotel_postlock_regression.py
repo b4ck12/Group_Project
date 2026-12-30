@@ -62,7 +62,7 @@ from app.services.vote_service import (
 )
 from app.worker import (
     _build_votable_flight_stop_dto,
-    _compute_next_slot_target,
+    _build_schedule_context,
     _parse_time_window_hhmm,
     _precompute_intercity_departure_route,
 )
@@ -852,7 +852,7 @@ async def test_issue_95_option_a_hotel_anchors_and_auto_checkout_exemption():
         ],
     )
 
-    # 1. Midday arrival (>= 11:30) triggers needs_hotel_checkin_now immediately
+    # 1. Multi-day trip without hotel exposes has_hotel_in_plan=False alongside arrival stop
     midday_flight = _make_stop_dto(
         day_number=1,
         order_index=1,
@@ -862,11 +862,12 @@ async def test_issue_95_option_a_hotel_anchors_and_auto_checkout_exemption():
         place_name="VN 165 · 11:00–13:00",
         place_ref_id="flight-out-1",
     )
-    target_midday = _compute_next_slot_target(base_state, [midday_flight])
-    assert target_midday["is_multi_day_trip"] is True
-    assert target_midday["needs_hotel_checkin_now"] is True
+    sched_midday = _build_schedule_context(base_state, [midday_flight])
+    assert sched_midday["is_multi_day_trip"] is True
+    assert sched_midday["has_hotel_in_plan"] is False
+    assert sched_midday["days"][0]["stops"][0]["time"] == "11:00–13:00"
 
-    # 2. Early arrival (< 11:30) allows 1 light morning stop first, then triggers hotel check-in
+    # 2. Early arrival with breakfast shows full chronological Day 1 timeline
     early_flight = _make_stop_dto(
         day_number=1,
         order_index=1,
@@ -876,9 +877,6 @@ async def test_issue_95_option_a_hotel_anchors_and_auto_checkout_exemption():
         place_name="VN 161 · 07:00–09:00",
         place_ref_id="flight-out-early",
     )
-    target_early = _compute_next_slot_target(base_state, [early_flight])
-    assert target_early["needs_hotel_checkin_now"] is False
-
     morning_breakfast = _make_stop_dto(
         day_number=1,
         order_index=2,
@@ -888,10 +886,11 @@ async def test_issue_95_option_a_hotel_anchors_and_auto_checkout_exemption():
         place_name="Mì Quảng Bà Mua",
         place_ref_id="ChIJMiQuang01",
     )
-    target_after_breakfast = _compute_next_slot_target(base_state, [early_flight, morning_breakfast])
-    assert target_after_breakfast["needs_hotel_checkin_now"] is True
+    sched_after_breakfast = _build_schedule_context(base_state, [early_flight, morning_breakfast])
+    assert sched_after_breakfast["has_hotel_in_plan"] is False
+    assert len(sched_after_breakfast["days"][0]["stops"]) == 2
 
-    # 3. Fixed Day 2 check-out does NOT cause Day 1 curation to jump prematurely to Day 2
+    # 3. Fixed Day 2 check-out is marked fixed=True on Day 2 and has_hotel_in_plan=True
     day1_hotel = _make_stop_dto(
         day_number=1,
         order_index=3,
@@ -914,22 +913,17 @@ async def test_issue_95_option_a_hotel_anchors_and_auto_checkout_exemption():
         slot_title="Trả phòng & dọn đồ",
         metadata={"fixed_anchor": True, "is_hotel_checkout": True, "slot_title": "Trả phòng & dọn đồ"},
     )
-    target_day1_after_hotel = _compute_next_slot_target(
-        base_state, [early_flight, morning_breakfast, day1_hotel, day2_checkout]
-    )
-    assert target_day1_after_hotel["target_day"] == 1
-    assert target_day1_after_hotel["has_hotel_stop_in_plan"] is True
-    assert target_day1_after_hotel["hotel_check_out_time"] == "12:00"
-
-    # On Day 2, fixed_anchors_today exposes check-out and needs_return_transit is True
-    target_day2 = _compute_next_slot_target(
+    sched_day2 = _build_schedule_context(
         base_state,
         [early_flight, morning_breakfast, day1_hotel, day2_checkout],
-        target_day_hint=2,
+        requested_target_day=2,
     )
-    assert target_day2["target_day"] == 2
-    assert len(target_day2["fixed_anchors_today"]) == 1
-    assert target_day2["needs_return_transit"] is True
+    assert sched_day2["requested_target_day"] == 2
+    assert sched_day2["target_day_locked"] is True
+    assert sched_day2["has_hotel_in_plan"] is True
+    assert sched_day2["needs_return_transit"] is True
+    assert sched_day2["days"][1]["stops"][0]["fixed"] is True
+    assert sched_day2["days"][1]["stops"][0]["title"] == "Trả phòng & dọn đồ"
 
     # 4. Auto-anchor helper inserts fixed Day 2 checkout when Day 1 hotel is locked
     added_objs: list[PlanStop] = []

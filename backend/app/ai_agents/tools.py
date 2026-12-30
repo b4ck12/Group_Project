@@ -217,6 +217,14 @@ class FunctionTool(BaseTool):
 
     async def execute(self, state: AgentState, **kwargs: Any) -> Any:
         """Invoke the wrapped callable, awaiting coroutines transparently."""
+        if "_parse_error" in kwargs or "_raw" in kwargs:
+            parse_err = str(kwargs.get("_parse_error") or "invalid or truncated JSON")
+            raw_preview = str(kwargs.get("_raw") or "")
+            raise ValueError(
+                f"Tool '{self.name}' received malformed or truncated JSON arguments "
+                f"(parse error: {parse_err}; raw_chars={len(raw_preview)}). "
+                "Retry this tool call immediately with concise, complete, valid JSON arguments."
+            )
         if self.needs_state:
             result = self.func(state=state, **kwargs)
         else:

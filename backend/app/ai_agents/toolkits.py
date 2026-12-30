@@ -19,7 +19,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import logging
 import re
-from typing import Any, Callable, Dict, List, Literal, Optional
+from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple
 import unicodedata
 
 from pydantic import ValidationError
@@ -48,7 +48,6 @@ from app.ai_agents.persistence import (
     ensure_real_backup_options,
     ensure_real_candidate_options,
     get_overview_role,
-    is_fixed_anchor_stop,
     is_fixed_checkout_stop,
     is_ota_hotel_ref_id,
     is_transport_ref_id,
@@ -140,6 +139,38 @@ def _user_requested_late_night_dining(state: AgentState) -> bool:
                     texts.append(content)
     combined = " ".join(texts).lower()
     return any(marker in combined for marker in _LATE_NIGHT_DINING_MARKERS)
+
+
+def _prepare_half_day_guard_stops(
+    same_day_stops: Sequence[PlaceStopDTO],
+    candidate_stop: PlaceStopDTO,
+) -> Tuple[List[PlaceStopDTO], List[PlaceStopDTO]]:
+    """Return `(same_half_day_neighbors, ordered_with_sequential_index)` for Tier-3 guard (Issue 113).
+
+    Excludes `StopCategory.TRANSPORT` and fixed Day N hotel check-out anchors consistently across
+    `commit_next_stop`, `insert_plan_stop`, and `update_open_stop`, sorts chronologically by
+    `start_time`, and assigns temporary sequential `order_index` `1..N` on copies so placeholder
+    or stale `order_index` values never flip directional category limits.
+    """
+    target_bucket = get_half_day_bucket(candidate_stop.time_slot)
+    neighbors = [
+        s
+        for s in same_day_stops
+        if s.category != StopCategory.TRANSPORT
+        and not is_fixed_checkout_stop(s.metadata, s.slot_title)
+        and get_half_day_bucket(s.time_slot) == target_bucket
+    ]
+    if not neighbors:
+        return [], []
+    ordered = sorted(
+        [*neighbors, candidate_stop],
+        key=lambda s: (_normalize_sort_dt(s.start_time), s.order_index),
+    )
+    sequential = [
+        s.model_copy(update={"order_index": idx})
+        for idx, s in enumerate(ordered, start=1)
+    ]
+    return neighbors, sequential
 
 
 def _validate_stop_local_time_guards(
@@ -2600,6 +2631,23 @@ def build_commit_next_stop_tool(
                 "Fix these exact fields and retry: " + "; ".join(concise_errors)
             ) from exc
 
+        # Issue 114: Enforce requested_target_day deterministically when the user clicked
+        # '+ Tìm điểm tiếp theo' on a specific Day tab.
+        raw_req_day = (state.user_desires or {}).get("requested_target_day")
+        if raw_req_day is not None:
+            try:
+                req_day_int: Optional[int] = int(raw_req_day)
+            except (TypeError, ValueError):
+                req_day_int = None
+            if req_day_int is not None and req_day_int >= 1 and draft.stop.day_number != req_day_int:
+                raise ValueError(
+                    f"Day lock violation: the user requested a stop on Day {req_day_int} "
+                    f"(requested_target_day={req_day_int}), but you attempted to commit a stop on "
+                    f"Day {draft.stop.day_number}. Schedule this stop strictly inside a free "
+                    f"non-overlapping window on Day {req_day_int}, or call `ask_user` if Day "
+                    f"{req_day_int} genuinely has no valid time window left."
+                )
+
         active_existing = [
             s for s in state.plan_stops if s.stop_status not in _INACTIVE_STOP_STATUSES
         ]
@@ -2637,9 +2685,6 @@ def build_commit_next_stop_tool(
 
         boundary_same_day = [s for s in same_day_active if _is_boundary_anchor(s)]
         non_boundary_same_day = [s for s in same_day_active if not _is_boundary_anchor(s)]
-        non_fixed_same_day = [
-            s for s in same_day_active if not is_fixed_checkout_stop(s.metadata, s.slot_title)
-        ]
 
         # Issue 74 & 94: On the very first Day 1 curation of an intercity trip, deterministically
         # construct Mốc #1 (TRANSPORT, SELECTED_AFTER_VOTE) from the pre-computed live route
@@ -2900,29 +2945,20 @@ def build_commit_next_stop_tool(
                 grounded_stop = ver.apply_to_stop(candidate_stop)
 
         # Tier-3 Distance Guard ONLY against already-confirmed/active DESTINATION stops in the same (day_number, half_day)
-        # Issues 74, 94, 95 & 100: Exclude StopCategory.TRANSPORT and fixed Day N check-out; keep luggage-drop/hotel anchors!
+        # Issues 74, 94, 95, 100 & 113: Exclude StopCategory.TRANSPORT and fixed Day N check-out; preserve
+        # chronological start_time order with sequential temp order_index so 2-opt never flips timed stops.
         last_guard_hop = None
         if not is_grounded_transport and not is_checkout_anchor:
             target_bucket = get_half_day_bucket(grounded_stop.time_slot)
-            same_half_day_stops = [
-                s
-                for s in non_fixed_same_day
-                if s.category != StopCategory.TRANSPORT
-                and not is_fixed_anchor_stop(s.metadata, s.slot_title) or (
-                    s.category == StopCategory.HOTEL
-                    and get_half_day_bucket(s.time_slot) == target_bucket
-                    and not is_fixed_checkout_stop(s.metadata, s.slot_title)
-                )
-            ]
-            same_half_day_stops = [
-                s
-                for s in same_half_day_stops
-                if s.category != StopCategory.TRANSPORT
-                and get_half_day_bucket(s.time_slot) == target_bucket
-            ]
+            same_half_day_stops, ordered_half_day = _prepare_half_day_guard_stops(
+                same_day_active,
+                grounded_stop,
+            )
             if same_half_day_stops:
                 report = await clustering.enforce_distance_guard_async(
-                    [*same_half_day_stops, grounded_stop]
+                    ordered_half_day,
+                    group_size=state.group_size,
+                    preserve_chronological_order=True,
                 )
                 if not report.passed or report.rejected_stops:
                     anchors_str = ", ".join(
@@ -2937,7 +2973,14 @@ def build_commit_next_stop_tool(
                         "within <= 30 min road time (<= 12 km), or schedule far landmarks as a solo MORNING stop."
                     )
                 if report.clusters and report.clusters[-1].hops:
-                    last_guard_hop = report.clusters[-1].hops[-1]
+                    last_guard_hop = next(
+                        (
+                            h
+                            for h in reversed(report.clusters[-1].hops)
+                            if h.to_place_id == grounded_stop.place_ref_id
+                        ),
+                        report.clusters[-1].hops[-1],
+                    )
 
         # Derive transit hop metrics from immediately preceding chronological DESTINATION stop on the same day
         cand_start_for_hop = _to_vn_local(grounded_stop.start_time)
@@ -3883,6 +3926,7 @@ def _db_plan_stop_to_dto(
         stop_status=status_enum,
         selected_candidate_id=row.selected_candidate_id,
         note=row.note,
+        metadata=dict(row.metadata_) if isinstance(row.metadata_, dict) else {},
     )
 
 
@@ -4339,30 +4383,31 @@ def build_insert_plan_stop_tool(
             grounded_stop = ver.apply_to_stop(candidate_dto)
 
         # Tier-3 category-/OSRM-aware Distance Guard against same-(day_number, half_day) DESTINATION neighbors
-        # Issue 74: Exclude StopCategory.TRANSPORT intercity stops from destination clustering.
+        # Issues 74 & 113: Exclude StopCategory.TRANSPORT & fixed check-out; preserve chronological order.
         target_bucket = get_half_day_bucket(grounded_stop.time_slot)
-        same_half_day_neighbors = [
-            s
-            for s in same_day_dtos
-            if s.category != StopCategory.TRANSPORT
-            and get_half_day_bucket(s.time_slot) == target_bucket
-        ]
-        if grounded_stop.category != StopCategory.TRANSPORT and same_half_day_neighbors:
-            ordered_half_day = sorted(
-                [*same_half_day_neighbors, grounded_stop],
-                key=lambda s: _normalize_sort_dt(s.start_time),
+        if grounded_stop.category != StopCategory.TRANSPORT and not is_fixed_checkout_stop(
+            grounded_stop.metadata, grounded_stop.slot_title
+        ):
+            same_half_day_neighbors, ordered_half_day = _prepare_half_day_guard_stops(
+                same_day_dtos,
+                grounded_stop,
             )
-            report = await clustering.enforce_distance_guard_async(ordered_half_day)
-            if not report.passed or report.rejected_stops:
-                anchors_str = ", ".join(
-                    f"'{s.place_name}' ({s.lat:.4f}, {s.lng:.4f})" for s in same_half_day_neighbors
+            if same_half_day_neighbors:
+                report = await clustering.enforce_distance_guard_async(
+                    ordered_half_day,
+                    group_size=state.group_size,
+                    preserve_chronological_order=True,
                 )
-                violations_text = "; ".join(report.violations)
-                raise ValueError(
-                    f"Tier-3 Distance Guard failed for '{grounded_stop.place_name}' "
-                    f"[{grounded_stop.category.value}] in Day {grounded_stop.day_number} ({target_bucket}). "
-                    f"Same half-day neighbor(s): {anchors_str}. Violations: {violations_text}."
-                )
+                if not report.passed or report.rejected_stops:
+                    anchors_str = ", ".join(
+                        f"'{s.place_name}' ({s.lat:.4f}, {s.lng:.4f})" for s in same_half_day_neighbors
+                    )
+                    violations_text = "; ".join(report.violations)
+                    raise ValueError(
+                        f"Tier-3 Distance Guard failed for '{grounded_stop.place_name}' "
+                        f"[{grounded_stop.category.value}] in Day {grounded_stop.day_number} ({target_bucket}). "
+                        f"Same half-day neighbor(s): {anchors_str}. Violations: {violations_text}."
+                    )
 
         # Compute transit metrics from immediately preceding chronological DESTINATION stop on the same day
         preceding = [
@@ -4792,20 +4837,22 @@ def build_update_open_stop_tool(
                     )
                 grounded_dto = ver.apply_to_stop(merged_dto)
 
-        if (venue_changed or time_slot is not None) and grounded_dto.category != StopCategory.TRANSPORT:
+        if (
+            (venue_changed or time_slot is not None)
+            and grounded_dto.category != StopCategory.TRANSPORT
+            and not is_fixed_checkout_stop(grounded_dto.metadata, grounded_dto.slot_title)
+        ):
             target_bucket = get_half_day_bucket(grounded_dto.time_slot)
-            same_half_day_neighbors = [
-                s
-                for s in other_same_day
-                if s.category != StopCategory.TRANSPORT
-                and get_half_day_bucket(s.time_slot) == target_bucket
-            ]
+            same_half_day_neighbors, ordered_half_day = _prepare_half_day_guard_stops(
+                other_same_day,
+                grounded_dto,
+            )
             if same_half_day_neighbors:
-                ordered_half_day = sorted(
-                    [*same_half_day_neighbors, grounded_dto],
-                    key=lambda s: _normalize_sort_dt(s.start_time),
+                report = await clustering.enforce_distance_guard_async(
+                    ordered_half_day,
+                    group_size=state.group_size,
+                    preserve_chronological_order=True,
                 )
-                report = await clustering.enforce_distance_guard_async(ordered_half_day)
                 if not report.passed or report.rejected_stops:
                     anchors_str = ", ".join(
                         f"'{s.place_name}' ({s.lat:.4f}, {s.lng:.4f})"
