@@ -11,7 +11,7 @@ import urllib.parse
 from curl_cffi import requests
 
 from plane_ticket.airlines import matches_airline_query
-from plane_ticket.airports import resolve_airport
+from plane_ticket.airports import resolve_airport, resolve_currency
 from plane_ticket.exceptions import (
     ProviderBlockedError,
     ProviderError,
@@ -58,7 +58,7 @@ def build_search_url(
     departure_date: str,
     *,
     return_date: str | None = None,
-    currency: str = "VND",
+    currency: str = "auto",
     adults: int = 1,
     children: int = 0,
     infants: int = 0,
@@ -71,6 +71,7 @@ def build_search_url(
     dest = resolve_airport(destination, "destination")
     dep = _validate_date(departure_date, "departure_date")
     pax = PassengerSpec(adults=adults, children=children, infants=infants)
+    curr = resolve_currency(currency, orig)
 
     cabin_norm = cabin.strip().lower()
     if cabin_norm not in _VALID_CABINS:
@@ -100,7 +101,6 @@ def build_search_url(
         parts.append("nonstop")
 
     query = urllib.parse.quote(" ".join(parts))
-    curr = currency.strip().upper()
     return f"https://www.google.com/travel/flights?q={query}&curr={curr}&hl={hl}"
 
 
@@ -225,7 +225,7 @@ def search_flights(
     departure_date: str,
     *,
     return_date: str | None = None,
-    currency: str = "VND",
+    currency: str = "auto",
     adults: int = 1,
     children: int = 0,
     infants: int = 0,
@@ -276,7 +276,7 @@ def search_flights(
     arr_after = _validate_hhmm(arrival_after, "arrival_after")
     arr_before = _validate_hhmm(arrival_before, "arrival_before")
 
-    curr = currency.strip().upper()
+    curr = resolve_currency(currency, orig)
 
     group_info: GroupBookingInfo | None = None
     query_pax = pax
@@ -402,7 +402,7 @@ def search_date_range(
     *,
     days: int = 7,
     trip_length_days: int | None = None,
-    currency: str = "VND",
+    currency: str = "auto",
     adults: int = 1,
     children: int = 0,
     infants: int = 0,
@@ -428,6 +428,7 @@ def search_date_range(
     orig = resolve_airport(origin, "origin")
     dest = resolve_airport(destination, "destination")
     start = _validate_date(start_date, "start_date")
+    resolved_curr = resolve_currency(currency, orig)
 
     summaries: list[DateFareSummary] = []
     for offset in range(days):
@@ -443,7 +444,7 @@ def search_date_range(
                 dest,
                 dep.isoformat(),
                 return_date=ret_str,
-                currency=currency,
+                currency=resolved_curr,
                 adults=adults,
                 children=children,
                 infants=infants,
@@ -475,7 +476,7 @@ def search_date_range(
                 DateFareSummary(
                     departure_date=dep.isoformat(),
                     cheapest_price=None,
-                    currency=currency.strip().upper(),
+                    currency=resolved_curr,
                     flights_count=0,
                     cheapest_flight=None,
                     error=str(exc),
@@ -504,7 +505,7 @@ def find_best_dates(
     days: int = 7,
     top_n: int = 5,
     trip_length_days: int | None = None,
-    currency: str = "VND",
+    currency: str = "auto",
     adults: int = 1,
     children: int = 0,
     infants: int = 0,

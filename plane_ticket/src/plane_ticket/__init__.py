@@ -6,7 +6,16 @@ from plane_ticket.airlines import (
     get_airline_booking_url,
     matches_airline_query,
 )
-from plane_ticket.airports import AIRPORTS, AirportInfo, resolve_airport, search_airports
+from plane_ticket.airports import (
+    AIRPORTS,
+    COUNTRY_CURRENCIES,
+    AirportInfo,
+    get_airport_info,
+    get_currency_for_airport,
+    resolve_airport,
+    resolve_currency,
+    search_airports,
+)
 from plane_ticket.client import (
     async_search_flights,
     build_search_url,
@@ -40,12 +49,13 @@ from plane_ticket.models import (
 )
 from plane_ticket.vna import VnaFareCell, VnaFareMatrixResult, search_vna_fare_matrix
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = [
     "AIRPORTS",
     "AirlineInfo",
     "AirportInfo",
+    "COUNTRY_CURRENCIES",
     "DateFareSummary",
     "FlightComparisonReport",
     "FlightOption",
@@ -71,8 +81,11 @@ __all__ = [
     "compute_layovers",
     "find_best_dates",
     "get_airline_booking_url",
+    "get_airport_info",
+    "get_currency_for_airport",
     "matches_airline_query",
     "resolve_airport",
+    "resolve_currency",
     "search_airports",
     "search_date_range",
     "search_flights",

@@ -25,7 +25,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("destination", help="Destination IATA code (e.g. HAN, NRT, LHR)")
     parser.add_argument("departure_date", help="Departure date (YYYY-MM-DD)")
     parser.add_argument("--return-date", help="Optional return date (YYYY-MM-DD)")
-    parser.add_argument("--currency", default="VND", help="Currency code (default: VND)")
+    parser.add_argument(
+        "--currency",
+        default="auto",
+        help="Currency code (e.g. VND, USD, JPY, GBP, EUR) or 'auto' to match origin country (default: auto)",
+    )
     parser.add_argument("--adults", type=int, default=1, help="Number of adult passengers")
     parser.add_argument("--children", type=int, default=0, help="Number of child passengers (2-11)")
     parser.add_argument("--infants", type=int, default=0, help="Number of infant passengers (<2)")
@@ -152,6 +156,7 @@ def main(argv: list[str] | None = None) -> int:
             args.destination,
             args.departure_date,
             return_date=args.return_date,
+            currency=args.currency,
             adults=args.adults,
             children=args.children,
             infants=args.infants,

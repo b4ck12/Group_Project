@@ -101,3 +101,15 @@ def test_live_group_20_passengers_sgn_to_han():
     assert len(priced) > 0
     assert priced[0].price_per_person is not None
     assert priced[0].price >= priced[0].price_per_person * 19
+
+
+def test_live_auto_currency_matches_origin_country_japan():
+    dep = _future_date(30)
+    res = search_flights("Tokyo", "Ho Chi Minh City", dep, currency="auto")
+    assert res.origin == "NRT"
+    assert res.destination == "SGN"
+    assert res.currency == "JPY"
+    assert len(res.flights) > 0
+    priced = [f for f in res.flights if f.price is not None]
+    assert len(priced) > 0
+    assert all(f.currency == "JPY" for f in priced)

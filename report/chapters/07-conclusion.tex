@@ -1,12 +1,20 @@
 \chapter{Conclusion and Future Work}\label{chap:conclusion}
 
-% CONTENT: Lead-in directly answering the objectives posed in Section 1.3 based on the evidence reported in Chapter 6.
-% ###iS Write 1 short lead-in paragraph before Section 7.1.
+This chapter summarizes what our team built and verified in TripMate AI, links our results back to the project goals in \Cref{chap:introduction}, and outlines concrete engineering improvements for future versions.
 
 \section{Conclusion}\label{sec:conclusion}
 
-% CONTENT: Synthesis of achieved technical and product contributions (Two-Stage Consensus, Four-Tier Grounding with GG_Place/OSRM/+07:00 guards, dual-channel real-time collaboration, 17-table relational + JSONB checkpoint persistence, cloud deployment) tied strictly to verified outcomes.
+TripMate AI addresses three common bottlenecks in group travel planning: scattered tools, consensus deadlocks, and unreliable AI travel suggestions. By combining real-time group chat, an interactive Leaflet map, and a unified tool-calling AI agent inside one shared room, groups of 2--10 users can plan trips from initial ideas to an exportable schedule without switching apps.
+
+All four project objectives from \Cref{sec:objectives} were implemented and tested. First, the Two-Stage Consensus workflow separates high-level Macro Consensus from per-stop Micro Curation, keeping the Host in control of locks and avoiding repeated full-plan rewrites. Second, the Four-Tier Grounding Pipeline verified 300/300 real POIs (\SI{100}{\percent}) and accepted 0/20 fake adversarial places in our 100-prompt benchmark. Third, dual WebSocket channels backed by Redis Pub/Sub and Redis Streams synchronize room updates in real time while decoupling LLM inference into an independent AI Worker. Fourth, the platform delivers complete supporting features (JWT/OTP/OAuth2 auth, three-mode room invite policies, Vietnamese PDF and \texttt{.ics} export, checklists, Trip Memories, and CI/CD cloud deployment) backed by 17 PostgreSQL tables, 17 REST router groups, 646 backend test cases, and zero-error frontend builds.
 
 \section{Future Work}\label{sec:future-work}
 
-% CONTENT: Concrete, technically scoped next steps grounded in current gaps: introducing a `vectors` (`pgvector`) semantic retrieval layer for cross-trip preference memory, native mobile/PWA packaging with push notifications, unified write-tool support or seamless handoff between SSE and Worker chat paths, and direct booking/expense settlement integrations.
+Based on our evaluation and error analysis in \Cref{sec:discussion}, four next steps would improve TripMate AI further:
+
+\begin{itemize}
+  \item \textbf{Semantic preference memory (\texttt{pgvector}):} Add a dedicated \texttt{vectors} schema in PostgreSQL to store embeddings of past trip preferences and user reviews so the AI agent can personalize future trips across rooms.
+  \item \textbf{Unified SSE and Worker routing:} Consolidate read-only SSE chat and asynchronous Worker tool calls behind a single orchestration layer to simplify maintenance and support live token streaming during plan mutations.
+  \item \textbf{Mobile PWA and push notifications:} Package the responsive SPA as a Progressive Web App (PWA) with Web Push notifications for join requests, vote deadlines, and on-trip weather alerts.
+  \item \textbf{Direct booking and expense splitting:} Integrate live airline/hotel deep-link pricing and an automated group bill-splitting module linked to itinerary stop costs.
+\end{itemize}

@@ -19,7 +19,7 @@ Thư viện Python tìm kiếm, lọc và đối chiếu giá vé máy bay **t�
 
 ```bash
 # Cài từ file wheel cục bộ (đưa vào project khác)
-pip install dist/plane_ticket-0.4.0-py3-none-any.whl
+pip install dist/plane_ticket-0.5.0-py3-none-any.whl
 
 # Hoặc cài editable để phát triển
 pip install -e ".[dev]"
@@ -168,7 +168,7 @@ plane-ticket JFK LHR 2027-02-10 --currency USD --json
 |---|---|
 | `origin`, `destination`, `departure_date` | Điểm đi, điểm đến (mã IATA hoặc tên thành phố), ngày đi `YYYY-MM-DD` |
 | `--return-date YYYY-MM-DD` | Ngày về (tìm vé khứ hồi) |
-| `--currency CODE` | Loại tiền tệ (mặc định `VND`) |
+| `--currency CODE` | Đơn vị tiền tệ (`VND`, `USD`, `JPY`, `GBP`, `EUR`, `THB`...) hoặc `auto` tự nhận theo quốc gia điểm đi (mặc định `auto`) |
 | `--adults`, `--children`, `--infants` | Số người lớn, trẻ em (2–11t), em bé (`<2t`) |
 | `--cabin` | `economy`, `premium economy`, `business`, `first` |
 | `--airline QUERY` | Lọc theo tên hãng, alias hoặc mã IATA (`vna`, `vietjet`, `bamboo`, `VN`, `VJ`, `QH`...) |

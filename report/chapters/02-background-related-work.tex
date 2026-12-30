@@ -1,28 +1,84 @@
 \chapter{Theoretical Background and Related Work}\label{chap:background}
 
-% CONTENT: Lead-in framing the concepts, architecture patterns, and prior systems needed to understand TripMate AI's design decisions.
-% ###iS Write 1 short lead-in paragraph before Section 2.1.
+This chapter introduces the technical concepts behind TripMate AI. It covers layered web architecture, real-time WebSocket communication, structured LLM tool-calling, our technology stack, and a comparison with existing travel planning tools.
 
 \section{Software Architecture and Real-Time Collaboration}\label{sec:arch-patterns}
 
-% CONTENT: Clean layered architecture, modular monolith vs. microservice trade-offs, dual-channel WebSocket (Room WS + User WS) with Redis Pub/Sub fan-out, and Redis Streams consumer-group decoupling.
+Modern collaborative web applications need clear separation of concerns so multiple developers can work on the codebase safely. TripMate AI uses a layered modular monolith for its Backend Gateway: HTTP routers handle request parsing and authentication, service modules contain business rules, and SQLAlchemy models manage database persistence. Compared to a full microservice split, a modular monolith avoids network overhead between internal services and fits free-tier cloud hosting while still keeping modules easy to test.
+
+Real-time group editing requires pushing updates from the server to all room members without polling. We use WebSockets (WS) over two dedicated channels: a Room WS channel for per-trip events (chat messages, typing indicators, vote counts, plan locks) and a User WS channel for personal alerts (friend requests, room join approvals, notifications). Because a web server can run multiple worker processes, the Backend Gateway uses Redis Pub/Sub to fan out messages across active connections \cite{upstash_docs}.
+
+Long-running AI requests should not block HTTP threads or WebSocket event loops. To separate fast API traffic from slow LLM inference, the Backend Gateway pushes AI tasks onto a Redis Stream (\texttt{ai:tasks}). A separate asynchronous AI Worker reads from this stream using a consumer group, runs the agent loop, saves results to PostgreSQL, and publishes progress events back to Redis Pub/Sub for live delivery to the browser.
 
 \section{LLM Agents and Grounding Techniques}\label{sec:llm-grounding}
 
-% CONTENT: Structured tool-calling agent loops via AsyncOpenAI, typed JSONB state-machine checkpointing, Pydantic schema validation, live place verification (Google Places / Google Maps Web / OSM Nominatim), spatial routing verification (OSRM matrix with Haversine fail-open), and PyBreaker circuit-breaker fault tolerance.
-% [DIAGRAM] [READY] ../backend/app/ai_agents/diagrams/Evolutionfromtext-basedReActtotool-callingReAct.png (label: fig:react-to-toolcalling)
-%   Caption: Evolution from text-based ReAct prompting to structured tool-calling agent loops.
-% [DIAGRAM] [READY] ../backend/app/ai_agents/diagrams/openio_toolcalling.png (label: fig:openai-toolcalling)
-%   Caption: Standardized tool-calling request and response cycle via the OpenAI-compatible SDK.
+Early LLM agents followed text-based ReAct prompting, where the model wrote free-form \texttt{Thought}, \texttt{Action}, and \texttt{Observation} lines \cite{yao2023react}. Parsing free-form text is fragile because small formatting mistakes break tool execution. Modern agent systems replace regex text parsing with native structured tool-calling APIs. \Cref{fig:react-to-toolcalling} shows this shift from text-based ReAct to structured tool-calling, and \Cref{fig:openai-toolcalling} illustrates the standard request-response cycle implemented through the OpenAI-compatible SDK.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{fig-2-1-react-to-toolcalling.png}
+\caption{Evolution from free-text ReAct prompting to structured tool-calling agent loops.}
+\label{fig:react-to-toolcalling}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{fig-2-2-openai-toolcalling.png}
+\caption{Structured tool-calling request and response cycle using the OpenAI-compatible SDK.}
+\label{fig:openai-toolcalling}
+\end{figure}
+
+Even with structured tool-calling, LLMs still hallucinate travel facts. Prior benchmarks such as TravelPlanner show that ungrounded models often invent venues or violate budget and time constraints \cite{xie2024travelplanner}. To prevent this, TripMate AI applies a Four-Tier Grounding Pipeline:
+
+\begin{enumerate}
+  \item \textbf{Schema validation:} Pydantic models enforce required fields, valid categories, and numeric ranges before any stop enters the database.
+  \item \textbf{Live place verification:} Every candidate venue is checked against real map data using our \texttt{GG\_Place} Google Maps web client, Google Places API, and OpenStreetMap (OSM) Nominatim as fallback.
+  \item \textbf{Spatial and schedule guards:} Consecutive stops are checked for realistic travel distance using the OSRM routing matrix \cite{osrm_docs} (with Haversine distance fallback) and local Vietnam time (\texttt{+07:00}) slot rules.
+  \item \textbf{Human-in-the-loop voting:} The AI never locks a final itinerary on its own. Group members vote on candidates and only the Host can trigger Macro Lock or Final Lock.
+\end{enumerate}
+
+External APIs can time out or hit rate limits. To keep the system stable, all external calls (maps, weather, currency, flights) are wrapped with \texttt{PyBreaker} circuit breakers so temporary third-party outages degrade gracefully instead of crashing the worker.
 
 \section{Technology Stack}\label{sec:tech-stack}
 
-% CONTENT: Justification of actual implemented technologies: React 19 + TypeScript + Vite 8 + Tailwind CSS + Zustand + TanStack Query + Leaflet; FastAPI + SQLAlchemy Async + Alembic; PostgreSQL (Supabase / local Docker Postgres 15); Redis (Upstash / local Redis 7); OpenAI Python SDK + DeepSeek (OpenAI/Gemini fallback); OSRM, GG_Place (curl_cffi), fpdf2, PyBreaker, OpenTelemetry.
-% ###Tab Table: Technology stack summary and selection rationale (verified against requirements.txt and package.json).
-% [LOGO / DIAGRAM] [TO DRAW] figures/fig-2-3-tech-stack-layers.png (label: fig:tech-stack-layers)
-%   Caption: Layered technology stack of TripMate AI (includes official logos: React, Vite, Leaflet, FastAPI, PostgreSQL/Supabase, Redis/Upstash, DeepSeek, OSRM, Vercel, Render).
+We chose technologies that support asynchronous Python execution, strong TypeScript typing, and zero-cost cloud deployment for student projects. \Cref{tab:tech-stack} lists the verified libraries and services used in the codebase (matching \texttt{backend/requirements.txt} and \texttt{frontend/package.json}).
+
+\begin{table}[H]
+\centering
+\caption{Technology stack of TripMate AI verified against project dependency manifests.}
+\label{tab:tech-stack}
+\begin{tabularx}{\textwidth}{@{}p{2.8cm}p{4.4cm}X@{}}
+\toprule
+\textbf{Layer} & \textbf{Technologies} & \textbf{Selection Rationale} \\
+\midrule
+Frontend UI & React 19, TypeScript 6, Vite 8, Tailwind CSS 3, Lucide Icons & Fast dev builds, strict DTO type safety, and responsive utility styling \cite{react_docs}. \\
+State \& Maps & Zustand 5, TanStack Query 5, Leaflet 1.9 & Lightweight client state, server cache sync, and free interactive maps without Mapbox billing limits \cite{leaflet_docs}. \\
+Backend API & FastAPI, Uvicorn (ASGI), Pydantic v2, SQLAlchemy Async, Alembic & Native async I/O, automatic OpenAPI docs, and versioned database migrations \cite{fastapi_docs}. \\
+Data \& Queue & PostgreSQL (Supabase + Supavisor), Redis (Upstash) & Relational integrity with JSONB checkpoints plus serverless Redis Streams and Pub/Sub \cite{supabase_docs,upstash_docs}. \\
+AI \& Grounding & OpenAI Python SDK (\texttt{AsyncOpenAI}), DeepSeek API, \texttt{GG\_Place} (\texttt{curl\_cffi}), OSRM & Single SDK supporting DeepSeek primary inference with OpenAI/Gemini fallback and live map/route checks \cite{deepseek_docs,osrm_docs}. \\
+Export \& Ops & \texttt{fpdf2}, PyBreaker, Bleach, OpenTelemetry, GitHub Actions, Vercel, Render & Vietnamese PDF export, circuit-breaker fault tolerance, XSS sanitization, tracing, and automated CI/CD. \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \section{Related Work and Comparative Analysis}\label{sec:related-work}
 
-% CONTENT: Critical review of existing planning approaches (manual Maps/notes, group chat apps, single-user AI planners such as ChatGPT/Wanderlog, and multi-agent tourism research).
-% ###Tab Table: Feature-by-feature comparison between related systems and TripMate AI.
+Existing solutions fall into three groups. First, general messaging and map apps (Zalo, Messenger, Google Maps) are widely used but lack shared itinerary state, structured voting, and automated routing checks. Second, consumer travel planners such as Wanderlog and Mindtrip offer strong map views and checklists, yet they center on individual editing or paid subscriptions and do not enforce a two-stage group consensus lock. Third, general LLM chatbots such as ChatGPT produce fast text drafts, but they lack multi-user rooms, live map grounding, and versioned itinerary updates.
+
+\Cref{tab:related-work} compares these categories with TripMate AI across six core capabilities.
+
+\begin{table}[H]
+\centering
+\caption{Feature comparison between existing travel planning tools and TripMate AI.}
+\label{tab:related-work}
+\begin{tabularx}{\textwidth}{@{}p{3.0cm}cccccc@{}}
+\toprule
+\textbf{System / Approach} & \textbf{Multi-User Room} & \textbf{Two-Stage Lock} & \textbf{Live POI Check} & \textbf{OSRM Routing} & \textbf{1-Click Swap} & \textbf{PDF / .ics Export} \\
+\midrule
+Chat + Google Maps & Yes & No & Manual & Manual & No & No \\
+ChatGPT / General LLM & No & No & Partial & No & No & No \\
+Wanderlog / Mindtrip & Partial & No & Yes & Partial & No & Paid / Partial \\
+TripMate AI (Ours) & Yes & Yes & Yes & Yes & Yes & Yes \\
+\bottomrule
+\end{tabularx}
+\end{table}
