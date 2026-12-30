@@ -9,8 +9,8 @@ We verified TripMate AI across four test layers on both local Windows/Docker env
 \begin{itemize}
   \item \textbf{Backend automated tests:} 92 \texttt{pytest} / \texttt{pytest-asyncio} modules covering authentication, RBAC, invite policies, Two-Stage Consensus locks, AI toolkits, security sanitization, and export services.
   \item \textbf{Frontend static and contract checks:} \texttt{oxlint} (104 rules across 65 files), TypeScript production build (\texttt{tsc -b \&\& vite build}), and 14 DTO contract parity tests (\texttt{npm run test:types}).
-  \item \textbf{AI grounding benchmark:} Deterministic 100-prompt evaluation harness (\texttt{backend/tests/evaluation/grounding\_benchmark.py}) spanning five cities and 20 adversarial fake places.
-  \item \textbf{Performance and SLA checks:} Locust load-test profile (\texttt{backend/tests/load\_test/locustfile.py} and \texttt{sla.py}) targeting 50--100 concurrent users, 150--250 req/s, error rate below \SI{0.5}{\percent}, and AI Worker RAM below \SI{512}{\mega\byte}.
+  \item \textbf{AI grounding benchmark:} Deterministic 100-prompt evaluation harness (\path{backend/tests/evaluation/grounding_benchmark.py}) spanning five cities and 20 adversarial fake places.
+  \item \textbf{Performance and SLA checks:} Locust load-test profile (\path{backend/tests/load_test/locustfile.py} and \path{sla.py}) targeting 50--100 concurrent users, 150--250 req/s, error rate below \SI{0.5}{\percent}, and AI Worker RAM below \SI{512}{\mega\byte}.
 \end{itemize}
 
 \section{Functional and Integration Testing}\label{sec:functional-tests}
@@ -19,17 +19,19 @@ We verified TripMate AI across four test layers on both local Windows/Docker env
 
 \begin{table}[H]
 \centering
+\small
+\setlength{\tabcolsep}{4.5pt}
 \caption{Summary of automated backend and frontend verification runs on the final codebase.}
 \label{tab:test-summary}
-\begin{tabularx}{\textwidth}{@{}p{3.6cm}p{4.3cm}p{2.4cm}X@{}}
+\begin{tabularx}{\textwidth}{@{}P{3.3cm}P{3.9cm}P{2.5cm}L@{}}
 \toprule
 \textbf{Suite / Command} & \textbf{Scope} & \textbf{Result} & \textbf{Notes} \\
 \midrule
-\texttt{pytest -q} (Backend) & 92 modules (646 cases: Auth, Events, Consensus, AI, Security) & 642 passed, 4 env-failed & 4 failures on Windows local env only (PDF font / Locust dev pkg). \\
-\texttt{pytest test\_events\_api.py} & Room CRUD, \texttt{my\_role}, join policies & 10 / 10 passed & Verified in \SI{2.30}{\second} after F5 role fix. \\
-\texttt{npm run lint} (\texttt{oxlint}) & 65 frontend source files (104 rules) & 0 errors, 0 warnings & Completed in \SI{128}{\milli\second}. \\
-\texttt{npm run test:types} & 8 DTO contract suites & 14 / 14 passed & Confirms TypeScript and Pydantic parity (\SI{112}{\milli\second}). \\
-\texttt{npm run build} & \texttt{tsc -b \&\& vite build} & Passed & 2,320 modules bundled in \SI{1.89}{\second}. \\
+\path{pytest -q} (Backend) & 92 modules (646 cases: Auth, Events, Consensus, AI, Security) & 642 passed, 4 env-failed & 4 failures on Windows local env only (PDF font / Locust dev pkg). \\
+\path{pytest test_events_api.py} & Room CRUD, \path{my_role}, join policies & 10 / 10 passed & Verified in \SI{2.30}{\second} after F5 role fix. \\
+\path{npm run lint} (\texttt{oxlint}) & 65 frontend source files (104 rules) & 0 errors, 0 warnings & Completed in \SI{128}{\milli\second}. \\
+\path{npm run test:types} & 8 DTO contract suites & 14 / 14 passed & Confirms TypeScript and Pydantic parity (\SI{112}{\milli\second}). \\
+\path{npm run build} & \texttt{tsc -b \&\& vite build} & Passed & 2,320 modules bundled in \SI{1.89}{\second}. \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -40,9 +42,11 @@ To measure hallucination resistance objectively, we ran \texttt{python -m tests.
 
 \begin{table}[H]
 \centering
-\caption{Measured results from the 100-prompt grounding benchmark (\texttt{grounding\_benchmark.py}, offline deterministic mode).}
+\small
+\setlength{\tabcolsep}{5pt}
+\caption[Grounding benchmark results across five cities]{Measured results from the 100-prompt grounding benchmark (\texttt{grounding\_benchmark.py}, offline deterministic mode).}
 \label{tab:grounding-metrics}
-\begin{tabularx}{\textwidth}{@{}p{3.4cm}cccX@{}}
+\begin{tabularx}{\textwidth}{@{}P{3.4cm}cccL@{}}
 \toprule
 \textbf{City / Metric} & \textbf{Prompts} & \textbf{Verified POIs} & \textbf{Rate} & \textbf{Target Verdict} \\
 \midrule
@@ -62,9 +66,11 @@ We also walked through a complete end-to-end group trip scenario: four friends p
 
 \begin{table}[H]
 \centering
+\small
+\setlength{\tabcolsep}{4.5pt}
 \caption{Day 1 itinerary generated and verified in the Da Nang 2-day group trip case study.}
 \label{tab:case-study-stops}
-\begin{tabularx}{\textwidth}{@{}p{2.0cm}p{3.4cm}p{2.1cm}p{2.0cm}X@{}}
+\begin{tabularx}{\textwidth}{@{}P{2.0cm}P{2.9cm}P{1.9cm}P{2.2cm}L@{}}
 \toprule
 \textbf{Time (+07:00)} & \textbf{Verified Place} & \textbf{Category} & \textbf{OSRM Leg} & \textbf{Consensus Status} \\
 \midrule
@@ -85,19 +91,28 @@ We also walked through a complete end-to-end group trip scenario: four friends p
 
 \section{Performance, Security, and Load Testing}\label{sec:perf-security-tests}
 
-Performance targets are enforced in code via \texttt{backend/tests/load\_test/sla.py}, which validates Locust runs against 50--100 concurrent users across 10--20 rooms, 150--250 req/s throughput, error rate below \SI{0.5}{\percent}, and AI Worker RAM below \SI{512}{\mega\byte}. Every Locust request attaches a W3C \texttt{traceparent} header so OpenTelemetry spans can be traced end to end.
+Performance targets are enforced in code via \path{backend/tests/load_test/sla.py}, which validates Locust runs against 50--100 concurrent users across 10--20 rooms, 150--250 req/s throughput, error rate below \SI{0.5}{\percent}, and AI Worker RAM below \SI{512}{\mega\byte}. Every Locust request attaches a W3C \texttt{traceparent} header so OpenTelemetry spans can be traced end to end. \Cref{fig:locust-benchmark} reserves space for the live staging Locust latency and throughput curves once executed against the deployed Render environment.
 
-Security controls were verified by dedicated pytest modules (\texttt{test\_auth\_security\_audit.py}, \texttt{test\_security\_injection\_fixes.py}, \texttt{test\_security\_middlewares.py}, and \texttt{test\_input\_sanitization\_and\_prompt\_defense.py}), all passing in our test run. These tests confirm HTML/XSS stripping with \texttt{bleach}, JWT refresh token rotation, Host-only RBAC enforcement on lock and moderation endpoints, rate limiting on authentication routes, and prompt-injection defense in room chat inputs.
+\diagramplaceholder{fig:locust-benchmark}{figures/fig-6-2-locust-benchmark.png}{Locust load-test benchmark plot: response time (p50/p95 in ms) and throughput (req/s) under 50--100 concurrent users across 10--20 rooms against sla.py thresholds.}{Locust load-test response time (p50/p95) and throughput curves under concurrent room users.}
+
+Security controls were verified by dedicated pytest modules (\path{test_auth_security_audit.py}, \path{test_security_injection_fixes.py}, \path{test_security_middlewares.py}, and \path{test_input_sanitization_and_prompt_defense.py}), all passing in our test run. These tests confirm HTML/XSS stripping with \texttt{bleach}, JWT refresh token rotation, Host-only RBAC enforcement on lock and moderation endpoints, rate limiting on authentication routes, and prompt-injection defense in room chat inputs.
 
 \section{Visual Results}\label{sec:visual-results}
 
-To verify the implemented user interface, we captured six screens from the running application via headless browser automation. \Cref{fig:ui-landing-auth} shows the public landing page with the bilingual switcher and Sign In entry point. Inside a trip room, \Cref{fig:ui-workspace-macro} shows Stage 1 (Macro Consensus) with the Group Discussion pane, Trip Preparation Form, and Leaflet map, while \Cref{fig:ui-workspace-micro} shows Stage 2 (Micro Curation) with icon-only room controls, candidate voting cards, backup pool, PDF/\texttt{.ics} export buttons, and synchronized route pins. \Cref{fig:ui-export-pdf-history} presents the Itinerary Version History modal with per-stop vote records. Finally, \Cref{fig:ui-social-memories} shows the Trip Memories feed and \Cref{fig:ui-admin-telemetry} shows the Room Settings modal with three-mode invite policies and pending join requests.
+To verify the implemented user interface, we captured eleven screens from the running application at 2x Retina resolution via headless browser automation. \Cref{fig:ui-landing-auth} shows the public landing page with the bilingual switcher and Sign In entry point, and \Cref{fig:ui-trips-list} shows the Trips dashboard with accurate Host/Member role badges, role filters, and Join by Code controls. Inside a trip room, \Cref{fig:ui-workspace-macro} shows Stage 1 (Macro Consensus) with the Group Discussion pane, Trip Preparation Form, and Leaflet map, while \Cref{fig:ui-workspace-micro} shows Stage 2 (Micro Curation) with icon-only room controls, candidate voting cards, backup pool, PDF/\texttt{.ics} export buttons, and synchronized route pins. \Cref{fig:ui-export-pdf-history} presents the Itinerary Version History modal with per-stop vote records. Supporting social, profile, and post-trip modules are shown in \Cref{fig:ui-friends-social} (Friends and Social Graph), \Cref{fig:ui-checklist} (Shared Packing Checklist), \Cref{fig:ui-social-memories} (Trip Memories blog feed), and \Cref{fig:ui-profile-settings} (Profile Settings). Finally, two-tier governance is shown in \Cref{fig:ui-admin-telemetry} (Room Settings with three-mode invite policies and pending join requests) and \Cref{fig:ui-system-admin} (System Admin dashboard with platform stats and LLM token telemetry).
 
 \begin{figure}[H]
 \centering
 \includegraphics[width=0.95\textwidth]{fig-6-3-ui-landing-auth.png}
 \caption{TripMate AI landing page showing the bilingual interface, quick workspace preview, and Sign In entry point.}
 \label{fig:ui-landing-auth}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{fig-6-11-ui-trips-list.png}
+\caption{Trips dashboard displaying role badges (Host vs. Member), member counts, role/location filters, and Join by Code controls.}
+\label{fig:ui-trips-list}
 \end{figure}
 
 \begin{figure}[H]
@@ -117,15 +132,36 @@ To verify the implemented user interface, we captured six screens from the runni
 \begin{figure}[H]
 \centering
 \includegraphics[width=0.95\textwidth]{fig-6-6-ui-export-pdf-history.png}
-\caption{Itinerary Version History modal displaying candidate vote counts and non-destructive version tracking.}
+\caption[Itinerary Version History modal]{Itinerary Version History modal displaying candidate vote counts and non-destructive version tracking.}
 \label{fig:ui-export-pdf-history}
 \end{figure}
 
 \begin{figure}[H]
 \centering
+\includegraphics[width=0.95\textwidth]{fig-6-9-ui-friends-social.png}
+\caption{Friends and Social Graph view supporting user search, two-way friend requests, and direct room invitations.}
+\label{fig:ui-friends-social}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{fig-6-10-ui-checklist.png}
+\caption{Shared Packing Checklist view with item categories, member assignments, and completion tracking.}
+\label{fig:ui-checklist}
+\end{figure}
+
+\begin{figure}[H]
+\centering
 \includegraphics[width=0.95\textwidth]{fig-6-7-ui-social-memories.png}
-\caption{Trip Memories view for sharing post-trip photos, stop tags, ratings, and group comments.}
+\caption{Trip Memories blog feed for sharing post-trip photos, stop tags, ratings, likes, and group comments.}
 \label{fig:ui-social-memories}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{fig-6-12-ui-profile-settings.png}
+\caption{User Profile and Account Settings view showing personal travel preferences, bio, and profile customization.}
+\label{fig:ui-profile-settings}
 \end{figure}
 
 \begin{figure}[H]
@@ -135,11 +171,20 @@ To verify the implemented user interface, we captured six screens from the runni
 \label{fig:ui-admin-telemetry}
 \end{figure}
 
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{fig-6-13-ui-system-admin.png}
+\caption{System Admin dashboard displaying platform-wide user/room totals, role controls, and LLM token/latency telemetry.}
+\label{fig:ui-system-admin}
+\end{figure}
+
 \section{Cloud Deployment and Observability}\label{sec:cloud-deployment}
 
 Continuous integration and deployment are automated through three GitHub Actions workflows in \texttt{.github/workflows/}: \texttt{ci.yml} runs \texttt{ruff check .} and \texttt{pytest} for the backend alongside \texttt{npm run lint} and \texttt{npm run test:types} for the frontend on every push and pull request to \texttt{main}; \texttt{cd-backend.yml} and \texttt{cd-frontend.yml} trigger production deployments.
 
-Production hosting uses Render Blueprint (\texttt{render.yaml}) in Singapore to run \texttt{tripmate-gateway} (\texttt{Dockerfile.prod}) and \texttt{tripmate-ai-worker} (\texttt{Dockerfile.worker}), connected to Supabase PostgreSQL (Supavisor port 6543) and Upstash Redis over TLS. The frontend SPA deploys to Vercel (\texttt{vercel.json}). Runtime observability combines \texttt{/api/healthz} readiness checks, OpenTelemetry tracing (\texttt{app/core/telemetry.py}), and per-call LLM token and latency records in \texttt{core.agent\_logs}.
+Production hosting uses Render Blueprint (\path{render.yaml}) in Singapore to run \texttt{tripmate-gateway} (\path{Dockerfile.prod}) and \texttt{tripmate-ai-worker} (\path{Dockerfile.worker}), connected to Supabase PostgreSQL (Supavisor port 6543) and Upstash Redis over TLS. The frontend SPA deploys to Vercel (\path{vercel.json}). Runtime observability combines \path{/api/healthz} readiness checks, OpenTelemetry tracing (\path{app/core/telemetry.py}), and per-call LLM token and latency records in \texttt{core.agent\_logs} (\Cref{fig:cicd-pipeline}).
+
+\diagramplaceholder{fig:cicd-pipeline}{figures/fig-6-9-cicd-pipeline.png}{GitHub Actions CI/CD workflow screenshot or diagram showing green checks for ci.yml (ruff + pytest + oxlint + test:types), cd-backend.yml (Render), and cd-frontend.yml (Vercel).}{GitHub Actions CI/CD workflows and live multi-cloud deployment pipeline.}
 
 \section{Discussion and Error Analysis}\label{sec:discussion}
 

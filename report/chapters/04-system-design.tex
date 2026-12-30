@@ -1,27 +1,41 @@
 \chapter{System Architecture and Design}\label{chap:design}
 
-This chapter explains the technical architecture of TripMate AI. It covers our multi-cloud deployment topology, relational and checkpoint database schema, real-time messaging protocols, unified AI agent design, and three-pane frontend workspace.
+This chapter explains the complete engineering design of TripMate AI. It covers the multi-cloud system architecture, the normalized 17-table PostgreSQL database schema with column-level specifications, real-time WebSocket and Redis event contracts, the unified AI agent architecture and execution flow, and the three-pane frontend workspace.
 
 \section{High-Level Cloud Architecture}\label{sec:cloud-architecture}
 
-TripMate AI separates client delivery, fast API traffic, and asynchronous AI reasoning across four managed cloud services:
+TripMate AI separates client delivery, fast API traffic, and long-running AI reasoning across four managed cloud services so free-tier resources remain stable under concurrent room usage (\Cref{fig:cloud-architecture}):
 
 \begin{itemize}
-  \item \textbf{Vercel (Frontend SPA):} Serves the static React 19 production bundle over HTTPS with client-side routing defined in \texttt{vercel.json}.
-  \item \textbf{Render Web Service (Backend Gateway):} Runs the FastAPI ASGI server (\texttt{Dockerfile.prod}) in the Singapore region, exposing 17 REST router groups, two WebSocket channels, and the \texttt{/api/healthz} endpoint.
-  \item \textbf{Render Background Worker (AI Worker):} Runs \texttt{app/worker.py} (\texttt{Dockerfile.worker}) as an independent AsyncIO consumer reading tasks from Redis Streams so heavy LLM calls never slow down HTTP requests.
-  \item \textbf{Supabase PostgreSQL and Upstash Redis:} Supabase hosts our persistent relational database behind the Supavisor transaction pooler (port 6543 for runtime, port 5432 for Alembic migrations) \cite{supabase_docs}. Upstash provides TLS-secured Redis Streams for task queuing, Redis Pub/Sub for WebSocket broadcast, and short-term caching \cite{upstash_docs}.
+  \item \textbf{Vercel Edge Network (Frontend SPA):} Serves the static React 19 production bundle over HTTPS with client-side SPA routing defined in \path{vercel.json}. Static assets are cached at the edge while API and WebSocket connections point directly to the Backend Gateway.
+  \item \textbf{Render Web Service (Backend Gateway):} Runs the FastAPI ASGI server (\path{Dockerfile.prod}) in the Singapore region. It handles 17 REST router groups, dual WebSocket channels (\path{/ws/rooms/{id}} and \path{/ws/user}), read-only SSE streaming (\path{/api/v1/ai/chat/stream}), and the \path{/api/healthz} keep-alive probe.
+  \item \textbf{Render Background Worker (AI Worker):} Runs \path{app/worker.py} (\path{Dockerfile.worker}) as an independent AsyncIO process reading from Redis Stream \texttt{ai:tasks} (consumer group \texttt{tripmate-ai-workers}). Isolating AI execution prevents slow LLM calls from blocking HTTP or WebSocket event loops.
+  \item \textbf{Supabase PostgreSQL and Upstash Redis:} Supabase hosts our persistent relational database behind the Supavisor transaction pooler (port 6543 for runtime queries and port 5432 direct connection for Alembic migrations) \cite{supabase_docs}. Upstash provides TLS-secured Redis Streams for task queuing, Redis Pub/Sub for multi-worker WebSocket fan-out, and short-term response caching (\path{cache_service.py}) \cite{upstash_docs}.
+  \item \textbf{External Grounding and Travel Providers:} Live map verification queries \path{GG_Place} (Google Maps web adapter), Google Places API, and OpenStreetMap (OSM) Nominatim. Routing uses OSRM with Haversine fallback \cite{osrm_docs}, while weather, currency, hotel, and flight lookups use dedicated adapters protected by \texttt{PyBreaker} circuit breakers.
 \end{itemize}
+
+\diagramplaceholder{fig:cloud-architecture}{figures/fig-4-1-cloud-architecture.png}{High-level multi-cloud deployment architecture: Browser (Vercel SPA) -> HTTPS/WSS -> Render Backend Gateway (FastAPI) <-> Upstash Redis (Streams + Pub/Sub + Cache) <-> Render AI Worker (AsyncIO OpenAI SDK) -> Supabase PostgreSQL (Supavisor 6543) + External APIs (DeepSeek/OpenAI/Gemini, GG\_Place/Google Places/OSM, OSRM, OpenWeather, ExchangeRate, Flights).}{High-level multi-cloud deployment and communication architecture of TripMate AI.}
+
+Two distinct execution paths keep user interaction responsive:
+
+\begin{enumerate}
+  \item \textbf{Synchronous fast path (REST and read-only SSE):} CRUD requests (auth, trips, votes, checklists, memories, export) execute directly in the Backend Gateway against PostgreSQL and Redis Cache, returning within milliseconds. Fast read-only AI questions stream tokens over SSE via \path{GET /api/v1/ai/chat/stream}.
+  \item \textbf{Asynchronous planning path (Redis Streams and Pub/Sub):} Whenever a room message mentions \texttt{@TripMate} or a Host triggers Macro Lock, the Backend Gateway writes a task entry to Redis Stream \texttt{ai:tasks} and returns immediately. The AI Worker consumes the task, executes grounded tool calls, commits verified stops to PostgreSQL, and publishes live events over Redis Pub/Sub so every connected browser updates in real time.
+\end{enumerate}
 
 \section{Database Design}\label{sec:database-design}
 
-Our PostgreSQL database uses two schemas to separate business entities from AI execution snapshots: \texttt{core} (16 tables) and \texttt{checkpoints} (1 table), for a total of 17 tables managed through 15 Alembic migrations. Non-destructive itinerary versioning is implemented directly in \texttt{core.plans} via a self-referencing \texttt{parent\_plan\_id} column, while on-trip stop swaps link old and new stops through \texttt{replaced\_by\_stop\_id} in \texttt{core.plan\_stops}. \Cref{tab:db-inventory} lists all 17 tables verified against \texttt{backend/app/models/}.
+Our PostgreSQL database uses two schemas to separate business data from AI execution state: \texttt{core} (16 tables) and \texttt{checkpoints} (1 table), totaling 17 tables managed through 15 Alembic migrations (\Cref{fig:erd}). All primary keys use UUID strings, and timestamps are stored with timezone awareness (\texttt{DateTime(timezone=True)}). \Cref{tab:db-inventory} lists all 17 tables verified directly against \path{backend/app/models/}.
+
+\diagramplaceholder{fig:erd}{figures/fig-4-2-erd.png}{Normalized Entity-Relationship Diagram (ERD) across schema core (16 tables: users, user\_posts, friendships, events, event\_members, invitations, event\_join\_requests, room\_live\_states, chat\_messages, plans, plan\_stops, plan\_votes, checklist\_items, trip\_memories, memory\_comments, agent\_logs) and schema checkpoints (1 table: agent\_checkpoints), showing primary keys, foreign keys, and 1:N / N:M cardinalities.}{Normalized Entity-Relationship Diagram (ERD) across the \texttt{core} and \texttt{checkpoints} schemas.}
 
 \begin{table}[H]
 \centering
+\small
+\setlength{\tabcolsep}{5pt}
 \caption{Complete inventory of the 17 PostgreSQL tables across the \texttt{core} and \texttt{checkpoints} schemas.}
 \label{tab:db-inventory}
-\begin{tabularx}{\textwidth}{@{}p{2.3cm}p{3.8cm}X@{}}
+\begin{tabularx}{\textwidth}{@{}P{2.2cm}P{3.7cm}L@{}}
 \toprule
 \textbf{Schema} & \textbf{Table Name} & \textbf{Primary Purpose} \\
 \midrule
@@ -46,41 +60,232 @@ Our PostgreSQL database uses two schemas to separate business entities from AI e
 \end{tabularx}
 \end{table}
 
+To show how relational integrity combines with flexible JSONB storage, \Cref{tab:schema-events}, \Cref{tab:schema-plans}, \Cref{tab:schema-stops}, and \Cref{tab:schema-checkpoints} detail the exact columns, data types, and constraints of the four core planning tables.
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{4.5pt}
+\caption{Column specification of \texttt{core.events} and \texttt{core.event\_members}.}
+\label{tab:schema-events}
+\begin{tabularx}{\textwidth}{@{}P{3.4cm}P{3.1cm}P{2.6cm}L@{}}
+\toprule
+\textbf{Column} & \textbf{Type} & \textbf{Key / Constraint} & \textbf{Description} \\
+\midrule
+\path{events.id} & \texttt{VARCHAR (UUID)} & Primary Key & Unique identifier of a collaborative trip room. \\
+\path{events.name}, \path{scope} & \texttt{VARCHAR}, \texttt{Enum} & \texttt{NOT NULL} & Room title and scope (\texttt{DAY\_HANGOUT} or \texttt{VACATION}). \\
+\path{events.destination} & \texttt{VARCHAR(255)} & Nullable & Target city or region; paired with \path{start_date}/\path{end_date}. \\
+\path{events.total_budget} & \texttt{NUMERIC(12,2)} & Nullable & Group budget paired with \path{budget_tier} enum. \\
+\path{events.macro_locked} & \texttt{BOOLEAN} & Default \texttt{false} & Stage 1 lock flag; paired with \path{final_locked} for Stage 2. \\
+\path{events.invite_policy} & \texttt{VARCHAR(32)} & \texttt{NOT NULL} & \texttt{APPROVAL\_REQUIRED}, \texttt{FRIENDS\_AUTO}, or \texttt{INSTANT}. \\
+\path{events.invite_code} & \texttt{VARCHAR(32)} & \texttt{UNIQUE}, Indexed & 8-character uppercase shareable room code. \\
+\path{events.allow_guest_preview} & \texttt{BOOLEAN} & Default \texttt{false} & Enables read-only preview on shared invite links. \\
+\path{events.created_by} & \texttt{VARCHAR (UUID)} & FK \path{users.id} & Room creator (\texttt{ON DELETE SET NULL}). \\
+\path{event_members.event_id} & \texttt{VARCHAR (UUID)} & FK \path{events.id} & Cascade-deleted membership link; unique with \path{user_id}. \\
+\path{event_members.role} & \texttt{Enum(EventRole)} & Default \texttt{MEMBER} & Authoritative room role (\texttt{HOST} or \texttt{MEMBER}). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{4.5pt}
+\caption{Column specification of \texttt{core.plans} supporting non-destructive versioning.}
+\label{tab:schema-plans}
+\begin{tabularx}{\textwidth}{@{}P{3.4cm}P{3.1cm}P{2.8cm}L@{}}
+\toprule
+\textbf{Column} & \textbf{Type} & \textbf{Key / Constraint} & \textbf{Description} \\
+\midrule
+\path{id} & \texttt{VARCHAR (UUID)} & Primary Key & Unique identifier of a plan version. \\
+\path{event_id} & \texttt{VARCHAR (UUID)} & FK \path{events.id} & Parent trip room (\texttt{ON DELETE CASCADE}). \\
+\path{version_number} & \texttt{INTEGER} & \texttt{UNIQUE(event\_id, version\_number)} & Incremental version index (\texttt{v1}, \texttt{v2}, \texttt{v3}). \\
+\path{parent_plan_id} & \texttt{VARCHAR (UUID)} & Self-FK \path{plans.id} & Links adapted plans back to their locked parent snapshot. \\
+\path{status} & \texttt{Enum(PlanStatus)} & \texttt{NOT NULL} & Lifecycle stage (\texttt{INITIAL}, \texttt{VOTING}, \texttt{FINALIZED}). \\
+\path{macro_roadmap} & \texttt{JSON} & Nullable & Stage 1 locked daily themes and macro directions. \\
+\path{is_active}, \path{locked_at} & \texttt{BOOLEAN}, \texttt{TIMESTAMPTZ} & Nullable & Marks active display version and exact lock timestamp. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{4.5pt}
+\caption{Column specification of \texttt{core.plan\_stops} storing grounded venues, routing, and voting pools.}
+\label{tab:schema-stops}
+\begin{tabularx}{\textwidth}{@{}P{3.5cm}P{3.0cm}P{2.6cm}L@{}}
+\toprule
+\textbf{Column} & \textbf{Type} & \textbf{Key / Constraint} & \textbf{Description} \\
+\midrule
+\path{id}, \path{plan_id} & \texttt{VARCHAR (UUID)} & PK, FK \path{plans.id} & Stop identifier linked to its versioned plan. \\
+\path{day_number}, \path{order_index} & \texttt{INTEGER} & \texttt{NOT NULL} & Day number and sequence position inside the day. \\
+\path{time_slot}, \path{category} & \texttt{Enum} & Nullable & \texttt{MORNING}/\texttt{AFTERNOON}/\texttt{EVENING} and venue category. \\
+\path{place_name}, \path{place_ref_id} & \texttt{VARCHAR} & Nullable & Verified venue name and external Google/OSM place ID. \\
+\path{lat}, \path{lng}, \path{address} & \texttt{FLOAT}, \texttt{VARCHAR(500)} & Nullable & Verified GPS coordinates and formatted street address. \\
+\path{start_time}, \path{end_time} & \texttt{TIMESTAMPTZ} & Nullable & Scheduled visit window checked against \texttt{+07:00} guards. \\
+\path{transit_distance_km} & \texttt{FLOAT} & Nullable & OSRM road distance from previous stop (plus \path{transit_duration_minutes} and \path{transport_mode}). \\
+\path{candidate_options} & \texttt{JSON} & Nullable & Multi-choice candidate venues with voter arrays for Stage 2. \\
+\path{backup_options} & \texttt{JSON} & Nullable & Pre-fetched nearby/indoor alternatives for 1-click swap. \\
+\path{recommended_dishes} & \texttt{JSON} & Nullable & Dish suggestions with estimated VND prices for restaurants. \\
+\path{stop_status} & \texttt{Enum(StopStatus)} & Default \texttt{INITIAL\_PROPOSED} & Tracks \texttt{VOTING\_OPEN}, \texttt{SELECTED\_AFTER\_VOTE}, \texttt{FINALIZED\_LOCKED}, or \texttt{ADAPTED\_ON\_TRIP}. \\
+\path{replaced_by_stop_id} & \texttt{VARCHAR (UUID)} & Self-FK \path{plan_stops.id} & Points an adapted stop to its replacement without deleting history. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{4.5pt}
+\caption{Column specification of \texttt{checkpoints.agent\_checkpoints} for crash-safe AI state recovery.}
+\label{tab:schema-checkpoints}
+\begin{tabularx}{\textwidth}{@{}P{3.5cm}P{2.9cm}P{2.8cm}L@{}}
+\toprule
+\textbf{Column} & \textbf{Type} & \textbf{Key / Constraint} & \textbf{Description} \\
+\midrule
+\path{id}, \path{event_id} & \texttt{VARCHAR} & PK, Indexed & Links each checkpoint snapshot to a trip room. \\
+\path{version} & \texttt{INTEGER} & \texttt{UNIQUE(event\_id, version)} & Monotonic checkpoint version number per room. \\
+\path{phase}, \path{step_count} & \texttt{VARCHAR(50)}, \texttt{INT} & \texttt{NOT NULL} & Active state-machine phase and tool-loop iteration counter. \\
+\path{macro_locked}, \path{final_locked} & \texttt{BOOLEAN} & \texttt{NOT NULL} & Synchronized lock flags preventing illegal phase regressions. \\
+\path{is_latest} & \texttt{BOOLEAN} & Composite Index & Fast lookup of the newest checkpoint via \path{(event_id, is_latest)}. \\
+\path{state_payload} & \texttt{JSONB} & \texttt{NOT NULL} & Serialized \texttt{AgentState} (constraints, facts, message summary). \\
+\path{checkpoint_metadata} & \texttt{JSONB} & Nullable & Trace ID, model name, and timing metadata for debugging. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
 \section{Backend Gateway and Real-Time Protocol Design}\label{sec:backend-realtime-design}
 
-The Backend Gateway registers four middleware layers in \texttt{backend/app/main.py}: \texttt{TrustedHostMiddleware}, \texttt{TracingMiddleware} (OpenTelemetry W3C \texttt{traceparent} propagation), \texttt{SecurityHeadersMiddleware} (CSP, X-Frame-Options, and production HSTS), and \texttt{CORSMiddleware}. User text inputs are sanitized with \texttt{bleach}, and authentication endpoints enforce per-minute rate limits.
+The Backend Gateway registers four middleware layers in strict order inside \path{backend/app/main.py}: \texttt{TrustedHostMiddleware} validates host headers, \texttt{TracingMiddleware} propagates OpenTelemetry W3C \texttt{traceparent} spans, \texttt{SecurityHeadersMiddleware} attaches Content Security Policy, \texttt{X-Frame-Options}, and production HSTS headers, and \texttt{CORSMiddleware} restricts cross-origin access to configured Vercel and local origins. All user-generated text is sanitized through \texttt{bleach} (\path{app/core/sanitization.py}), and authentication endpoints enforce sliding-window rate limits (\path{app/core/rate_limit.py}).
 
-When a user sends a chat message, the Backend Gateway saves it to \texttt{core.chat\_messages} and broadcasts it to the Room WebSocket channel via Redis Pub/Sub. A lightweight Gateway Input Filter inspects the message: only messages that explicitly mention \texttt{@TripMate} or trigger a planning lock enqueue a task on the \texttt{ai:tasks} Redis Stream. This avoids wasting LLM tokens on casual group chatter. \Cref{fig:seq-realtime-chat} shows this real-time message and AI task flow.
+When a member sends a chat message, the Backend Gateway writes it to \texttt{core.chat\_messages} and publishes it to Redis Pub/Sub so \texttt{RoomSocketManager} fans it out to every socket connected to \path{/api/v1/ws/rooms/{room_id}}. A lightweight Gateway Input Filter (\path{filter_service.py}) inspects the message before touching the AI queue: only explicit \texttt{@TripMate} mentions or Host lock triggers enqueue a job on Redis Stream \texttt{ai:tasks}. This prevents normal group chat from wasting LLM tokens (\Cref{fig:seq-realtime-chat}). Authentication and three-mode room join approval follow the separate sequence shown in \Cref{fig:seq-auth-room-join}.
 
-\begin{figure}[H]
+\diagramplaceholder{fig:seq-realtime-chat}{figures/fig-4-3-seq-realtime-chat.png}{Sequence Diagram: Browser A -> POST /chat -> FastAPI Gateway -> PostgreSQL (save chat\_messages) -> Redis Pub/Sub -> Room WS broadcast to Browser A \& B -> Gateway Input Filter (@TripMate check) -> Redis Stream XADD ai:tasks -> AI Worker XREADGROUP -> Grounded AI reply -> DB + Pub/Sub -> Browser A \& B.}{Sequence diagram of real-time room chat, Gateway Input Filter gating, Redis Streams enqueue, and WebSocket broadcast.}
+
+\diagramplaceholder{fig:seq-auth-room-join}{figures/fig-4-4-seq-auth-room-join.png}{Sequence Diagram: Guest -> Auth (Email/OTP or Google/Facebook OAuth2) -> JWT + Refresh Cookie -> POST /events/join-by-code -> Check InvitePolicy (INSTANT / FRIENDS\_AUTO / APPROVAL\_REQUIRED) -> Either immediate EventMember insert or EventJoinRequest + User WS notification to Host -> Host Approve/Reject -> Live UI update.}{Sequence diagram of JWT/OTP/OAuth2 authentication and three-mode room join policy moderation.}
+
+\Cref{tab:ws-events} documents the primary WebSocket event contracts shared between the Backend Gateway, AI Worker, and frontend \path{wsClient.ts}.
+
+\begin{table}[H]
 \centering
-\includegraphics[width=0.95\textwidth]{fig-4-3-seq-realtime-chat.png}
-\caption{Sequence diagram of real-time room chat, Gateway Input Filter gating, Redis Streams task enqueue, and WebSocket broadcast.}
-\label{fig:seq-realtime-chat}
-\end{figure}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\caption{Dual-channel WebSocket event contracts for real-time room and user synchronization.}
+\label{tab:ws-events}
+\begin{tabularx}{\textwidth}{@{}P{2.2cm}P{3.3cm}P{3.4cm}L@{}}
+\toprule
+\textbf{Channel} & \textbf{Event Type} & \textbf{Trigger Source} & \textbf{Client UI Update} \\
+\midrule
+Room WS & \path{chat_message} & \path{chat.py} / AI Worker & Appends user, AI, or system message into \texttt{ChatPanel}. \\
+Room WS & \path{ai_status} / \path{ai_chunk} & AI Worker (\path{worker.py}) & Displays live agent thinking trace and streamed reply. \\
+Room WS & \path{room_state_updated} & \path{room_state.py} / AI & Syncs Prep Form fields and member Ready indicators. \\
+Room WS & \path{plan_updated} & \path{plans.py} / AI Worker & Refreshes Stage 1 macro options or Stage 2 stops and map pins. \\
+Room WS & \path{vote_updated} / \path{stop_locked} & \path{votes.py} & Updates candidate vote badges and unlocks next stop slot. \\
+User WS & \path{join_request} / \path{join_resolved} & \path{events.py} & Updates Host pending badge or adds newly approved room to Trips. \\
+User WS & \path{friend_request} / \path{notification} & \path{friends.py} / \path{notification_service} & Increments Navbar bell badge and opens personal toast alert. \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \section{Unified AI Agent and Four-Tier Grounding Design}\label{sec:ai-agent-design}
 
-Instead of running separate disconnected chatbots, TripMate AI uses a single unified agent backed by a Two-Phase State Machine (\texttt{MACRO\_PLANNING}, \texttt{MICRO\_CURATION}, and \texttt{FINALIZED}). In each phase, the agent receives only the tools allowed for that phase (five role-scoped toolkits covering Macro planning, Micro curation, next-stop commitment, finalized adaptation, and read-only chat QA). A Model Abstraction Layer wraps \texttt{AsyncOpenAI} with DeepSeek (\texttt{deepseek-chat}) as the primary provider \cite{deepseek_docs} and automatic fallback to OpenAI or Gemini when configured.
+Rather than orchestrating fragile chains of independent chatbots, TripMate AI implements a \textbf{single unified AI agent} centered on a typed execution context (\path{backend/app/ai_agents/state_machine.py}) and backed by a deterministic \textbf{Two-Phase State Machine}.
 
-\Cref{fig:consensus-grounding} illustrates how the Two-Stage Consensus state machine pairs with the Four-Tier Grounding Pipeline, and \Cref{fig:agent-context-design} shows the execution-context-centered checkpoint design that persists agent state into \texttt{checkpoints.agent\_checkpoints}.
+\subsection{Two-Phase State Machine and Execution Flow}\label{sec:agent-flow}
 
-\begin{figure}[H]
+Every AI task consumed by \path{app/worker.py} executes a strict nine-step loop (\Cref{fig:consensus-grounding} and \Cref{fig:agent-context-design}):
+
+\begin{enumerate}
+  \item \textbf{Consume task:} The AsyncIO worker reads a message from Redis Stream \texttt{ai:tasks} via \texttt{XREADGROUP} with explicit acknowledgment (\texttt{XACK}) after completion.
+  \item \textbf{Hydrate room context:} \texttt{AgentContextLoader} (\path{context_loader.py}) queries PostgreSQL for room metadata, member list and dietary notes, \texttt{room\_live\_states}, recent chat messages, and active plan stops.
+  \item \textbf{Restore checkpoint:} \texttt{AgentCheckpointDAL} (\path{dal.py}) loads the latest \texttt{checkpoints.agent\_checkpoints} JSONB snapshot so the agent remembers prior reasoning across turns and worker restarts.
+  \item \textbf{Resolve phase and toolkit:} The state machine inspects \texttt{macro\_locked} and \texttt{final\_locked} flags to select the active phase (\Cref{tab:state-machine}) and binds only the tools permitted in that phase.
+  \item \textbf{Invoke LLM via Model Abstraction Layer:} \path{model_abstraction.py} sends the system prompt, hydrated context, and JSON tool schemas through \texttt{AsyncOpenAI} to DeepSeek (\texttt{deepseek-chat}) \cite{deepseek_docs}, with automatic fallback to OpenAI or Gemini if the primary call fails.
+  \item \textbf{Execute guarded tools:} Each tool call runs through \path{toolkits.py}. Write tools that propose venues pass directly through the Four-Tier Grounding Pipeline before touching the database.
+  \item \textbf{Persist mutations and telemetry:} Verified changes are committed to \texttt{core.plans}, \texttt{core.plan\_stops}, or \texttt{core.room\_live\_states}; token counts and latency are recorded in \texttt{core.agent\_logs} (\path{metrics_logger.py}).
+  \item \textbf{Save new checkpoint:} A new versioned row is written to \texttt{checkpoints.agent\_checkpoints} with \texttt{is\_latest = true}.
+  \item \textbf{Broadcast real-time update:} The worker publishes the AI reply and \texttt{plan\_updated} / \texttt{room\_state\_updated} events to Redis Pub/Sub so all connected browsers refresh immediately.
+\end{enumerate}
+
+\diagramplaceholder{fig:consensus-grounding}{figures/fig-4-5-consensus-grounding.png}{State Machine + Four-Tier Grounding diagram: MACRO\_PLANNING -> (Host Macro Lock) -> MICRO\_CURATION -> (Host Final Lock) -> FINALIZED -> (Weather/Change Trigger) -> ON\_TRIP\_ADAPTATION (v2 -> v3); bottom layer showing Tier 1 Pydantic Schema -> Tier 2 GG\_Place/Google Places/OSM -> Tier 3 OSRM Matrix +07:00 Time/Category Guards -> Tier 4 Group Candidate Voting.}{Two-Stage Consensus state machine paired with the Four-Tier Grounding Pipeline.}
+
+\diagramplaceholder{fig:agent-context-design}{figures/fig-4-6-agent-context-design.png}{Execution-Context-Centered Agent Architecture: AgentContextLoader (DB hydration) + AgentCheckpointDAL (JSONB restore/save) feeding Unified State Machine -> Role-Scoped Toolkits (5 toolkits) -> Model Abstraction Layer (DeepSeek primary, OpenAI/Gemini fallback) -> Persistence \& Redis Pub/Sub fan-out.}{Execution-context-centered agent architecture and JSONB checkpoint state persistence.}
+
+\begin{table}[H]
 \centering
-\includegraphics[width=0.95\textwidth]{fig-4-5-consensus-grounding.png}
-\caption{Two-Stage Consensus state machine paired with the Four-Tier Grounding Pipeline.}
-\label{fig:consensus-grounding}
-\end{figure}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\caption{Two-Phase State Machine transitions and permission boundaries.}
+\label{tab:state-machine}
+\begin{tabularx}{\textwidth}{@{}P{2.8cm}P{2.8cm}P{2.8cm}L@{}}
+\toprule
+\textbf{Phase} & \textbf{Entry Condition} & \textbf{Primary Node} & \textbf{Allowed Actions and Exit Trigger} \\
+\midrule
+\texttt{MACRO\_PLANNING} & Room created (\path{macro_locked=false}) & \path{macro_planner.py} & Sync Prep Form (\path{update_trip_facts}), propose high-level directions and daily themes. Exits only when Host triggers Macro Lock. \\
+\texttt{MICRO\_CURATION} & \path{macro_locked=true}, \path{final_locked=false} & \path{micro_curator.py} & Commit verified stops progressively (\path{commit_next_stop}), attach candidate and backup pools, handle edits. Exits when Host triggers Final Lock. \\
+\texttt{FINALIZED} & \path{final_locked=true} & Read-only / Guarded QA & Answer trip questions, check weather/currency/flights, assist with packing checklist. No silent edits allowed. \\
+\texttt{ON\_TRIP\_ADAPTATION} & Explicit rain/change request after Final Lock & \path{adaptive_replanner.py} & Clone active plan into \texttt{v3} via \path{parent_plan_id} and swap affected stop via \path{replaced_by_stop_id} using indoor backups. \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
-\begin{figure}[H]
+\subsection{Role-Scoped Toolkits and Four-Tier Grounding Pipeline}\label{sec:agent-toolkits-grounding}
+
+Exposing every write tool in every phase leads LLMs to jump ahead and generate full stop lists before the group agrees on a budget. To prevent this, \path{backend/app/ai_agents/toolkits.py} partitions tools into five role-scoped toolkits summarized in \Cref{tab:agent-toolkits}.
+
+\begin{table}[H]
 \centering
-\includegraphics[width=0.95\textwidth]{fig-4-6-agent-context-design.png}
-\caption{Execution-context-centered agent architecture and JSONB checkpoint state persistence.}
-\label{fig:agent-context-design}
-\end{figure}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\caption{Role-scoped AI toolkits and guarded tools in \texttt{backend/app/ai\_agents/toolkits.py}.}
+\label{tab:agent-toolkits}
+\begin{tabularx}{\textwidth}{@{}P{2.9cm}P{4.4cm}L@{}}
+\toprule
+\textbf{Toolkit} & \textbf{Representative Tools} & \textbf{Guardrails Enforced} \\
+\midrule
+Macro Planning Toolkit & \path{update_trip_facts}, \path{propose_macro_options}, \path{search_flights} & Cannot create \texttt{plan\_stops}; writes only to \texttt{room\_live\_states} and macro roadmap. \\
+Micro Curation Toolkit & \path{commit_next_stop}, \path{insert_plan_stop}, \path{update_open_stop}, \path{add_stop_candidate_option} & Every venue must pass \texttt{MapVerifierService}, OSRM distance guard, and \texttt{+07:00} time/category rules. \\
+Next-Stop Progressive Toolkit & \path{commit_next_stop}, \path{fetch_backup_options} & Commits one slot at a time so members vote progressively instead of facing a giant unreviewed draft. \\
+Finalized Adaptation Toolkit & \path{adapt_finalized_stop}, \path{get_weather}, \path{manage_checklist} & Enforces non-destructive \texttt{v2 -> v3} cloning; never mutates locked historical stops in place. \\
+Read-Only Chat QA Toolkit & \path{search_places}, \path{compute_route_matrix}, \path{get_exchange_rate} & Used by fast SSE endpoint (\path{GET /ai/chat/stream}); zero database write permissions. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+During Stage 2 Micro Curation (\Cref{fig:seq-micro-curation}), every venue passes through the \textbf{Four-Tier Grounding Pipeline}:
+
+\begin{enumerate}
+  \item \textbf{Tier 1 (Pydantic Schema Guard):} \path{ai_agents/schemas.py} rejects malformed tool arguments, missing categories, invalid coordinates, or negative costs before any external lookup runs.
+  \item \textbf{Tier 2 (Live Place Verification, \path{grounding/map_verifier.py}):} \texttt{MapVerifierService} checks each candidate against \path{GG_Place} (Google Maps web client), Google Places API, and OSM Nominatim fallback. Places without a verified coordinate match and real address are discarded.
+  \item \textbf{Tier 3 (Spatial and Temporal Guard, \path{grounding/geo_clustering.py}):} Consecutive stops within a half-day block are checked via the OSRM routing matrix \cite{osrm_docs} (falling back to Haversine straight-line distance under \texttt{PyBreaker}) to keep travel realistic and prevent cross-city jumps. Local Vietnam timezone (\texttt{+07:00}) rules reject mismatched categories (for example, scheduling a night bar at 08:00 or a morning coffee stop at 23:00).
+  \item \textbf{Tier 4 (Human Consensus Voting):} Verified venues enter \texttt{core.plan\_stops} as \texttt{VOTING\_OPEN} with a pre-fetched \texttt{backup\_options} pool. Group members vote UP/DOWN and only the Host can lock a stop or trigger Final Lock.
+\end{enumerate}
+
+\diagramplaceholder{fig:seq-micro-curation}{figures/fig-4-7-seq-micro-curation.png}{Sequence Diagram of Phase 2 progressive per-stop curation: AI Worker -> micro\_curator -> Pydantic Schema Guard -> MapVerifierService (GG\_Place -> Google Places -> OSM Nominatim) -> geo\_clustering + OSRM Matrix (+07:00 time/category check) -> Persist PlanStop (candidate\_options + backup\_options) -> Redis Pub/Sub -> Browser TimelinePanel \& MapPanel live update.}{Sequence diagram of Stage 2 progressive per-stop curation and Four-Tier Grounding verification.}
 
 \section{Frontend Workspace and UI/UX Design}\label{sec:frontend-design}
 
-The frontend is designed around a calm editorial layout with consistent spacing and clear visual hierarchy. On desktop viewports, the room screen (\texttt{/rooms/:id}) renders a resizable three-pane workspace managed by \texttt{WorkspaceDock}: \texttt{ChatPanel} on the left for group discussion and \texttt{@TripMate} replies, \texttt{PrepStageView} or \texttt{TimelinePanel} in the center for Stage 1 readiness and Stage 2 stop voting, and \texttt{MapPanel} on the right for live Leaflet pins and route polylines \cite{leaflet_docs}. On mobile screens, the three panes collapse into a bottom tab switcher so users can view chat, itinerary, and map without horizontal scrolling.
+The frontend follows an editorial design system focused on calm readability, low visual clutter, and responsive multi-device layouts (\Cref{fig:workspace-wireframe}). On desktop screens, the Trip Room (\path{/rooms/:id}) renders a resizable three-pane workspace controlled by \texttt{WorkspaceDock}: \texttt{ChatPanel} on the left for group discussion and \texttt{@TripMate} replies, \texttt{PrepStageView} or \texttt{TimelinePanel} in the center for Stage 1 readiness and Stage 2 stop voting, and \texttt{MapPanel} on the right for live Leaflet pins and route polylines \cite{leaflet_docs}. Users can hide, float, stack, or reset panes from the header layout menu. On mobile viewports, the three panes switch cleanly into a three-tab bottom bar.
 
-To keep the room header uncluttered, top-level room controls (Layout, History, Manage Room, Notifications, and Chat Invite) use clean borderless icon buttons with tooltips and badge indicators. Client state is split cleanly: Zustand (\texttt{useAppStore}) holds active UI navigation and workspace layout, TanStack Query caches REST responses from \texttt{apiClient}, and \texttt{wsClient} patches live WebSocket events directly into active views. All interface text supports English and Vietnamese via JSON locale files (\texttt{en.json} and \texttt{vi.json}).
+\diagramplaceholder{fig:workspace-wireframe}{figures/fig-4-8-workspace-wireframe.png}{Wireframe diagram showing Desktop 3-Pane Workspace (Left: ChatPanel with @TripMate \& member avatars; Center: PrepStageView / TimelinePanel with Day tabs, voting cards \& Lock Schedule; Right: MapPanel with Leaflet pins \& Map/Satellite switch; Top: icon-only Navbar controls) alongside Mobile 3-Tab responsive adaptation.}{Three-pane desktop workspace layout and responsive mobile tab adaptation.}
+
+To keep room headers clean, top-level room controls (Layout, History, Manage Room, Notifications, and Chat Invite) use borderless icon-only buttons with tooltips and corner count badges. Client data synchronization is separated across four layers summarized in \Cref{tab:fe-state}. All interface labels support English and Vietnamese through \path{src/locales/en.json} and \path{src/locales/vi.json}.
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{4.5pt}
+\caption{Frontend state management and real-time synchronization layers.}
+\label{tab:fe-state}
+\begin{tabularx}{\textwidth}{@{}P{2.8cm}P{3.6cm}L@{}}
+\toprule
+\textbf{Layer} & \textbf{Implementation} & \textbf{Responsibility} \\
+\midrule
+Client UI State & Zustand (\path{store/useAppStore.ts}) & Active navigation tab, selected trip ID, pane dock/float layout, theme and modal flags. \\
+Server Cache & TanStack Query + \path{apiClient.ts} & Fetches and caches REST data (events with \path{my_role}/\path{member_count}, plans, memories, friends) with automatic JWT refresh retry. \\
+Live Push Sync & \path{lib/wsClient.ts} & Maintains auto-reconnecting Room WS and User WS connections and patches incoming events into active React state. \\
+DTO Mapping & \path{lib/mappers.ts} & Converts snake\_case backend DTOs into typed frontend models, formats \texttt{+07:00} local times, and normalizes fallback roles safely on F5 reload. \\
+\bottomrule
+\end{tabularx}
+\end{table}

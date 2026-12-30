@@ -9,8 +9,12 @@ The project lives in a single Git monorepo divided into three main code director
 \begin{itemize}
   \item \texttt{backend/}: FastAPI application following a clean layered layout with \texttt{app/api/v1/} (17 routers), \texttt{app/services/} (business logic), \texttt{app/ai\_agents/} (state machine, toolkits, grounding, context loader, persistence), \texttt{app/models/} (SQLAlchemy ORM), \texttt{app/schemas/} (Pydantic DTOs), \texttt{app/core/} (config, database, Redis, telemetry, OAuth, middleware), \texttt{alembic/} (15 database migrations), and \texttt{tests/} (92 pytest modules).
   \item \texttt{frontend/}: React 19 and TypeScript SPA organized by feature under \texttt{src/features/} (\texttt{auth}, \texttt{event}, \texttt{chat}, \texttt{plan}, \texttt{friends}, \texttt{checklist}, \texttt{memories}, \texttt{admin}), shared components in \texttt{src/components/}, API/WS clients and mappers in \texttt{src/lib/}, Zustand store in \texttt{src/store/}, MSW mocks in \texttt{src/mocks/}, and bilingual locales in \texttt{src/locales/}.
-  \item \texttt{GG\_Place/}: Dedicated Python adapter using \texttt{curl\_cffi} to query live Google Maps web place details and coordinates as a low-cost grounding source alongside Google Places API and OSM Nominatim.
+  \item \texttt{GG\_Place/}: Dedicated Python adapter using \texttt{curl\_cffi} to query live Google Maps web place details and coordinates as a low-cost grounding source alongside Google Places API and OSM Nominatim. Separate exploration adapters (\path{hotel_api/} and \path{plane_ticket/}) support lodging and flight lookup integration.
 \end{itemize}
+
+\Cref{fig:module-dependency} illustrates the clean dependency boundaries across the backend layers, external adapters, and feature-sliced frontend modules.
+
+\diagramplaceholder{fig:module-dependency}{figures/fig-5-1-module-dependency.png}{Module dependency diagram: Backend Clean Architecture (api/v1 -> services -> ai\_agents -> models/schemas -> core) + GG\_Place/hotel\_api/plane\_ticket adapters; Frontend Feature-Sliced Design (features/* -> components -> lib/apiClient \& wsClient -> store/useAppStore).}{Backend Clean Architecture, \texttt{GG\_Place} adapter, and Frontend Feature-Sliced module dependency diagram.}
 
 \section{Authentication, Social Graph, and Room Policy}\label{sec:impl-auth-rooms}
 
@@ -22,14 +26,9 @@ Room access policies are enforced in \texttt{backend/app/api/v1/events.py} and \
 
 TripMate AI supports two complementary AI execution paths. For collaborative room planning that mutates database state, \texttt{backend/app/worker.py} runs an AsyncIO consumer on the \texttt{ai:tasks} Redis Stream (consumer group \texttt{tripmate-ai-workers}). For fast read-only questions, \texttt{/api/v1/ai/chat/stream} streams Server-Sent Events (SSE) directly from the Backend Gateway with read-only tools.
 
-Inside the AI Worker, the agent follows five core execution methods shown in \Cref{fig:agent-five-methods}: loading room context via \texttt{AgentContextLoader}, restoring the latest snapshot from \texttt{AgentCheckpointDAL}, running the structured tool-calling loop, persisting verified mutations, and broadcasting updates over Redis Pub/Sub.
+Inside the AI Worker, the agent follows five core execution steps (\Cref{fig:agent-five-methods}): loading room context via \texttt{AgentContextLoader}, restoring the latest snapshot from \texttt{AgentCheckpointDAL}, running the structured tool-calling loop across \path{macro_planner.py}, \path{micro_curator.py}, and \path{adaptive_replanner.py}, persisting verified mutations, and broadcasting updates over Redis Pub/Sub.
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=0.95\textwidth]{fig-5-2-agent-five-methods.png}
-\caption{Five core execution methods of the unified AI Agent worker implementation.}
-\label{fig:agent-five-methods}
-\end{figure}
+\diagramplaceholder{fig:agent-five-methods}{figures/fig-5-2-agent-five-methods.png}{Implementation diagram of the five core AI Worker methods: (1) load\_context, (2) restore\_checkpoint, (3) run\_tool\_loop (ModelAbstractionLayer + 5 Role-Scoped Toolkits), (4) verify\_and\_persist (MapVerifier + geo\_clustering + SQLAlchemy Async), and (5) broadcast\_and\_checkpoint (Redis Pub/Sub + AgentCheckpointDAL).}{Five core execution methods of the unified AI Agent worker implementation.}
 
 During Stage 1, the \texttt{update\_trip\_facts} tool synchronizes chat preferences with \texttt{core.room\_live\_states} so the Prep Form stays current. During Stage 2, the worker curates stops progressively using \texttt{commit\_next\_stop}, \texttt{insert\_plan\_stop}, \texttt{update\_open\_stop}, and \texttt{add\_stop\_candidate\_option}. Every candidate venue is checked against \texttt{GG\_Place}, Google Places, or OSM Nominatim, validated for local \texttt{+07:00} time slots and category rules, and checked for route feasibility using OSRM (with Haversine fallback). External weather (OpenWeather/Open-Meteo), currency (ExchangeRate), and flight helpers are protected by \texttt{PyBreaker} circuit breakers.
 
@@ -37,9 +36,13 @@ During Stage 1, the \texttt{update\_trip\_facts} tool synchronizes chat preferen
 
 The map pane (\texttt{frontend/src/features/plan/MapPanel.tsx}) renders stops with Leaflet \cite{leaflet_docs} and includes viewport-visibility guards before calling \texttt{flyTo} so hidden or tabbed panes never throw container-size errors. Users can switch between standard street tiles and satellite imagery, inspect stop details, and view OSRM travel distances between consecutive stops.
 
-For post-lock changes, \texttt{adapt\_finalized\_stop} creates a new plan version linked via \texttt{core.plans.parent\_plan\_id} and marks the replaced stop via \texttt{replaced\_by\_stop\_id}. This preserves the full history (\texttt{v1 -> v2 -> v3}) for the Plan History modal without overwriting earlier consensus decisions.
+For post-lock changes, \texttt{adapt\_finalized\_stop} creates a new plan version linked via \texttt{core.plans.parent\_plan\_id} and marks the replaced stop via \texttt{replaced\_by\_stop\_id} (\Cref{fig:living-itinerary-versioning}). This preserves the full history (\texttt{v1 -> v2 -> v3}) for the Plan History modal without overwriting earlier consensus decisions.
+
+\diagramplaceholder{fig:living-itinerary-versioning}{figures/fig-5-3-living-itinerary-versioning.png}{Non-destructive Living Itinerary versioning diagram: Plan v1 (Macro Locked, macro\_roadmap JSON) -> parent\_plan\_id -> Plan v2 (Finalized Locked, verified PlanStops) -> parent\_plan\_id -> Plan v3 (On-Trip Adapted after rain, original outdoor stop linked via replaced\_by\_stop\_id to indoor backup stop).}{Non-destructive Living Itinerary versioning flow (\texttt{v1 -> v2 -> v3}) via \texttt{parent\_plan\_id} and \texttt{replaced\_by\_stop\_id}.}
 
 Itinerary export is implemented in \texttt{backend/app/api/v1/export.py}. PDF export uses \texttt{fpdf2} with Unicode fonts to render Vietnamese diacritics cleanly and supports a snapshot payload fallback (\texttt{ExportPdfSnapshotRequest}) so users can export their current screen state reliably. Calendar export (\texttt{calendar\_service.py}) generates RFC-compliant \texttt{.ics} files compatible with Google Calendar and Apple Calendar.
+
+Supporting group modules complete the trip lifecycle. \texttt{FriendsView} and \texttt{UserProfileModal} connect to \texttt{/api/v1/friends} and \texttt{/api/v1/users} for friend search, two-way requests, public user profiles, personal posts (\texttt{user\_posts}), and one-click room invitations. \texttt{ChecklistView} synchronizes categorized packing items and member assignments through \path{/api/v1/events/{id}/checklist}. \texttt{MemoriesView} provides a shared travel blog where members upload photos via \path{POST /api/v1/uploads/image}, tag stops and days, rate experiences, like entries, and discuss memories through nested comments. \texttt{FoodModal} and \texttt{AlternativeOptionsModal} expose per-restaurant dish recommendations and nearby backup swaps, while \path{places.py}, \path{flight_service.py}, and \path{utils.py} supply hotel comparison, tour search, flight suggestions (\texttt{AgentFlightOption}), weather forecasts, and currency exchange rates cached via Redis (\path{cache_service.py}). Real-time in-app alerts and automated voting/moderation emails are coordinated by \path{notification_service.py} over User WS and SMTP. Finally, \texttt{SystemAdminView} connects to \path{/api/v1/admin} so platform administrators can manage user roles, audit rooms, and monitor LLM token usage and latency from \texttt{core.agent\_logs}.
 
 \section{API Specification Summary}\label{sec:api-summary}
 
@@ -47,21 +50,23 @@ The Backend Gateway exposes 17 REST router modules under \texttt{/api/v1}, one h
 
 \begin{table}[H]
 \centering
+\small
+\setlength{\tabcolsep}{5pt}
 \caption{Summary of the 17 REST router modules and WebSocket channels exposed by the Backend Gateway.}
 \label{tab:api-summary}
-\begin{tabularx}{\textwidth}{@{}p{3.2cm}p{4.0cm}X@{}}
+\begin{tabularx}{\textwidth}{@{}P{2.8cm}P{4.2cm}L@{}}
 \toprule
 \textbf{Router Group} & \textbf{Base Prefix} & \textbf{Main Responsibilities} \\
 \midrule
-Auth \& Users & \texttt{/api/v1/auth}, \texttt{/users} & Registration, JWT rotation, OTP verify/reset, OAuth2, profile, user posts. \\
-Events \& Invites & \texttt{/api/v1/events}, \texttt{/invitations} & Room CRUD, \texttt{my\_role}/\texttt{member\_count}, invite codes, join policies, moderation. \\
-Social Graph & \texttt{/api/v1/friends} & User search, friend requests, accept/reject/unfriend, room friend invites. \\
-Room State \& Chat & \texttt{/api/v1/room\_state}, \texttt{/chat} & Prep Form sync, readiness toggles, persistent chat messages, mentions. \\
-Plans \& Votes & \texttt{/api/v1/plans}, \texttt{/votes} & Macro Lock, candidate voting, 1-click swap, Final Lock, Living Itinerary versions. \\
-AI \& Places & \texttt{/api/v1/ai}, \texttt{/places}, \texttt{/utils} & Read-only SSE chat, POI search/details, weather, currency, OSRM routing helpers. \\
-Export \& Extras & \texttt{/api/v1/export}, \texttt{/checklist}, \texttt{/memories} & Vietnamese PDF (\texttt{fpdf2}), \texttt{.ics} calendar, packing checklist, trip memories. \\
-Admin \& Health & \texttt{/api/v1/admin}, \texttt{/api/healthz} & System Admin metrics, \texttt{agent\_logs} telemetry, user role control, health probe. \\
-Real-Time WS & \texttt{/api/v1/ws/rooms/\{id\}}, \texttt{/ws/user} & Live room chat/votes/plan sync and personal friend/notification alerts. \\
+Auth \& Users & \path{/api/v1/auth}, \path{/users} & Registration, JWT rotation, OTP verify/reset, OAuth2, profile, user posts. \\
+Events \& Invites & \path{/api/v1/events}, \path{/invitations} & Room CRUD, \path{my_role}/\path{member_count}, invite codes, join policies, moderation. \\
+Social Graph & \path{/api/v1/friends} & User search, friend requests, accept/reject/unfriend, room friend invites. \\
+Room State \& Chat & \path{/api/v1/room_state}, \path{/chat} & Prep Form sync, readiness toggles, persistent chat messages, mentions. \\
+Plans \& Votes & \path{/api/v1/plans}, \path{/votes} & Macro Lock, candidate voting, 1-click swap, Final Lock, Living Itinerary versions. \\
+AI \& Places & \path{/api/v1/ai}, \path{/places}, \path{/utils} & Read-only SSE chat, POI search/details, weather, currency, OSRM routing helpers. \\
+Export \& Extras & \path{/api/v1/export}, \path{/checklist}, \path{/memories} & Vietnamese PDF (\texttt{fpdf2}), \texttt{.ics} calendar, packing checklist, trip memories. \\
+Admin \& Health & \path{/api/v1/admin}, \path{/api/healthz} & System Admin metrics, \path{agent_logs} telemetry, user role control, health probe. \\
+Real-Time WS & \path{/api/v1/ws/rooms/{id}}, \path{/ws/user} & Live room chat/votes/plan sync and personal friend/notification alerts. \\
 \bottomrule
 \end{tabularx}
 \end{table}
