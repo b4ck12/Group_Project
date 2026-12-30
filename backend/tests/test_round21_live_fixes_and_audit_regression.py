@@ -21,7 +21,14 @@ from app.ai_agents.grounding.geo_clustering import (
 )
 from app.ai_agents.model_abstraction import LlmRequest, LlmResponse, Message, ToolCall
 from app.ai_agents.persistence import AgentPlanPersistenceService
-from app.ai_agents.state import AgentPhase, AgentState, DailyThemeDTO, PlaceStopDTO, TransitInfoDTO
+from app.ai_agents.state import (
+    AgentPhase,
+    AgentState,
+    BudgetBreakdownDTO,
+    DailyThemeDTO,
+    PlaceStopDTO,
+    TransitInfoDTO,
+)
 from app.ai_agents.state_machine import TwoPhaseStateMachine, VN_TIMEZONE
 from app.ai_agents.toolkits import build_insert_plan_stop_tool, build_remove_open_stop_tool
 from app.ai_agents.tools import FunctionTool
@@ -363,7 +370,12 @@ def test_issue_103_hotel_ranking_prefers_priced_budget_aligned_and_preserves_non
         event_id="ev-103",
         destination="Đà Nẵng",
         group_size=2,
-        total_budget=Decimal("10000000"),  # ~3.5M accommodation soft cap
+        total_budget=Decimal("10000000"),
+        budget_breakdown=BudgetBreakdownDTO(
+            total_budget=Decimal("10000000"),
+            land_budget=Decimal("10000000"),
+            accommodation_budget=Decimal("3500000"),
+        ),
     )
     hotel_result = {
         "hotels": [

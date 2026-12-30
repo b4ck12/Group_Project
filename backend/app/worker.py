@@ -1423,8 +1423,8 @@ def _build_votable_hotel_stop_dto(
     # Issue 103: Compute soft accommodation stay budget ceiling so Overview hotel ranking prioritizes
     # priced, available, budget-aligned properties instead of unpriced motels or extreme luxury outliers.
     target_stay_budget_vnd: Optional[float] = None
-    if state.budget_breakdown is not None and state.budget_breakdown.accommodation > Decimal("0"):
-        target_stay_budget_vnd = float(state.budget_breakdown.accommodation)
+    if state.budget_breakdown is not None and state.budget_breakdown.accommodation_budget > Decimal("0"):
+        target_stay_budget_vnd = float(state.budget_breakdown.accommodation_budget)
     else:
         eff_total_b = state.effective_total_budget()
         if eff_total_b is not None and eff_total_b > Decimal("0"):
