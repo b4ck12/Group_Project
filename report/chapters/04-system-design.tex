@@ -1,41 +1,86 @@
 \chapter{System Architecture and Design}\label{chap:design}
 
-% CONTENT: Lead-in describing the end-to-end engineering design across cloud infrastructure, database schemas, real-time protocols, AI agent orchestration, and frontend UI.
-% ###iS Write 1 short lead-in paragraph before Section 4.1.
+This chapter explains the technical architecture of TripMate AI. It covers our multi-cloud deployment topology, relational and checkpoint database schema, real-time messaging protocols, unified AI agent design, and three-pane frontend workspace.
 
 \section{High-Level Cloud Architecture}\label{sec:cloud-architecture}
 
-% CONTENT: Multi-cloud topology (Vercel SPA, Render FastAPI Gateway, Render AI Worker, Supabase PostgreSQL + Supavisor pooler, Upstash Redis) and synchronous REST/SSE vs. asynchronous Redis Streams execution paths.
-% [DIAGRAM] [TO DRAW] figures/fig-4-1-cloud-architecture.png (label: fig:cloud-architecture)
-%   Caption: High-level multi-cloud deployment and communication architecture of TripMate AI (Vercel, Render Gateway/Worker, Supabase PostgreSQL, Upstash Redis, External APIs: GG_Place/Google Places, OSM, OSRM, OpenWeather/Open-Meteo, ExchangeRate, Flight providers).
+TripMate AI separates client delivery, fast API traffic, and asynchronous AI reasoning across four managed cloud services:
+
+\begin{itemize}
+  \item \textbf{Vercel (Frontend SPA):} Serves the static React 19 production bundle over HTTPS with client-side routing defined in \texttt{vercel.json}.
+  \item \textbf{Render Web Service (Backend Gateway):} Runs the FastAPI ASGI server (\texttt{Dockerfile.prod}) in the Singapore region, exposing 17 REST router groups, two WebSocket channels, and the \texttt{/api/healthz} endpoint.
+  \item \textbf{Render Background Worker (AI Worker):} Runs \texttt{app/worker.py} (\texttt{Dockerfile.worker}) as an independent AsyncIO consumer reading tasks from Redis Streams so heavy LLM calls never slow down HTTP requests.
+  \item \textbf{Supabase PostgreSQL and Upstash Redis:} Supabase hosts our persistent relational database behind the Supavisor transaction pooler (port 6543 for runtime, port 5432 for Alembic migrations) \cite{supabase_docs}. Upstash provides TLS-secured Redis Streams for task queuing, Redis Pub/Sub for WebSocket broadcast, and short-term caching \cite{upstash_docs}.
+\end{itemize}
 
 \section{Database Design}\label{sec:database-design}
 
-% CONTENT: Two-schema PostgreSQL relational layout (`core` with 16 tables + `checkpoints` with 1 JSONB checkpoint table = 17 tables total), normalization choices, parent-linked plan versioning (`core.plans.parent_plan_id`), and Row-Level Security (RLS) considerations.
-% [DIAGRAM] [TO DRAW] figures/fig-4-2-erd.png (label: fig:erd)
-%   Caption: Normalized Entity-Relationship Diagram (ERD) across the `core` (16 tables) and `checkpoints` (1 table) schemas.
-% ###Tab Table: Complete inventory of the 17 PostgreSQL tables across `core` and `checkpoints` schemas.
+Our PostgreSQL database uses two schemas to separate business entities from AI execution snapshots: \texttt{core} (16 tables) and \texttt{checkpoints} (1 table), for a total of 17 tables managed through 15 Alembic migrations. Non-destructive itinerary versioning is implemented directly in \texttt{core.plans} via a self-referencing \texttt{parent\_plan\_id} column, while on-trip stop swaps link old and new stops through \texttt{replaced\_by\_stop\_id} in \texttt{core.plan\_stops}. \Cref{tab:db-inventory} lists all 17 tables verified against \texttt{backend/app/models/}.
+
+\begin{table}[H]
+\centering
+\caption{Complete inventory of the 17 PostgreSQL tables across the \texttt{core} and \texttt{checkpoints} schemas.}
+\label{tab:db-inventory}
+\begin{tabularx}{\textwidth}{@{}p{2.3cm}p{3.8cm}X@{}}
+\toprule
+\textbf{Schema} & \textbf{Table Name} & \textbf{Primary Purpose} \\
+\midrule
+\texttt{core} & \texttt{users} & User accounts, hashed passwords, OAuth IDs, profile info, and \texttt{SystemRole}. \\
+\texttt{core} & \texttt{user\_posts} & Personal travel posts shown on public user profiles. \\
+\texttt{core} & \texttt{friendships} & Two-way friend requests and accepted social connections. \\
+\texttt{core} & \texttt{events} & Trip rooms, destination, date window, invite code, policy, and lock flags. \\
+\texttt{core} & \texttt{event\_members} & Room membership rows linking users to events with \texttt{EventRole} (\texttt{HOST}/\texttt{MEMBER}). \\
+\texttt{core} & \texttt{invitations} & Email and direct user invitations with expiration status. \\
+\texttt{core} & \texttt{event\_join\_requests} & Pending, approved, or rejected join requests for gated rooms. \\
+\texttt{core} & \texttt{room\_live\_states} & Persistent Prep Form fields, member readiness flags, and live room settings. \\
+\texttt{core} & \texttt{chat\_messages} & Persistent room chat history for users, AI replies, and system events. \\
+\texttt{core} & \texttt{plans} & Versioned itinerary snapshots linked by \texttt{parent\_plan\_id} (\texttt{v1 -> v2 -> v3}). \\
+\texttt{core} & \texttt{plan\_stops} & Time-slotted stops, coordinates, candidate/backup JSONB pools, and swap links. \\
+\texttt{core} & \texttt{plan\_votes} & Per-user thumbs-up and thumbs-down votes on stops and candidates. \\
+\texttt{core} & \texttt{checklist\_items} & Shared packing list items with category, assignee, and completion flag. \\
+\texttt{core} & \texttt{trip\_memories} & Post-trip photo posts, ratings, and likes linked to a trip room. \\
+\texttt{core} & \texttt{memory\_comments} & Threaded comments on trip memory posts. \\
+\texttt{core} & \texttt{agent\_logs} & LLM call telemetry (node name, model, prompt/completion tokens, latency). \\
+\texttt{checkpoints} & \texttt{agent\_checkpoints} & Typed JSONB snapshots of AI agent state per room for crash recovery. \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \section{Backend Gateway and Real-Time Protocol Design}\label{sec:backend-realtime-design}
 
-% CONTENT: Layered FastAPI structure (17 `/api/v1` routers, services, repositories, security middlewares: CORS, SecurityHeaders/HSTS, OpenTelemetry Tracing, TrustedHost, rate limiting, bleach sanitization), Gateway Input Filter gating, dual WebSocket channels (Room WS and User WS), and Redis Streams/Pub-Sub event contracts.
-% [DIAGRAM] [READY] ../diag/REALTIME CHAT.png (label: fig:seq-realtime-chat)
-%   Caption: Sequence diagram of real-time room chat, Gateway Input Filter, Redis Streams enqueue, and WebSocket broadcast.
-% [DIAGRAM] [TO DRAW] figures/fig-4-4-seq-auth-room-join.png (label: fig:seq-auth-room-join)
-%   Caption: Sequence diagram of JWT/OTP/OAuth2 authentication and InvitePolicy room join approval workflow (`APPROVAL_REQUIRED`, `FRIENDS_AUTO`, `INSTANT`).
+The Backend Gateway registers four middleware layers in \texttt{backend/app/main.py}: \texttt{TrustedHostMiddleware}, \texttt{TracingMiddleware} (OpenTelemetry W3C \texttt{traceparent} propagation), \texttt{SecurityHeadersMiddleware} (CSP, X-Frame-Options, and production HSTS), and \texttt{CORSMiddleware}. User text inputs are sanitized with \texttt{bleach}, and authentication endpoints enforce per-minute rate limits.
+
+When a user sends a chat message, the Backend Gateway saves it to \texttt{core.chat\_messages} and broadcasts it to the Room WebSocket channel via Redis Pub/Sub. A lightweight Gateway Input Filter inspects the message: only messages that explicitly mention \texttt{@TripMate} or trigger a planning lock enqueue a task on the \texttt{ai:tasks} Redis Stream. This avoids wasting LLM tokens on casual group chatter. \Cref{fig:seq-realtime-chat} shows this real-time message and AI task flow.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{fig-4-3-seq-realtime-chat.png}
+\caption{Sequence diagram of real-time room chat, Gateway Input Filter gating, Redis Streams task enqueue, and WebSocket broadcast.}
+\label{fig:seq-realtime-chat}
+\end{figure}
 
 \section{Unified AI Agent and Four-Tier Grounding Design}\label{sec:ai-agent-design}
 
-% CONTENT: Single unified agent with Two-Phase State Machine (`MACRO_PLANNING`, `MICRO_CURATION`, `FINALIZED`), 5 role-scoped toolkits (Macro, Micro, Next-Stop, Finalized, Read-Only Chat QA + Worker guarded write tools), Model Abstraction Layer (DeepSeek primary + OpenAI/Gemini fallback), and Four-Tier Grounding Pipeline (Pydantic schema, live GG_Place/Google Places/OSM check, local +07:00 time/category/OSRM distance guards, candidate voting).
-% [DIAGRAM] [READY] ../diag/Two-Stage Consensus & Grounding.png (label: fig:consensus-grounding)
-%   Caption: Two-Stage Consensus state machine and Four-Tier Grounding Pipeline.
-% [DIAGRAM] [READY] ../backend/app/ai_agents/diagrams/THEEXECUTIONCONTEXT-CENTEREDDESIGN.png (label: fig:agent-context-design)
-%   Caption: Execution-context-centered agent architecture and checkpoint state persistence.
-% [DIAGRAM] [TO DRAW] figures/fig-4-7-seq-micro-curation.png (label: fig:seq-micro-curation)
-%   Caption: Sequence diagram of Phase 2 progressive per-stop curation (GG_Place/Places/OSM lookup, OSRM distance & +07:00 time guards, candidate persistence, and WebSocket broadcast).
+Instead of running separate disconnected chatbots, TripMate AI uses a single unified agent backed by a Two-Phase State Machine (\texttt{MACRO\_PLANNING}, \texttt{MICRO\_CURATION}, and \texttt{FINALIZED}). In each phase, the agent receives only the tools allowed for that phase (five role-scoped toolkits covering Macro planning, Micro curation, next-stop commitment, finalized adaptation, and read-only chat QA). A Model Abstraction Layer wraps \texttt{AsyncOpenAI} with DeepSeek (\texttt{deepseek-chat}) as the primary provider \cite{deepseek_docs} and automatic fallback to OpenAI or Gemini when configured.
+
+\Cref{fig:consensus-grounding} illustrates how the Two-Stage Consensus state machine pairs with the Four-Tier Grounding Pipeline, and \Cref{fig:agent-context-design} shows the execution-context-centered checkpoint design that persists agent state into \texttt{checkpoints.agent\_checkpoints}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{fig-4-5-consensus-grounding.png}
+\caption{Two-Stage Consensus state machine paired with the Four-Tier Grounding Pipeline.}
+\label{fig:consensus-grounding}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{fig-4-6-agent-context-design.png}
+\caption{Execution-context-centered agent architecture and JSONB checkpoint state persistence.}
+\label{fig:agent-context-design}
+\end{figure}
 
 \section{Frontend Workspace and UI/UX Design}\label{sec:frontend-design}
 
-% CONTENT: Editorial design system tokens, 3-pane desktop workspace (`ChatPanel`, `PrepStageView`/`TimelinePanel`, `MapPanel`) with `WorkspaceDock`, responsive mobile tab navigation, bilingual i18n (`en`/`vi`), and state synchronization across REST (`apiClient`), Zustand (`useAppStore`), React Query, and WebSocket (`wsClient`).
-% [DIAGRAM] [TO DRAW] figures/fig-4-8-workspace-wireframe.png (label: fig:workspace-wireframe)
-%   Caption: Three-pane desktop workspace layout (ChatPanel, Prep/TimelinePanel, MapPanel) and responsive mobile tab adaptation.
+The frontend is designed around a calm editorial layout with consistent spacing and clear visual hierarchy. On desktop viewports, the room screen (\texttt{/rooms/:id}) renders a resizable three-pane workspace managed by \texttt{WorkspaceDock}: \texttt{ChatPanel} on the left for group discussion and \texttt{@TripMate} replies, \texttt{PrepStageView} or \texttt{TimelinePanel} in the center for Stage 1 readiness and Stage 2 stop voting, and \texttt{MapPanel} on the right for live Leaflet pins and route polylines \cite{leaflet_docs}. On mobile screens, the three panes collapse into a bottom tab switcher so users can view chat, itinerary, and map without horizontal scrolling.
+
+To keep the room header uncluttered, top-level room controls (Layout, History, Manage Room, Notifications, and Chat Invite) use clean borderless icon buttons with tooltips and badge indicators. Client state is split cleanly: Zustand (\texttt{useAppStore}) holds active UI navigation and workspace layout, TanStack Query caches REST responses from \texttt{apiClient}, and \texttt{wsClient} patches live WebSocket events directly into active views. All interface text supports English and Vietnamese via JSON locale files (\texttt{en.json} and \texttt{vi.json}).

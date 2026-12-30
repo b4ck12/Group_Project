@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass
 from typing import Callable
 
 from plane_ticket.airlines import matches_airline_query
+from plane_ticket.airports import resolve_airport, resolve_currency
 from plane_ticket.client import search_flights
 from plane_ticket.models import FlightOption, FlightSearchResult
 
@@ -63,6 +64,7 @@ def compare_flights(
     departure_date: str,
     *,
     return_date: str | None = None,
+    currency: str = "auto",
     adults: int = 1,
     children: int = 0,
     infants: int = 0,
@@ -71,10 +73,13 @@ def compare_flights(
     airline_filter: str | None = None,
     search_fn: Callable[..., FlightSearchResult] = search_flights,
 ) -> FlightComparisonReport:
-    """Query Google Flights (VND) and Kiwi.com (USD) and cross-check matching flights."""
+    """Query Google Flights and Kiwi.com in the matching currency and cross-check flights."""
+    orig = resolve_airport(origin, "origin")
+    dest = resolve_airport(destination, "destination")
+    curr = resolve_currency(currency, orig)
     provider_specs = [
-        ("google", "VND"),
-        ("kiwi", "USD"),
+        ("google", curr),
+        ("kiwi", curr),
     ]
     providers_checked: list[str] = []
     errors: dict[str, str] = {}
@@ -129,8 +134,8 @@ def compare_flights(
 
     rows = [MatchedFlightComparison(**item) for item in grouped.values()]
     return FlightComparisonReport(
-        origin=origin.strip().upper(),
-        destination=destination.strip().upper(),
+        origin=orig,
+        destination=dest,
         departure_date=departure_date,
         return_date=return_date,
         providers_checked=providers_checked,

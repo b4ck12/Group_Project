@@ -1,15 +1,58 @@
 \chapter{Appendices}\label{chap:appendix}
 
-% CONTENT: Supporting technical artifacts too bulky for the main chapters.
+This appendix provides reproducible local setup commands, the complete API and WebSocket endpoint reference, and our team's sprint milestone summary.
 
 \section{Local Development and Deployment Setup}\label{sec:app-local-setup}
 
-% CONTENT: Environment variables template, Docker Compose Postgres/Redis setup, Alembic migration commands, and local run commands for Backend, AI Worker, and Frontend.
+Developers can run TripMate AI locally with Docker Compose (PostgreSQL 15 and Redis 7), Python 3.11, and Node.js 22:
+
+\begin{enumerate}
+  \item \textbf{Environment variables:} Copy \texttt{.env.example} to \texttt{.env} and set \texttt{DATABASE\_URL}, \texttt{REDIS\_URL}, \texttt{SECRET\_KEY}, and \texttt{DEEPSEEK\_API\_KEY} (optional: \texttt{OPENAI\_API\_KEY}, \texttt{GOOGLE\_API\_KEY}, OAuth2 keys).
+  \item \textbf{Start data services:} Run \texttt{docker compose up -d} from the repository root to start local PostgreSQL and Redis containers.
+  \item \textbf{Run migrations and Backend Gateway:} Inside \texttt{backend/}, install dependencies (\texttt{pip install -r requirements.txt}), run \texttt{alembic upgrade head} (applies all 15 migrations), and start FastAPI with \texttt{uvicorn app.main:app --reload --port 8000}.
+  \item \textbf{Start AI Worker:} In a second terminal inside \texttt{backend/}, run \texttt{python -m app.worker} to consume tasks from the \texttt{ai:tasks} Redis Stream.
+  \item \textbf{Start Frontend SPA:} Inside \texttt{frontend/}, run \texttt{npm install} followed by \texttt{npm run dev} (served at \texttt{http://localhost:5173}).
+\end{enumerate}
 
 \section{Complete REST API and WebSocket Reference}\label{sec:app-api-reference}
 
-% CONTENT: Full endpoint inventory (`/api/v1/*`) with HTTP methods, auth/role guards, and WebSocket event payload schemas.
+\Cref{tab:app-api-full} lists the primary REST router modules and WebSocket endpoints mounted in \texttt{backend/app/main.py} together with their authentication and role requirements.
+
+\begin{table}[H]
+\centering
+\caption{Complete REST API and WebSocket endpoint reference by router module.}
+\label{tab:app-api-full}
+\begin{tabularx}{\textwidth}{@{}p{2.6cm}p{4.1cm}p{2.2cm}X@{}}
+\toprule
+\textbf{Module} & \textbf{Key Endpoints} & \textbf{Auth / Role} & \textbf{Description} \\
+\midrule
+\texttt{auth.py} & \texttt{POST /auth/register}, \texttt{/login}, \texttt{/refresh-token}, \texttt{/verify-otp}, \texttt{/oauth/*} & Public / JWT & Account registration, JWT cookie rotation, OTP, Google/Facebook OAuth2. \\
+\texttt{users.py} & \texttt{GET/PATCH /users/me}, \texttt{/users/\{id\}}, \texttt{/users/me/posts} & Member & Profile settings, dietary tags, public user profile and posts. \\
+\texttt{events.py} & \texttt{GET/POST /events}, \texttt{/events/join-by-code}, \texttt{/events/\{id\}/members} & Member / Host & Room CRUD (returns \texttt{my\_role}, \texttt{member\_count}), join policies, member roles. \\
+\texttt{invitations.py} & \texttt{POST/GET /invitations}, \texttt{/invitations/\{id\}/accept} & Member / Host & Direct and email room invitations with expiry checks. \\
+\texttt{friends.py} & \texttt{GET /friends}, \texttt{/friends/search}, \texttt{/friends/requests} & Member & Social search, two-way friend requests, room friend invites. \\
+\texttt{room\_state.py} & \texttt{GET/PUT /events/\{id\}/room-state} & Member & Prep Form state and per-member readiness synchronization. \\
+\texttt{chat.py} & \texttt{GET/POST /events/\{id\}/messages} & Member & Persistent room messages, replies, and \texttt{@TripMate} mentions. \\
+\texttt{plans.py} & \texttt{GET/POST /events/\{id\}/plans}, \texttt{/macro-lock}, \texttt{/final-lock}, \texttt{/adapt} & Member / Host & Two-Stage Consensus locks, plan history, and \texttt{v2 -> v3} adaptation. \\
+\texttt{votes.py} & \texttt{POST /stops/\{id\}/vote}, \texttt{/swap}, \texttt{/lock} & Member / Host & Candidate UP/DOWN voting, 1-click backup swap, stop lock. \\
+\texttt{ai.py} & \texttt{POST /ai/chat/stream} & Member & Read-only SSE streaming assistant with room context hydration. \\
+\texttt{places.py}, \texttt{utils.py} & \texttt{GET /places/search}, \texttt{/utils/weather}, \texttt{/utils/currency}, \texttt{/utils/route} & Member & POI lookup, weather forecast, exchange rates, OSRM routing. \\
+\texttt{export.py} & \texttt{GET/POST /export/pdf}, \texttt{GET /export/ics} & Member & Vietnamese PDF (\texttt{fpdf2} + snapshot fallback) and \texttt{.ics} calendar export. \\
+\texttt{checklist.py}, \texttt{memories.py} & \texttt{CRUD /events/\{id\}/checklist}, \texttt{CRUD /memories} & Member & Shared packing checklist and post-trip memory posts with comments. \\
+\texttt{admin.py} & \texttt{GET /admin/metrics}, \texttt{/users}, \texttt{/events}, \texttt{/logs} & System Admin & Platform analytics, user role management, \texttt{agent\_logs} audit. \\
+\texttt{ws.py}, \texttt{healthz.py} & \texttt{WS /ws/rooms/\{id\}}, \texttt{WS /ws/user}, \texttt{GET /api/healthz} & JWT / Public & Real-time room broadcast, user alerts, and service health probe. \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \section{Team Contribution and Milestone Log}\label{sec:app-team-log}
 
-% CONTENT: Chronological sprint milestones and individual PR/module ownership summary across the 6 team members.
+Development ran across Sprint 0 (Contract-First setup) and four implementation sprints:
+
+\begin{itemize}
+  \item \textbf{Sprint 0 (Contract Session):} Database schema specification, FastAPI router skeletons, OpenAPI contracts, MSW mocks, Docker Compose, GitHub Actions CI, and frontend design tokens.
+  \item \textbf{Sprint 1 (Core Foundation):} SQLAlchemy models and initial Alembic migrations, JWT/OTP/OAuth2 auth, HTTPX/Redis/PyBreaker client layer, landing page, bilingual i18n, and OpenAI SDK state-machine skeleton.
+  \item \textbf{Sprint 2 (Rooms \& Grounding):} Room CRUD and three-mode invite policies, Places/Weather/Currency services, 3-pane workspace with Leaflet map, Stage 1 Macro Consensus, and Four-Tier Grounding Pipeline.
+  \item \textbf{Sprint 3 (Micro Curation \& Export):} Stop voting cards, 1-click backup swaps, Final Lock, JSONB checkpoints, packing checklist, Trip Memories, and Vietnamese PDF / \texttt{.ics} export.
+  \item \textbf{Sprint 4 (Real-Time, Hardening \& Deployment):} Dual WebSocket + Redis Pub/Sub sync, Gateway Input Filter, on-trip Living Itinerary adaptation, 100-prompt grounding benchmark, OWASP security audit, Locust SLA tests, and Vercel/Render production deployment.
+\end{itemize}

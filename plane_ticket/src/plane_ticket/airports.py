@@ -7,6 +7,30 @@ import unicodedata
 from plane_ticket.exceptions import ValidationError
 
 _IATA_RE = re.compile(r"^[A-Za-z]{3}$")
+_CURRENCY_RE = re.compile(r"^[A-Za-z]{3}$")
+
+COUNTRY_CURRENCIES: dict[str, str] = {
+    "Vietnam": "VND",
+    "Thailand": "THB",
+    "Singapore": "SGD",
+    "Malaysia": "MYR",
+    "South Korea": "KRW",
+    "Japan": "JPY",
+    "Taiwan": "TWD",
+    "Hong Kong": "HKD",
+    "China": "CNY",
+    "Australia": "AUD",
+    "United Kingdom": "GBP",
+    "France": "EUR",
+    "Germany": "EUR",
+    "Netherlands": "EUR",
+    "Italy": "EUR",
+    "Spain": "EUR",
+    "UAE": "AED",
+    "Qatar": "QAR",
+    "USA": "USD",
+    "Canada": "CAD",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,3 +156,41 @@ def search_airports(query: str) -> list[AirportInfo]:
         if norm in haystack:
             matches.append(ap)
     return matches
+
+
+def get_airport_info(code_or_query: str) -> AirportInfo | None:
+    """Return AirportInfo for a known IATA code or city name, or None if unknown."""
+    try:
+        code = resolve_airport(code_or_query)
+    except ValidationError:
+        return None
+    for ap in AIRPORTS:
+        if ap.code == code:
+            return ap
+    return None
+
+
+def get_currency_for_airport(origin: str, default: str = "USD") -> str:
+    """Return the local ISO 4217 currency code for an origin airport/city."""
+    info = get_airport_info(origin)
+    if info is None:
+        return default.strip().upper()
+    return COUNTRY_CURRENCIES.get(info.country, default.strip().upper())
+
+
+def resolve_currency(
+    currency: str | None,
+    origin: str | None = None,
+    default: str = "USD",
+) -> str:
+    """Resolve 'auto'/None to the origin country's currency, or validate a 3-letter ISO code."""
+    if currency is None or currency.strip().lower() == "auto":
+        if origin:
+            return get_currency_for_airport(origin, default=default)
+        return default.strip().upper()
+    cleaned = currency.strip().upper()
+    if not _CURRENCY_RE.fullmatch(cleaned):
+        raise ValidationError(
+            f"currency must be 'auto' or a 3-letter ISO 4217 code (e.g. VND, USD, JPY, GBP), got {currency!r}"
+        )
+    return cleaned

@@ -1,34 +1,64 @@
 \chapter{Introduction}\label{chap:introduction}
 
-% CONTENT: Lead-in introducing the report's core message: TripMate AI unifies real-time group collaboration with a two-stage grounded AI planning agent.
-% ###iS Write 1 short lead-in paragraph before Section 1.1.
+This chapter introduces the motivation behind TripMate AI, defines the core engineering problems in group travel planning, and states our project goals and scope. It also explains how our six-member team organized development and outlines the structure of the rest of this report.
 
 \section{Context and Motivation}\label{sec:context-motivation}
 
-% CONTENT: Practical challenges of coordinating group outings and vacations (2--10 people) across fragmented apps, conflicting preferences, and buried chat context.
-% [DIAGRAM] [TO DRAW] figures/fig-1-1-problem-vs-tripmate.png (label: fig:problem-vs-tripmate)
-%   Caption: Comparison between fragmented manual group trip planning and TripMate AI's unified room workflow.
-%   Shows: Left = fragmented apps (Zalo/Messenger, Google Maps, TripAdvisor, Notes) -> deadlock; Right = single TripMate AI room (Chat + Two-Stage Consensus + Map).
+Organizing a weekend outing or short vacation with 2--10 friends is harder than it looks. Most groups start in a messaging app such as Messenger or Zalo, then open Google Maps to check locations, search for restaurants on review sites, and paste links into a shared document. Because these tools do not share state, group preferences quickly get lost under new messages.
+
+Usually, one person takes on the role of organizer. That person collects everyone's budget, food restrictions, and available dates, then builds a schedule by hand. When another member asks to change a restaurant or add a stop, the organizer has to recalculate travel times and update the whole list.
+
+General-purpose Artificial Intelligence (AI) chatbots such as ChatGPT can generate a travel plan in seconds, but they do not solve group coordination. A single user prompts the chatbot alone, and the output often includes closed venues, invented addresses, or stops that are too far apart. TripMate AI addresses this gap by putting group chat, voting, an interactive map, and a grounded AI planning agent into one shared room.
 
 \section{Problem Statement}\label{sec:problem-statement}
 
-% CONTENT: Concise formulation of the three engineering and UX problems: tool fragmentation, consensus deadlocks/token waste, and LLM geographic/schedule hallucinations.
+From our analysis of manual group planning and existing AI tools, we identified three concrete problems that TripMate AI must solve:
+
+\begin{enumerate}
+  \item \textbf{Tool fragmentation and lost context:} Group chat, maps, voting polls, and packing lists live in separate apps. Decisions are hard to track, and late joiners cannot see the current plan status.
+  \item \textbf{Consensus deadlocks and wasted LLM tokens:} If an AI generates a full multi-day schedule before the group agrees on budget and pace, members reject the draft and ask for full rewrites. Repeated full rewrites waste API tokens and slow down the group.
+  \item \textbf{Geographic and schedule hallucinations:} Large Language Models (LLMs) frequently suggest places that do not exist, mix up opening hours, or place morning and afternoon stops \SI{20}{\kilo\meter} apart without accounting for traffic \cite{xie2024travelplanner}.
+\end{enumerate}
 
 \section{Project Objectives}\label{sec:objectives}
 
-% CONTENT: Measurable business/product objectives and technical objectives (Two-Stage Consensus, Four-Tier Grounding, low-latency real-time sync, cloud deployment), directly linked to Chapter 6 evaluation criteria.
+To solve the problems above, we set four measurable objectives for TripMate AI:
+
+\begin{itemize}
+  \item \textbf{Two-Stage Consensus workflow:} Split planning into Stage 1 (Macro Consensus) for high-level dates, budget, and daily themes, and Stage 2 (Micro Curation) for per-stop venue voting, backup swaps, and final locking.
+  \item \textbf{Four-Tier Grounding Pipeline:} Validate every AI-generated stop through strict Pydantic schemas, live place lookup (Google Maps web/Places and OpenStreetMap), routing distance checks via the Open Source Routing Machine (OSRM), and human group votes. Target: at least \SI{98}{\percent} real place verification and \SI{0}{\percent} fake places accepted in our grounding benchmark.
+  \item \textbf{Low-latency real-time room sync:} Deliver room chat, readiness status, vote updates, and AI replies to all connected members through dual WebSocket channels backed by Redis Pub/Sub and Redis Streams, keeping the AI Worker within a \SI{512}{\mega\byte} memory budget.
+  \item \textbf{Complete end-to-end product:} Provide user authentication (JWT, Email OTP, Google/Facebook OAuth2), room access policies, Vietnamese PDF and \texttt{.ics} calendar export, shared packing checklists, trip memories, and cloud deployment on Vercel, Render, Supabase, and Upstash.
+\end{itemize}
 
 \section{Scope and Limitations}\label{sec:scope-limitations}
 
-% CONTENT: Target user group (2--10 members), trip types (day hangouts and multi-day vacations), geographic scope (Vietnam and visa-free ASEAN), and explicit out-of-scope boundaries (online payment gateway, visa processing, native mobile apps).
+TripMate AI targets small groups of 2--10 users, such as university students, friends, or coworkers. The platform supports two trip types: single-day city hangouts (\texttt{DAY\_HANGOUT}) and multi-day vacations (\texttt{VACATION}). Geographically, testing and place-grounding benchmarks focus on domestic travel in Vietnam (Hanoi, Da Nang, Ho Chi Minh City, Ha Giang, Da Lat) and visa-free ASEAN hubs (Bangkok, Singapore).
+
+To keep the project focused within one academic term, three features are outside the current scope. First, TripMate AI does not process real online payments or direct airline/hotel bookings; it estimates costs and links users to external providers. Second, it does not handle visa applications or travel insurance. Third, the client is a responsive Single-Page Application (SPA) for desktop and mobile browsers rather than a native iOS or Android app.
 
 \section{Team Organization and Contributions}\label{sec:team-organization}
 
-% CONTENT: Six-member parallel workflow using Contract-First OpenAPI and MSW mocks; RACI / responsibility table mapping each member to modules.
-% ###Tab Table: Team roles and technical responsibilities (6 members).
-% [DIAGRAM] [TO DRAW] figures/fig-1-2-contract-first-workflow.png (label: fig:contract-first-workflow)
-%   Caption: Parallel six-track development workflow enabled by Contract-First OpenAPI and MSW mocks.
+Our team consists of six ICT students working in parallel across six technical tracks. During Sprint 0, all six members agreed on shared OpenAPI schemas, database table definitions, and Mock Service Worker (MSW) fixtures before writing feature code. This contract-first process allowed frontend developers to build and test screens while backend and AI endpoints were still in progress. \Cref{tab:team-roles} summarizes each member's main responsibilities.
+
+\begin{table}[H]
+\centering
+\caption{Team organization and technical responsibilities across the six project tracks.}
+\label{tab:team-roles}
+\begin{tabularx}{\textwidth}{@{}p{3.6cm}p{4.0cm}X@{}}
+\toprule
+\textbf{Member} & \textbf{Primary Track} & \textbf{Key Deliverables} \\
+\midrule
+Ta Quang Huy & Backend Core \& AI DAL Bridge & PostgreSQL schema design, SQLAlchemy models, Room CRUD, RBAC guards, Two-Stage Consensus APIs, WebSocket server, Redis Pub/Sub sync. \\
+Ha Dang Huy & Backend Platform \& Frontend Core & Async HTTPX client, Redis caching, PyBreaker circuit breakers, Places/Weather/Currency services, Auth UI, Timeline and Leaflet map views. \\
+Pham Dinh Anh Duong & Backend Services \& Platform & JWT cookie rotation, Email OTP, Google/Facebook OAuth2, Invite links, PDF (\texttt{fpdf2}) and \texttt{.ics} export, Input Filter, Plan History service. \\
+Nguyen Minh Duc & Frontend Growth \& AI Experience & Design tokens, Landing page, bilingual i18n (\texttt{en}/\texttt{vi}), Room chat streaming UI, Stop Voting cards, Packing Checklist, Admin dashboard. \\
+Nguyen Tung Duong & AI Agent Lead & Unified OpenAI SDK agent loop, Two-Phase State Machine, Four-Tier Grounding Pipeline, checkpoint DAL, on-trip adaptation, 100-prompt grounding benchmark. \\
+Dinh Tien Luan & Security \& DevOps Engineer & Security middlewares, input sanitization, Docker Compose, GitHub Actions CI/CD, Vercel and Render deployment, OpenTelemetry tracing, Locust load tests. \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \section{Report Organization}\label{sec:report-organization}
 
-% CONTENT: Brief chapter-by-chapter roadmap summarizing Chapters 2 through 7.
+The remainder of this report is organized as follows. \Cref{chap:background} reviews the software architecture patterns, LLM tool-calling concepts, technology stack, and related planning tools. \Cref{chap:analysis} specifies functional requirements, non-functional targets, actors, and primary use cases. \Cref{chap:design} presents the multi-cloud topology, 17-table database design, real-time messaging protocols, unified AI agent design, and frontend workspace layout. \Cref{chap:implementation} details the repository structure and concrete engineering implementation of key modules. \Cref{chap:evaluation} reports automated test results, grounding benchmark metrics, a Da Nang case study, UI screenshots, and cloud deployment checks. Finally, \Cref{chap:conclusion} summarizes our results and outlines future work.
