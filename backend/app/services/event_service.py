@@ -1,7 +1,7 @@
 import secrets
 from typing import List
 from datetime import datetime, timezone
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException, status
@@ -74,7 +74,10 @@ class EventService:
             .where(Event.id == new_event.id)
         )
         res = await db.execute(stmt)
-        return res.scalar_one()
+        created_event = res.scalar_one()
+        created_event.my_role = EventRole.HOST
+        created_event.member_count = len(created_event.members) or 1
+        return created_event
 
     @staticmethod
     async def list_user_events(
@@ -92,13 +95,31 @@ class EventService:
             List[Event]: Danh sách các phòng sắp xếp theo thời gian tạo mới nhất.
         """
         stmt = (
-            select(Event)
+            select(Event, EventMember.role)
             .join(EventMember, EventMember.event_id == Event.id)
             .where(EventMember.user_id == user_id)
             .order_by(Event.created_at.desc())
         )
         res = await db.execute(stmt)
-        return list(res.scalars().all())
+        rows = res.all()
+        if not rows:
+            return []
+
+        event_ids = [ev.id for ev, _ in rows]
+        count_stmt = (
+            select(EventMember.event_id, func.count(EventMember.id))
+            .where(EventMember.event_id.in_(event_ids))
+            .group_by(EventMember.event_id)
+        )
+        count_rows = (await db.execute(count_stmt)).all()
+        counts = {event_id: int(cnt) for event_id, cnt in count_rows}
+
+        events: List[Event] = []
+        for ev, role in rows:
+            ev.my_role = role
+            ev.member_count = counts.get(ev.id, 1)
+            events.append(ev)
+        return events
 
     @staticmethod
     async def get_event_by_id(

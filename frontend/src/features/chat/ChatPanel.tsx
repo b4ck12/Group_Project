@@ -441,14 +441,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               data-no-drag="true"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={onOpenInvite}
+              aria-label="Mời bạn bè tham gia phòng"
               title="Mời bạn bè tham gia & quản lý thành viên phòng"
-              className="relative h-7 px-2.5 rounded-[7px] bg-navy/10 hover:bg-navy text-navy hover:text-pureWhite border border-navy/20 text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors shrink-0"
+              className="relative w-7 h-7 rounded-full hover:bg-canvas text-navy flex items-center justify-center transition-colors shrink-0"
             >
-              <UserPlus className="w-3.5 h-3.5 shrink-0" />
-              <span>Mời</span>
+              <UserPlus className="w-4 h-4 shrink-0" />
               {pendingRequestCount > 0 && (
-                <span className="min-w-[16px] h-4 px-1 rounded-full bg-terracotta text-pureWhite text-[10px] font-bold inline-flex items-center justify-center">
-                  {pendingRequestCount}
+                <span className="absolute -top-0.5 -right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-terracotta text-pureWhite text-[9.5px] font-bold inline-flex items-center justify-center tabular-nums">
+                  {pendingRequestCount > 99 ? '99+' : pendingRequestCount}
                 </span>
               )}
             </button>

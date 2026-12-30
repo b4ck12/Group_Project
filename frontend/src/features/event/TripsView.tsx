@@ -92,15 +92,25 @@ export const TripsView: React.FC<TripsViewProps> = ({
       const normalizedUser = currentUser.trim().toLowerCase();
       const normalizedFullName = (currentUserFullName || '').trim().toLowerCase();
       const normalizedEmail = (currentUserEmail || '').trim().toLowerCase();
-      const found = trip.members.find((m) => {
-        if (currentUserId && m.userId && m.userId === currentUserId) return true;
-        if (normalizedEmail && m.note && m.note.trim().toLowerCase() === normalizedEmail) return true;
-        const memberName = m.name.trim().toLowerCase();
-        if (normalizedFullName && memberName === normalizedFullName) return true;
-        if (normalizedUser && (memberName.includes(normalizedUser) || normalizedUser.includes(memberName))) return true;
-        return false;
-      });
-      return found ? found.role : 'member';
+      const hasRealMembers =
+        trip.members.length > 0 &&
+        !(trip.members.length === 1 && trip.members[0].joinedAt === 'Thành viên phòng');
+      if (hasRealMembers) {
+        const found = trip.members.find((m) => {
+          if (currentUserId && m.userId && m.userId === currentUserId) return true;
+          if (normalizedEmail && m.note && m.note.trim().toLowerCase() === normalizedEmail) return true;
+          const memberName = m.name.trim().toLowerCase();
+          if (normalizedFullName && memberName === normalizedFullName) return true;
+          if (normalizedUser && (memberName.includes(normalizedUser) || normalizedUser.includes(memberName))) return true;
+          return false;
+        });
+        if (found) return found.role;
+      }
+      if (trip.myRole) return trip.myRole;
+      if (trip.createdBy && currentUserId) {
+        return trip.createdBy === currentUserId ? 'host' : 'member';
+      }
+      return 'member';
     },
     [currentUser, currentUserId, currentUserEmail, currentUserFullName]
   );
@@ -560,6 +570,12 @@ export const TripsView: React.FC<TripsViewProps> = ({
           {filteredTrips.map((trip) => {
             const isActive = trip.id === activeTripId;
             const myRole = getUserRoleInTrip(trip);
+            const hasRealMembers =
+              trip.members.length > 0 &&
+              !(trip.members.length === 1 && trip.members[0].joinedAt === 'Thành viên phòng');
+            const displayMemberCount = hasRealMembers
+              ? trip.members.length
+              : (trip.memberCount ?? trip.members.length);
             const pendingCount = trip.joinRequests.filter((r) => r.status === 'pending').length;
             const unreadCount = unreadByRoom[trip.id] || 0;
             const totalStops =
@@ -614,7 +630,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
                   <div className="flex items-center justify-between text-[13px] text-muted">
                     <span>{trip.destination}</span>
                     <span>
-                      {trip.startDate} · {trip.members.length} {t('trips.people')}
+                      {trip.startDate} · {displayMemberCount} {t('trips.people')}
                     </span>
                   </div>
                   <h3 className="text-[18px] font-medium text-ink tracking-[-0.015em] leading-snug">

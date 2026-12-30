@@ -410,6 +410,9 @@ export interface TripEvent {
   coverImage: string;
   status: 'PLANNING' | 'FINALIZED' | 'COMPLETED';
   invitePolicy: InvitePolicy;
+  createdBy?: string | null;
+  myRole?: MemberRole;
+  memberCount?: number;
   members: RoomMember[];
   joinRequests: JoinRequest[];
   planStage: 'empty' | 'proposals' | 'detailed' | 'finalized';

@@ -653,6 +653,9 @@ export function App() {
       const byId = new Map(prev.map((t) => [t.id, t]));
       const mergedRemote = filteredRemote.map((ev) => {
         const existing = byId.get(ev.id);
+        const resolvedFallbackRole: MemberRole =
+          ev.myRole ??
+          (ev.createdBy && userId ? (ev.createdBy === userId ? 'host' : 'member') : 'member');
         const fallbackMembers =
           ev.members.length > 0
             ? ev.members
@@ -661,17 +664,28 @@ export function App() {
                   id: userId || 'm-self',
                   userId: userId || undefined,
                   name: userProfile.fullName || currentUser,
-                  role: 'host' as const,
-                  note: userEmail || 'Trưởng nhóm',
+                  role: resolvedFallbackRole,
+                  note:
+                    userEmail ||
+                    (resolvedFallbackRole === 'host' ? 'Trưởng nhóm' : 'Thành viên'),
                   joinedAt: 'Thành viên phòng',
                 },
               ];
         if (!existing) return { ...ev, members: fallbackMembers };
+        const existingIsFallbackOnly =
+          existing.members.length === 1 &&
+          existing.members[0].joinedAt === 'Thành viên phòng';
         return {
           ...ev,
           inviteCode: existing.inviteCode || ev.inviteCode,
           invitePolicy: existing.invitePolicy || ev.invitePolicy,
-          members: existing.members.length > 0 ? existing.members : fallbackMembers,
+          createdBy: ev.createdBy ?? existing.createdBy,
+          myRole: ev.myRole ?? existing.myRole,
+          memberCount: ev.memberCount ?? existing.memberCount,
+          members:
+            existing.members.length > 0 && !existingIsFallbackOnly
+              ? existing.members
+              : fallbackMembers,
           joinRequests: existing.joinRequests.length > 0 ? existing.joinRequests : ev.joinRequests,
           day1Stops: existing.day1Stops.length > 0 ? existing.day1Stops : ev.day1Stops,
           day2Stops: existing.day2Stops.length > 0 ? existing.day2Stops : ev.day2Stops,
@@ -869,7 +883,9 @@ export function App() {
       setHotelInfo(deriveHotelFromStops(allRealStops));
 
       const isHostUser = mappedMembers.some(
-        (m) => (userId && m.userId === userId && m.role === 'host') || (m.name.includes(currentUser) && m.role === 'host')
+        (m) =>
+          (userId && m.userId === userId && m.role === 'host') ||
+          (!userId && m.name.includes(currentUser) && m.role === 'host')
       );
       const joinReqDtos = isHostUser
         ? await tripApi.listJoinRequests(roomId).catch(() => [])
@@ -891,6 +907,8 @@ export function App() {
             ...tr,
             inviteCode: roomStateDto?.invite_code || tr.inviteCode,
             invitePolicy: roomStateDto?.invite_policy || tr.invitePolicy,
+            myRole: mappedMembers.length > 0 ? (isHostUser ? 'host' : 'member') : tr.myRole,
+            memberCount: mappedMembers.length > 0 ? mappedMembers.length : tr.memberCount,
             members: mappedMembers.length > 0 ? mappedMembers : tr.members,
             joinRequests: mappedRequests,
             messages: mappedMessages.length > 0 ? mappedMessages : tr.messages,
