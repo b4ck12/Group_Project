@@ -28,6 +28,7 @@ def _ensure_plane_ticket_importable() -> tuple[
     Optional[Callable[..., Any]],
     Optional[Callable[..., Any]],
     Optional[Callable[..., bool]],
+    tuple[Any, ...],
 ]:
     """Import plane_ticket functions gracefully (supports Docker mount and local repo layout)."""
     try:
@@ -37,8 +38,15 @@ def _ensure_plane_ticket_importable() -> tuple[
             search_flights,
             search_vna_fare_matrix,
         )
+        from plane_ticket.airports import AIRPORTS as PT_AIRPORTS
 
-        return search_flights, compare_flights, search_vna_fare_matrix, matches_airline_query
+        return (
+            search_flights,
+            compare_flights,
+            search_vna_fare_matrix,
+            matches_airline_query,
+            tuple(PT_AIRPORTS),
+        )
     except ImportError:
         candidates = [
             Path(__file__).resolve().parents[3] / "plane_ticket" / "src",
@@ -50,15 +58,22 @@ def _ensure_plane_ticket_importable() -> tuple[
                 sys.path.insert(0, str(candidate))
         try:
             mod = importlib.import_module("plane_ticket")
+            pt_airports: tuple[Any, ...] = ()
+            try:
+                airports_mod = importlib.import_module("plane_ticket.airports")
+                pt_airports = tuple(getattr(airports_mod, "AIRPORTS", ()))
+            except ImportError:
+                pass
             return (
                 mod.search_flights,
                 mod.compare_flights,
                 mod.search_vna_fare_matrix,
                 mod.matches_airline_query,
+                pt_airports,
             )
         except ImportError as exc:
             logger.info("plane_ticket package not importable (failing open): %s", exc)
-            return None, None, None, None
+            return None, None, None, None, ()
 
 
 (
@@ -66,6 +81,7 @@ def _ensure_plane_ticket_importable() -> tuple[
     _pt_compare_flights,
     _pt_search_vna_fare_matrix,
     _pt_matches_airline_query,
+    _PT_AIRPORTS,
 ) = _ensure_plane_ticket_importable()
 
 
@@ -181,8 +197,46 @@ _CITY_TO_IATA: Dict[str, str] = {
 _SORTED_CITY_KEYS = sorted(_CITY_TO_IATA.keys(), key=len, reverse=True)
 
 
+def _build_exact_pt_airport_map() -> Dict[str, str]:
+    """Build exact-match-only normalized city/airport/alias map from plane_ticket.airports.AIRPORTS (Issue 92)."""
+    exact_map: Dict[str, str] = {}
+    for ap in _PT_AIRPORTS:
+        code = str(getattr(ap, "code", "") or "").strip().upper()
+        if not code:
+            continue
+        candidates = [
+            getattr(ap, "city", ""),
+            getattr(ap, "name", ""),
+            *(getattr(ap, "aliases", ()) or ()),
+        ]
+        for cand in candidates:
+            norm = _strip_accents_lower(str(cand or ""))
+            if norm and norm not in exact_map:
+                exact_map[norm] = code
+    return exact_map
+
+
+_PT_EXACT_AIRPORT_MAP: Dict[str, str] = _build_exact_pt_airport_map()
+_HHMM_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+_VALID_SORT_MODES = {"price", "duration", "departure"}
+
+
+def _sanitize_hhmm(value: Optional[str]) -> Optional[str]:
+    if not value or not isinstance(value, str):
+        return None
+    cleaned = value.strip()
+    if _HHMM_RE.fullmatch(cleaned):
+        return cleaned
+    return None
+
+
 def resolve_airport_iata(location: Optional[str]) -> Optional[str]:
-    """Resolve an explicit 3-letter IATA code or Vietnam/ASEAN city name to its IATA airport code."""
+    """Resolve an explicit 3-letter IATA code or city name to its IATA airport code.
+
+    Uses curated Vietnam/ASEAN `_CITY_TO_IATA` first, then falls back to `plane_ticket.airports.AIRPORTS`
+    on **exact normalized city/alias equality only** (never substring matching, preventing false matches
+    on non-airport mountain towns like 'Tam Đảo' or 'Sa Pa').
+    """
     if not location:
         return None
     raw = str(location).strip()
@@ -212,6 +266,10 @@ def resolve_airport_iata(location: Optional[str]) -> Optional[str]:
     for key in _SORTED_CITY_KEYS:
         if f" {key} " in padded:
             return _CITY_TO_IATA[key]
+
+    # Exact-only global fallback via plane_ticket.airports.AIRPORTS (Issue 92)
+    if norm in _PT_EXACT_AIRPORT_MAP:
+        return _PT_EXACT_AIRPORT_MAP[norm]
     return None
 
 
@@ -232,7 +290,7 @@ def _serialize_flight_option(flight: Any) -> Dict[str, Any]:
         for seg in segments
         if str(getattr(seg, "flight_number", "")).strip()
     ]
-    return {
+    out: Dict[str, Any] = {
         "airlines": list(getattr(flight, "airlines", None) or []),
         "flight_numbers": flight_numbers,
         "origin": getattr(flight, "origin", None),
@@ -248,6 +306,42 @@ def _serialize_flight_option(flight: Any) -> Dict[str, Any]:
         "currency": getattr(flight, "currency", "VND"),
         "is_best": bool(getattr(flight, "is_best", False)),
         "booking_link": getattr(flight, "booking_link", "") or "",
+    }
+    price_per_person = getattr(flight, "price_per_person", None)
+    if price_per_person is not None:
+        out["price_per_person"] = price_per_person
+    raw_layovers = getattr(flight, "layovers", None) or []
+    if raw_layovers:
+        out["layovers"] = [
+            {
+                "airport": getattr(lv, "airport", None),
+                "duration_minutes": getattr(lv, "duration_minutes", None),
+                "duration_text": getattr(lv, "duration_text", None),
+            }
+            for lv in raw_layovers[:3]
+        ]
+    return out
+
+
+def _serialize_group_booking_info(group_info: Any) -> Optional[Dict[str, Any]]:
+    """Serialize plane_ticket.GroupBookingInfo into a compact JSON-friendly dict (Issue 92)."""
+    if group_info is None:
+        return None
+    batches_raw = getattr(group_info, "batches", None) or []
+    batches = [
+        {
+            "adults": int(getattr(b, "adults", 0) or 0),
+            "children": int(getattr(b, "children", 0) or 0),
+            "infants": int(getattr(b, "infants", 0) or 0),
+        }
+        for b in batches_raw
+    ]
+    return {
+        "is_group_booking": bool(getattr(group_info, "is_group_booking", True)),
+        "max_verified_seats": int(getattr(group_info, "max_verified_seats", 9) or 9),
+        "seats_confirmed": bool(getattr(group_info, "seats_confirmed", False)),
+        "batches": batches,
+        "note": str(getattr(group_info, "note", "") or ""),
     }
 
 
@@ -278,8 +372,16 @@ class FlightService:
         return_date: Optional[str] = None,
         currency: str = "VND",
         adults: int = 1,
+        children: int = 0,
+        infants: int = 0,
         cabin: str = "economy",
         nonstop: bool = False,
+        max_stops: Optional[int] = None,
+        max_price_vnd: Optional[int] = None,
+        departure_after: Optional[str] = None,
+        departure_before: Optional[str] = None,
+        arrival_before: Optional[str] = None,
+        sort_by: str = "price",
         airline_filter: Optional[str] = None,
         limit: int = 5,
         include_vna_matrix: bool = False,
@@ -328,7 +430,19 @@ class FlightService:
             raise ValueError(f"Invalid flight date parameter: {exc}") from exc
 
         eff_currency = (currency or "VND").strip().upper()
-        eff_adults = max(1, min(9, int(adults)))
+        eff_adults = max(1, min(100, int(adults)))
+        eff_children = max(0, min(50, int(children)))
+        eff_infants = max(0, min(eff_adults, int(infants)))
+        total_pax = eff_adults + eff_children + eff_infants
+        eff_cabin = (cabin or "economy").strip().lower()
+        eff_max_stops = max(0, int(max_stops)) if max_stops is not None else None
+        eff_max_price = max(1, int(max_price_vnd)) if max_price_vnd is not None and int(max_price_vnd) > 0 else None
+        eff_dep_after = _sanitize_hhmm(departure_after)
+        eff_dep_before = _sanitize_hhmm(departure_before)
+        eff_arr_before = _sanitize_hhmm(arrival_before)
+        eff_sort = (sort_by or "price").strip().lower()
+        if eff_sort not in _VALID_SORT_MODES:
+            eff_sort = "price"
         eff_limit = max(1, min(10, int(limit)))
         eff_timeout = float(timeout if timeout is not None else settings.FLIGHT_API_TIMEOUT)
         clean_airline = (airline_filter or "").strip() or None
@@ -342,8 +456,16 @@ class FlightService:
             ret=clean_ret,
             curr=eff_currency,
             adults=eff_adults,
-            cabin=cabin.strip().lower(),
+            children=eff_children,
+            infants=eff_infants,
+            cabin=eff_cabin,
             nonstop=nonstop,
+            max_stops=eff_max_stops,
+            max_price=eff_max_price,
+            dep_after=eff_dep_after,
+            dep_before=eff_dep_before,
+            arr_before=eff_arr_before,
+            sort=eff_sort,
             airline=clean_airline.lower() if clean_airline else None,
             limit=eff_limit,
             vna=include_vna_matrix,
@@ -363,6 +485,10 @@ class FlightService:
                 "destination_iata": dest_iata,
                 "departure_date": clean_dep,
                 "return_date": clean_ret,
+                "adults": eff_adults,
+                "children": eff_children,
+                "infants": eff_infants,
+                "total_passengers": total_pax,
                 "flights": [],
                 "note": "Dịch vụ tra cứu giá vé máy bay trực tuyến hiện không khả dụng.",
             }
@@ -370,17 +496,35 @@ class FlightService:
         search_fn = self._search_fn
 
         async def _run_search() -> Any:
+            kwargs: Dict[str, Any] = {
+                "return_date": clean_ret,
+                "currency": eff_currency,
+                "adults": eff_adults,
+                "children": eff_children,
+                "infants": eff_infants,
+                "cabin": eff_cabin,
+                "nonstop": nonstop,
+                "sort_by": eff_sort,
+                "timeout": eff_timeout,
+            }
+            if eff_max_stops is not None:
+                kwargs["max_stops"] = eff_max_stops
+            if eff_max_price is not None:
+                kwargs["max_price"] = eff_max_price
+            if eff_dep_after is not None:
+                kwargs["departure_after"] = eff_dep_after
+            if eff_dep_before is not None:
+                kwargs["departure_before"] = eff_dep_before
+            if eff_arr_before is not None:
+                kwargs["arrival_before"] = eff_arr_before
+            if clean_airline is not None:
+                kwargs["airline"] = clean_airline
             return await asyncio.to_thread(
                 search_fn,
                 orig_iata,
                 dest_iata,
                 clean_dep,
-                return_date=clean_ret,
-                currency=eff_currency,
-                adults=eff_adults,
-                cabin=cabin.strip().lower(),
-                nonstop=nonstop,
-                timeout=eff_timeout,
+                **kwargs,
             )
 
         try:
@@ -404,6 +548,10 @@ class FlightService:
                 "destination_iata": dest_iata,
                 "departure_date": clean_dep,
                 "return_date": clean_ret,
+                "adults": eff_adults,
+                "children": eff_children,
+                "infants": eff_infants,
+                "total_passengers": total_pax,
                 "flights": [],
                 "error": type(exc).__name__,
                 "note": (
@@ -423,6 +571,12 @@ class FlightService:
         serialized = [_serialize_flight_option(f) for f in raw_flights[:eff_limit]]
         priced = [f["price"] for f in serialized if isinstance(f.get("price"), (int, float)) and f["price"] > 0]
         lowest_price = min(priced) if priced else None
+        per_person_prices = [
+            f["price_per_person"]
+            for f in serialized
+            if isinstance(f.get("price_per_person"), (int, float)) and f["price_per_person"] > 0
+        ]
+        lowest_price_per_person = min(per_person_prices) if per_person_prices else lowest_price
 
         vna_exact_fare: Optional[Dict[str, Any]] = None
         if include_vna_matrix and clean_ret and self._vna_matrix_fn is not None:
@@ -435,7 +589,7 @@ class FlightService:
                         dest_iata,
                         clean_dep,
                         clean_ret,
-                        adults=eff_adults,
+                        adults=min(eff_adults, 9),
                         timeout=min(eff_timeout, 6.0),
                     ),
                     timeout=min(eff_timeout, 6.0),
@@ -451,6 +605,7 @@ class FlightService:
             except Exception as exc:
                 logger.debug("VNA fare-matrix enrichment skipped (%s -> %s): %s", orig_iata, dest_iata, exc)
 
+        group_batching = _serialize_group_booking_info(getattr(raw_res, "group_info", None))
         payload: Dict[str, Any] = {
             "available": True,
             "source": "plane_ticket",
@@ -459,15 +614,22 @@ class FlightService:
             "departure_date": clean_dep,
             "return_date": clean_ret,
             "currency": getattr(raw_res, "currency", eff_currency) or eff_currency,
+            "adults": eff_adults,
+            "children": eff_children,
+            "infants": eff_infants,
+            "total_passengers": total_pax,
             "search_url": getattr(raw_res, "search_url", "") or "",
             "total": len(serialized),
             "lowest_price": lowest_price,
+            "lowest_price_per_person": lowest_price_per_person,
             "flights": serialized,
             "note": (
                 "Giá vé và giờ bay là ảnh chụp thời điểm hiện tại và có thể thay đổi đến khi xuất vé; "
                 "cần kiểm tra lại hành lý, thuế phí và chỗ trống qua link đặt vé trước khi thanh toán."
             ),
         }
+        if group_batching is not None:
+            payload["group_batching"] = group_batching
         if vna_exact_fare is not None:
             payload["vna_exact_fare"] = vna_exact_fare
 

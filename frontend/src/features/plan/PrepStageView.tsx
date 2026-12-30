@@ -272,28 +272,56 @@ export const PrepStageView: React.FC<PrepStageViewProps> = ({
             <label className="text-[12px] font-medium text-ink block mb-1.5">
               {t('planningBar.vibe')}
             </label>
-            <div className="flex flex-wrap gap-1.5 mb-2">
-              {(isEn
-                ? ['Heritage & Food', 'Beach & Craft Villages', 'Relaxed Resort', 'Free Exploration']
-                : ['Di sản & Ẩm thực', 'Biển & Làng nghề', 'Nghỉ dưỡng nhẹ nhàng', 'Khám phá tự do']
-              ).map((theme) => (
-                <button
-                  key={theme}
-                  type="button"
-                  onClick={() => {
-                    setPrepTheme(theme);
-                    onBlurPrepSync?.();
-                  }}
-                  className={`px-2.5 py-1 rounded-[7px] text-[12px] font-medium border transition-colors ${
-                    prepTheme === theme
-                      ? 'bg-navy text-pureWhite border-navy'
-                      : 'bg-canvas border-[#dfd7c9] text-graphite hover:bg-surface'
-                  }`}
-                >
-                  {theme}
-                </button>
-              ))}
-            </div>
+            {(() => {
+              const pacePresets = isEn
+                ? ['Relaxed & Leisurely', 'Balanced Pace', 'Action-Packed Explorer', 'Food-Focused']
+                : ['Nhẹ nhàng · Nghỉ dưỡng', 'Cân bằng', 'Khám phá nhiều điểm', 'Thiên về Ẩm thực'];
+              const allKnownPresets = [
+                'Nhẹ nhàng · Nghỉ dưỡng',
+                'Cân bằng',
+                'Khám phá nhiều điểm',
+                'Thiên về Ẩm thực',
+                'Relaxed & Leisurely',
+                'Balanced Pace',
+                'Action-Packed Explorer',
+                'Food-Focused',
+              ];
+              const trimmedTheme = prepTheme.trim();
+              const matchedPreset = allKnownPresets.find(
+                (p) => trimmedTheme === p || trimmedTheme.startsWith(`${p} | `) || trimmedTheme.startsWith(`${p} · `)
+              );
+              const customNotes = matchedPreset
+                ? trimmedTheme.slice(matchedPreset.length).replace(/^\s*[|·]\s*/, '').trim()
+                : trimmedTheme;
+
+              const handleSelectPreset = (preset: string) => {
+                if (matchedPreset === preset) {
+                  setPrepTheme(customNotes);
+                } else {
+                  setPrepTheme(customNotes ? `${preset} | ${customNotes}` : preset);
+                }
+                onBlurPrepSync?.();
+              };
+
+              return (
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {pacePresets.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => handleSelectPreset(preset)}
+                      className={`px-2.5 py-1 rounded-[7px] text-[12px] font-medium border transition-colors ${
+                        matchedPreset === preset
+                          ? 'bg-navy text-pureWhite border-navy'
+                          : 'bg-canvas border-[#dfd7c9] text-graphite hover:bg-surface'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
             <input
               type="text"
               value={prepTheme}

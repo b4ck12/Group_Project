@@ -177,12 +177,17 @@ export interface AppSettings {
 
 export interface Stop {
   id: string;
+  dayNumber?: number;
   name: string;
   slotTitle?: string;
   time: string;
   category: string;
   categoryTag: string;
   categoryColor: string;
+  transportMode?: string;
+  checkInTime?: string;
+  checkOutTime?: string;
+  amenities?: string[];
   address: string;
   cost: string;
   image?: string;
@@ -207,6 +212,13 @@ export interface Stop {
   candidates?: StopCandidate[];
   selectedCandidateId?: string;
   isSlotConfirmed?: boolean;
+  isFixedAnchor?: boolean;
+  isHotelCheckout?: boolean;
+  isLuggageDrop?: boolean;
+  overviewRole?: 'outbound_flight' | 'return_flight' | 'hotel_booking';
+  roomsCount?: number;
+  checkInOutIsDefault?: boolean;
+  hotelPhone?: string;
   agentUpdateNote?: string;
 }
 
@@ -306,6 +318,13 @@ export interface PrepState {
   originCity?: string;
   transitMode?: '' | 'FLIGHT' | 'TRAIN' | 'INTERCITY_BUS' | 'NONE';
   isTransitPrebooked?: boolean;
+  outboundTimeWindow?: string;
+  returnTimeWindow?: string;
+  flightTripType?: '' | 'ROUND_TRIP' | 'ONE_WAY';
+  preferredAirline?: string;
+  roomsCount?: number;
+  hotelPreference?: string;
+  isHotelPrebooked?: boolean;
   theme: string;
 }
 

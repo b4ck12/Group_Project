@@ -185,21 +185,82 @@ export function mapStopDtoToStop(dto: PlanStopResponse): Stop {
     status === 'ADAPTED_ON_TRIP' ||
     Boolean(dto.is_finalized_stop);
 
+  const checkInTime =
+    typeof dto.metadata?.check_in_time === 'string' && dto.metadata.check_in_time.trim()
+      ? dto.metadata.check_in_time.trim()
+      : undefined;
+  const checkOutTime =
+    typeof dto.metadata?.check_out_time === 'string' && dto.metadata.check_out_time.trim()
+      ? dto.metadata.check_out_time.trim()
+      : undefined;
+  const amenities = Array.isArray(dto.metadata?.amenities)
+    ? (dto.metadata.amenities as unknown[])
+        .map((a) => (typeof a === 'string' ? a.trim() : ''))
+        .filter(Boolean)
+        .slice(0, 8)
+    : undefined;
+  const rawOverviewRole =
+    typeof dto.metadata?.overview_role === 'string' ? dto.metadata.overview_role.trim().toLowerCase() : '';
+  const overviewRole: Stop['overviewRole'] =
+    rawOverviewRole === 'outbound_flight' ||
+    rawOverviewRole === 'return_flight' ||
+    rawOverviewRole === 'hotel_booking'
+      ? rawOverviewRole
+      : undefined;
+  const isFixedAnchor = Boolean(dto.metadata?.fixed_anchor);
+  const isHotelCheckout = Boolean(dto.metadata?.is_hotel_checkout);
+  const isLuggageDrop = Boolean(dto.metadata?.is_luggage_drop);
+  const roomsCount =
+    typeof dto.metadata?.rooms_count === 'number' && dto.metadata.rooms_count >= 1
+      ? dto.metadata.rooms_count
+      : undefined;
+  const checkInOutIsDefault =
+    typeof dto.metadata?.check_in_out_is_default === 'boolean'
+      ? dto.metadata.check_in_out_is_default
+      : undefined;
+  const hotelPhone =
+    typeof dto.metadata?.phone === 'string' && dto.metadata.phone.trim()
+      ? dto.metadata.phone.trim()
+      : undefined;
+
+  const numericCost =
+    dto.estimated_cost === null || dto.estimated_cost === undefined || dto.estimated_cost === ''
+      ? 0
+      : Number(String(dto.estimated_cost).replace(/,/g, '').trim());
+  const formattedStopCost =
+    (isHotelCheckout || isLuggageDrop) && (!Number.isFinite(numericCost) || numericCost <= 0)
+      ? 'Đã gồm tiền phòng'
+      : category.toUpperCase() === 'TRANSPORT' && (!Number.isFinite(numericCost) || numericCost <= 0)
+      ? ''
+      : formatCostVnd(dto.estimated_cost);
+
   return {
     id: dto.id,
+    dayNumber: dto.day_number,
     time: formatTimeRange(dto.start_time, dto.end_time),
     name: dto.place_name,
     slotTitle,
     category,
     categoryTag: category,
     categoryColor: 'bg-navy text-pureWhite',
+    transportMode: dto.transport_mode || undefined,
+    checkInTime,
+    checkOutTime,
+    amenities,
     address: dto.address || '',
     lat: typeof dto.lat === 'number' && Number.isFinite(dto.lat) ? dto.lat : 0,
     lng: typeof dto.lng === 'number' && Number.isFinite(dto.lng) ? dto.lng : 0,
-    cost: formatCostVnd(dto.estimated_cost),
+    cost: formattedStopCost,
     desc: dto.note || dto.change_reason || '',
     status,
     isSlotConfirmed: isConfirmed,
+    isFixedAnchor,
+    isHotelCheckout,
+    isLuggageDrop,
+    overviewRole,
+    roomsCount,
+    checkInOutIsDefault,
+    hotelPhone,
     selectedCandidateId: dto.selected_candidate_id || undefined,
     votesUp: dto.up_votes || 0,
     votesDown: dto.down_votes || 0,
@@ -220,30 +281,41 @@ export function mapStopDtoToStop(dto: PlanStopResponse): Stop {
       price: formatCostVnd(d.estimated_price),
       note: d.tags?.join(' · ') || '',
     })),
-    candidates: dto.candidate_options?.map((c) => ({
-      id: c.candidate_id,
-      name: c.place_name,
-      categoryTag: c.category || category,
-      categoryColor: 'bg-navy text-pureWhite',
-      address: c.address || dto.address || '',
-      cost: formatCostVnd(c.estimated_cost),
-      image: c.image_url || photoUrl,
-      desc: c.description || '',
-      lat:
-        typeof c.lat === 'number' && Number.isFinite(c.lat)
-          ? c.lat
-          : typeof dto.lat === 'number' && Number.isFinite(dto.lat)
-            ? dto.lat
-            : 0,
-      lng:
-        typeof c.lng === 'number' && Number.isFinite(c.lng)
-          ? c.lng
-          : typeof dto.lng === 'number' && Number.isFinite(dto.lng)
-            ? dto.lng
-            : 0,
-      votes: Array.isArray(c.votes) ? c.votes.map(String) : [],
-      hearts: Array.isArray(c.votes) ? c.votes.length : 0,
-    })),
+    candidates: dto.candidate_options?.map((c) => {
+      const cCat = (c.category || category).toUpperCase();
+      const cNum =
+        c.estimated_cost === null || c.estimated_cost === undefined
+          ? 0
+          : Number(String(c.estimated_cost).replace(/,/g, '').trim());
+      const cCost =
+        cCat === 'TRANSPORT' && (!Number.isFinite(cNum) || cNum <= 0)
+          ? ''
+          : formatCostVnd(c.estimated_cost);
+      return {
+        id: c.candidate_id,
+        name: c.place_name,
+        categoryTag: c.category || category,
+        categoryColor: 'bg-navy text-pureWhite',
+        address: c.address || dto.address || '',
+        cost: cCost,
+        image: c.image_url || photoUrl,
+        desc: c.description || '',
+        lat:
+          typeof c.lat === 'number' && Number.isFinite(c.lat)
+            ? c.lat
+            : typeof dto.lat === 'number' && Number.isFinite(dto.lat)
+              ? dto.lat
+              : 0,
+        lng:
+          typeof c.lng === 'number' && Number.isFinite(c.lng)
+            ? c.lng
+            : typeof dto.lng === 'number' && Number.isFinite(dto.lng)
+              ? dto.lng
+              : 0,
+        votes: Array.isArray(c.votes) ? c.votes.map(String) : [],
+        hearts: Array.isArray(c.votes) ? c.votes.length : 0,
+      };
+    }),
     backupPool: dto.backup_options?.map((b) => {
       const matchedCandidate = dto.candidate_options?.find(
         (c) =>

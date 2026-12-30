@@ -88,6 +88,8 @@ interface TimelinePanelProps {
   onUpdateFlightInfo?: (next: FlightSelection) => void;
   hotelInfo?: HotelSelection;
   onUpdateHotelInfo?: (next: HotelSelection) => void;
+  overviewLogisticsStops?: Stop[];
+  hasDay1ActivityStops?: boolean;
   suggestedDestinations?: Destination[];
   onSuggestDestinations?: (prefs: {
     vibe: string;
@@ -116,7 +118,13 @@ interface TimelinePanelProps {
   day3Count: number;
   daySummaries?: { day: number; title: string; subtitle?: string; stopsCount: number }[];
   budgetSummaryLabel?: string;
-  transitSummary?: { modeLabel: string; routeLabel: string; prebooked?: boolean };
+  transitSummary?: {
+    modeLabel: string;
+    routeLabel: string;
+    prebooked?: boolean;
+    outboundTimeWindow?: string;
+    returnTimeWindow?: string;
+  };
   isCuratingStops?: boolean;
   curatingError?: string | null;
   isItineraryComplete?: boolean;
@@ -164,6 +172,8 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   onUpdateFlightInfo: _onUpdateFlightInfo,
   hotelInfo,
   onUpdateHotelInfo: _onUpdateHotelInfo,
+  overviewLogisticsStops = [],
+  hasDay1ActivityStops: hasDay1ActivityStopsProp,
   suggestedDestinations = [],
   onSuggestDestinations,
   onSelectSuggestedDestination,
@@ -766,9 +776,36 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   const showCuratingError = isLiveRoom && !isFinalLocked && Boolean(curatingError);
   const showCuratingPlaceholder =
     isLiveRoom && !isFinalLocked && !showCuratingError && isCuratingStops;
-  const hasOpenVotingOnCurrentDay = stops.some(
+
+  // Issue 100: Stage 3 Interactive Overview Logistics cards (`outbound_flight`, `return_flight`, `hotel_booking`)
+  const hasInteractiveOverview = isLiveRoom && overviewLogisticsStops.length > 0;
+  const openOverviewStops = overviewLogisticsStops.filter(
     (s) => !s.isSlotConfirmed && s.status !== 'SKIPPED_ON_TRIP' && s.status !== 'ADAPTED_ON_TRIP'
   );
+  const hasOpenOverviewLogistics = hasInteractiveOverview && openOverviewStops.length > 0;
+  const lockedOverviewCount = overviewLogisticsStops.length - openOverviewStops.length;
+  const overviewHasFlightCard = overviewLogisticsStops.some(
+    (s) => s.overviewRole === 'outbound_flight' || s.overviewRole === 'return_flight'
+  );
+  const overviewHasHotelCard = overviewLogisticsStops.some(
+    (s) => s.overviewRole === 'hotel_booking'
+  );
+
+  // On Ngày 1..N tabs, hide still-VOTING_OPEN overviewRole cards so users vote in one clean place (`Tổng Quan`)
+  const visibleDayStops =
+    activeDayTab === 'overview'
+      ? stops
+      : stops.filter((s) => !(Boolean(s.overviewRole) && !s.isSlotConfirmed));
+
+  const hasOpenVotingOnCurrentDay = visibleDayStops.some(
+    (s) => !s.isSlotConfirmed && s.status !== 'SKIPPED_ON_TRIP' && s.status !== 'ADAPTED_ON_TRIP'
+  );
+
+  const hasDay1ActivityStops =
+    typeof hasDay1ActivityStopsProp === 'boolean'
+      ? hasDay1ActivityStopsProp
+      : day1Count >
+        overviewLogisticsStops.filter((s) => (s.dayNumber || 1) === 1).length;
 
   const dayTabsInline = (
     <div className="flex items-center gap-3.5 h-full overflow-x-auto no-scrollbar">
@@ -972,74 +1009,499 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             </div>
           )}
 
-          {flightInfo ? (
-            <div
-              onClick={() => setFlightDetailsOpen((v) => !v)}
-              className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3 cursor-pointer hover:bg-canvas/70 transition-colors"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Plane className="w-4 h-4 text-navy shrink-0" />
-                  <span className="text-[13px] font-semibold text-ink truncate">
-                    Vé máy bay: {flightInfo.fromCity} → {flightInfo.toAirport}
+          {hasInteractiveOverview ? (
+            <div className="space-y-2.5">
+              {hasOpenOverviewLogistics && !isFinalLocked && (
+                <div className="rounded-[10px] bg-navy/5 border border-navy/20 px-3.5 py-2.5 flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[12.5px] font-medium text-ink">
+                    Chốt{' '}
+                    {overviewHasFlightCard && overviewHasHotelCard
+                      ? 'vé máy bay & chỗ nghỉ'
+                      : overviewHasFlightCard
+                      ? 'chuyến bay'
+                      : 'chỗ lưu trú'}{' '}
+                    ({lockedOverviewCount}/{overviewLogisticsStops.length}) trước khi xếp lịch từng ngày
+                  </span>
+                  <span className="text-[11.5px] text-muted">
+                    Bấm vào phương án để xem chi tiết &amp; giá
                   </span>
                 </div>
-                <span className="text-[12px] font-mono font-medium text-moss shrink-0">{flightInfo.estPrice}</span>
-              </div>
-              {flightDetailsOpen && (
-                <p className="text-[12px] text-muted mt-1.5 pl-6">
-                  Đi {flightInfo.departDate} ({flightInfo.departFlight}) · Về {flightInfo.returnDate} ({flightInfo.returnFlight})
-                </p>
               )}
-            </div>
-          ) : transitSummary ? (
-            <div className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Navigation className="w-4 h-4 text-navy shrink-0" />
-                  <span className="text-[13px] font-semibold text-ink truncate">
-                    Di chuyển: {transitSummary.modeLabel}
-                    {transitSummary.routeLabel ? ` · ${transitSummary.routeLabel}` : ''}
-                  </span>
-                </div>
-                {transitSummary.prebooked && (
-                  <span className="text-[11.5px] font-medium text-moss shrink-0">Đã đặt trước</span>
-                )}
-              </div>
-            </div>
-          ) : null}
 
-          {hotelInfo && (
-            <div
-              onClick={() => setHotelDetailsOpen((v) => !v)}
-              className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3 cursor-pointer hover:bg-canvas/70 transition-colors"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Building2 className="w-4 h-4 text-moss shrink-0" />
-                  <span className="text-[13px] font-semibold text-ink truncate">
-                    Lưu trú: {hotelInfo.name}
-                    {hotelInfo.distanceToCenter ? ` (${hotelInfo.distanceToCenter})` : ''}
-                  </span>
+              {overviewLogisticsStops.map((ovStop) => {
+                const isOvFlight =
+                  ovStop.overviewRole === 'outbound_flight' ||
+                  ovStop.overviewRole === 'return_flight' ||
+                  (ovStop.category || '').toUpperCase() === 'TRANSPORT';
+                const isOvHotel = ovStop.overviewRole === 'hotel_booking';
+                const ovHeaderLabel =
+                  ovStop.overviewRole === 'outbound_flight'
+                    ? 'Chuyến bay đi'
+                    : ovStop.overviewRole === 'return_flight'
+                    ? 'Chuyến bay về'
+                    : 'Lưu trú / Khách sạn';
+                const isOvPending = !ovStop.isSlotConfirmed;
+                const isOvExpanded = showAllPlanDetails
+                  ? true
+                  : isOvPending
+                  ? !collapsedPendingIds[ovStop.id]
+                  : expandedStopId === ovStop.id;
+
+                return (
+                  <div
+                    key={ovStop.id}
+                    onClick={() => {
+                      setActiveStopId(ovStop.id);
+                      if (isOvPending) {
+                        setCollapsedPendingIds((prev) => ({
+                          ...prev,
+                          [ovStop.id]: !prev[ovStop.id],
+                        }));
+                      } else {
+                        setExpandedStopId((cur) => (cur === ovStop.id ? null : ovStop.id));
+                      }
+                    }}
+                    className={`rounded-[12px] bg-pureWhite border px-3.5 py-3 transition-colors cursor-pointer ${
+                      isOvPending
+                        ? 'border-navy/35 shadow-[0_1px_2px_rgba(24,34,48,0.04)]'
+                        : 'border-[#dfd7c9] hover:border-navy/30'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {isOvFlight ? (
+                          <Plane className="w-4 h-4 text-navy shrink-0" />
+                        ) : (
+                          <Building2 className="w-4 h-4 text-moss shrink-0" />
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[13px] font-semibold text-ink">
+                              {ovHeaderLabel}
+                            </span>
+                            {ovStop.dayNumber && (
+                              <span className="text-[11.5px] font-mono text-muted">
+                                · Ngày {ovStop.dayNumber}
+                              </span>
+                            )}
+                            {isOvHotel && ovStop.roomsCount && (
+                              <span className="text-[11.5px] text-muted">
+                                · {ovStop.roomsCount} phòng
+                              </span>
+                            )}
+                            <span
+                              className={`text-[11.5px] font-medium ${
+                                isOvPending ? 'text-navy' : 'text-moss'
+                              }`}
+                            >
+                              {isOvPending ? '· Đang bình chọn' : '· Đã chốt'}
+                            </span>
+                          </div>
+                          {!isOvPending && (
+                            <p className="text-[12.5px] text-graphite truncate mt-0.5">
+                              {ovStop.name}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      {!isOvPending && ovStop.cost && (
+                        <span className="text-[12.5px] font-mono font-medium text-navy shrink-0">
+                          {ovStop.cost}
+                        </span>
+                      )}
+                    </div>
+
+                    {isOvExpanded && (
+                      <div
+                        className="mt-2.5 pl-6 space-y-2.5"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {ovStop.isSlotConfirmed ? (
+                          <div className="space-y-1.5">
+                            {ovStop.desc && (
+                              <p className="text-[12.5px] text-graphite leading-relaxed">
+                                {ovStop.desc}
+                              </p>
+                            )}
+                            {isOvHotel && (ovStop.checkInTime || ovStop.checkOutTime || ovStop.hotelPhone) && (
+                              <p className="text-[12px] text-muted">
+                                {[
+                                  ovStop.checkInTime && ovStop.checkOutTime
+                                    ? `Nhận ${ovStop.checkInTime} – Trả ${ovStop.checkOutTime}${
+                                        ovStop.checkInOutIsDefault ? ' (chuẩn tham khảo)' : ''
+                                      }`
+                                    : '',
+                                  ovStop.hotelPhone ? `SĐT: ${ovStop.hotelPhone}` : '',
+                                  ovStop.amenities && ovStop.amenities.length > 0
+                                    ? ovStop.amenities.slice(0, 4).join(', ')
+                                    : '',
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </p>
+                            )}
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                              <p className="text-[12px] text-moss inline-flex items-center gap-1.5 flex-wrap">
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>
+                                  Đã chốt
+                                  {ovStop.address ? ` · ${ovStop.address}` : ''}
+                                </span>
+                                {!isOvFlight && ovStop.address && (
+                                  <a
+                                    href={getGoogleMapsUrl(ovStop.name, ovStop.address, ovStop.lat, ovStop.lng)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="inline-flex items-center gap-1 text-navy hover:underline font-medium ml-1"
+                                  >
+                                    <MapPin className="w-3 h-3" />
+                                    <span>Google Maps</span>
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                )}
+                              </p>
+                              {!isFinalLocked && activeRole === 'host' && onReopenStop && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onReopenStop(ovStop.id);
+                                  }}
+                                  className="h-7 px-2.5 rounded-[7px] bg-pureWhite border border-[#dfd7c9] text-[12px] font-medium text-ink hover:bg-surface hover:border-navy/40 inline-flex items-center gap-1 shrink-0 transition-colors"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5 text-navy" />
+                                  <span>Mở lại chọn</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            {ovStop.candidates && ovStop.candidates.length > 0 && (
+                              <div className="space-y-1.5">
+                                {ovStop.candidates.map((cand) => {
+                                  const hasVoted = cand.votes?.includes(currentUser);
+                                  const isCandOpen = showAllPlanDetails || expandedCandId === cand.id;
+                                  return (
+                                    <div
+                                      key={cand.id}
+                                      onClick={() =>
+                                        setExpandedCandId((cur) => (cur === cand.id ? null : cand.id))
+                                      }
+                                      className={`py-2 px-3 rounded-[9px] border transition-colors cursor-pointer ${
+                                        isCandOpen
+                                          ? 'bg-canvas border-[#dfd7c9]'
+                                          : 'bg-canvas/55 border-transparent hover:bg-surface hover:border-[#dfd7c9]'
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="text-[13px] font-medium text-ink truncate">
+                                          {cand.name}
+                                        </span>
+                                        <div className="flex items-center gap-2 shrink-0">
+                                          {cand.cost && (
+                                            <span className="text-[12px] font-mono font-medium text-navy">
+                                              {cand.cost}
+                                            </span>
+                                          )}
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              if (onReactCandidate) {
+                                                onReactCandidate(ovStop.id, cand.id, 'like');
+                                              } else {
+                                                onVoteCandidate?.(ovStop.id, cand.id);
+                                              }
+                                            }}
+                                            title={hasVoted ? `Đã thích (${cand.votes.length})` : 'Thích'}
+                                            aria-label={hasVoted ? `Đã thích (${cand.votes.length})` : 'Thích'}
+                                            className={`h-7 px-2 rounded-[6px] text-[12px] font-medium inline-flex items-center gap-1 transition-colors ${
+                                              hasVoted
+                                                ? 'bg-moss/15 text-moss'
+                                                : 'text-muted hover:text-ink hover:bg-surface'
+                                            }`}
+                                          >
+                                            <ThumbsUp className="w-3.5 h-3.5" />
+                                            {cand.votes.length > 0 && <span>{cand.votes.length}</span>}
+                                          </button>
+                                        </div>
+                                      </div>
+
+                                      {isCandOpen && (
+                                        <div className="mt-2 space-y-1.5 text-[12.5px] text-graphite">
+                                          <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                              <span className="text-muted">{cand.address}</span>
+                                              {!isOvFlight && cand.address && (
+                                                <a
+                                                  href={getGoogleMapsUrl(cand.name, cand.address, cand.lat, cand.lng)}
+                                                  target="_blank"
+                                                  rel="noopener noreferrer"
+                                                  onClick={(e) => e.stopPropagation()}
+                                                  className="inline-flex items-center gap-1 text-[12px] font-medium text-navy hover:underline shrink-0"
+                                                >
+                                                  <MapPin className="w-3 h-3" />
+                                                  <span>Google Maps</span>
+                                                  <ExternalLink className="w-3 h-3" />
+                                                </a>
+                                              )}
+                                            </div>
+                                            {cand.cost && (
+                                              <span className="font-medium text-navy shrink-0">
+                                                {cand.cost}
+                                              </span>
+                                            )}
+                                          </div>
+                                          {cand.desc && (
+                                            <p className="leading-relaxed">{cand.desc}</p>
+                                          )}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {onAddCustomCandidate &&
+                              (addingForStopId === ovStop.id ? (
+                                <div className="pt-1 space-y-1.5">
+                                  <div className="flex items-center gap-2">
+                                    <input
+                                      type="text"
+                                      value={customName}
+                                      onChange={(e) => setCustomName(e.target.value)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter' && customName.trim()) {
+                                          onAddCustomCandidate(ovStop.id, {
+                                            name: customName,
+                                            desc: '',
+                                            cost: '',
+                                          });
+                                          setCustomName('');
+                                          setAddingForStopId(null);
+                                        }
+                                      }}
+                                      placeholder={
+                                        isOvFlight
+                                          ? 'Góp ý giờ bay / hãng bay (vd: bay sau 9h sáng, Vietnam Airlines)...'
+                                          : 'Góp ý chỗ lưu trú (vd: khách sạn 4 sao gần biển, 2 phòng dưới 2tr)...'
+                                      }
+                                      className="flex-1 h-9 px-3 rounded-[8px] bg-pureWhite border border-[#dfd7c9] text-[12.5px] text-ink focus:outline-none focus:ring-1 focus:ring-navy"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (!customName.trim()) return;
+                                        onAddCustomCandidate(ovStop.id, {
+                                          name: customName,
+                                          desc: '',
+                                          cost: '',
+                                        });
+                                        setCustomName('');
+                                        setAddingForStopId(null);
+                                      }}
+                                      className="h-9 px-3 rounded-[8px] bg-navy text-pureWhite text-[12px] font-medium shrink-0"
+                                    >
+                                      Gửi
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setAddingForStopId(null)}
+                                      className="h-9 px-2.5 rounded-[8px] text-[12px] text-muted hover:text-ink shrink-0"
+                                    >
+                                      Hủy
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="flex flex-wrap items-center gap-2 pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setAddingForStopId(ovStop.id)}
+                                    className="h-8 px-2.5 rounded-[7px] bg-canvas border border-[#dfd7c9] text-[12px] font-medium text-ink hover:bg-surface inline-flex items-center gap-1"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    <span>{t('plan.suggestOther')}</span>
+                                  </button>
+                                  {onConfirmStop && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onConfirmStop(ovStop.id)}
+                                      disabled={activeRole !== 'host'}
+                                      className={`h-8 px-3 rounded-[7px] text-[12px] font-medium flex items-center gap-1 ${
+                                        activeRole === 'host'
+                                          ? 'bg-navy text-pureWhite hover:bg-navy/90'
+                                          : 'bg-surface text-muted cursor-not-allowed'
+                                      }`}
+                                    >
+                                      <Check className="w-3.5 h-3.5" />
+                                      <span>
+                                        {activeRole === 'host' ? 'Chốt điểm này' : 'Chỉ Host chốt'}
+                                      </span>
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {!overviewHasFlightCard && transitSummary && (
+                <div className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Navigation className="w-4 h-4 text-navy shrink-0" />
+                      <span className="text-[13px] font-semibold text-ink truncate">
+                        Di chuyển: {transitSummary.modeLabel}
+                        {transitSummary.routeLabel ? ` · ${transitSummary.routeLabel}` : ''}
+                      </span>
+                    </div>
+                    {transitSummary.prebooked && (
+                      <span className="text-[11.5px] font-medium text-moss shrink-0">
+                        Đã đặt trước
+                      </span>
+                    )}
+                  </div>
+                  {(transitSummary.outboundTimeWindow || transitSummary.returnTimeWindow) && (
+                    <p className="text-[12px] text-muted mt-1 pl-6">
+                      {[
+                        transitSummary.outboundTimeWindow
+                          ? `Đi: ${transitSummary.outboundTimeWindow}`
+                          : '',
+                        transitSummary.returnTimeWindow
+                          ? `Về: ${transitSummary.returnTimeWindow}`
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  )}
                 </div>
-                {hotelInfo.perPersonEst && (
-                  <span className="text-[12px] font-mono font-medium text-navy shrink-0">{hotelInfo.perPersonEst}</span>
-                )}
-              </div>
-              {hotelDetailsOpen && (
-                <p className="text-[12px] text-muted mt-1.5 pl-6">
-                  {[
-                    hotelInfo.area,
-                    hotelInfo.checkIn && hotelInfo.checkOut
-                      ? `Nhận ${hotelInfo.checkIn} – Trả ${hotelInfo.checkOut}`
-                      : '',
-                    hotelInfo.amenities.length > 0 ? hotelInfo.amenities.join(', ') : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
+              )}
+
+              {!hasOpenOverviewLogistics && !isFinalLocked && (
+                <div className="rounded-[12px] bg-moss/10 border border-moss/30 px-3.5 py-3 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[12.5px] font-medium text-ink">
+                    Đã chốt xong hậu cần Tổng Quan — sẵn sàng xếp lịch chi tiết từng ngày!
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveDayTab('day1');
+                      if (!hasDay1ActivityStops && triggerCurateNext) {
+                        triggerCurateNext();
+                      }
+                    }}
+                    className="h-8 px-3.5 rounded-[8px] bg-navy text-pureWhite text-[12px] font-semibold hover:bg-navy/90 inline-flex items-center gap-1.5 shrink-0"
+                  >
+                    <span>Bắt đầu lên lịch Ngày 1</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               )}
             </div>
+          ) : (
+            <>
+              {flightInfo ? (
+                <div
+                  onClick={() => setFlightDetailsOpen((v) => !v)}
+                  className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3 cursor-pointer hover:bg-canvas/70 transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Plane className="w-4 h-4 text-navy shrink-0" />
+                      <span className="text-[13px] font-semibold text-ink truncate">
+                        Vé máy bay: {flightInfo.fromCity} → {flightInfo.toAirport}
+                      </span>
+                    </div>
+                    <span className="text-[12px] font-mono font-medium text-moss shrink-0">{flightInfo.estPrice}</span>
+                  </div>
+                  {flightDetailsOpen && (
+                    <div className="text-[12px] text-muted mt-1.5 pl-6 space-y-0.5">
+                      {flightInfo.departFlight && (
+                        <p>
+                          Đi {flightInfo.departDate} · {flightInfo.departFlight}
+                        </p>
+                      )}
+                      {flightInfo.returnFlight && (
+                        <p>
+                          Về {flightInfo.returnDate} · {flightInfo.returnFlight}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : transitSummary ? (
+                <div className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Navigation className="w-4 h-4 text-navy shrink-0" />
+                      <span className="text-[13px] font-semibold text-ink truncate">
+                        Di chuyển: {transitSummary.modeLabel}
+                        {transitSummary.routeLabel ? ` · ${transitSummary.routeLabel}` : ''}
+                      </span>
+                    </div>
+                    {transitSummary.prebooked && (
+                      <span className="text-[11.5px] font-medium text-moss shrink-0">Đã đặt trước</span>
+                    )}
+                  </div>
+                  {(transitSummary.outboundTimeWindow || transitSummary.returnTimeWindow) && (
+                    <p className="text-[12px] text-muted mt-1 pl-6">
+                      {[
+                        transitSummary.outboundTimeWindow
+                          ? `Đi: ${transitSummary.outboundTimeWindow}`
+                          : '',
+                        transitSummary.returnTimeWindow
+                          ? `Về: ${transitSummary.returnTimeWindow}`
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  )}
+                </div>
+              ) : null}
+
+              {hotelInfo && (
+                <div
+                  onClick={() => setHotelDetailsOpen((v) => !v)}
+                  className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3 cursor-pointer hover:bg-canvas/70 transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Building2 className="w-4 h-4 text-moss shrink-0" />
+                      <span className="text-[13px] font-semibold text-ink truncate">
+                        Lưu trú: {hotelInfo.name}
+                        {hotelInfo.distanceToCenter ? ` (${hotelInfo.distanceToCenter})` : ''}
+                      </span>
+                    </div>
+                    {hotelInfo.perPersonEst && (
+                      <span className="text-[12px] font-mono font-medium text-navy shrink-0">{hotelInfo.perPersonEst}</span>
+                    )}
+                  </div>
+                  {hotelDetailsOpen && (
+                    <p className="text-[12px] text-muted mt-1.5 pl-6">
+                      {[
+                        hotelInfo.area,
+                        hotelInfo.checkIn && hotelInfo.checkOut
+                          ? `Nhận ${hotelInfo.checkIn} – Trả ${hotelInfo.checkOut}`
+                          : '',
+                        hotelInfo.amenities.length > 0 ? hotelInfo.amenities.join(', ') : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  )}
+                </div>
+              )}
+            </>
           )}
 
           <div className="space-y-2 pt-1">
@@ -1069,7 +1531,19 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       ) : (
         /* DETAILED DAY STOPS LIST — Calm collapsed rows, click to expand details & menu/backup */
         <div className="flex-1 min-h-0 overflow-y-auto tm-scroll px-3.5 py-3 space-y-2 bg-surface">
-          {stops.length === 0 && !showCuratingPlaceholder && !showCuratingError && (
+          {hasOpenOverviewLogistics && !isFinalLocked && (
+            <button
+              type="button"
+              onClick={() => setActiveDayTab('overview')}
+              className="w-full text-left rounded-[12px] bg-navy/5 border border-navy/25 px-3.5 py-2.5 flex items-center justify-between gap-2 hover:bg-navy/10 transition-colors"
+            >
+              <span className="text-[12.5px] font-medium text-ink">
+                Đang bình chọn Vé máy bay / Chỗ lưu trú ở tab <strong>Tổng Quan</strong> ({lockedOverviewCount}/{overviewLogisticsStops.length}) — chốt trước khi xếp lịch ngày này
+              </span>
+              <ArrowRight className="w-4 h-4 text-navy shrink-0" />
+            </button>
+          )}
+          {visibleDayStops.length === 0 && !showCuratingPlaceholder && !showCuratingError && !hasOpenOverviewLogistics && (
             <div className="rounded-[12px] bg-pureWhite border border-dashed border-[#dfd7c9] px-4 py-5 text-center space-y-2.5">
               <p className="text-[13px] text-muted">
                 Chưa có điểm dừng nào cho ngày này. Nhấn nút bên dưới hoặc nhắn @TripMate để tìm điểm dừng thật nhé.
@@ -1099,13 +1573,22 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             </div>
           )}
 
-          {stops.map((stop, index) => {
+          {visibleDayStops.map((stop, index) => {
             const isSkipped = stop.status === 'SKIPPED_ON_TRIP';
             const isAdapted = stop.status === 'ADAPTED_ON_TRIP';
+            const isTransportStop = (stop.category || '').toUpperCase() === 'TRANSPORT';
             const isTransportMilestone =
-              stop.category === 'TRANSPORT' &&
+              isTransportStop &&
               stop.isSlotConfirmed &&
               (!stop.candidates || stop.candidates.length === 0);
+            const isFixedCheckout = Boolean(
+              stop.isHotelCheckout || stop.isLuggageDrop || stop.isFixedAnchor
+            );
+            const canOpenBackupPool =
+              !isTransportStop &&
+              !isFixedCheckout &&
+              !isSkipped &&
+              (isLiveRoom || (stop.backupPool && stop.backupPool.length > 0) || Boolean(stop.backupOption));
             const isPendingVote = !stop.isSlotConfirmed && !isSkipped && !isAdapted;
             const isExpanded = showAllPlanDetails
               ? true
@@ -1261,6 +1744,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
 
                     {/* Candidates List: Default = ONLY Name + Like/Dislike icons. Click row = Full details (photo, price, address, review)! */}
                     {!isTransportMilestone &&
+                      !isFixedCheckout &&
                       ((stop.candidates && stop.candidates.length > 0) ||
                         onAddCustomCandidate ||
                         (stop.isSlotConfirmed && isLiveRoom && !isFinalLocked && activeRole === 'host' && onReopenStop)) &&
@@ -1272,7 +1756,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                             <p className="text-[12.5px] text-moss inline-flex items-center gap-1.5 flex-wrap">
                               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                               <span>Đã chốt · {stop.address}</span>
-                              {stop.address && (
+                              {!isTransportStop && stop.address && (
                                 <a
                                   href={getGoogleMapsUrl(stop.name, stop.address)}
                                   target="_blank"
@@ -1366,7 +1850,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                           <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
                                             <div className="flex flex-wrap items-center gap-2 min-w-0">
                                               <span className="text-muted">{cand.address}</span>
-                                              {cand.address && (
+                                              {!isTransportStop && cand.address && (
                                                 <a
                                                   href={getGoogleMapsUrl(cand.name, cand.address)}
                                                   target="_blank"
@@ -1380,7 +1864,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                                 </a>
                                               )}
                                             </div>
-                                            <span className="font-medium text-navy shrink-0">{cand.cost}</span>
+                                            {cand.cost && (
+                                              <span className="font-medium text-navy shrink-0">{cand.cost}</span>
+                                            )}
                                           </div>
                                           <p className="leading-relaxed">{cand.desc}</p>
                                           {cand.matchedDesire && (
@@ -1473,14 +1959,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     )}
 
                     {/* Backup Pool & Menu — strictly inside expanded stop view */}
-                    {((!isTransportMilestone &&
-                      ((stop.backupPool && stop.backupPool.length > 0) || stop.backupOption) &&
-                      !isSkipped) ||
-                      (stop.dishes && stop.dishes.length > 0)) && (
+                    {(canOpenBackupPool || (stop.dishes && stop.dishes.length > 0)) && (
                       <div className="flex flex-wrap items-center gap-2 pt-1">
-                        {!isTransportMilestone &&
-                          ((stop.backupPool && stop.backupPool.length > 0) || stop.backupOption) &&
-                          !isSkipped && (
+                        {canOpenBackupPool && (
                           <button
                             type="button"
                             onClick={() => onOpenBackupModal(stop)}
@@ -1565,7 +2046,8 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             !isFinalLocked &&
             !showCuratingPlaceholder &&
             !showCuratingError &&
-            stops.length > 0 &&
+            !hasOpenOverviewLogistics &&
+            visibleDayStops.length > 0 &&
             !hasOpenVotingOnCurrentDay &&
             triggerCurateNext && (
               <div className="rounded-[12px] bg-pureWhite border border-[#dfd7c9] px-3.5 py-3 flex flex-wrap items-center justify-between gap-2">

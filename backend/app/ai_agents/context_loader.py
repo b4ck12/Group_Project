@@ -271,7 +271,7 @@ _COMPACT_STOP_FIELDS = (
 
 
 def compact_active_stop_dict(stop: Dict[str, Any]) -> Dict[str, Any]:
-    """Keep essential non-null stop fields for LLM context (Issue 87)."""
+    """Keep essential non-null stop fields for LLM context (Issues 87, 100)."""
     out: Dict[str, Any] = {}
     for key in _COMPACT_STOP_FIELDS:
         val = stop.get(key)
@@ -279,6 +279,17 @@ def compact_active_stop_dict(stop: Dict[str, Any]) -> Dict[str, Any]:
             out[key] = val
     if "start_time" not in out and stop.get("stop_date"):
         out["stop_date"] = stop["stop_date"]
+    raw_meta = stop.get("metadata")
+    if isinstance(raw_meta, dict):
+        ov_role = raw_meta.get("overview_role")
+        if isinstance(ov_role, str) and ov_role.strip():
+            out["overview_role"] = ov_role.strip()
+        if raw_meta.get("fixed_anchor"):
+            out["fixed_anchor"] = True
+        if raw_meta.get("is_hotel_checkout"):
+            out["is_hotel_checkout"] = True
+        if raw_meta.get("is_luggage_drop"):
+            out["is_luggage_drop"] = True
     return out
 
 
@@ -604,6 +615,7 @@ class AgentContextLoader:
                             "stop_status": s.stop_status.value if s.stop_status else None,
                             "selected_candidate_id": s.selected_candidate_id,
                             "note": s.note,
+                            "metadata": raw_meta,
                             "up_votes": s.up_votes,
                             "down_votes": s.down_votes,
                         }
@@ -756,7 +768,7 @@ class AgentContextLoader:
             updates["end_date"] = snapshot.end_date
         if snapshot.group_size is not None and snapshot.group_size > 0:
             # Real member count in core.event_members is authoritative
-            updates["group_size"] = min(50, max(1, snapshot.group_size))
+            updates["group_size"] = min(100, max(1, snapshot.group_size))
         if snapshot.total_budget is not None:
             updates["total_budget"] = snapshot.total_budget
         if state.budget_tier is None and snapshot.budget_tier is not None:
@@ -802,6 +814,28 @@ class AgentContextLoader:
         merged_desires = dict(state.user_desires)
         if snapshot.prep_state:
             merged_desires["prep_state"] = snapshot.prep_state
+            # Issue 18.5, 93 & 99: Sync prep_state theme, time windows, airline, rooms, & hotel prefs into user_desires
+            for p_key, d_key in (
+                ("theme", "theme"),
+                ("outboundTimeWindow", "outbound_time_window"),
+                ("returnTimeWindow", "return_time_window"),
+                ("flightTripType", "flight_trip_type"),
+                ("hotelPreference", "hotel_preference"),
+                ("preferredAirline", "preferred_airline"),
+            ):
+                p_val = clean_optional_text(snapshot.prep_state.get(p_key))
+                if p_val:
+                    merged_desires[d_key] = p_val
+            raw_rooms = snapshot.prep_state.get("roomsCount")
+            if raw_rooms is not None:
+                try:
+                    rooms_int = int(raw_rooms)
+                    if 1 <= rooms_int <= 30:
+                        merged_desires["rooms_count"] = rooms_int
+                except (TypeError, ValueError):
+                    pass
+            if isinstance(snapshot.prep_state.get("isHotelPrebooked"), bool):
+                merged_desires["is_hotel_prebooked"] = snapshot.prep_state["isHotelPrebooked"]
         if snapshot.plan_stage:
             merged_desires["plan_stage"] = snapshot.plan_stage
         if snapshot.duration_days is not None:
@@ -928,6 +962,9 @@ class AgentContextLoader:
                                 stop_status=status_enum,
                                 selected_candidate_id=row.get("selected_candidate_id"),
                                 note=row.get("note"),
+                                metadata=dict(row.get("metadata") or {})
+                                if isinstance(row.get("metadata"), dict)
+                                else {},
                             )
                         )
                     except Exception as exc:

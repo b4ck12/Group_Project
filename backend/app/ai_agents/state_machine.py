@@ -66,11 +66,13 @@ REALTIME_CAPABILITY_BOUNDARIES = (
     "REALTIME DATA HONESTY BOUNDARIES:\n"
     "- CAN verify live: current Vietnam local time, real venue ratings/reviews/listed opening hours, "
     "weather forecasts, live FX rates, road distance/travel time, live OTA hotel/homestay price & "
-    "room-availability snapshots (plus room types & contact info when available), and live flight "
+    "room-availability snapshots (plus room types, contact info, returned amenities, and verified "
+    "check-in/check-out times when `check_in_out_is_default=False`), and live flight "
     "schedules/fare snapshots.\n"
-    "- CANNOT verify live: property-specific check-in/check-out clock policies (e.g. 14:00/12:00), "
-    "structured hotel amenities not returned by search, restaurant table availability, sudden "
-    "unannounced closures, Grab/taxi surge pricing, or live road incidents/construction.\n"
+    "- CANNOT verify live: property-specific check-in/check-out clock policies when "
+    "`check_in_out_is_default=True` (label 14:00/12:00 explicitly as standard reference timing), "
+    "unlisted hotel amenities, restaurant table availability, sudden unannounced closures, "
+    "Grab/taxi surge pricing, or live road incidents/construction.\n"
     "- Live OTA room rates/availability and flight fares are point-in-time snapshots that fluctuate "
     "until booked/ticketed — always naturally remind the group in Vietnamese to double-check live "
     "rates, policies, and open status via the booking link or contact phone before paying or heading "
@@ -116,6 +118,10 @@ DEFAULT_MACRO_INSTRUCTIONS = (
     "`commit_macro_plan` without calling external venue APIs. Then summarize cleanly in Vietnamese "
     "and invite the group to vote on 'Phần 1 · Hướng đi tổng thể' and 'Phần 2 · Chủ đề từng ngày', "
     "and ask Trưởng nhóm (or 'bạn' if solo) to click 'Chốt Khung Chính' to move to 'Lịch trình chi tiết'. "
+    "Also include 1 concise, non-blocking Vietnamese question (if not yet stated) asking preferred "
+    "departure/return hours (e.g., sáng sớm, sáng muộn sau 8–9h, hay chiều; plus khứ hồi vs một chiều "
+    "and preferred airline if flying) and room count / lodging area preference (or whether hotel is "
+    "already booked) so 'Tổng Quan' in 'Lịch trình chi tiết' immediately matches their schedule. "
     "If a high-level plan already exists and the group asks to add an alternative direction or an extra "
     "day theme option for voting, use `upsert_macro_proposal` (omitting `proposal_key` to append "
     "a new direction) or `upsert_day_theme_option` (omitting `replace_option_id`) instead of overwriting "
@@ -178,9 +184,14 @@ DEFAULT_NEXT_STOP_INSTRUCTIONS = (
     "RULES:\n"
     "1. INSPECT `next_slot_target`, `recent_chat`, ALREADY-CONFIRMED STOPS, LOCAL TIME (`+07:00`), & LOCKED THEMES:\n"
     "   - Use `next_slot_target` (`target_day`, `target_date`, `next_order_index`, `min_start_time_vn`, "
-    "`anchor_stop`, `today_category_counts`, `remaining_budget_vnd`) as your authoritative starting "
-    "anchor, alongside `day_category_counts`, `recent_chat`, and `existing_active_stops` (all times are "
-    "in `Asia/Ho_Chi_Minh`, `+07:00`).\n"
+    "`max_end_time_vn`, `anchor_stop`, `today_category_counts`, `remaining_budget_vnd`, "
+    "`fixed_anchors_today`) as your authoritative scheduling window alongside `day_category_counts`, "
+    "`recent_chat`, and `existing_active_stops` (all times are in `Asia/Ho_Chi_Minh`, `+07:00`).\n"
+    "   - INTRA-DAY GAP WINDOW (Issue 100): Whenever `next_slot_target.max_end_time_vn` is set (for "
+    "example: filling morning/lunch BEFORE a locked `14:00` hotel check-in on Day 1, morning BEFORE "
+    "`11:00` check-out on Day N, or afternoon BEFORE a return flight's 90-minute airport buffer), "
+    "schedule THIS stop strictly inside `[min_start_time_vn, max_end_time_vn]` so it NEVER overlaps "
+    "fixed hotel check-in/check-out or airport departure cutoffs!\n"
     "   - GROUP DISCUSSION PRIORITY (Issue 73): ALWAYS read `recent_chat` carefully! If members just "
     "discussed what they want to do next (e.g., specific activity type, cuisine, cafe/photo spot, vibe, "
     "budget, area, or target time like 'đi cafe chụp ảnh lúc 2h' or 'chuyển sang ngày 2'), PRIORITIZE "
@@ -203,7 +214,8 @@ DEFAULT_NEXT_STOP_INSTRUCTIONS = (
     "   - STRICT LOCAL TIME (`+07:00`) & REALISTIC HOURS:\n"
     "     * ALWAYS emit `start_time` and `end_time` in explicit Vietnam local time `YYYY-MM-DDTHH:MM:00+07:00` "
     "(NEVER manually convert to UTC `'Z'`, and `local_start.date()` MUST match `stop_date`).\n"
-    "     * Same-day stops MUST satisfy `new_stop.start_time >= prev_same_day_stop.end_time`.\n"
+    "     * Same-day stops MUST fit inside `[next_slot_target.min_start_time_vn, next_slot_target.max_end_time_vn]` "
+    "(when set) and NEVER overlap any existing or fixed-anchor stop on the same day.\n"
     "     * `time_slot` MUST match local start time: `MORNING` (`05:00–12:00`), `AFTERNOON` (`11:30–18:00`), "
     "`EVENING` (`17:30–23:30`).\n"
     "     * Follow realistic meal/activity windows: breakfast `07:00–09:30`, morning sightseeing `08:00–11:30` "
@@ -211,14 +223,29 @@ DEFAULT_NEXT_STOP_INSTRUCTIONS = (
     "evening stroll `20:00–22:30`. NEVER schedule `RESTAURANT`/`CAFE` between `00:00–05:30` local time unless explicitly requested.\n"
     "   - Set `is_day_complete=True` when this stop finishes that day's schedule, and "
     "`is_itinerary_complete=True` ONLY when this stop finishes the final day in `daily_themes`.\n"
-    "2. CATEGORY BALANCE, ANTI-CAFE-BIAS, & TARGETED `search_places`:\n"
+    "2. HOTEL-FIRST SEQUENCING (OPTION A), RETURN LEG, CATEGORY BALANCE, & TARGETED SEARCH:\n"
+    "   - ACCOMMODATION (Issue 95 — Option A): On multi-day trips (`next_slot_target.is_multi_day_trip=True`), "
+    "ALWAYS use `search_hotels` (NOT `search_places(category='HOTEL')`) to curate lodging with canonical OTA "
+    "`place_ref_id`s (`google_hotels:<id>`, `agoda:<id>`, `ivivu:<id>`, `airbnb:<id>`), matching "
+    "`hotel_preference` and group budget (2-3 real options in `candidate_options`).\n"
+    "     * If `next_slot_target.needs_hotel_checkin_now == True`: curate **`Nhận phòng & nghỉ ngơi`** "
+    "(`category='HOTEL'`) NOW before afternoon sightseeing!\n"
+    "     * If Day 1 arrival is early (`< 11:30`) and `has_hotel_stop_in_plan == False`: curate 1 light "
+    "morning/breakfast stop first (noting luggage drop / early check-in option in `note`), then curate "
+    "`Nhận phòng & nghỉ ngơi` (`HOTEL`) as the very next stop.\n"
+    "     * Respect `next_slot_target.fixed_anchors_today` (e.g. auto-anchored Day N `Trả phòng & dọn đồ`): "
+    "NEVER overlap a fixed anchor's time window; schedule morning stops before it and afternoon stops after it.\n"
+    "   - FINAL-DAY RETURN LEG (Issue 94): On the final day of an intercity trip (`next_slot_target.needs_return_transit=True`), "
+    "schedule the return transit / return flight (`category='TRANSPORT'`, honoring `return_time_window` and "
+    "`intercity_return_route`, with 2-3 real return flights carrying `start_time`/`end_time`/`duration_minutes` "
+    "in `candidate_options` if `FLIGHT` `flight_candidates` exist) BEFORE setting `is_itinerary_complete=True`.\n"
     "   - Balance each day across genuine sightseeing (`ATTRACTION`/`ENTERTAINMENT`) and local meals (`RESTAURANT`). "
     "Default to AT MOST 1 `CAFE` stop per day (check `day_category_counts` first!) unless the group or locked day "
     "theme explicitly focuses on cafes/coffee hopping.\n"
     "   - Check `cached_poi_pool` first (already filtered to exclude used venues and balanced by category). "
     "If a suitable fresh venue matching the target slot's category is already in `cached_poi_pool`, reuse it. "
     "Otherwise run 1-2 targeted `search_places` calls ALWAYS passing an explicit `category` matching the upcoming "
-    "slot (`ATTRACTION`, `RESTAURANT`, `CAFE`, `HOTEL`, `ENTERTAINMENT`, `SHOPPING`) and passing `lat`/`lng` of the "
+    "slot (`ATTRACTION`, `RESTAURANT`, `CAFE`, `ENTERTAINMENT`, `SHOPPING`) and passing `lat`/`lng` of the "
     "previous confirmed stop when searching in the same half-day.\n"
     "3. STRICT REAL GROUNDING, ACTIVITY `slot_title`, CROSS-DAY UNIQUENESS & ENUMS:\n"
     "   - Copy exact `place_id`, `name`, `address`, `lat`, `lng` from `search_places` or `cached_poi_pool`. "
@@ -1014,6 +1041,13 @@ class TwoPhaseStateMachine:
         if eff_extra:
             sys_instructions.append(eff_extra)
         elif eff_include_default:
+            desires_map = state.user_desires or {}
+            prep_map = desires_map.get("prep_state") if isinstance(desires_map.get("prep_state"), dict) else {}
+            trip_theme_val = (
+                (str(desires_map.get("theme")).strip() if desires_map.get("theme") else None)
+                or (str(prep_map.get("theme")).strip() if prep_map.get("theme") else None)
+                or None
+            )
             raw_state_context: Dict[str, Any] = {
                 "event_id": state.event_id,
                 "phase": state.phase.value,
@@ -1022,7 +1056,7 @@ class TwoPhaseStateMachine:
                 "start_date": state.start_date.isoformat() if state.start_date else None,
                 "end_date": state.end_date.isoformat() if state.end_date else None,
                 "group_size": state.group_size,
-                "members": (state.user_desires or {}).get("members"),
+                "members": desires_map.get("members"),
                 "budget_tier": state.budget_tier.value if state.budget_tier else None,
                 "total_budget": str(state.effective_total_budget())
                 if state.effective_total_budget() is not None
@@ -1031,13 +1065,21 @@ class TwoPhaseStateMachine:
                 "transit_info": state.transit_info.model_dump(mode="json")
                 if state.transit_info
                 else None,
+                "trip_theme": trip_theme_val,
+                "outbound_time_window": desires_map.get("outbound_time_window"),
+                "return_time_window": desires_map.get("return_time_window"),
+                "flight_trip_type": desires_map.get("flight_trip_type"),
+                "preferred_airline": desires_map.get("preferred_airline"),
+                "rooms_count": desires_map.get("rooms_count"),
+                "hotel_preference": desires_map.get("hotel_preference"),
+                "is_hotel_prebooked": desires_map.get("is_hotel_prebooked"),
                 "macro_locked": state.macro_locked,
                 "final_locked": state.final_locked,
                 "dietary_preferences": state.dietary_preferences,
                 "recent_chat": [
                     f"[{item.get('author') or item.get('role')}]: {item.get('content')}"
                     for item in compact_chat_history_messages(
-                        ((state.user_desires or {}).get("recent_chat") or [])[-8:]
+                        (desires_map.get("recent_chat") or [])[-8:]
                     )
                 ],
                 "pending_questions": state.pending_questions,

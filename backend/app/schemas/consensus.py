@@ -72,6 +72,9 @@ class CandidateOption(BaseModel):
     description: Optional[str] = None
     matched_desire: Optional[Dict[str, str]] = None
     is_indoor_backup: bool = False
+    start_time: Optional[datetime] = None
+    end_time: Optional[datetime] = None
+    duration_minutes: Optional[int] = Field(default=None, gt=0)
     votes: List[str] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)

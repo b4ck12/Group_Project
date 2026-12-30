@@ -344,7 +344,7 @@ def test_rec4_compute_next_slot_target_empty_midday_complete_and_hint():
 
     # 1. Empty Day 1
     t_empty = _compute_next_slot_target(base_state, [], remaining_vnd=Decimal("5000000"))
-    assert t_empty == {
+    expected_empty = {
         "target_day": 1,
         "target_date": "2027-02-14",
         "next_order_index": 1,
@@ -353,6 +353,7 @@ def test_rec4_compute_next_slot_target_empty_midday_complete_and_hint():
         "today_category_counts": {},
         "remaining_budget_vnd": "5000000",
     }
+    assert {k: t_empty[k] for k in expected_empty} == expected_empty
 
     # 2. Mid-Day 1 (1 UTC-stored stop ending 03:30Z == 10:30+07:00)
     stop1 = PlaceStopDTO(

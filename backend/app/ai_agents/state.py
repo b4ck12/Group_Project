@@ -140,6 +140,7 @@ class PlaceStopDTO(BaseModel):
     selected_candidate_id: Optional[str] = None
     backup_options: List[BackupOption] = Field(default_factory=list)
     note: Optional[str] = None
+    metadata: Dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def validate_time_window(self) -> PlaceStopDTO:
@@ -154,10 +155,9 @@ class PlaceStopDTO(BaseModel):
         Stores AI-specific pricing metadata (`price_level`, `cost_per_person`) inside
         `metadata_` so no grounding attributes are dropped by `core.plan_stops`.
         """
-        metadata_payload: Dict[str, Any] = {
-            "price_level": self.price_level,
-            "cost_per_person": str(self.cost_per_person),
-        }
+        metadata_payload: Dict[str, Any] = dict(self.metadata or {})
+        metadata_payload["price_level"] = self.price_level
+        metadata_payload["cost_per_person"] = str(self.cost_per_person)
         if self.slot_title and self.slot_title.strip():
             metadata_payload["slot_title"] = self.slot_title.strip()[:120]
         return PlanStopCreate(
@@ -215,7 +215,7 @@ class AgentState(BaseModel):
     destination: Optional[str] = Field(default=None, max_length=255)
     start_date: Optional[date] = None
     end_date: Optional[date] = None
-    group_size: Optional[int] = Field(default=None, ge=1, le=50)
+    group_size: Optional[int] = Field(default=None, ge=1, le=100)
     budget_tier: Optional[BudgetTier] = None
     total_budget: Optional[Decimal] = Field(default=None, ge=0)
     origin_city: Optional[str] = Field(default=None, max_length=255)

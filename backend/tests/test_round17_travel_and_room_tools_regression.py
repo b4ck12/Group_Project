@@ -264,7 +264,7 @@ async def test_issue_83_search_hotels_live_filters_homestay_and_redis_cache():
     assert res1["source"] == "hotel_api"
     assert res1["dates_assumed"] is False
     assert res1["total"] == 2
-    assert res1["providers_queried"] == ["airbnb", "agoda", "google_hotels"]
+    assert res1["providers_queried"] == ["airbnb", "google_hotels", "agoda", "ivivu"]
     assert res1["hotels"][0]["price_per_night"] == 1150000.0
     assert res1["hotels"][0]["is_available"] is True
     assert res1["hotels"][0]["available_rooms"] == 3
