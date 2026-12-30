@@ -1,0 +1,43 @@
+\chapter{System Analysis and Requirements}\label{chap:analysis}
+
+% CONTENT: Lead-in establishing how functional, non-functional, and role-based requirements drive the design in Chapter 4 and verification in Chapter 6.
+% ###iS Write 1 short lead-in paragraph before Section 3.1.
+
+\section{Functional Requirements}\label{sec:functional-requirements}
+
+% CONTENT: Structured breakdown of core system features organized by domain module.
+
+\subsection{Authentication, Profiles, and Social Graph}\label{sec:fr-auth-social}
+
+% CONTENT: Email/password JWT rotation, email OTP verification/reset, Google and Facebook OAuth2, editable user profile and posts, friend search and two-way friend requests.
+
+\subsection{Collaborative Rooms and Access Policies}\label{sec:fr-rooms}
+
+% CONTENT: Room creation, invite codes/links, three-mode invite policy (approval required, friends auto-join, open), join request moderation, and two-tier RBAC (Room Host vs. System Admin).
+
+\subsection{Two-Stage Consensus and AI Planning}\label{sec:fr-ai-planning}
+
+% CONTENT: Real-time room chat with @TripMate, Prep Form readiness sync, Stage 1 Macro Consensus (directions, daily themes, Macro Lock), Stage 2 Micro Curation (candidate voting, progressive unlock, 1-click swap, Final Lock), and on-trip Living Itinerary adaptation.
+
+\subsection{Maps, Export, Checklists, and Trip Memories}\label{sec:fr-supporting}
+
+% CONTENT: Interactive Leaflet route visualization, PDF and .ics calendar export, shared packing checklists, and trip memories with likes and nested comments.
+
+\section{Non-Functional Requirements}\label{sec:non-functional-requirements}
+
+% CONTENT: Concrete, testable targets for API latency, WebSocket propagation, AI Worker memory ceiling, PyBreaker external API resilience, OWASP security controls, and responsive multi-device usability.
+% ###Tab Table: Non-functional requirements with target thresholds and verification methods.
+
+\section{Use Case Modeling}\label{sec:use-case-modeling}
+
+% CONTENT: Actor definitions (Guest, Registered Member, Room Host, System Admin, AI Agent) and RBAC permission matrix.
+% [DIAGRAM] [READY] ../diag/USECASE.png (editable source: ../diag/Usecaseoverall.mdj) (label: fig:usecase-overall)
+%   Caption: Overall Use Case Diagram of TripMate AI across actors and system modules.
+% ###Tab Table: Role-Based Access Control (RBAC) matrix.
+
+\section{Use Case Specifications}\label{sec:use-case-specs}
+
+% CONTENT: Concise workflow tables for the primary use cases (UC-01 Authentication & OAuth2, UC-02 Room Creation & Join Policy, UC-03 Two-Stage Consensus Planning, UC-04 Candidate Voting & Living Itinerary Swap, UC-05 Export & Trip Memories, UC-06 System Administration).
+% ###Tab Tables: Key use case workflows (preconditions, main flow, alternative/error flows, postconditions).
+% [DIAGRAM] [TO DRAW] figures/fig-3-2-activity-consensus.png (label: fig:activity-consensus)
+%   Caption: Activity diagram of the Two-Stage Consensus planning lifecycle from Prep Form to Final Lock and Living Itinerary adaptation.

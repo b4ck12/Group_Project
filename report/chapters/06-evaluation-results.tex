@@ -1,0 +1,55 @@
+\chapter{Testing, Evaluation, and Deployment}\label{chap:evaluation}
+
+% CONTENT: Lead-in stating how requirements from Chapter 3 are verified across automated tests, AI grounding evaluation, performance/security checks, and live cloud deployment.
+% ###iS Write 1 short lead-in paragraph before Section 6.1.
+
+\section{Evaluation Methodology and Test Setup}\label{sec:eval-methodology}
+
+% CONTENT: Test environments (local Docker Postgres 15 + Redis 7 and cloud staging), automated test suites (92 backend pytest modules, grounding benchmark harness `tests/evaluation/grounding_benchmark.py`, Locust suite `tests/load_test/locustfile.py` + `sla.py`, frontend contract/lint/build checks), and quantitative metrics.
+
+\section{Functional and Integration Testing}\label{sec:functional-tests}
+
+% CONTENT: Backend `pytest` / `pytest-asyncio` suite results grouped by domain (Auth/OAuth/OTP, RBAC/Security, Events/Join Policy, Consensus/Locks/Swaps, AI Agent/Toolkits/Round 2--18 regressions, Export PDF/.ics, Memories/Checklist/Friends), plus frontend `tsc -b`, `oxlint`, `vite build`, and `test:types` contract verification.
+% ###Tab Table: Functional and integration test summary across the 92 backend test modules and frontend checks.
+% ###Data Fill exact pytest and frontend check outputs from final verification run.
+
+\section{AI Agent Grounding and End-to-End Case Study}\label{sec:ai-case-study}
+
+% CONTENT: Quantitative results from `tests/evaluation/grounding_benchmark.py` plus a walkthrough of one complete real group trip scenario (Prep Form + `update_trip_facts` -> Macro Lock -> progressive Micro Curation with GG_Place/OSRM/+07:00 time/category guards -> Final Lock -> on-trip adaptation), showing state transitions, verified POIs, and route checks.
+% ###Tab Table: End-to-end case study state transitions and generated itinerary summary.
+% ###Tab Table: Grounding and constraint-satisfaction metrics from `grounding_benchmark.py`.
+% [SCREENSHOT] [TO CAPTURE] figures/fig-6-1-case-study-route.png (label: fig:case-study-route)
+%   Caption: Verified multi-stop route on the Leaflet map from the end-to-end case study showing clustered stops and OSRM travel distances.
+
+\section{Performance, Security, and Load Testing}\label{sec:perf-security-tests}
+
+% CONTENT: Locust load-test measurements (`tests/load_test/locustfile.py` against `sla.py` thresholds: API p95 latency, WebSocket sync delay, AI Worker RAM), plus security audit results (`test_auth_security_audit.py`, `test_security_injection_fixes.py`, `test_security_middlewares.py`, `test_input_sanitization_and_prompt_defense.py`).
+% ###Tab Table: Performance and load test measurements against Chapter 3 NFR and `sla.py` targets.
+% [CHART/PLOT] [TO CAPTURE] figures/fig-6-2-locust-benchmark.png (label: fig:locust-benchmark)
+%   Caption: Locust load-test response time (p50/p95) and throughput curves under concurrent room users.
+
+\section{Visual Results}\label{sec:visual-results}
+
+% CONTENT: Annotated screenshots of the implemented application covering landing/onboarding, 3-pane collaborative workspace (Macro & Micro stages), interactive map, room administration, social profiles, trip memories, and system admin telemetry.
+% [SCREENSHOT] [TO CAPTURE] figures/fig-6-3-ui-landing-auth.png (label: fig:ui-landing-auth)
+%   Caption: Landing page, planning bar, and authentication screen (Email OTP + Google/Facebook OAuth2).
+% [SCREENSHOT] [TO CAPTURE] figures/fig-6-4-ui-workspace-macro.png (label: fig:ui-workspace-macro)
+%   Caption: Three-pane collaborative workspace during Stage 1 Macro Consensus (ChatPanel with @TripMate, Prep/Macro options, Leaflet map).
+% [SCREENSHOT] [TO CAPTURE] figures/fig-6-5-ui-workspace-micro.png (label: fig:ui-workspace-micro)
+%   Caption: Stage 2 Micro Curation showing candidate stop voting cards, progressive unlock, backup pool 1-click swap, and route pins.
+% [SCREENSHOT] [TO CAPTURE] figures/fig-6-6-ui-export-pdf-history.png (label: fig:ui-export-pdf-history)
+%   Caption: Finalized itinerary export (fpdf2 Vietnamese PDF / .ics) and non-destructive Plan History (`v1 -> v2 -> v3`).
+% [SCREENSHOT] [TO CAPTURE] figures/fig-6-7-ui-social-memories.png (label: fig:ui-social-memories)
+%   Caption: Friend search, public user profile modal, shared packing checklist, and Trip Memories feed with nested comments.
+% [SCREENSHOT] [TO CAPTURE] figures/fig-6-8-ui-admin-telemetry.png (label: fig:ui-admin-telemetry)
+%   Caption: Two-tier administration: Room Host invite policy / join request moderation and System Admin AI token/latency dashboard.
+
+\section{Cloud Deployment and Observability}\label{sec:cloud-deployment}
+
+% CONTENT: CI/CD pipelines (`.github/workflows/ci.yml`, `cd-backend.yml`, `cd-frontend.yml`), Vercel (`vercel.json`) + Render (`render.yaml`, `Dockerfile.prod`, `Dockerfile.worker`) + Supabase + Upstash deployment, `/api/healthz` keep-alive, OpenTelemetry tracing (`core/telemetry.py`), and `core.agent_logs` token/latency monitoring.
+% [DIAGRAM / SCREENSHOT] [TO CAPTURE] figures/fig-6-9-cicd-pipeline.png (label: fig:cicd-pipeline)
+%   Caption: GitHub Actions CI/CD workflows (`ci.yml`, `cd-backend.yml`, `cd-frontend.yml`) and live cloud deployment status.
+
+\section{Discussion and Error Analysis}\label{sec:discussion}
+
+% CONTENT: Honest appraisal of system strengths, observed failure modes (e.g., third-party place/flight API rate limits, OSRM fallback cases, read-only SSE vs. async Worker chat routing nuances, free-tier cold starts), and how design mitigations performed.
