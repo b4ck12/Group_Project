@@ -1,0 +1,31 @@
+\chapter{System Implementation}\label{chap:implementation}
+
+% CONTENT: Lead-in linking the design in Chapter 4 to the concrete codebase, key engineering mechanisms, and REST/WebSocket interfaces.
+% ###iS Write 1 short lead-in paragraph before Section 5.1.
+
+\section{Repository Structure and Development Workflow}\label{sec:repo-structure}
+
+% CONTENT: Monorepo layout covering `backend/` (Clean Architecture: `api/v1`, `services`, `ai_agents`, `middleware`, `models`, `schemas`, `repositories`, `core`, `alembic`), `frontend/` (Feature-Sliced Design: `features`, `components`, `lib`, `store`, `i18n`, `locales`, `mocks`, `types`), and `GG_Place/` (Google Maps Web client module), plus Alembic migration discipline.
+% [DIAGRAM] [TO DRAW] figures/fig-5-1-module-dependency.png (label: fig:module-dependency)
+%   Caption: Backend Clean Architecture, GG_Place adapter, and Frontend Feature-Sliced module dependency diagram.
+
+\section{Authentication, Social Graph, and Room Policy}\label{sec:impl-auth-rooms}
+
+% CONTENT: JWT access/refresh cookie rotation (`pyjwt`, `bcrypt`), 6-digit email OTP verification and password reset (`email_service`), Google/Facebook OAuth2 callback handling (`core/oauth.py`), two-way friendship state machine (`friendships`, `user_posts`), and `InvitePolicy` enforcement (`APPROVAL_REQUIRED`, `FRIENDS_AUTO`, `INSTANT`).
+
+\section{Two-Stage Consensus and AI Worker Pipeline}\label{sec:impl-ai-worker}
+
+% CONTENT: Dual AI execution paths: (a) Redis Streams worker (`app/worker.py`, stream `ai:tasks`, group `tripmate-ai-workers`) executing `AgentContextLoader`, `AgentCheckpointDAL`, `update_trip_facts` room sync, progressive per-stop curation (`commit_next_stop`), mid-schedule edits (`insert_plan_stop`, `update_open_stop`, `add_stop_candidate_option`), checklist/flight/route tools, and PyBreaker external API fallbacks (GG_Place, Google Places, OSM, OpenWeather/Open-Meteo, ExchangeRate, plane_ticket); and (b) read-only SSE streaming fallback (`/api/v1/ai/chat/stream`).
+% [DIAGRAM] [READY] ../backend/app/ai_agents/diagrams/FiveCoreMethodAgentImplementation.png (label: fig:agent-five-methods)
+%   Caption: Core execution methods and state transition implementation of the unified AI Agent worker.
+
+\section{Interactive Map, Export, and Living Itinerary}\label{sec:impl-map-export}
+
+% CONTENT: Leaflet map synchronization with hidden-viewport `flyTo` guards, OSRM travel-time matrix routing with Haversine fallback, non-destructive `v2 -> v3` stop replacement (`adapt_finalized_stop` & `replaced_by_stop_id`), Vietnamese PDF export via `fpdf2` (with UI snapshot payload fallback `ExportPdfSnapshotRequest`), and `.ics` calendar generation (`calendar_service.py`).
+% [DIAGRAM] [TO DRAW] figures/fig-5-3-living-itinerary-versioning.png (label: fig:living-itinerary-versioning)
+%   Caption: Non-destructive Living Itinerary versioning flow (`v1` Macro -> `v2` Finalized -> `v3` On-Trip Adapted via `core.plans.parent_plan_id` and `replaced_by_stop_id`).
+
+\section{API Specification Summary}\label{sec:api-summary}
+
+% CONTENT: Concise grouped table of all 17 `/api/v1` routers (`auth`, `users`, `events`, `checklist`, `chat`, `invitations`, `places`, `plans`, `votes`, `ai`, `utils`, `export`, `friends`, `memories`, `room_state`, `admin`, `ws`) plus `/api/healthz` (full endpoint inventory deferred to Appendix A.2).
+% ###Tab Table: Summary of the 17 REST API router groups and 2 WebSocket channels.

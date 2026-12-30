@@ -1,0 +1,105 @@
+\documentclass[11pt,a4paper]{report}
+
+% ==============================================================================
+% TripMate AI — USTH ICT Group Project Report Skeleton
+% Structure synthesized from USTH GP2526 Group 30, Group 49, and Tourism Thesis.
+% Numbering & layout follow ISO 2145 / ISO 7144 and report-outline guidelines.
+% ==============================================================================
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,top=2.5cm,bottom=2.5cm,left=2.5cm,right=2.5cm]{geometry}
+
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{amsmath,amssymb}
+\usepackage{siunitx}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{csquotes}
+
+\usepackage[backend=biber,style=ieee]{biblatex}
+\addbibresource{references.bib}
+
+\usepackage[hidelinks,colorlinks=true,linkcolor=black,citecolor=blue!60!black,urlcolor=blue!60!black]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+% Section numbering depth: Chapter -> Section -> Subsection (3 numbered levels)
+\setcounter{secnumdepth}{2}
+\setcounter{tocdepth}{2}
+
+\graphicspath{{./}{../diag/}{../backend/app/ai_agents/diagrams/}{figures/}}
+
+\captionsetup[figure]{labelfont=bf,labelsep=period}
+\captionsetup[table]{labelfont=bf,labelsep=period,position=top}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\nouppercase{\leftmark}}
+\fancyhead[R]{\small TripMate AI -- Group Project Report}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\hypersetup{
+  pdftitle={TripMate AI: Collaborative Group Activity and Travel Planning Platform with a Grounded AI Agent},
+  pdfauthor={Ta Quang Huy, Ha Dang Huy, Pham Dinh Anh Duong, Nguyen Minh Duc, Nguyen Tung Duong, Dinh Tien Luan}
+}
+
+% Uncomment to compile a single chapter while drafting:
+% \includeonly{chapters/01-introduction}
+
+\begin{document}
+
+% ==============================================================================
+% FRONT MATTER (Roman numerals, unnumbered headings)
+% ==============================================================================
+\pagenumbering{roman}
+
+\include{chapters/00-cover}
+\include{chapters/00-acknowledgements}
+\include{chapters/00-abstract}
+
+\tableofcontents
+\clearpage
+\listoffigures
+\clearpage
+\listoftables
+\clearpage
+\include{chapters/00-abbreviations}
+
+% ==============================================================================
+% MAIN MATTER (Arabic numerals)
+% ==============================================================================
+\cleardoublepage
+\pagenumbering{arabic}
+
+\include{chapters/01-introduction}
+\include{chapters/02-background-related-work}
+\include{chapters/03-system-analysis}
+\include{chapters/04-system-design}
+\include{chapters/05-implementation}
+\include{chapters/06-evaluation-results}
+\include{chapters/07-conclusion}
+
+% ==============================================================================
+% REFERENCES
+% ==============================================================================
+\printbibliography[heading=bibnumbered,title=References]
+
+% ==============================================================================
+% APPENDICES
+% ==============================================================================
+\appendix
+\include{chapters/a-appendix}
+
+\end{document}

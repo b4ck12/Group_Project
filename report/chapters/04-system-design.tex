@@ -1,0 +1,41 @@
+\chapter{System Architecture and Design}\label{chap:design}
+
+% CONTENT: Lead-in describing the end-to-end engineering design across cloud infrastructure, database schemas, real-time protocols, AI agent orchestration, and frontend UI.
+% ###iS Write 1 short lead-in paragraph before Section 4.1.
+
+\section{High-Level Cloud Architecture}\label{sec:cloud-architecture}
+
+% CONTENT: Multi-cloud topology (Vercel SPA, Render FastAPI Gateway, Render AI Worker, Supabase PostgreSQL + Supavisor pooler, Upstash Redis) and synchronous REST/SSE vs. asynchronous Redis Streams execution paths.
+% [DIAGRAM] [TO DRAW] figures/fig-4-1-cloud-architecture.png (label: fig:cloud-architecture)
+%   Caption: High-level multi-cloud deployment and communication architecture of TripMate AI (Vercel, Render Gateway/Worker, Supabase PostgreSQL, Upstash Redis, External APIs: GG_Place/Google Places, OSM, OSRM, OpenWeather/Open-Meteo, ExchangeRate, Flight providers).
+
+\section{Database Design}\label{sec:database-design}
+
+% CONTENT: Two-schema PostgreSQL relational layout (`core` with 16 tables + `checkpoints` with 1 JSONB checkpoint table = 17 tables total), normalization choices, parent-linked plan versioning (`core.plans.parent_plan_id`), and Row-Level Security (RLS) considerations.
+% [DIAGRAM] [TO DRAW] figures/fig-4-2-erd.png (label: fig:erd)
+%   Caption: Normalized Entity-Relationship Diagram (ERD) across the `core` (16 tables) and `checkpoints` (1 table) schemas.
+% ###Tab Table: Complete inventory of the 17 PostgreSQL tables across `core` and `checkpoints` schemas.
+
+\section{Backend Gateway and Real-Time Protocol Design}\label{sec:backend-realtime-design}
+
+% CONTENT: Layered FastAPI structure (17 `/api/v1` routers, services, repositories, security middlewares: CORS, SecurityHeaders/HSTS, OpenTelemetry Tracing, TrustedHost, rate limiting, bleach sanitization), Gateway Input Filter gating, dual WebSocket channels (Room WS and User WS), and Redis Streams/Pub-Sub event contracts.
+% [DIAGRAM] [READY] ../diag/REALTIME CHAT.png (label: fig:seq-realtime-chat)
+%   Caption: Sequence diagram of real-time room chat, Gateway Input Filter, Redis Streams enqueue, and WebSocket broadcast.
+% [DIAGRAM] [TO DRAW] figures/fig-4-4-seq-auth-room-join.png (label: fig:seq-auth-room-join)
+%   Caption: Sequence diagram of JWT/OTP/OAuth2 authentication and InvitePolicy room join approval workflow (`APPROVAL_REQUIRED`, `FRIENDS_AUTO`, `INSTANT`).
+
+\section{Unified AI Agent and Four-Tier Grounding Design}\label{sec:ai-agent-design}
+
+% CONTENT: Single unified agent with Two-Phase State Machine (`MACRO_PLANNING`, `MICRO_CURATION`, `FINALIZED`), 5 role-scoped toolkits (Macro, Micro, Next-Stop, Finalized, Read-Only Chat QA + Worker guarded write tools), Model Abstraction Layer (DeepSeek primary + OpenAI/Gemini fallback), and Four-Tier Grounding Pipeline (Pydantic schema, live GG_Place/Google Places/OSM check, local +07:00 time/category/OSRM distance guards, candidate voting).
+% [DIAGRAM] [READY] ../diag/Two-Stage Consensus & Grounding.png (label: fig:consensus-grounding)
+%   Caption: Two-Stage Consensus state machine and Four-Tier Grounding Pipeline.
+% [DIAGRAM] [READY] ../backend/app/ai_agents/diagrams/THEEXECUTIONCONTEXT-CENTEREDDESIGN.png (label: fig:agent-context-design)
+%   Caption: Execution-context-centered agent architecture and checkpoint state persistence.
+% [DIAGRAM] [TO DRAW] figures/fig-4-7-seq-micro-curation.png (label: fig:seq-micro-curation)
+%   Caption: Sequence diagram of Phase 2 progressive per-stop curation (GG_Place/Places/OSM lookup, OSRM distance & +07:00 time guards, candidate persistence, and WebSocket broadcast).
+
+\section{Frontend Workspace and UI/UX Design}\label{sec:frontend-design}
+
+% CONTENT: Editorial design system tokens, 3-pane desktop workspace (`ChatPanel`, `PrepStageView`/`TimelinePanel`, `MapPanel`) with `WorkspaceDock`, responsive mobile tab navigation, bilingual i18n (`en`/`vi`), and state synchronization across REST (`apiClient`), Zustand (`useAppStore`), React Query, and WebSocket (`wsClient`).
+% [DIAGRAM] [TO DRAW] figures/fig-4-8-workspace-wireframe.png (label: fig:workspace-wireframe)
+%   Caption: Three-pane desktop workspace layout (ChatPanel, Prep/TimelinePanel, MapPanel) and responsive mobile tab adaptation.

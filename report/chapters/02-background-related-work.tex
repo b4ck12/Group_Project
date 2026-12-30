@@ -1,0 +1,28 @@
+\chapter{Theoretical Background and Related Work}\label{chap:background}
+
+% CONTENT: Lead-in framing the concepts, architecture patterns, and prior systems needed to understand TripMate AI's design decisions.
+% ###iS Write 1 short lead-in paragraph before Section 2.1.
+
+\section{Software Architecture and Real-Time Collaboration}\label{sec:arch-patterns}
+
+% CONTENT: Clean layered architecture, modular monolith vs. microservice trade-offs, dual-channel WebSocket (Room WS + User WS) with Redis Pub/Sub fan-out, and Redis Streams consumer-group decoupling.
+
+\section{LLM Agents and Grounding Techniques}\label{sec:llm-grounding}
+
+% CONTENT: Structured tool-calling agent loops via AsyncOpenAI, typed JSONB state-machine checkpointing, Pydantic schema validation, live place verification (Google Places / Google Maps Web / OSM Nominatim), spatial routing verification (OSRM matrix with Haversine fail-open), and PyBreaker circuit-breaker fault tolerance.
+% [DIAGRAM] [READY] ../backend/app/ai_agents/diagrams/Evolutionfromtext-basedReActtotool-callingReAct.png (label: fig:react-to-toolcalling)
+%   Caption: Evolution from text-based ReAct prompting to structured tool-calling agent loops.
+% [DIAGRAM] [READY] ../backend/app/ai_agents/diagrams/openio_toolcalling.png (label: fig:openai-toolcalling)
+%   Caption: Standardized tool-calling request and response cycle via the OpenAI-compatible SDK.
+
+\section{Technology Stack}\label{sec:tech-stack}
+
+% CONTENT: Justification of actual implemented technologies: React 19 + TypeScript + Vite 8 + Tailwind CSS + Zustand + TanStack Query + Leaflet; FastAPI + SQLAlchemy Async + Alembic; PostgreSQL (Supabase / local Docker Postgres 15); Redis (Upstash / local Redis 7); OpenAI Python SDK + DeepSeek (OpenAI/Gemini fallback); OSRM, GG_Place (curl_cffi), fpdf2, PyBreaker, OpenTelemetry.
+% ###Tab Table: Technology stack summary and selection rationale (verified against requirements.txt and package.json).
+% [LOGO / DIAGRAM] [TO DRAW] figures/fig-2-3-tech-stack-layers.png (label: fig:tech-stack-layers)
+%   Caption: Layered technology stack of TripMate AI (includes official logos: React, Vite, Leaflet, FastAPI, PostgreSQL/Supabase, Redis/Upstash, DeepSeek, OSRM, Vercel, Render).
+
+\section{Related Work and Comparative Analysis}\label{sec:related-work}
+
+% CONTENT: Critical review of existing planning approaches (manual Maps/notes, group chat apps, single-user AI planners such as ChatGPT/Wanderlog, and multi-agent tourism research).
+% ###Tab Table: Feature-by-feature comparison between related systems and TripMate AI.
