@@ -7,10 +7,10 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 import uuid
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai_agents.grounding.map_verifier import is_valid_place_id
+from app.ai_agents.grounding.map_verifier import haversine_km, is_valid_place_id
 from app.ai_agents.schemas import SingleStopAdaptationOutput
 from app.ai_agents.state import AgentState, PlaceStopDTO
 from app.models.chat_message import ChatMessage
@@ -29,7 +29,13 @@ from app.models.plan import Plan
 from app.models.room_state import RoomLiveState
 from app.models.stop import PlanStop
 from app.models.user import User
-from app.schemas.consensus import CandidateOption, StopAdaptationRequest, StopAdaptationResponse
+from app.models.vote import PlanVote
+from app.schemas.consensus import (
+    BackupOption,
+    CandidateOption,
+    StopAdaptationRequest,
+    StopAdaptationResponse,
+)
 from app.services.plan_service import PlanService
 
 _INACTIVE_STOP_STATUSES = (StopStatus.SKIPPED_ON_TRIP, StopStatus.REJECTED_IN_VOTE)
@@ -134,16 +140,110 @@ def _chronological_stop_key(stop: Any) -> Tuple[int, Tuple[int, float], int, int
     )
 
 
+_OTA_HOTEL_ID_PREFIXES = ("agoda:", "google_hotels:", "ivivu:", "airbnb:")
+OVERVIEW_LOGISTICS_ROLES = ("outbound_flight", "return_flight", "hotel_booking")
+
+
+def is_ota_hotel_ref_id(place_ref_id: Optional[str]) -> bool:
+    """Return True for canonical OTA hotel IDs emitted by `search_hotels` (Issue 91)."""
+    if not isinstance(place_ref_id, str):
+        return False
+    lowered = place_ref_id.strip().lower()
+    return any(lowered.startswith(prefix) and len(lowered) > len(prefix) for prefix in _OTA_HOTEL_ID_PREFIXES)
+
+
+def is_transport_ref_id(place_ref_id: Optional[str]) -> bool:
+    """Return True for canonical grounded flight/intercity transport refs (Issues 94, 99)."""
+    if not isinstance(place_ref_id, str):
+        return False
+    lowered = place_ref_id.strip().lower()
+    return lowered.startswith("flight-") or lowered.startswith("intercity-")
+
+
+def get_overview_role(metadata: Any) -> Optional[str]:
+    """Return normalized Stage 3 overview logistics role if present (Issue 100)."""
+    if not isinstance(metadata, dict):
+        return None
+    raw = metadata.get("overview_role")
+    if isinstance(raw, str):
+        cleaned = raw.strip().lower()
+        if cleaned in OVERVIEW_LOGISTICS_ROLES:
+            return cleaned
+    return None
+
+
+def is_overview_logistics_stop(metadata: Any) -> bool:
+    return get_overview_role(metadata) is not None
+
+
+def is_luggage_drop_stop(metadata: Any = None, slot_title: Optional[str] = None) -> bool:
+    """Return True if stop metadata marks a fixed early-arrival luggage-drop anchor (Issue 100)."""
+    if isinstance(metadata, dict) and metadata.get("is_luggage_drop"):
+        return True
+    if isinstance(slot_title, str) and "gửi hành lý" in slot_title.lower():
+        return True
+    return False
+
+
+def is_fixed_checkout_stop(metadata: Any = None, slot_title: Optional[str] = None) -> bool:
+    """Return True if stop metadata marks a fixed check-out / non-swappable anchor (Issues 95, 96)."""
+    if isinstance(metadata, dict):
+        if metadata.get("is_hotel_checkout") or (
+            metadata.get("fixed_anchor") and not metadata.get("is_luggage_drop")
+        ):
+            return True
+    if isinstance(slot_title, str) and "trả phòng" in slot_title.lower():
+        return True
+    return False
+
+
+def is_fixed_anchor_stop(metadata: Any = None, slot_title: Optional[str] = None) -> bool:
+    """Return True for any auto-anchored fixed hotel boundary (luggage drop or check-out)."""
+    if isinstance(metadata, dict) and metadata.get("fixed_anchor"):
+        return True
+    return is_fixed_checkout_stop(metadata, slot_title) or is_luggage_drop_stop(metadata, slot_title)
+
+
+def _is_valid_grounded_ref_id(place_ref_id: Optional[str], category: Optional[StopCategory] = None) -> bool:
+    if not place_ref_id:
+        return False
+    if is_valid_place_id(place_ref_id):
+        return True
+    if category == StopCategory.HOTEL and is_ota_hotel_ref_id(place_ref_id):
+        return True
+    if category == StopCategory.TRANSPORT and is_transport_ref_id(place_ref_id):
+        return True
+    return False
+
+
+def _pool_entry_matches_category(entry_category: Any, target_category: StopCategory) -> bool:
+    if not isinstance(entry_category, str) or not entry_category.strip():
+        return True
+    norm = entry_category.strip().upper()
+    target = target_category.value
+    if norm == target:
+        return True
+    if target in (StopCategory.RESTAURANT, StopCategory.CAFE) and norm in ("RESTAURANT", "CAFE", "FOOD"):
+        return True
+    if target in (StopCategory.ATTRACTION, StopCategory.ENTERTAINMENT) and norm in (
+        "ATTRACTION",
+        "ENTERTAINMENT",
+        "SIGHTSEEING",
+    ):
+        return True
+    return False
+
+
 def ensure_real_candidate_options(
     stop_dto: PlaceStopDTO,
     *,
     excluded_place_ref_ids: Optional[set[str]] = None,
 ) -> List[CandidateOption]:
-    """Ensure curated stops expose real votable `candidate_options` without fabricating venues (Issues 54, 60).
+    """Ensure curated stops expose real votable `candidate_options` without fabricating venues (Issues 54, 60, 91).
 
     - If the LLM already supplied `candidate_options`, ensure the primary stop is present as Candidate #1
       and strip any alternative candidates whose `place_ref_id` is already scheduled in `excluded_place_ref_ids`.
-    - Otherwise, if `backup_options` contains real nearby venues (`is_valid_place_id` and `<= 2.5 km`)
+    - Otherwise, if `backup_options` contains real nearby venues (`is_valid_place_id` or OTA hotel ID and `<= 2.5 km`)
       not in `excluded_place_ref_ids`, seed Candidate #1 (primary stop) + up to 2 real backups so `👍`
       group voting works immediately.
     """
@@ -187,7 +287,7 @@ def ensure_real_candidate_options(
         and b.place_ref_id
         and b.place_ref_id != stop_dto.place_ref_id
         and b.place_ref_id not in excluded
-        and is_valid_place_id(b.place_ref_id)
+        and _is_valid_grounded_ref_id(b.place_ref_id, stop_dto.category)
         and float(b.distance_km) <= 2.5
     ]
     if not real_backups:
@@ -205,9 +305,9 @@ def ensure_real_candidate_options(
                 place_name=backup.place_name,
                 place_ref_id=backup.place_ref_id,
                 category=backup.category,
-                address=None,
-                lat=None,
-                lng=None,
+                address=backup.address,
+                lat=backup.lat,
+                lng=backup.lng,
                 estimated_cost=float(backup.estimated_cost or 0.0),
                 distance_km=float(backup.distance_km),
                 description=f"Phương án thay thế gần đó (~{float(backup.distance_km):.1f} km)",
@@ -215,6 +315,313 @@ def ensure_real_candidate_options(
             )
         )
     return seeded if len(seeded) >= 2 else []
+
+
+def ensure_real_backup_options(
+    stop_dto: PlaceStopDTO,
+    *,
+    excluded_place_ref_ids: Optional[set[str]] = None,
+    cached_poi_pool: Optional[Sequence[Dict[str, Any]]] = None,
+    max_backups: int = 2,
+) -> List[BackupOption]:
+    """Backfill 1-2 distinct real nearby `backup_options` (with address/lat/lng) for destination stops (Issue 96)."""
+    if stop_dto.category == StopCategory.TRANSPORT or is_fixed_checkout_stop(
+        getattr(stop_dto, "metadata", None),
+        getattr(stop_dto, "slot_title", None),
+    ):
+        return []
+
+    excluded = {pid for pid in (excluded_place_ref_ids or set()) if pid}
+    if stop_dto.place_ref_id:
+        excluded.add(stop_dto.place_ref_id)
+
+    cand_by_ref: Dict[str, CandidateOption] = {
+        c.place_ref_id: c
+        for c in (stop_dto.candidate_options or [])
+        if c.place_ref_id
+    }
+    pool_by_ref: Dict[str, Dict[str, Any]] = {
+        str(p.get("place_id") or p.get("place_ref_id")): p
+        for p in (cached_poi_pool or [])
+        if isinstance(p, dict) and (p.get("place_id") or p.get("place_ref_id"))
+    }
+
+    base_lat = float(stop_dto.lat) if stop_dto.lat is not None else None
+    base_lng = float(stop_dto.lng) if stop_dto.lng is not None else None
+    radius_limit_km = (
+        8.0
+        if stop_dto.category in (StopCategory.ATTRACTION, StopCategory.ENTERTAINMENT)
+        else 3.5
+    )
+
+    def _compute_dist(lat_val: Optional[float], lng_val: Optional[float], raw_dist: Optional[float]) -> float:
+        if (
+            base_lat is not None
+            and base_lng is not None
+            and lat_val is not None
+            and lng_val is not None
+            and (lat_val != 0.0 or lng_val != 0.0)
+        ):
+            return round(haversine_km(base_lat, base_lng, lat_val, lng_val), 2)
+        if isinstance(raw_dist, (int, float)) and raw_dist >= 0:
+            return round(float(raw_dist), 2)
+        return 0.0
+
+    results: List[BackupOption] = []
+    seen_refs: set[str] = set()
+
+    # 1. Preserve valid existing backup_options, enriching address/lat/lng from candidates or POI pool
+    for b in stop_dto.backup_options or []:
+        ref = (b.place_ref_id or "").strip()
+        if not ref or ref in excluded or ref in seen_refs:
+            continue
+        if not _is_valid_grounded_ref_id(ref, stop_dto.category):
+            continue
+        cand_match = cand_by_ref.get(ref)
+        pool_match = pool_by_ref.get(ref)
+        addr = (
+            b.address
+            or (cand_match.address if cand_match else None)
+            or (str(pool_match.get("address") or "").strip() if pool_match else None)
+            or None
+        )
+        lat_v = (
+            b.lat
+            if b.lat is not None
+            else (
+                cand_match.lat
+                if cand_match and cand_match.lat is not None
+                else (
+                    float(pool_match["lat"])
+                    if pool_match and pool_match.get("lat") is not None
+                    else None
+                )
+            )
+        )
+        lng_v = (
+            b.lng
+            if b.lng is not None
+            else (
+                cand_match.lng
+                if cand_match and cand_match.lng is not None
+                else (
+                    float(pool_match["lng"])
+                    if pool_match and pool_match.get("lng") is not None
+                    else None
+                )
+            )
+        )
+        dist_km = _compute_dist(lat_v, lng_v, b.distance_km)
+        results.append(
+            BackupOption(
+                option_index=len(results) + 2,
+                place_name=b.place_name,
+                place_ref_id=ref,
+                category=b.category or stop_dto.category,
+                estimated_cost=float(b.estimated_cost or 0.0),
+                distance_km=dist_km,
+                address=addr,
+                lat=lat_v,
+                lng=lng_v,
+            )
+        )
+        seen_refs.add(ref)
+
+    # 2. Backfill from unselected real candidate_options ONLY when no valid backup_options exist yet
+    if len(results) == 0:
+        for cand in stop_dto.candidate_options or []:
+            if len(results) >= max_backups:
+                break
+            ref = (cand.place_ref_id or "").strip()
+            if not ref or ref in excluded or ref in seen_refs:
+                continue
+            if not _is_valid_grounded_ref_id(ref, stop_dto.category):
+                continue
+            dist_km = _compute_dist(cand.lat, cand.lng, cand.distance_km)
+            results.append(
+                BackupOption(
+                    option_index=len(results) + 2,
+                    place_name=cand.place_name,
+                    place_ref_id=ref,
+                    category=cand.category or stop_dto.category,
+                    estimated_cost=float(cand.estimated_cost or 0.0),
+                    distance_km=dist_km,
+                    address=cand.address,
+                    lat=cand.lat,
+                    lng=cand.lng,
+                )
+            )
+            seen_refs.add(ref)
+
+    # 3. Backfill from unused compatible nearby entries in cached_poi_pool if still empty
+    if len(results) == 0 and cached_poi_pool:
+        ranked_pool: List[Tuple[float, BackupOption]] = []
+        for entry in cached_poi_pool:
+            if not isinstance(entry, dict):
+                continue
+            ref = str(entry.get("place_id") or entry.get("place_ref_id") or "").strip()
+            name = str(entry.get("name") or entry.get("place_name") or "").strip()
+            if not ref or not name or ref in excluded or ref in seen_refs:
+                continue
+            if not _is_valid_grounded_ref_id(ref, stop_dto.category):
+                continue
+            if not _pool_entry_matches_category(entry.get("search_category") or entry.get("category"), stop_dto.category):
+                continue
+            lat_raw = entry.get("lat")
+            lng_raw = entry.get("lng")
+            if lat_raw is None or lng_raw is None:
+                continue
+            try:
+                lat_f = float(lat_raw)
+                lng_f = float(lng_raw)
+            except (TypeError, ValueError):
+                continue
+            if lat_f == 0.0 and lng_f == 0.0:
+                continue
+            dist_km = _compute_dist(lat_f, lng_f, None)
+            if dist_km > radius_limit_km:
+                continue
+            est_cost_raw = (
+                entry.get("price_per_night")
+                or entry.get("parsed_price_vnd")
+                or entry.get("estimated_cost")
+                or float(stop_dto.estimated_cost or Decimal("0"))
+            )
+            try:
+                est_cost_f = max(0.0, float(est_cost_raw or 0.0))
+            except (TypeError, ValueError):
+                est_cost_f = 0.0
+            ranked_pool.append(
+                (
+                    dist_km,
+                    BackupOption(
+                        option_index=2,
+                        place_name=name[:255],
+                        place_ref_id=ref[:255],
+                        category=stop_dto.category,
+                        estimated_cost=est_cost_f,
+                        distance_km=dist_km,
+                        address=str(entry.get("address") or "").strip() or None,
+                        lat=lat_f,
+                        lng=lng_f,
+                    ),
+                )
+            )
+        ranked_pool.sort(key=lambda item: item[0])
+        for _dist, b_opt in ranked_pool:
+            if len(results) >= max_backups:
+                break
+            if b_opt.place_ref_id in seen_refs:
+                continue
+            results.append(b_opt.model_copy(update={"option_index": len(results) + 2}))
+            seen_refs.add(b_opt.place_ref_id)
+
+    # Re-index cleanly 2..N
+    return [b.model_copy(update={"option_index": idx}) for idx, b in enumerate(results[:3], start=2)]
+
+
+def backfill_stop_backup_options_on_lock(stop: PlanStop, *, max_backups: int = 2) -> None:
+    """When Host locks a destination stop, remove the winning venue from `backup_options` and
+    backfill unselected real `candidate_options` (carrying address/lat/lng) into `backup_options` (Issue 96).
+    """
+    if stop.category == StopCategory.TRANSPORT or is_fixed_checkout_stop(stop.metadata_):
+        return
+
+    winning_ref = (stop.place_ref_id or "").strip()
+    winning_name_norm = (stop.place_name or "").strip().lower()
+    raw_cands = [c for c in (stop.candidate_options or []) if isinstance(c, dict)]
+    cand_by_ref = {
+        str(c.get("place_ref_id") or "").strip(): c
+        for c in raw_cands
+        if c.get("place_ref_id")
+    }
+
+    base_lat = float(stop.lat) if stop.lat is not None else None
+    base_lng = float(stop.lng) if stop.lng is not None else None
+
+    def _dist(lat_v: Any, lng_v: Any, raw_d: Any) -> float:
+        try:
+            if (
+                base_lat is not None
+                and base_lng is not None
+                and lat_v is not None
+                and lng_v is not None
+                and (float(lat_v) != 0.0 or float(lng_v) != 0.0)
+            ):
+                return round(haversine_km(base_lat, base_lng, float(lat_v), float(lng_v)), 2)
+        except (TypeError, ValueError):
+            pass
+        try:
+            if raw_d is not None and float(raw_d) >= 0:
+                return round(float(raw_d), 2)
+        except (TypeError, ValueError):
+            pass
+        return 0.0
+
+    cleaned: List[Dict[str, Any]] = []
+    seen_refs: set[str] = set()
+    if winning_ref:
+        seen_refs.add(winning_ref)
+
+    for item in stop.backup_options or []:
+        if not isinstance(item, dict):
+            continue
+        ref = str(item.get("place_ref_id") or "").strip()
+        name = str(item.get("place_name") or "").strip()
+        if not name or (ref and ref in seen_refs) or (not ref and name.lower() == winning_name_norm):
+            continue
+        cand_match = cand_by_ref.get(ref) if ref else None
+        addr = item.get("address") or (cand_match.get("address") if cand_match else None)
+        lat_v = item.get("lat") if item.get("lat") is not None else (cand_match.get("lat") if cand_match else None)
+        lng_v = item.get("lng") if item.get("lng") is not None else (cand_match.get("lng") if cand_match else None)
+        cleaned.append(
+            {
+                "option_index": len(cleaned) + 2,
+                "place_name": name,
+                "place_ref_id": ref or name,
+                "category": item.get("category")
+                or (stop.category.value if hasattr(stop.category, "value") else str(stop.category or StopCategory.OTHER.value)),
+                "estimated_cost": float(item.get("estimated_cost") or 0.0),
+                "distance_km": _dist(lat_v, lng_v, item.get("distance_km")),
+                "address": addr,
+                "lat": float(lat_v) if lat_v is not None else None,
+                "lng": float(lng_v) if lng_v is not None else None,
+            }
+        )
+        if ref:
+            seen_refs.add(ref)
+
+    if len(cleaned) < max_backups:
+        for cand in raw_cands:
+            if len(cleaned) >= max_backups:
+                break
+            ref = str(cand.get("place_ref_id") or "").strip()
+            name = str(cand.get("place_name") or "").strip()
+            if not ref or not name or ref in seen_refs or name.lower() == winning_name_norm:
+                continue
+            if not _is_valid_grounded_ref_id(ref, stop.category):
+                continue
+            lat_v = cand.get("lat")
+            lng_v = cand.get("lng")
+            cleaned.append(
+                {
+                    "option_index": len(cleaned) + 2,
+                    "place_name": name,
+                    "place_ref_id": ref,
+                    "category": cand.get("category")
+                    or (stop.category.value if hasattr(stop.category, "value") else str(stop.category or StopCategory.OTHER.value)),
+                    "estimated_cost": float(cand.get("estimated_cost") or 0.0),
+                    "distance_km": _dist(lat_v, lng_v, cand.get("distance_km")),
+                    "address": cand.get("address"),
+                    "lat": float(lat_v) if lat_v is not None else None,
+                    "lng": float(lng_v) if lng_v is not None else None,
+                }
+            )
+            seen_refs.add(ref)
+
+    for idx, entry in enumerate(cleaned[:3], start=2):
+        entry["option_index"] = idx
+    stop.backup_options = cleaned[:3]
 
 
 class AgentPlanPersistenceService:
@@ -952,6 +1359,9 @@ class AgentPlanPersistenceService:
         lng: Optional[float] = None,
         estimated_cost: Optional[float] = None,
         reason: Optional[str] = None,
+        start_time: Optional[datetime] = None,
+        end_time: Optional[datetime] = None,
+        duration_minutes: Optional[int] = None,
         stop_id: Optional[str] = None,
         target_place_ref_id: Optional[str] = None,
         target_place_name: Optional[str] = None,
@@ -1062,20 +1472,29 @@ class AgentPlanPersistenceService:
                 else StopCategory.OTHER.value
             )
         )
-        options.append(
-            {
-                "candidate_id": cand_id,
-                "place_name": place_name.strip()[:255],
-                "place_ref_id": place_ref_id.strip()[:255],
-                "category": cat_val,
-                "address": address.strip()[:500] if isinstance(address, str) and address.strip() else None,
-                "lat": float(lat) if lat is not None else None,
-                "lng": float(lng) if lng is not None else None,
-                "estimated_cost": float(estimated_cost) if estimated_cost is not None and estimated_cost >= 0 else 0.0,
-                "description": reason.strip()[:500] if isinstance(reason, str) and reason.strip() else None,
-                "votes": [],
-            }
-        )
+        new_cand_entry: Dict[str, Any] = {
+            "candidate_id": cand_id,
+            "place_name": place_name.strip()[:255],
+            "place_ref_id": place_ref_id.strip()[:255],
+            "category": cat_val,
+            "address": address.strip()[:500] if isinstance(address, str) and address.strip() else None,
+            "lat": float(lat) if lat is not None else None,
+            "lng": float(lng) if lng is not None else None,
+            "estimated_cost": float(estimated_cost) if estimated_cost is not None and estimated_cost >= 0 else 0.0,
+            "description": reason.strip()[:500] if isinstance(reason, str) and reason.strip() else None,
+            "votes": [],
+        }
+        if start_time is not None:
+            new_cand_entry["start_time"] = _to_vn_aware(start_time).isoformat(timespec="seconds")
+        if end_time is not None:
+            new_cand_entry["end_time"] = _to_vn_aware(end_time).isoformat(timespec="seconds")
+        if duration_minutes is not None and int(duration_minutes) > 0:
+            new_cand_entry["duration_minutes"] = int(duration_minutes)
+        elif start_time is not None and end_time is not None and end_time > start_time:
+            new_cand_entry["duration_minutes"] = max(
+                1, int(round((_to_vn_aware(end_time) - _to_vn_aware(start_time)).total_seconds() / 60))
+            )
+        options.append(new_cand_entry)
         target_stop.candidate_options = list(options)
         # Issue 65: Before final_locked, adding a new candidate to an already-confirmed stop
         # automatically reopens it to VOTING_OPEN so the UI expands all options for voting & re-confirmation.
@@ -1090,6 +1509,7 @@ class AgentPlanPersistenceService:
             "stop_id": target_stop.id,
             "day_number": target_stop.day_number,
             "order_index": target_stop.order_index,
+            "overview_role": get_overview_role(target_stop.metadata_),
             "target_place_name": target_stop.place_name,
             "added_candidate_id": cand_id,
             "place_name": place_name.strip()[:255],
@@ -1202,6 +1622,10 @@ class AgentPlanPersistenceService:
                     votes=[],
                 )
             ]
+        ensured_backups = ensure_real_backup_options(
+            new_stop_dto.model_copy(update={"candidate_options": ensured_candidates}),
+            excluded_place_ref_ids=used_place_ids,
+        )
 
         db_stop = PlanStop(
             id=str(uuid.uuid4()),
@@ -1232,7 +1656,7 @@ class AgentPlanPersistenceService:
             ],
             candidate_options=[c.model_dump(mode="json") for c in ensured_candidates],
             selected_candidate_id=None,
-            backup_options=[b.model_dump(mode="json") for b in new_stop_dto.backup_options],
+            backup_options=[b.model_dump(mode="json") for b in ensured_backups],
             note=create_dto.note,
             metadata_=create_dto.metadata_,
         )
@@ -1543,6 +1967,7 @@ class AgentPlanPersistenceService:
             "stop_id": target_stop.id,
             "day_number": target_day_num,
             "order_index": target_stop.order_index,
+            "overview_role": get_overview_role(target_stop.metadata_),
             "slot_title": (
                 (target_stop.metadata_ or {}).get("slot_title")
                 if isinstance(target_stop.metadata_, dict)
@@ -1563,6 +1988,163 @@ class AgentPlanPersistenceService:
             else None,
             "stop_status": target_stop.stop_status.value,
             "candidates_count": len(target_stop.candidate_options or []),
+            "day_order": [
+                {
+                    "stop_id": s.id,
+                    "order_index": s.order_index,
+                    "place_name": s.place_name,
+                    "start_time": _to_vn_aware(s.start_time).strftime("%H:%M")
+                    if s.start_time
+                    else None,
+                    "end_time": _to_vn_aware(s.end_time).strftime("%H:%M")
+                    if s.end_time
+                    else None,
+                    "stop_status": (
+                        s.stop_status.value if hasattr(s.stop_status, "value") else str(s.stop_status)
+                    ),
+                }
+                for s in sorted_day_stops
+            ],
+        }
+
+    @staticmethod
+    async def remove_plan_stop_in_room(
+        db: AsyncSession,
+        event_id: str,
+        *,
+        stop_id: Optional[str] = None,
+        target_place_ref_id: Optional[str] = None,
+        target_place_name: Optional[str] = None,
+        day_number: Optional[int] = None,
+        order_index: Optional[int] = None,
+        allow_confirmed: bool = False,
+        plan_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Remove a single Stage 3 stop and re-index remaining active stops on that day 1..N (Issue 101)."""
+        ev_res = await db.execute(select(Event).where(Event.id == event_id))
+        event = ev_res.scalar_one_or_none()
+        if event is None:
+            raise ValueError(f"Event room '{event_id}' not found.")
+        if not event.macro_locked:
+            raise ValueError("Cannot remove stops before the macro plan is locked by the Host.")
+        if event.final_locked:
+            raise ValueError("Cannot remove stops because the itinerary is already final-locked.")
+
+        if plan_id:
+            plan_res = await db.execute(
+                select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
+            )
+        else:
+            plan_res = await db.execute(
+                select(Plan)
+                .where(Plan.event_id == event_id)
+                .order_by(Plan.is_active.desc(), Plan.version_number.desc())
+                .limit(1)
+            )
+        plan = plan_res.scalar_one_or_none()
+        if plan is None:
+            raise ValueError("No active plan found for this event.")
+        if plan.status in (PlanStatus.FINALIZED, PlanStatus.ONGOING):
+            raise ValueError("Cannot remove stops on a finalized or ongoing plan.")
+
+        all_active_stops = list(
+            (
+                await db.execute(
+                    select(PlanStop)
+                    .where(
+                        PlanStop.plan_id == plan.id,
+                        PlanStop.stop_status.not_in(_INACTIVE_STOP_STATUSES),
+                    )
+                    .order_by(PlanStop.day_number.asc(), PlanStop.order_index.asc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if not all_active_stops:
+            raise ValueError("No active stops exist in this plan.")
+
+        target_stop: Optional[PlanStop] = None
+        if stop_id:
+            target_stop = next((s for s in all_active_stops if s.id == stop_id), None)
+        if target_stop is None and target_place_ref_id:
+            target_stop = next(
+                (s for s in all_active_stops if s.place_ref_id == target_place_ref_id), None
+            )
+        if target_stop is None and day_number is not None and order_index is not None:
+            target_stop = next(
+                (
+                    s
+                    for s in all_active_stops
+                    if int(s.day_number or 1) == int(day_number)
+                    and int(s.order_index or 0) == int(order_index)
+                ),
+                None,
+            )
+        if target_stop is None and target_place_name:
+            needle = target_place_name.strip().lower()
+            target_stop = next(
+                (
+                    s
+                    for s in all_active_stops
+                    if needle in (s.place_name or "").lower()
+                    or needle in str((s.metadata_ or {}).get("slot_title") or "").lower()
+                ),
+                None,
+            )
+        if target_stop is None:
+            raise ValueError(
+                "Could not identify the target stop to remove. Specify stop_id, target_place_ref_id, "
+                "target_place_name, or (day_number, order_index)."
+            )
+
+        meta = target_stop.metadata_ if isinstance(target_stop.metadata_, dict) else {}
+        if get_overview_role(meta) is not None or is_fixed_anchor_stop(meta):
+            raise ValueError(
+                f"Stop '{target_stop.place_name}' is a protected trip logistics anchor "
+                "(flight, hotel booking, luggage drop, or hotel checkout) and cannot be deleted. "
+                "Use `update_open_stop` or `add_stop_candidate_option` to change its options instead."
+            )
+
+        if target_stop.stop_status == StopStatus.SELECTED_AFTER_VOTE:
+            if not allow_confirmed:
+                raise ValueError(
+                    f"Stop '{target_stop.place_name}' is already confirmed (SELECTED_AFTER_VOTE) "
+                    "and protected from AI deletion. Ask the Host to click 'Mở lại chọn' or delete "
+                    "the stop directly with the 'Xóa điểm' button."
+                )
+        elif target_stop.stop_status not in (StopStatus.VOTING_OPEN, StopStatus.INITIAL_PROPOSED):
+            raise ValueError(
+                f"Stop '{target_stop.place_name}' has status '{target_stop.stop_status.value}' "
+                "and cannot be removed."
+            )
+
+        removed_id = target_stop.id
+        removed_name = target_stop.place_name
+        removed_day = int(target_stop.day_number or 1)
+
+        await db.execute(delete(PlanVote).where(PlanVote.stop_id == removed_id))
+        await db.execute(
+            update(PlanStop)
+            .where(PlanStop.replaced_by_stop_id == removed_id)
+            .values(replaced_by_stop_id=None)
+        )
+        await db.delete(target_stop)
+
+        remaining_day_stops = [
+            s
+            for s in all_active_stops
+            if s.id != removed_id and int(s.day_number or 1) == removed_day
+        ]
+        sorted_day_stops = _reindex_day_stops_chronologically(remaining_day_stops)
+        await db.commit()
+
+        return {
+            "plan_id": plan.id,
+            "removed_stop_id": removed_id,
+            "removed_place_name": removed_name,
+            "day_number": removed_day,
+            "remaining_day_stops_count": len(sorted_day_stops),
             "day_order": [
                 {
                     "stop_id": s.id,
@@ -1705,15 +2287,44 @@ class AgentPlanPersistenceService:
 
         create_dto = new_stop_dto.to_plan_stop_create()
         day_num = int(create_dto.day_number or 1)
-        is_confirmed_transport = (
-            new_stop_dto.category == StopCategory.TRANSPORT
-            and new_stop_dto.stop_status == StopStatus.SELECTED_AFTER_VOTE
+        ov_role = get_overview_role(create_dto.metadata_)
+        is_confirmed_anchor = (
+            new_stop_dto.stop_status == StopStatus.SELECTED_AFTER_VOTE
+            and (
+                new_stop_dto.category == StopCategory.TRANSPORT
+                or is_fixed_anchor_stop(create_dto.metadata_, getattr(new_stop_dto, "slot_title", None))
+            )
         )
-        ensured_candidates = (
-            []
-            if is_confirmed_transport
-            else ensure_real_candidate_options(
+        if is_confirmed_anchor:
+            ensured_candidates = []
+        elif ov_role in ("outbound_flight", "return_flight", "hotel_booking") and new_stop_dto.candidate_options:
+            # Issue 100: Preserve pre-seeded real flight / OTA hotel candidate options verbatim (with times & fares)
+            ensured_candidates = list(new_stop_dto.candidate_options)
+        else:
+            ensured_candidates = ensure_real_candidate_options(
                 new_stop_dto.model_copy(update={"order_index": next_order_idx})
+            )
+        ensured_backups = (
+            []
+            if (is_confirmed_anchor or new_stop_dto.category == StopCategory.TRANSPORT)
+            else ensure_real_backup_options(
+                new_stop_dto.model_copy(
+                    update={
+                        "order_index": next_order_idx,
+                        "candidate_options": ensured_candidates,
+                    }
+                ),
+                cached_poi_pool=(
+                    state.user_desires.get("cached_hotel_pool")
+                    if new_stop_dto.category == StopCategory.HOTEL
+                    and isinstance(state.user_desires, dict)
+                    and state.user_desires.get("cached_hotel_pool")
+                    else (
+                        state.user_desires.get("cached_poi_pool")
+                        if isinstance(state.user_desires, dict)
+                        else None
+                    )
+                ),
             )
         )
         db_stop = PlanStop(
@@ -1739,10 +2350,10 @@ class AgentPlanPersistenceService:
             transit_cost=create_dto.transit_cost,
             stop_status=(
                 StopStatus.SELECTED_AFTER_VOTE
-                if is_confirmed_transport
+                if is_confirmed_anchor
                 else StopStatus.VOTING_OPEN
             ),
-            locked_at=datetime.now(timezone.utc) if is_confirmed_transport else None,
+            locked_at=datetime.now(timezone.utc) if is_confirmed_anchor else None,
             is_initial_stop=True,
             is_finalized_stop=False,
             recommended_dishes=[
@@ -1753,12 +2364,25 @@ class AgentPlanPersistenceService:
             ],
             selected_candidate_id=new_stop_dto.selected_candidate_id,
             backup_options=[]
-            if is_confirmed_transport
-            else [b.model_dump(mode="json") for b in new_stop_dto.backup_options],
+            if (is_confirmed_anchor or new_stop_dto.category == StopCategory.TRANSPORT)
+            else [b.model_dump(mode="json") for b in ensured_backups],
             note=create_dto.note,
             metadata_=create_dto.metadata_,
         )
         db.add(db_stop)
+        if existing_day_stops and db_stop.start_time is not None and all(
+            s.start_time is not None for s in existing_day_stops
+        ):
+            db_start_vn = _to_vn_aware(db_stop.start_time)
+            needs_reindex = any(
+                is_fixed_anchor_stop(getattr(s, "metadata_", None))
+                or is_overview_logistics_stop(getattr(s, "metadata_", None))
+                or _to_vn_aware(s.start_time) > db_start_vn
+                for s in existing_day_stops
+                if s.start_time is not None
+            )
+            if needs_reindex:
+                _reindex_day_stops_chronologically([*existing_day_stops, db_stop])
 
         if state.daily_themes and not plan.macro_roadmap:
             plan.macro_roadmap = [t.model_dump(mode="json") for t in state.daily_themes]
@@ -2116,6 +2740,34 @@ class AgentPlanPersistenceService:
             if isinstance(theme_val, str) and theme_val.strip() and prep.get("theme") != theme_val.strip():
                 prep["theme"] = theme_val.strip()
                 prep_changed = True
+
+            # Issue 93 & 99: Sync Overview transport-agnostic time windows, airline, rooms, & lodging prefs
+            for d_key, p_key in (
+                ("outbound_time_window", "outboundTimeWindow"),
+                ("return_time_window", "returnTimeWindow"),
+                ("flight_trip_type", "flightTripType"),
+                ("hotel_preference", "hotelPreference"),
+                ("preferred_airline", "preferredAirline"),
+            ):
+                val = desires.get(d_key)
+                if isinstance(val, str) and val.strip() and prep.get(p_key) != val.strip():
+                    prep[p_key] = val.strip()
+                    prep_changed = True
+            if isinstance(desires.get("rooms_count"), int) and 1 <= desires["rooms_count"] <= 30:
+                if prep.get("roomsCount") != desires["rooms_count"]:
+                    prep["roomsCount"] = desires["rooms_count"]
+                    prep_changed = True
+            if isinstance(desires.get("is_hotel_prebooked"), bool):
+                if prep.get("isHotelPrebooked") != desires["is_hotel_prebooked"]:
+                    prep["isHotelPrebooked"] = desires["is_hotel_prebooked"]
+                    prep_changed = True
+
+            # Issue 107: Persist explicit user/agent-stated traveler count (`groupSize`) separately from DB room voters
+            if state.group_size is not None and 1 <= int(state.group_size) <= 100:
+                if "group_size" in last_updated or prep.get("groupSize") is not None:
+                    if prep.get("groupSize") != int(state.group_size):
+                        prep["groupSize"] = int(state.group_size)
+                        prep_changed = True
 
             if prep_changed:
                 rls.prep_state_json = prep

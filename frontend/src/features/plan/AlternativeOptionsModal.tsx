@@ -49,6 +49,17 @@ export const AlternativeOptionsModal: React.FC<AlternativeOptionsModalProps> = (
             </div>
           )}
 
+          {options.length === 0 && (
+            <div className="px-6 py-6 text-center space-y-1.5 bg-pureWhite">
+              <p className="text-[13.5px] font-medium text-ink">
+                Chưa có điểm dự phòng sẵn cho chặng này
+              </p>
+              <p className="text-[12.5px] text-muted">
+                Nhập tiêu chí bên dưới rồi bấm &quot;+ Gợi ý thêm&quot; để @TripMate tìm các địa điểm thật gần đây.
+              </p>
+            </div>
+          )}
+
           {options.map((opt, idx) => (
             <div
               key={idx}

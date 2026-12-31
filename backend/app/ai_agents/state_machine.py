@@ -66,11 +66,13 @@ REALTIME_CAPABILITY_BOUNDARIES = (
     "REALTIME DATA HONESTY BOUNDARIES:\n"
     "- CAN verify live: current Vietnam local time, real venue ratings/reviews/listed opening hours, "
     "weather forecasts, live FX rates, road distance/travel time, live OTA hotel/homestay price & "
-    "room-availability snapshots (plus room types & contact info when available), and live flight "
+    "room-availability snapshots (plus room types, contact info, returned amenities, and verified "
+    "check-in/check-out times when `check_in_out_is_default=False`), and live flight "
     "schedules/fare snapshots.\n"
-    "- CANNOT verify live: property-specific check-in/check-out clock policies (e.g. 14:00/12:00), "
-    "structured hotel amenities not returned by search, restaurant table availability, sudden "
-    "unannounced closures, Grab/taxi surge pricing, or live road incidents/construction.\n"
+    "- CANNOT verify live: property-specific check-in/check-out clock policies when "
+    "`check_in_out_is_default=True` (label 14:00/12:00 explicitly as standard reference timing), "
+    "unlisted hotel amenities, restaurant table availability, sudden unannounced closures, "
+    "Grab/taxi surge pricing, or live road incidents/construction.\n"
     "- Live OTA room rates/availability and flight fares are point-in-time snapshots that fluctuate "
     "until booked/ticketed — always naturally remind the group in Vietnamese to double-check live "
     "rates, policies, and open status via the booking link or contact phone before paying or heading "
@@ -116,6 +118,10 @@ DEFAULT_MACRO_INSTRUCTIONS = (
     "`commit_macro_plan` without calling external venue APIs. Then summarize cleanly in Vietnamese "
     "and invite the group to vote on 'Phần 1 · Hướng đi tổng thể' and 'Phần 2 · Chủ đề từng ngày', "
     "and ask Trưởng nhóm (or 'bạn' if solo) to click 'Chốt Khung Chính' to move to 'Lịch trình chi tiết'. "
+    "Also include 1 concise, non-blocking Vietnamese question (if not yet stated) asking preferred "
+    "departure/return hours (e.g., sáng sớm, sáng muộn sau 8–9h, hay chiều; plus khứ hồi vs một chiều "
+    "and preferred airline if flying) and room count / lodging area preference (or whether hotel is "
+    "already booked) so 'Tổng Quan' in 'Lịch trình chi tiết' immediately matches their schedule. "
     "If a high-level plan already exists and the group asks to add an alternative direction or an extra "
     "day theme option for voting, use `upsert_macro_proposal` (omitting `proposal_key` to append "
     "a new direction) or `upsert_day_theme_option` (omitting `replace_option_id`) instead of overwriting "
@@ -176,21 +182,31 @@ DEFAULT_NEXT_STOP_INSTRUCTIONS = (
     "Your goal in THIS turn is to curate and commit EXACTLY ONE next chronological `PlanStop` "
     "using `commit_next_stop`, typically in just 2-4 tool calls (~5-10 seconds).\n"
     "RULES:\n"
-    "1. INSPECT `next_slot_target`, `recent_chat`, ALREADY-CONFIRMED STOPS, LOCAL TIME (`+07:00`), & LOCKED THEMES:\n"
-    "   - Use `next_slot_target` (`target_day`, `target_date`, `next_order_index`, `min_start_time_vn`, "
-    "`anchor_stop`, `today_category_counts`, `remaining_budget_vnd`) as your authoritative starting "
-    "anchor, alongside `day_category_counts`, `recent_chat`, and `existing_active_stops` (all times are "
-    "in `Asia/Ho_Chi_Minh`, `+07:00`).\n"
+    "1. INSPECT `schedule_context`, `recent_chat`, ALREADY-CONFIRMED STOPS, LOCAL TIME (`+07:00`), & LOCKED THEMES:\n"
+    "   - Read `schedule_context` (`requested_target_day`, `target_day_locked`, `total_days`, "
+    "`remaining_budget_vnd`, `is_multi_day_trip`, `has_hotel_in_plan`, `is_hotel_prebooked`, "
+    "`needs_return_transit`, and the compact day-by-day `days` list) alongside `recent_chat` "
+    "(all times are in `Asia/Ho_Chi_Minh`, `+07:00`).\n"
+    "   - TARGET DAY LOCK (Issue 114): Whenever `schedule_context.target_day_locked == True`, you MUST "
+    "schedule THIS stop strictly on `Day {schedule_context.requested_target_day}` — NEVER jump to "
+    "another day (`commit_next_stop` will reject wrong-day commits). Look at that day's `stops` in "
+    "`schedule_context.days` and pick the next natural free non-overlapping window (normally continuing "
+    "after the latest activity on that day, e.g. evening cafe/night market after 19:15 dinner, unless "
+    "`recent_chat` specifically asked to fill an earlier free gap before a hotel check-in/check-out). "
+    "If Day `requested_target_day` genuinely has no sensible free window left (e.g. past 23:00 or "
+    "blocked by return flight cutoff), call `ask_user` instead of jumping days.\n"
+    "   - ONLY when `schedule_context.target_day_locked == False` may you advance to Day N+1 once "
+    "the current day's theme and evening are covered.\n"
+    "   - INTRA-DAY BOUNDARIES & FREE WINDOWS (Issue 100): Inspect every stop in `schedule_context.days` "
+    "(especially `fixed: true` anchors and `overview_role` stops like `hotel_booking` or `return_flight`): "
+    "NEVER overlap any existing stop, and on the final day ALWAYS finish destination activities at least "
+    "90 minutes BEFORE any locked `return_flight` departure.\n"
     "   - GROUP DISCUSSION PRIORITY (Issue 73): ALWAYS read `recent_chat` carefully! If members just "
     "discussed what they want to do next (e.g., specific activity type, cuisine, cafe/photo spot, vibe, "
     "budget, area, or target time like 'đi cafe chụp ảnh lúc 2h' or 'chuyển sang ngày 2'), PRIORITIZE "
-    "the group's agreed preferences over generic slot templates while still obeying chronological order, "
-    "local `+07:00` guards, real grounding, and Distance Guard.\n"
-    "   - Determine the EXACT next chronological slot: e.g., if Day 1 has 0 stops -> Day 1 Stop #1 "
-    "(`MORNING`); if Day 1 already has Stop #1 (`MORNING`) -> Day 1 Stop #2 continuing strictly at or "
-    "after the previous stop's `end_time`; typically 3-4 stops per day covering MORNING, AFTERNOON, and EVENING. "
-    "Once a day's theme and evening are covered, advance cleanly to Day N+1 Stop #1 (`MORNING`). "
-    "For multi-day trips in the SAME destination, do NOT add another `HOTEL` check-in stop on Day 2+ "
+    "the group's agreed preferences over generic slot templates while still obeying `target_day_locked`, "
+    "chronological order, local `+07:00` guards, real grounding, and Distance Guard.\n"
+    "   - For multi-day trips in the SAME destination, do NOT add another `HOTEL` check-in stop on Day 2+ "
     "unless the group explicitly asked to switch accommodations.\n"
     "   - INTERCITY INITIAL DEPARTURE MILESTONE (Issue 74): When `intercity_departure_route` is "
     "present (Day 1 with 0 stops on an intercity trip), the backend automatically creates Mốc #1 "
@@ -203,7 +219,7 @@ DEFAULT_NEXT_STOP_INSTRUCTIONS = (
     "   - STRICT LOCAL TIME (`+07:00`) & REALISTIC HOURS:\n"
     "     * ALWAYS emit `start_time` and `end_time` in explicit Vietnam local time `YYYY-MM-DDTHH:MM:00+07:00` "
     "(NEVER manually convert to UTC `'Z'`, and `local_start.date()` MUST match `stop_date`).\n"
-    "     * Same-day stops MUST satisfy `new_stop.start_time >= prev_same_day_stop.end_time`.\n"
+    "     * Same-day stops MUST fit strictly inside a free non-overlapping window on the target day.\n"
     "     * `time_slot` MUST match local start time: `MORNING` (`05:00–12:00`), `AFTERNOON` (`11:30–18:00`), "
     "`EVENING` (`17:30–23:30`).\n"
     "     * Follow realistic meal/activity windows: breakfast `07:00–09:30`, morning sightseeing `08:00–11:30` "
@@ -211,14 +227,29 @@ DEFAULT_NEXT_STOP_INSTRUCTIONS = (
     "evening stroll `20:00–22:30`. NEVER schedule `RESTAURANT`/`CAFE` between `00:00–05:30` local time unless explicitly requested.\n"
     "   - Set `is_day_complete=True` when this stop finishes that day's schedule, and "
     "`is_itinerary_complete=True` ONLY when this stop finishes the final day in `daily_themes`.\n"
-    "2. CATEGORY BALANCE, ANTI-CAFE-BIAS, & TARGETED `search_places`:\n"
+    "2. HOTEL-FIRST SEQUENCING (OPTION A), RETURN LEG, CATEGORY BALANCE, & TARGETED SEARCH:\n"
+    "   - ACCOMMODATION (Issue 95 — Option A): On multi-day trips (`schedule_context.is_multi_day_trip=True`), "
+    "ALWAYS use `search_hotels` (NOT `search_places(category='HOTEL')`) to curate lodging with canonical OTA "
+    "`place_ref_id`s (`google_hotels:<id>`, `agoda:<id>`, `ivivu:<id>`, `airbnb:<id>`), matching "
+    "`hotel_preference` and group budget (2-3 real options in `candidate_options`).\n"
+    "     * If `schedule_context.has_hotel_in_plan == False` and `schedule_context.is_hotel_prebooked == False` "
+    "on Day 1: if arrival is >= 11:30 or Day 1 already has a morning activity, curate **`Nhận phòng & nghỉ ngơi`** "
+    "(`category='HOTEL'`) before afternoon sightseeing; if arrival is early (`< 11:30`), curate 1 light "
+    "morning/breakfast stop first (noting luggage drop / early check-in option in `note`), then curate "
+    "`Nhận phòng & nghỉ ngơi` (`HOTEL`) next.\n"
+    "     * Respect any `fixed: true` anchors in `schedule_context.days` (e.g. auto-anchored Day N `Trả phòng & dọn đồ`): "
+    "NEVER overlap a fixed anchor's time window; schedule morning stops before it and afternoon stops after it.\n"
+    "   - FINAL-DAY RETURN LEG (Issue 94): On the final day of an intercity trip (`schedule_context.needs_return_transit=True`), "
+    "schedule the return transit / return flight (`category='TRANSPORT'`, honoring `return_time_window` and "
+    "`intercity_return_route`, with 2-3 real return flights carrying `start_time`/`end_time`/`duration_minutes` "
+    "in `candidate_options` if `FLIGHT` `flight_candidates` exist) BEFORE setting `is_itinerary_complete=True`.\n"
     "   - Balance each day across genuine sightseeing (`ATTRACTION`/`ENTERTAINMENT`) and local meals (`RESTAURANT`). "
     "Default to AT MOST 1 `CAFE` stop per day (check `day_category_counts` first!) unless the group or locked day "
     "theme explicitly focuses on cafes/coffee hopping.\n"
     "   - Check `cached_poi_pool` first (already filtered to exclude used venues and balanced by category). "
     "If a suitable fresh venue matching the target slot's category is already in `cached_poi_pool`, reuse it. "
     "Otherwise run 1-2 targeted `search_places` calls ALWAYS passing an explicit `category` matching the upcoming "
-    "slot (`ATTRACTION`, `RESTAURANT`, `CAFE`, `HOTEL`, `ENTERTAINMENT`, `SHOPPING`) and passing `lat`/`lng` of the "
+    "slot (`ATTRACTION`, `RESTAURANT`, `CAFE`, `ENTERTAINMENT`, `SHOPPING`) and passing `lat`/`lng` of the "
     "previous confirmed stop when searching in the same half-day.\n"
     "3. STRICT REAL GROUNDING, ACTIVITY `slot_title`, CROSS-DAY UNIQUENESS & ENUMS:\n"
     "   - Copy exact `place_id`, `name`, `address`, `lat`, `lng` from `search_places` or `cached_poi_pool`. "
@@ -247,6 +278,9 @@ DEFAULT_NEXT_STOP_INSTRUCTIONS = (
     "your search results: Candidate #1 MUST be the primary stop itself, followed by 1-2 real alternatives.\n"
     "   - Populate 1-2 real nearby `backup_options` (distinct from primary) and 2-3 `recommended_dishes` "
     "for `RESTAURANT`/`CAFE` stops respecting group dietary notes.\n"
+    "   - STOP NOTE HYGIENE (Issue 110): Keep `stop.note` focused on venue highlights, dishes, or practical tips. "
+    "Do NOT write raw transit mode/distance/minutes claims (e.g. 'đi xe máy ~9 phút (0,75 km)') inside `stop.note`, "
+    "because the UI stop card header renders live OSRM transit mode, distance, and duration directly.\n"
     "6. CALL `commit_next_stop` IMMEDIATELY ONCE READY, then reply in concise natural Vietnamese "
     "(never print raw internal enum names). IMPORTANT: A newly curated stop is ALWAYS open for group "
     "voting (NOT yet confirmed by the Host) — NEVER announce it with '✅ Đã chốt' or 'Đã chốt điểm'! "
@@ -712,9 +746,16 @@ class TwoPhaseStateMachine:
         # Issue 27: enforce max_steps strictly PER TURN (run invocation) using local turn_steps,
         # keeping state.step_count purely as a lifetime telemetry counter so a room never deadlocks.
         # Issue 46: track consecutive identical tool errors to break infinite retry storms cleanly.
-        # Round 11 (Rec #1): Freeze turn_now_ctx once per turn so multi-step ReAct turns preserve
-        # a byte-identical system prefix for provider KV prompt caching.
+        # Round 11 (Rec #1) & Round 21 (Issue 112): Freeze BOTH `turn_now_ctx` and the default
+        # `Current TripMate AgentState Context` once per turn so mid-turn state mutations
+        # (`update_trip_facts`, `commit_macro_plan`) never invalidate the KV-cache prefix.
+        # The LLM already observes every mid-turn state change inside the appended ToolResult messages.
         turn_now_ctx = get_vietnam_now_context()
+        turn_state_context = (
+            self._serialize_state_context_block(state)
+            if (not self.extra_system_context and self.include_default_state_context)
+            else None
+        )
         turn_steps = 0
         consecutive_error_sig: Optional[tuple[str, str]] = None
         consecutive_error_count = 0
@@ -731,6 +772,7 @@ class TwoPhaseStateMachine:
                     usage_records=usage_records,
                     agent_trace=agent_trace,
                     turn_now_ctx=turn_now_ctx,
+                    frozen_state_context=turn_state_context,
                     step_index=turn_steps + 1,
                 )
             except asyncio.CancelledError:
@@ -842,6 +884,7 @@ class TwoPhaseStateMachine:
         turn_now_ctx: Optional[Dict[str, Any]] = None,
         extra_system_context: Optional[str] = None,
         include_default_state_context: Optional[bool] = None,
+        frozen_state_context: Optional[str] = None,
         step_index: Optional[int] = None,
     ) -> tuple[Optional[str], bool, bool]:
         """Execute one think-act cycle and return `(output, should_continue, paused_for_user)`."""
@@ -854,6 +897,7 @@ class TwoPhaseStateMachine:
             extra_system_context=extra_system_context,
             include_default_state_context=include_default_state_context,
             turn_now_ctx=turn_now_ctx,
+            frozen_state_context=frozen_state_context,
         )
         llm_response = await self.think(llm_request)
         if llm_response.usage_metadata:
@@ -986,6 +1030,67 @@ class TwoPhaseStateMachine:
 
         return results
 
+    @staticmethod
+    def _serialize_state_context_block(state: AgentState) -> str:
+        """Serialize compact non-empty AgentState snapshot for system context (frozen per turn for KV-cache)."""
+        desires_map = state.user_desires or {}
+        prep_map = desires_map.get("prep_state") if isinstance(desires_map.get("prep_state"), dict) else {}
+        trip_theme_val = (
+            (str(desires_map.get("theme")).strip() if desires_map.get("theme") else None)
+            or (str(prep_map.get("theme")).strip() if prep_map.get("theme") else None)
+            or None
+        )
+        raw_state_context: Dict[str, Any] = {
+            "event_id": state.event_id,
+            "phase": state.phase.value,
+            "destination": state.destination,
+            "scope": state.scope.value if state.scope else None,
+            "start_date": state.start_date.isoformat() if state.start_date else None,
+            "end_date": state.end_date.isoformat() if state.end_date else None,
+            "group_size": state.group_size,
+            "members": desires_map.get("members"),
+            "budget_tier": state.budget_tier.value if state.budget_tier else None,
+            "total_budget": str(state.effective_total_budget())
+            if state.effective_total_budget() is not None
+            else None,
+            "origin_city": state.origin_city,
+            "transit_info": state.transit_info.model_dump(mode="json")
+            if state.transit_info
+            else None,
+            "trip_theme": trip_theme_val,
+            "outbound_time_window": desires_map.get("outbound_time_window"),
+            "return_time_window": desires_map.get("return_time_window"),
+            "flight_trip_type": desires_map.get("flight_trip_type"),
+            "preferred_airline": desires_map.get("preferred_airline"),
+            "rooms_count": desires_map.get("rooms_count"),
+            "hotel_preference": desires_map.get("hotel_preference"),
+            "is_hotel_prebooked": desires_map.get("is_hotel_prebooked"),
+            "macro_locked": state.macro_locked,
+            "final_locked": state.final_locked,
+            "dietary_preferences": state.dietary_preferences,
+            "recent_chat": [
+                f"[{item.get('author') or item.get('role')}]: {item.get('content')}"
+                for item in compact_chat_history_messages(
+                    (desires_map.get("recent_chat") or [])[-8:]
+                )
+            ],
+            "pending_questions": state.pending_questions,
+            "missing_fields": state.missing_fields,
+            "daily_themes_count": len(state.daily_themes),
+            "plan_stops_count": len(state.plan_stops),
+        }
+        compact_state = {
+            k: v
+            for k, v in raw_state_context.items()
+            if v is not None and v != [] and v != {}
+        }
+        state_context = json.dumps(
+            compact_state,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        return f"Current TripMate AgentState Context:\n{state_context}"
+
     def _build_llm_request(
         self,
         state: AgentState,
@@ -997,6 +1102,7 @@ class TwoPhaseStateMachine:
         extra_system_context: Optional[str] = None,
         include_default_state_context: Optional[bool] = None,
         turn_now_ctx: Optional[Dict[str, Any]] = None,
+        frozen_state_context: Optional[str] = None,
     ) -> LlmRequest:
         """Assemble static-first system instructions, state summary, history, and tool schemas."""
         eff_extra = (
@@ -1014,48 +1120,11 @@ class TwoPhaseStateMachine:
         if eff_extra:
             sys_instructions.append(eff_extra)
         elif eff_include_default:
-            raw_state_context: Dict[str, Any] = {
-                "event_id": state.event_id,
-                "phase": state.phase.value,
-                "destination": state.destination,
-                "scope": state.scope.value if state.scope else None,
-                "start_date": state.start_date.isoformat() if state.start_date else None,
-                "end_date": state.end_date.isoformat() if state.end_date else None,
-                "group_size": state.group_size,
-                "members": (state.user_desires or {}).get("members"),
-                "budget_tier": state.budget_tier.value if state.budget_tier else None,
-                "total_budget": str(state.effective_total_budget())
-                if state.effective_total_budget() is not None
-                else None,
-                "origin_city": state.origin_city,
-                "transit_info": state.transit_info.model_dump(mode="json")
-                if state.transit_info
-                else None,
-                "macro_locked": state.macro_locked,
-                "final_locked": state.final_locked,
-                "dietary_preferences": state.dietary_preferences,
-                "recent_chat": [
-                    f"[{item.get('author') or item.get('role')}]: {item.get('content')}"
-                    for item in compact_chat_history_messages(
-                        ((state.user_desires or {}).get("recent_chat") or [])[-8:]
-                    )
-                ],
-                "pending_questions": state.pending_questions,
-                "missing_fields": state.missing_fields,
-                "daily_themes_count": len(state.daily_themes),
-                "plan_stops_count": len(state.plan_stops),
-            }
-            compact_state = {
-                k: v
-                for k, v in raw_state_context.items()
-                if v is not None and v != [] and v != {}
-            }
-            state_context = json.dumps(
-                compact_state,
-                ensure_ascii=False,
-                separators=(",", ":"),
+            sys_instructions.append(
+                frozen_state_context
+                if frozen_state_context is not None
+                else self._serialize_state_context_block(state)
             )
-            sys_instructions.append(f"Current TripMate AgentState Context:\n{state_context}")
 
         now_ctx = turn_now_ctx if turn_now_ctx is not None else get_vietnam_now_context()
         sys_instructions.append(

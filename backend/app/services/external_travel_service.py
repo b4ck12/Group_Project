@@ -128,12 +128,16 @@ def _serialize_hotel_listing(
     *,
     include_booking_url: bool = True,
 ) -> Dict[str, Any]:
-    """Convert a hotel_api.HotelListing into a compact token-efficient dict (Issue 88)."""
+    """Convert a hotel_api.HotelListing into a compact token-efficient dict (Issues 88, 91)."""
     entry: Dict[str, Any] = {}
-    if getattr(item, "provider", None):
-        entry["provider"] = item.provider
-    if getattr(item, "hotel_id", None):
-        entry["hotel_id"] = item.hotel_id
+    prov = getattr(item, "provider", None)
+    hid = getattr(item, "hotel_id", None)
+    if prov:
+        entry["provider"] = prov
+    if hid:
+        entry["hotel_id"] = str(hid)
+    if prov and hid:
+        entry["place_ref_id"] = f"{str(prov).strip().lower()}:{str(hid).strip()}"
     if getattr(item, "name", None):
         entry["name"] = item.name
     if getattr(item, "address", None):
@@ -165,11 +169,34 @@ def _serialize_hotel_listing(
         entry["phone"] = item.phone
     if getattr(item, "website", None):
         entry["website"] = item.website
+    raw_ci_time = getattr(item, "check_in_time", None)
+    raw_co_time = getattr(item, "check_out_time", None)
+    schedule = getattr(item, "schedule", None)
+    if isinstance(raw_ci_time, str) and raw_ci_time.strip():
+        entry["check_in_time"] = raw_ci_time.strip()
+    elif schedule is not None and isinstance(getattr(schedule, "check_in_time", None), str):
+        entry["check_in_time"] = schedule.check_in_time.strip()
+    if isinstance(raw_co_time, str) and raw_co_time.strip():
+        entry["check_out_time"] = raw_co_time.strip()
+    elif schedule is not None and isinstance(getattr(schedule, "check_out_time", None), str):
+        entry["check_out_time"] = schedule.check_out_time.strip()
+    if schedule is not None and isinstance(getattr(schedule, "is_default_time", None), bool):
+        entry["check_in_out_is_default"] = schedule.is_default_time
+    elif "check_in_time" in entry or "check_out_time" in entry:
+        entry["check_in_out_is_default"] = False
+    raw_amenities = getattr(item, "amenities", None)
+    if isinstance(raw_amenities, list) and raw_amenities:
+        clean_amenities = [str(a).strip() for a in raw_amenities if isinstance(a, str) and a.strip()][:8]
+        if clean_amenities:
+            entry["amenities"] = clean_amenities
+    q_score = getattr(item, "quality_score", None)
+    if isinstance(q_score, (int, float)):
+        entry["quality_score"] = round(float(q_score), 1)
     return entry
 
 
 def _serialize_hotel_detail(detail: Any, *, max_reviews: int = 5) -> Dict[str, Any]:
-    """Convert a hotel_api.HotelDetail into a compact dict for LLM responses."""
+    """Convert a hotel_api.HotelDetail into a compact dict for LLM responses (Issues 83, 91)."""
     rooms_out: List[Dict[str, Any]] = []
     for rm in (getattr(detail, "rooms", None) or [])[:8]:
         rooms_out.append(
@@ -222,7 +249,31 @@ def _serialize_hotel_detail(detail: Any, *, max_reviews: int = 5) -> Dict[str, A
             "items": rev_items,
         }
 
-    return {
+    schedule = getattr(detail, "schedule", None)
+    ci_time = getattr(detail, "check_in_time", None)
+    if not (isinstance(ci_time, str) and ci_time.strip()):
+        ci_time = getattr(schedule, "check_in_time", None) if schedule is not None else None
+    ci_time_clean = ci_time.strip() if isinstance(ci_time, str) and ci_time.strip() else None
+
+    co_time = getattr(detail, "check_out_time", None)
+    if not (isinstance(co_time, str) and co_time.strip()):
+        co_time = getattr(schedule, "check_out_time", None) if schedule is not None else None
+    co_time_clean = co_time.strip() if isinstance(co_time, str) and co_time.strip() else None
+
+    is_default_time: Optional[bool] = None
+    if schedule is not None and isinstance(getattr(schedule, "is_default_time", None), bool):
+        is_default_time = schedule.is_default_time
+    elif ci_time_clean or co_time_clean:
+        is_default_time = False
+
+    raw_amenities = getattr(detail, "amenities", None)
+    clean_amenities = (
+        [str(a).strip() for a in raw_amenities if isinstance(a, str) and a.strip()][:8]
+        if isinstance(raw_amenities, list)
+        else []
+    )
+
+    out: Dict[str, Any] = {
         "found": True,
         "source": "hotel_api",
         "provider": getattr(detail, "provider", None),
@@ -237,10 +288,18 @@ def _serialize_hotel_detail(detail: Any, *, max_reviews: int = 5) -> Dict[str, A
         "reviews": reviews_out,
         "note": (
             "Giá phòng và số phòng trống là ảnh chụp thời điểm hiện tại từ OTA; "
-            "giờ nhận/trả phòng cụ thể và tiện nghi chi tiết chưa xác minh trực tiếp — "
-            "nên kiểm tra lại qua link đặt phòng hoặc số điện thoại trước khi đặt."
+            "giờ nhận/trả phòng và tiện nghi cần xác nhận lại qua link đặt phòng hoặc SĐT trước khi thanh toán."
         ),
     }
+    if ci_time_clean:
+        out["check_in_time"] = ci_time_clean
+    if co_time_clean:
+        out["check_out_time"] = co_time_clean
+    if is_default_time is not None:
+        out["check_in_out_is_default"] = is_default_time
+    if clean_amenities:
+        out["amenities"] = clean_amenities
+    return out
 
 CustomScraperCallable = Callable[
     [POIItem, Optional[str], Optional[str], int],
@@ -566,9 +625,11 @@ class ExternalTravelService:
         checkin: Optional[str] = None,
         checkout: Optional[str] = None,
         guests: int = 2,
+        children: int = 0,
         rooms: int = 1,
         max_price_vnd: Optional[float] = None,
         min_rating: Optional[float] = None,
+        min_stars: Optional[float] = None,
         available_only: bool = False,
         keyword: Optional[str] = None,
         homestay_only: bool = False,
@@ -579,13 +640,14 @@ class ExternalTravelService:
         limit: int = 8,
         timeout: Optional[float] = None,
     ) -> Dict[str, Any]:
-        """Search live hotels/homestays via hotel_api (Agoda/Google Hotels/Airbnb) with fail-open Places fallback."""
+        """Search live hotels/homestays via fast HTTP hotel_api v2 (Google Hotels/Agoda/iVIVU/Airbnb) with fail-open Places fallback."""
         clean_dest = (destination or "").strip()
         if not clean_dest:
             raise ValueError("destination must be a non-empty string.")
 
-        eff_guests = max(1, min(16, int(guests)))
-        eff_rooms = max(1, min(8, int(rooms)))
+        eff_guests = max(1, min(100, int(guests)))
+        eff_children = max(0, min(50, int(children)))
+        eff_rooms = max(1, min(30, int(rooms)))
         eff_limit = max(1, min(10, int(limit)))
         eff_timeout = float(timeout if timeout is not None else settings.HOTEL_API_TIMEOUT)
         eff_ci, eff_co, dates_assumed = _resolve_hotel_dates(checkin, checkout)
@@ -595,7 +657,11 @@ class ExternalTravelService:
             tok in prop_lower
             for tok in ("homestay", "villa", "apartment", "bungalow", "căn hộ", "biệt thự", "airbnb")
         )
-        providers = ["airbnb", "agoda", "google_hotels"] if want_airbnb else ["agoda", "google_hotels"]
+        providers = (
+            ["airbnb", "google_hotels", "agoda", "ivivu"]
+            if want_airbnb
+            else ["google_hotels", "agoda", "ivivu"]
+        )
 
         # Normalize rating to hotel_api's 10-point scale (e.g. 4.2/5 -> 8.4/10).
         norm_min_rating: Optional[float] = None
@@ -603,6 +669,12 @@ class ExternalTravelService:
             r_val = float(min_rating)
             if r_val > 0:
                 norm_min_rating = round(r_val * 2.0, 2) if r_val <= 5.0 else min(10.0, r_val)
+
+        eff_min_stars: Optional[float] = None
+        if min_stars is not None:
+            s_val = float(min_stars)
+            if 0.0 < s_val <= 5.0:
+                eff_min_stars = round(s_val, 1)
 
         clean_kw = (keyword or "").strip() or None
         if clean_kw is None and prop_lower and not homestay_only and prop_lower not in ("hotel", "khách sạn"):
@@ -615,16 +687,19 @@ class ExternalTravelService:
             ci=eff_ci,
             co=eff_co,
             adults=eff_guests,
+            children=eff_children,
             rooms=eff_rooms,
             providers=",".join(providers),
             max_price=int(max_price_vnd) if max_price_vnd is not None else None,
             min_rating=norm_min_rating,
+            min_stars=eff_min_stars,
             avail=available_only,
             kw=clean_kw.lower() if clean_kw else None,
             clat=round(center_lat, 3) if center_lat is not None else None,
             clng=round(center_lng, 3) if center_lng is not None else None,
             dist=round(max_distance_km, 2) if max_distance_km is not None else None,
             limit=eff_limit,
+            dedup=True,
         )
         try:
             cached = await cache.get(cache_key)
@@ -653,6 +728,8 @@ class ExternalTravelService:
             filter_kwargs["max_price"] = float(max_price_vnd)
         if norm_min_rating is not None:
             filter_kwargs["min_rating"] = norm_min_rating
+        if eff_min_stars is not None:
+            filter_kwargs["min_stars"] = eff_min_stars
         if available_only:
             filter_kwargs["available_only"] = True
         if clean_kw:
@@ -668,17 +745,23 @@ class ExternalTravelService:
             check_in=eff_ci,
             check_out=eff_co,
             adults=eff_guests,
+            children=eff_children,
             rooms=eff_rooms,
             currency="VND",
             locale="vi-vn",
             limit=10,
             max_pages=1,
-            sort_by="price_asc" if max_price_vnd is not None else "default",
+            sort_by="price_asc" if max_price_vnd is not None else "quality_desc",
             filters=search_filter,
         )
 
         async def _run_hotel_search() -> List[Any]:
-            return await asyncio.to_thread(client.search, query_obj, providers=providers)
+            return await asyncio.to_thread(
+                client.search,
+                query_obj,
+                providers=providers,
+                deduplicate=True,
+            )
 
         try:
             listings = await call_with_breaker(
@@ -731,13 +814,14 @@ class ExternalTravelService:
             "check_out": eff_co,
             "dates_assumed": dates_assumed,
             "guests": eff_guests,
+            "children": eff_children,
             "rooms": eff_rooms,
             "total": len(serialized),
             "hotels": serialized,
             "note": (
                 "Giá và phòng trống là ảnh chụp thời điểm hiện tại từ OTA; "
                 "cần xác nhận lại qua link đặt phòng trước khi chốt. "
-                "Với kết quả từ Agoda, có thể gọi `inspect_hotel` với `agoda_hotel_id` để xem chi tiết loại phòng, số phòng còn trống và SĐT."
+                "Với kết quả từ Agoda hoặc theo tên khách sạn, có thể gọi `inspect_hotel` để xem chi tiết loại phòng, giờ nhận/trả phòng và SĐT."
             ),
         }
         try:
@@ -755,19 +839,21 @@ class ExternalTravelService:
         check_in: Optional[str] = None,
         check_out: Optional[str] = None,
         adults: int = 2,
+        children: int = 0,
         rooms: int = 1,
         max_reviews: int = 5,
         timeout: Optional[float] = None,
     ) -> Dict[str, Any]:
-        """Fetch live room-type offers, remaining counts, contact phone/website, OTA links, and reviews."""
+        """Fetch live room-type offers, check-in/out times, contact phone/website, OTA links, and reviews."""
         clean_id = (agoda_hotel_id or "").strip() or None
         clean_name = (hotel_name or "").strip() or None
         clean_dest = (destination or "").strip()
         if not clean_id and not clean_name:
             raise ValueError("Provide either `agoda_hotel_id` or `hotel_name`.")
 
-        eff_adults = max(1, min(16, int(adults)))
-        eff_rooms = max(1, min(8, int(rooms)))
+        eff_adults = max(1, min(100, int(adults)))
+        eff_children = max(0, min(50, int(children)))
+        eff_rooms = max(1, min(30, int(rooms)))
         eff_timeout = float(timeout if timeout is not None else settings.HOTEL_API_TIMEOUT)
         eff_ci, eff_co, dates_assumed = _resolve_hotel_dates(check_in, check_out)
 
@@ -780,6 +866,7 @@ class ExternalTravelService:
             ci=eff_ci,
             co=eff_co,
             adults=eff_adults,
+            children=eff_children,
             rooms=eff_rooms,
         )
         try:
@@ -799,7 +886,7 @@ class ExternalTravelService:
 
         def _sync_inspect() -> Optional[Any]:
             if clean_id:
-                return client.inspect_hotel(
+                detail_obj = client.inspect_hotel(
                     clean_id,
                     destination=clean_dest,
                     check_in=eff_ci,
@@ -808,7 +895,56 @@ class ExternalTravelService:
                     rooms=eff_rooms,
                     locale="vi-vn",
                 )
-            # Lookup by hotel_name: Google Hotels contact + optional Agoda room offers
+                # HotelClient.inspect_hotel drops contact.check_in_time/check_out_time/amenities;
+                # enrich from cached find_contact() when missing (Issue 91).
+                if detail_obj is not None and (
+                    not isinstance(getattr(detail_obj, "check_in_time", None), str)
+                    or not isinstance(getattr(detail_obj, "check_out_time", None), str)
+                ):
+                    d_name = getattr(detail_obj, "name", None)
+                    if isinstance(d_name, str) and d_name.strip() and callable(getattr(client, "find_contact", None)):
+                        try:
+                            contact = client.find_contact(d_name, destination=clean_dest, locale="vi-vn")
+                            if contact is not None:
+                                c_ci = getattr(contact, "check_in_time", None)
+                                c_co = getattr(contact, "check_out_time", None)
+                                if isinstance(c_ci, str) and c_ci.strip() and not getattr(detail_obj, "check_in_time", None):
+                                    detail_obj.check_in_time = c_ci.strip()
+                                if isinstance(c_co, str) and c_co.strip() and not getattr(detail_obj, "check_out_time", None):
+                                    detail_obj.check_out_time = c_co.strip()
+                                c_sched = getattr(contact, "schedule", None)
+                                if c_sched is not None and getattr(detail_obj, "schedule", None) is None:
+                                    detail_obj.schedule = c_sched
+                                c_am = getattr(contact, "amenities", None)
+                                if isinstance(c_am, list) and c_am and not getattr(detail_obj, "amenities", None):
+                                    detail_obj.amenities = c_am
+                        except Exception:
+                            pass
+                return detail_obj
+
+            # Lookup by hotel_name: prefer HotelClient.lookup_hotel() which preserves check-in/out & multi-OTA rooms
+            lookup_fn = getattr(client, "lookup_hotel", None)
+            if callable(lookup_fn) and clean_name:
+                try:
+                    looked_up = lookup_fn(
+                        clean_name,
+                        destination=clean_dest,
+                        check_in=eff_ci,
+                        check_out=eff_co,
+                        adults=eff_adults,
+                        children=eff_children,
+                        rooms=eff_rooms,
+                        currency="VND",
+                        locale="vi-vn",
+                        providers=["google_hotels", "agoda", "ivivu"],
+                        reviews_limit=max_reviews,
+                    )
+                    if looked_up is not None and isinstance(getattr(looked_up, "name", None), str):
+                        return looked_up
+                except Exception:
+                    pass
+
+            # Fallback lookup: Google Hotels contact + optional Agoda room offers
             contact = client.find_contact(clean_name or "", destination=clean_dest, locale="vi-vn")
             if HotelSearchQuery is not None and HotelSearchFilter is not None and clean_name:
                 try:
@@ -818,6 +954,7 @@ class ExternalTravelService:
                             check_in=eff_ci,
                             check_out=eff_co,
                             adults=eff_adults,
+                            children=eff_children,
                             rooms=eff_rooms,
                             currency="VND",
                             locale="vi-vn",

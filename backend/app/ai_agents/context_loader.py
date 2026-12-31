@@ -271,7 +271,7 @@ _COMPACT_STOP_FIELDS = (
 
 
 def compact_active_stop_dict(stop: Dict[str, Any]) -> Dict[str, Any]:
-    """Keep essential non-null stop fields for LLM context (Issue 87)."""
+    """Keep essential non-null stop fields for LLM context (Issues 87, 100)."""
     out: Dict[str, Any] = {}
     for key in _COMPACT_STOP_FIELDS:
         val = stop.get(key)
@@ -279,6 +279,17 @@ def compact_active_stop_dict(stop: Dict[str, Any]) -> Dict[str, Any]:
             out[key] = val
     if "start_time" not in out and stop.get("stop_date"):
         out["stop_date"] = stop["stop_date"]
+    raw_meta = stop.get("metadata")
+    if isinstance(raw_meta, dict):
+        ov_role = raw_meta.get("overview_role")
+        if isinstance(ov_role, str) and ov_role.strip():
+            out["overview_role"] = ov_role.strip()
+        if raw_meta.get("fixed_anchor"):
+            out["fixed_anchor"] = True
+        if raw_meta.get("is_hotel_checkout"):
+            out["is_hotel_checkout"] = True
+        if raw_meta.get("is_luggage_drop"):
+            out["is_luggage_drop"] = True
     return out
 
 
@@ -353,6 +364,7 @@ class RoomContextSnapshot(BaseModel):
     macro_locked: bool = False
     final_locked: bool = False
     group_size: Optional[int] = None
+    room_member_count: Optional[int] = None
     members: List[RoomMemberContext] = Field(default_factory=list)
     group_readiness: Optional[GroupReadinessContext] = None
     dietary_preferences: Dict[str, Any] = Field(default_factory=dict)
@@ -604,6 +616,7 @@ class AgentContextLoader:
                             "stop_status": s.stop_status.value if s.stop_status else None,
                             "selected_candidate_id": s.selected_candidate_id,
                             "note": s.note,
+                            "metadata": raw_meta,
                             "up_votes": s.up_votes,
                             "down_votes": s.down_votes,
                         }
@@ -675,7 +688,19 @@ class AgentContextLoader:
         if start_d and end_d and end_d < start_d:
             end_d = start_d
 
-        group_size = len(members) if members else None
+        room_member_count = len(members) if members else None
+        explicit_group_size: Optional[int] = None
+        raw_prep_pax = prep_state.get("groupSize")
+        if raw_prep_pax is None:
+            raw_prep_pax = prep_state.get("group_size")
+        if raw_prep_pax is not None and raw_prep_pax != "":
+            try:
+                parsed_pax = int(raw_prep_pax)
+                if 1 <= parsed_pax <= 100:
+                    explicit_group_size = parsed_pax
+            except (TypeError, ValueError):
+                pass
+        group_size = explicit_group_size if explicit_group_size is not None else room_member_count
         budget_mode = clean_optional_text(prep_state.get("budgetMode"))
         total_budget = _to_decimal(event.total_budget)
         if total_budget is None and active_plan_snapshot is not None:
@@ -715,6 +740,7 @@ class AgentContextLoader:
             macro_locked=bool(event.macro_locked),
             final_locked=bool(event.final_locked),
             group_size=group_size,
+            room_member_count=room_member_count,
             members=members,
             group_readiness=group_readiness,
             dietary_preferences=user_dietary_merged,
@@ -754,9 +780,25 @@ class AgentContextLoader:
             updates["start_date"] = snapshot.start_date
         if snapshot.end_date is not None:
             updates["end_date"] = snapshot.end_date
-        if snapshot.group_size is not None and snapshot.group_size > 0:
-            # Real member count in core.event_members is authoritative
-            updates["group_size"] = min(50, max(1, snapshot.group_size))
+        # Issue 107: Separate room voter count (`room_member_count`) from trip traveler count (`group_size`).
+        # An explicit user/agent-stated `groupSize` in `prep_state` is authoritative; otherwise preserve
+        # any explicit `state.group_size` from checkpoint instead of blindly overwriting with `len(members)`.
+        explicit_prep_pax: Optional[int] = None
+        if isinstance(snapshot.prep_state, dict):
+            raw_gp = snapshot.prep_state.get("groupSize")
+            if raw_gp is None:
+                raw_gp = snapshot.prep_state.get("group_size")
+            if raw_gp is not None and raw_gp != "":
+                try:
+                    gp_int = int(raw_gp)
+                    if 1 <= gp_int <= 100:
+                        explicit_prep_pax = gp_int
+                except (TypeError, ValueError):
+                    pass
+        if explicit_prep_pax is not None:
+            updates["group_size"] = explicit_prep_pax
+        elif state.group_size is None and snapshot.group_size is not None and snapshot.group_size > 0:
+            updates["group_size"] = min(100, max(1, snapshot.group_size))
         if snapshot.total_budget is not None:
             updates["total_budget"] = snapshot.total_budget
         if state.budget_tier is None and snapshot.budget_tier is not None:
@@ -802,12 +844,36 @@ class AgentContextLoader:
         merged_desires = dict(state.user_desires)
         if snapshot.prep_state:
             merged_desires["prep_state"] = snapshot.prep_state
+            # Issue 18.5, 93 & 99: Sync prep_state theme, time windows, airline, rooms, & hotel prefs into user_desires
+            for p_key, d_key in (
+                ("theme", "theme"),
+                ("outboundTimeWindow", "outbound_time_window"),
+                ("returnTimeWindow", "return_time_window"),
+                ("flightTripType", "flight_trip_type"),
+                ("hotelPreference", "hotel_preference"),
+                ("preferredAirline", "preferred_airline"),
+            ):
+                p_val = clean_optional_text(snapshot.prep_state.get(p_key))
+                if p_val:
+                    merged_desires[d_key] = p_val
+            raw_rooms = snapshot.prep_state.get("roomsCount")
+            if raw_rooms is not None:
+                try:
+                    rooms_int = int(raw_rooms)
+                    if 1 <= rooms_int <= 30:
+                        merged_desires["rooms_count"] = rooms_int
+                except (TypeError, ValueError):
+                    pass
+            if isinstance(snapshot.prep_state.get("isHotelPrebooked"), bool):
+                merged_desires["is_hotel_prebooked"] = snapshot.prep_state["isHotelPrebooked"]
         if snapshot.plan_stage:
             merged_desires["plan_stage"] = snapshot.plan_stage
         if snapshot.duration_days is not None:
             merged_desires["duration_days"] = snapshot.duration_days
         if snapshot.members:
             merged_desires["members"] = [m.model_dump(mode="json", exclude_none=True) for m in snapshot.members]
+        if snapshot.room_member_count is not None:
+            merged_desires["room_member_count"] = snapshot.room_member_count
         if snapshot.group_readiness is not None:
             merged_desires["group_readiness"] = snapshot.group_readiness.model_dump(mode="json")
         if snapshot.recent_messages:
@@ -928,6 +994,9 @@ class AgentContextLoader:
                                 stop_status=status_enum,
                                 selected_candidate_id=row.get("selected_candidate_id"),
                                 note=row.get("note"),
+                                metadata=dict(row.get("metadata") or {})
+                                if isinstance(row.get("metadata"), dict)
+                                else {},
                             )
                         )
                     except Exception as exc:

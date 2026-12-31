@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_agents.grounding.geo_clustering import DEFAULT_MAX_RADIUS_KM
@@ -17,11 +17,18 @@ from app.core.redis_events import (
     release_curate_next_stop_lock,
 )
 from app.api.v1.dependencies import require_host, require_member, get_event_membership
+from app.models.chat_message import ChatMessage
 from app.models.event import Event, EventMember
 from app.models.plan import Plan
 from app.models.room_state import RoomLiveState
 from app.models.stop import PlanStop
-from app.models.enums import PlanStatus, StopCategory, StopStatus
+from app.models.enums import (
+    ChatMessageType,
+    ChatRole,
+    PlanStatus,
+    StopCategory,
+    StopStatus,
+)
 from app.schemas.plan import (
     PlanCloneRequest,
     PlanCreate,
@@ -64,12 +71,51 @@ from app.services.room_socket_manager import room_socket_manager
 router = APIRouter(tags=["plans"])
 
 
+def _infer_flight_transit_from_proposal(proposal: Dict[str, Any]) -> bool:
+    """Detect if a winning Stage 2 proposal explicitly prescribes flying (Issue 106)."""
+    explicit_mode = str(
+        proposal.get("transitMode") or proposal.get("transit_mode") or ""
+    ).strip().upper()
+    if explicit_mode == "FLIGHT":
+        return True
+    chunks: List[str] = [
+        str(proposal.get("title") or ""),
+        str(proposal.get("vibe") or ""),
+        str(proposal.get("tag") or ""),
+    ]
+    for h in proposal.get("highlights") or []:
+        chunks.append(str(h))
+    for d in proposal.get("daysOverview") or []:
+        if isinstance(d, dict):
+            chunks.append(str(d.get("title") or ""))
+            chunks.append(str(d.get("desc") or ""))
+    haystack = " ".join(chunks).lower()
+    return any(
+        kw in haystack
+        for kw in (
+            "máy bay",
+            "chuyến bay",
+            "bay thẳng",
+            "bay sớm",
+            "bay về",
+            "bay đi",
+            "sân bay",
+            "tân sơn nhất",
+            "nội bài",
+            "flight",
+        )
+    )
+
+
 async def _sync_room_plan_stage_best_effort(
     db: AsyncSession,
     event_id: str,
     plan_stage: str,
+    *,
+    event: Optional[Event] = None,
+    plan: Optional[Plan] = None,
 ) -> Optional[RoomLiveState]:
-    """Update RoomLiveState.plan_stage on real DBs without breaking fixed-mock unit tests."""
+    """Update RoomLiveState.plan_stage (and sync winning Stage 2 proposal on macro-lock) safely."""
     try:
         rls_res = await db.execute(
             select(RoomLiveState).where(RoomLiveState.event_id == event_id)
@@ -77,6 +123,45 @@ async def _sync_room_plan_stage_best_effort(
         rls = rls_res.scalar_one_or_none()
         if isinstance(rls, RoomLiveState):
             rls.plan_stage = plan_stage
+            # Issue 106: When locking Stage 2 -> Stage 3, sync the winning proposal's destination
+            # and transit mode (when set or explicitly prescribed in the proposal) onto Event/prep_state
+            # before CURATE_NEXT_STOP seeds Overview flights & hotels.
+            if plan_stage == "detailed" and isinstance(rls.proposals_json, list) and rls.proposals_json:
+                valid_props = [p for p in rls.proposals_json if isinstance(p, dict)]
+                if valid_props:
+                    winning_prop = max(
+                        valid_props,
+                        key=lambda p: len(p.get("votes") or [])
+                        if isinstance(p.get("votes"), list)
+                        else 0,
+                    )
+                    prep = dict(rls.prep_state_json or {}) if isinstance(rls.prep_state_json, dict) else {}
+                    prep_mutated = False
+                    prop_dest = str(winning_prop.get("destination") or "").strip()
+                    if prop_dest:
+                        if event is not None and (event.destination or "").strip() != prop_dest:
+                            event.destination = prop_dest[:255]
+                        if str(prep.get("dest") or "").strip() != prop_dest:
+                            prep["dest"] = prop_dest[:255]
+                            prep_mutated = True
+
+                    explicit_tmode = str(
+                        winning_prop.get("transitMode") or winning_prop.get("transit_mode") or ""
+                    ).strip().upper()
+                    if explicit_tmode in {"FLIGHT", "TRAIN", "INTERCITY_BUS", "NONE"}:
+                        if str(prep.get("transitMode") or "").strip().upper() != explicit_tmode:
+                            prep["transitMode"] = explicit_tmode
+                            prep_mutated = True
+                    elif (
+                        str(prep.get("transitMode") or "").strip().upper() != "FLIGHT"
+                        and _infer_flight_transit_from_proposal(winning_prop)
+                    ):
+                        prep["transitMode"] = "FLIGHT"
+                        prep_mutated = True
+
+                    if prep_mutated:
+                        rls.prep_state_json = prep
+
             rls.updated_at = datetime.now(timezone.utc)
             await db.commit()
             return rls
@@ -380,7 +465,7 @@ async def macro_lock_plan(
     await db.refresh(event)
     await db.refresh(plan)
 
-    await _sync_room_plan_stage_best_effort(db, event.id, "detailed")
+    await _sync_room_plan_stage_best_effort(db, event.id, "detailed", event=event, plan=plan)
 
     acquired = await acquire_curate_next_stop_lock(event.id, plan.id)
     if acquired:
@@ -531,6 +616,26 @@ async def curate_next_stop(
     )
 
 
+def _build_final_lock_announcement(
+    *,
+    plan_title: Optional[str],
+    version_number: int,
+    group_size: Optional[int],
+) -> str:
+    """Build a concise solo/group-aware Vietnamese `@TripMate` confirmation upon Final Lock (Issue 96)."""
+    clean_title = (plan_title or "").strip()
+    title_label = f" **{clean_title}**" if clean_title else ""
+    is_solo = group_size == 1
+    subject = "Bạn" if is_solo else "Cả nhóm"
+    return (
+        f"Đã khóa lịch trình chính thức (Bản {version_number}){title_label}! "
+        f"{subject} đã có thể bấm **Xuất PDF** hoặc **Lưu lịch (.ics)** ngay trên bảng lịch trình để mang theo khi đi. "
+        "Nếu trong chuyến đi có phát sinh thay đổi (trời mưa, quán đóng cửa hoặc muốn đổi chỗ), "
+        "chỉ cần mở **Rổ dự phòng** trên điểm dừng hoặc nhắn **@TripMate** trong chat — "
+        "hệ thống sẽ giữ nguyên bản đã chốt và tự động tạo **Bản 3** để cập nhật linh hoạt nhé!"
+    )
+
+
 @router.post("/events/{event_id}/plans/{plan_id}/final-lock", response_model=PlanResponse)
 async def final_lock_plan(
     event_id: str,
@@ -548,6 +653,61 @@ async def final_lock_plan(
         host_user_id=host.user_id,
     )
     await _sync_room_plan_stage_best_effort(db, event_id, "finalized")
+
+    # Issue 96: Persist & broadcast a solo/group-aware @TripMate Final Lock announcement
+    announcement_msg_id: Optional[str] = None
+    announcement_text: Optional[str] = None
+    announcement_created_at: Optional[datetime] = None
+    try:
+        ev_res = await db.execute(select(Event).where(Event.id == event_id))
+        ev_row = ev_res.scalar_one_or_none()
+        mem_count_res = await db.execute(
+            select(func.count(EventMember.id)).where(EventMember.event_id == event_id)
+        )
+        raw_mem_count = mem_count_res.scalar_one_or_none()
+        member_count = int(raw_mem_count) if isinstance(raw_mem_count, int) and raw_mem_count > 0 else None
+        ev_group_size = (
+            int(ev_row.group_size)
+            if isinstance(ev_row, Event) and isinstance(ev_row.group_size, int) and ev_row.group_size > 0
+            else None
+        )
+        effective_group_size = member_count or ev_group_size
+        announcement_text = _build_final_lock_announcement(
+            plan_title=getattr(finalized_plan, "title", None),
+            version_number=int(getattr(finalized_plan, "version_number", 2) or 2),
+            group_size=effective_group_size,
+        )
+        announcement_created_at = datetime.now(timezone.utc)
+        ai_msg = ChatMessage(
+            id=str(uuid.uuid4()),
+            event_id=event_id,
+            user_id=None,
+            role=ChatRole.AI,
+            message_type=ChatMessageType.TEXT,
+            content=announcement_text,
+            metadata_={
+                "action": "final_locked",
+                "plan_id": finalized_plan.id,
+                "version_number": int(getattr(finalized_plan, "version_number", 2) or 2),
+            },
+            created_at=announcement_created_at,
+        )
+        db.add(ai_msg)
+        await db.commit()
+        announcement_msg_id = ai_msg.id
+    except Exception:
+        try:
+            await db.rollback()
+        except Exception:
+            pass
+        if announcement_text is None:
+            announcement_text = _build_final_lock_announcement(
+                plan_title=getattr(finalized_plan, "title", None),
+                version_number=int(getattr(finalized_plan, "version_number", 2) or 2),
+                group_size=None,
+            )
+            announcement_created_at = datetime.now(timezone.utc)
+
     await enqueue_ai_task(
         event_id=event_id,
         task_type="SYNC_LOCKS",
@@ -580,6 +740,23 @@ async def final_lock_plan(
                 "plan_stage": "finalized",
             },
         )
+        if announcement_text:
+            await room_socket_manager.broadcast_event(
+                room_id=event_id,
+                event_type="chat:message",
+                user_id="ai_agent",
+                payload={
+                    "id": announcement_msg_id or str(uuid.uuid4()),
+                    "role": ChatRole.AI.value,
+                    "content": announcement_text,
+                    "created_at": (announcement_created_at or datetime.now(timezone.utc)).isoformat(),
+                    "metadata": {
+                        "action": "final_locked",
+                        "plan_id": finalized_plan.id,
+                        "version_number": int(getattr(finalized_plan, "version_number", 2) or 2),
+                    },
+                },
+            )
     except Exception:
         pass
     background_tasks.add_task(
@@ -771,7 +948,8 @@ async def fetch_more_backup_options(
     plan_res = await db.execute(
         select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
     )
-    if not plan_res.scalar_one_or_none():
+    plan = plan_res.scalar_one_or_none()
+    if not plan:
         raise HTTPException(status_code=404, detail="Plan not found for this event")
 
     stop_res = await db.execute(
@@ -829,7 +1007,7 @@ async def fetch_more_backup_options(
             lat=float(stop.lat) if stop.lat is not None else None,
             lng=float(stop.lng) if stop.lng is not None else None,
             radius=int(DEFAULT_MAX_RADIUS_KM * 1000),
-            open_now=True,
+            open_now=(getattr(plan, "status", None) == PlanStatus.ONGOING),
         )
         raw_pois = list(search_res.results)
     except Exception:
@@ -1209,6 +1387,11 @@ async def reopen_plan_stop(
         await db.commit()
 
     candidates_summary = await VoteService._tally_stop_votes(db, stop)
+    ov_role = (
+        stop.metadata_.get("overview_role")
+        if isinstance(stop.metadata_, dict)
+        else None
+    )
     try:
         await room_socket_manager.broadcast_event(
             room_id=event_id,
@@ -1220,6 +1403,7 @@ async def reopen_plan_stop(
                 "stop_id": stop_id,
                 "day_number": stop.day_number,
                 "stop_status": stop.stop_status.value,
+                "overview_role": ov_role,
             },
         )
     except Exception:
@@ -1233,6 +1417,53 @@ async def reopen_plan_stop(
         next_unlocked_stop_id=None,
         candidates=candidates_summary,
     )
+
+
+@router.delete(
+    "/events/{event_id}/plans/{plan_id}/stops/{stop_id}",
+)
+async def delete_plan_stop(
+    event_id: str,
+    plan_id: str,
+    stop_id: str,
+    host: EventMember = Depends(require_host),
+    db: AsyncSession = Depends(get_db),
+):
+    """Host deletes a single eligible Stage 3 stop and re-indexes that day 1..N (Issue 101)."""
+    from app.ai_agents.persistence import AgentPlanPersistenceService
+
+    try:
+        res = await AgentPlanPersistenceService.remove_plan_stop_in_room(
+            db,
+            event_id,
+            stop_id=stop_id,
+            allow_confirmed=True,
+            plan_id=plan_id,
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        status_code = 404 if "not found" in msg.lower() or "could not identify" in msg.lower() else 400
+        raise HTTPException(status_code=status_code, detail=msg) from exc
+
+    try:
+        await room_socket_manager.broadcast_event(
+            room_id=event_id,
+            event_type="plan:updated",
+            user_id=host.user_id,
+            payload={
+                "action": "stop_removed",
+                "plan_id": res["plan_id"],
+                "stop_id": res["removed_stop_id"],
+                "day_number": res["day_number"],
+            },
+        )
+    except Exception:
+        pass
+
+    return {
+        "status": "deleted",
+        **res,
+    }
 
 
 @router.post(
@@ -1311,6 +1542,35 @@ async def suggest_stop_candidate(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+        if stop.category == StopCategory.TRANSPORT:
+            queued_instruction = (
+                f"Thành viên vừa bấm '+ Đề xuất khác' trên thẻ chuyến bay (stop_id='{stop.id}', "
+                f"Ngày {stop.day_number}, khung giờ hiện tại {time_window}, lựa chọn hiện có: "
+                f"{existing_cand_names or [stop.place_name]}) với yêu cầu: \"{user_feedback}\". "
+                "Hãy gọi `search_flights` đúng chặng và khung giờ/hãng người dùng muốn (KHÔNG tự bịa mã chuyến bay hay giá), "
+                f"sau đó gọi `update_open_stop` (truyền `stop_id='{stop.id}'`, danh sách `candidate_options` kèm đầy đủ "
+                "`start_time`, `end_time`, `duration_minutes`, `estimated_cost`) hoặc `add_stop_candidate_option` để cập nhật danh sách chuyến bay thật."
+            )
+        elif stop.category == StopCategory.HOTEL:
+            queued_instruction = (
+                f"Thành viên vừa bấm '+ Đề xuất khác' trên thẻ chỗ lưu trú (stop_id='{stop.id}', "
+                f"Ngày {stop.day_number}, lựa chọn hiện có: {existing_cand_names or [stop.place_name]}) "
+                f"với yêu cầu: \"{user_feedback}\". "
+                "Hãy gọi `search_hotels` (và `inspect_hotel` nếu cần kiểm tra phòng/giờ nhận trả phòng) để tìm 1–3 khách sạn/homestay thật phù hợp "
+                f"(KHÔNG trùng phương án cũ), sau đó gọi `add_stop_candidate_option` hoặc `update_open_stop` (truyền đúng `stop_id='{stop.id}'`)."
+            )
+        else:
+            queued_instruction = (
+                f"Thành viên vừa bấm '+ Đề xuất khác' tại Điểm #{stop.order_index} Ngày {stop.day_number} "
+                f"(stop_id='{stop.id}', khung giờ {time_window}, địa điểm hiện tại: '{stop.place_name}', "
+                f"các phương án hiện có: {existing_cand_names or [stop.place_name]}) "
+                f"với yêu cầu: \"{user_feedback}\". "
+                f"Hãy gọi `search_places` để tìm 1–2 địa điểm thật phù hợp gần khu vực này "
+                f"(KHÔNG trùng các phương án hiện có và KHÔNG tự bịa place_id), sau đó gọi "
+                f"`add_stop_candidate_option` (truyền đúng `stop_id='{stop.id}'`) để thêm phương án "
+                f"mới vào danh sách bình chọn — hoặc gọi `update_open_stop` nếu người dùng yêu cầu đổi giờ/hoạt động."
+            )
+
         await enqueue_ai_task(
             event_id=event_id,
             task_type="AGENT_QA",
@@ -1322,16 +1582,7 @@ async def suggest_stop_candidate(
                 "order_index": stop.order_index,
                 "user_id": _member.user_id,
                 "feedback_type": "STOP_CANDIDATE",
-                "content": (
-                    f"Thành viên vừa bấm '+ Đề xuất khác' tại Điểm #{stop.order_index} Ngày {stop.day_number} "
-                    f"(stop_id='{stop.id}', khung giờ {time_window}, địa điểm hiện tại: '{stop.place_name}', "
-                    f"các phương án hiện có: {existing_cand_names or [stop.place_name]}) "
-                    f"với yêu cầu: \"{user_feedback}\". "
-                    f"Hãy gọi `search_places` để tìm 1–2 địa điểm thật phù hợp gần khu vực này "
-                    f"(KHÔNG trùng các phương án hiện có và KHÔNG tự bịa place_id), sau đó gọi "
-                    f"`add_stop_candidate_option` (truyền đúng `stop_id='{stop.id}'`) để thêm phương án "
-                    f"mới vào danh sách bình chọn — hoặc gọi `update_open_stop` nếu người dùng yêu cầu đổi giờ/hoạt động."
-                ),
+                "content": queued_instruction,
             },
         )
         try:

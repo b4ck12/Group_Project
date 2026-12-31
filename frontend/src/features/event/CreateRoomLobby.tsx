@@ -24,17 +24,17 @@ interface CreateRoomLobbyProps {
 
 const VIBES_VI = [
   'Linh hoạt · Chưa chốt',
-  'Di sản & Ẩm thực',
-  'Biển & Làng nghề',
-  'Nghỉ dưỡng nhẹ nhàng',
-  'Khám phá tự do',
+  'Nhẹ nhàng · Nghỉ dưỡng',
+  'Cân bằng',
+  'Khám phá nhiều điểm',
+  'Thiên về Ẩm thực',
 ];
 const VIBES_EN = [
   'Flexible · Undecided',
-  'Heritage & Food',
-  'Beach & Craft Villages',
-  'Relaxed Resort',
-  'Free Exploration',
+  'Relaxed & Leisurely',
+  'Balanced Pace',
+  'Action-Packed Explorer',
+  'Food-Focused',
 ];
 
 const DURATION_CHIPS_VI = ['Cuối tuần', '2 ngày 1 đêm', '3 ngày 2 đêm', 'Chưa chốt'];

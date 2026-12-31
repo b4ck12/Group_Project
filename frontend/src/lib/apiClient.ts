@@ -794,6 +794,19 @@ export const tripApi = {
     });
   },
 
+  async deleteStop(eventId: string, planId: string, stopId: string) {
+    return apiRequest<{
+      status: string;
+      plan_id: string;
+      removed_stop_id: string;
+      removed_place_name: string;
+      day_number: number;
+      remaining_day_stops_count: number;
+    }>(`/events/${eventId}/plans/${planId}/stops/${stopId}`, {
+      method: 'DELETE',
+    });
+  },
+
   async autoLockAllStops(eventId: string, planId: string) {
     return apiRequest<{ plan_id: string; locked_stops_count: number; locked_stop_ids: string[] }>(
       `/events/${eventId}/plans/${planId}/stops/auto-lock`,

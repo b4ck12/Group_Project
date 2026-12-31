@@ -36,6 +36,9 @@ export interface CandidateOption {
   distance_km?: number | null;
   image_url?: string | null;
   description?: string | null;
+  start_time?: string | null;
+  end_time?: string | null;
+  duration_minutes?: number | null;
   matched_desire?: Record<string, string> | null;
   is_indoor_backup?: boolean;
   votes?: string[];

@@ -51,7 +51,7 @@ from app.schemas.place import (
 from app.worker import (
     READ_ONLY_QA_TOOL_NAMES,
     AgentWorkerRuntime,
-    _compute_next_slot_target,
+    _build_schedule_context,
     resolve_qa_stage,
 )
 
@@ -309,27 +309,28 @@ async def test_rec1_rec3_rec4_curate_next_stop_static_prefix_no_duplicate_state_
     assert not any(i.startswith("Current TripMate AgentState Context:") for i in req.instructions)
     assert req.instructions[2].startswith("Current Local Time (Asia/Ho_Chi_Minh")
 
-    # Round 7/8 marker parsing compatibility check
+    # Round 7/8 marker parsing compatibility check & Round 22 schedule_context
     joined = "\n".join(req.instructions)
     ctx = json.loads(joined.split(marker, 1)[1].splitlines()[0])
-    target = ctx["next_slot_target"]
-    assert target["target_day"] == 1
-    assert target["target_date"] == "2027-01-10"
-    assert target["next_order_index"] == 2
-    assert target["min_start_time_vn"] == "2027-01-10T10:00:00+07:00"
-    assert target["anchor_stop"]["place_name"] == "Quảng trường Tam Đảo"
-    assert target["anchor_stop"]["half_day"] == "FIRST_HALF"
-    assert target["today_category_counts"] == {"ATTRACTION": 1}
-    assert target["remaining_budget_vnd"] == "2950000"
+    sched = ctx["schedule_context"]
+    assert sched["requested_target_day"] is None
+    assert sched["target_day_locked"] is False
+    assert sched["total_days"] == 2
+    assert sched["remaining_budget_vnd"] == "2950000"
+    assert len(sched["days"]) == 2
+    assert sched["days"][0]["date"] == "2027-01-10"
+    assert sched["days"][0]["category_counts"] == {"ATTRACTION": 1}
+    assert sched["days"][0]["stops"][0]["place"] == "Quảng trường Tam Đảo"
+    assert sched["days"][0]["stops"][0]["time"] == "08:30–10:00"
 
 
 # ---------------------------------------------------------------------------
-# Rec #4: _compute_next_slot_target() unit tests
+# Rec #4 / Issue 114: _build_schedule_context() unit tests
 # ---------------------------------------------------------------------------
 
 
-def test_rec4_compute_next_slot_target_empty_midday_complete_and_hint():
-    """Verify deterministic anchor calculation across empty Day 1, mid-Day 1, day rollover, and day hint."""
+def test_rec4_build_schedule_context_empty_midday_and_requested_day():
+    """Verify pure-facts multi-day schedule snapshot across empty Day 1, mid-Day 1, and requested_target_day."""
     base_state = AgentState(
         event_id="evt_anchor",
         destination="Đà Lạt",
@@ -343,18 +344,16 @@ def test_rec4_compute_next_slot_target_empty_midday_complete_and_hint():
     )
 
     # 1. Empty Day 1
-    t_empty = _compute_next_slot_target(base_state, [], remaining_vnd=Decimal("5000000"))
-    assert t_empty == {
-        "target_day": 1,
-        "target_date": "2027-02-14",
-        "next_order_index": 1,
-        "min_start_time_vn": None,
-        "anchor_stop": None,
-        "today_category_counts": {},
-        "remaining_budget_vnd": "5000000",
-    }
+    s_empty = _build_schedule_context(base_state, [], remaining_vnd=Decimal("5000000"))
+    assert s_empty["requested_target_day"] is None
+    assert s_empty["target_day_locked"] is False
+    assert s_empty["total_days"] == 2
+    assert s_empty["remaining_budget_vnd"] == "5000000"
+    assert s_empty["days"][0]["date"] == "2027-02-14"
+    assert s_empty["days"][0]["category_counts"] == {}
+    assert s_empty["days"][0]["stops"] == []
 
-    # 2. Mid-Day 1 (1 UTC-stored stop ending 03:30Z == 10:30+07:00)
+    # 2. Mid-Day 1 (1 UTC-stored stop 02:00Z–03:30Z == 09:00–10:30+07:00)
     stop1 = PlaceStopDTO(
         day_number=1,
         stop_date=date(2027, 2, 14),
@@ -371,37 +370,21 @@ def test_rec4_compute_next_slot_target_empty_midday_complete_and_hint():
         lng=108.4583,
         estimated_cost=Decimal("0"),
     )
-    t_mid = _compute_next_slot_target(base_state, [stop1], remaining_vnd=Decimal("4900000"))
-    assert t_mid["target_day"] == 1
-    assert t_mid["target_date"] == "2027-02-14"
-    assert t_mid["next_order_index"] == 2
-    assert t_mid["min_start_time_vn"] == "2027-02-14T10:30:00+07:00"
-    assert t_mid["anchor_stop"] == {
-        "place_name": "Hồ Xuân Hương",
-        "lat": 11.9404,
-        "lng": 108.4583,
-        "time_slot": "MORNING",
-        "half_day": "FIRST_HALF",
-    }
-    assert t_mid["today_category_counts"] == {"ATTRACTION": 1}
+    s_mid = _build_schedule_context(base_state, [stop1], remaining_vnd=Decimal("4900000"))
+    assert s_mid["days"][0]["category_counts"] == {"ATTRACTION": 1}
+    assert s_mid["days"][0]["stops"][0]["place"] == "Hồ Xuân Hương"
+    assert s_mid["days"][0]["stops"][0]["time"] == "09:00–10:30"
+    assert s_mid["days"][0]["stops"][0]["slot"] == "MORNING"
 
-    # 3. Explicit target_day_hint=2 overrides Day 1
-    t_hint = _compute_next_slot_target(
-        base_state, [stop1], target_day_hint=2, remaining_vnd=Decimal("4900000")
+    # 3. Explicit requested_target_day=2 sets target_day_locked=True
+    s_hint = _build_schedule_context(
+        base_state, [stop1], requested_target_day=2, remaining_vnd=Decimal("4900000")
     )
-    assert t_hint["target_day"] == 2
-    assert t_hint["target_date"] == "2027-02-15"
-    assert t_hint["next_order_index"] == 1
-    assert t_hint["min_start_time_vn"] is None
-    assert t_hint["anchor_stop"] is None
-    assert t_hint["today_category_counts"] == {}
-
-    # 4. Day 1 marked complete advances automatically to Day 2
-    done_day1_state = base_state.model_copy(update={"user_desires": {"is_day_complete": True}})
-    t_next_day = _compute_next_slot_target(done_day1_state, [stop1], remaining_vnd=Decimal("4500000"))
-    assert t_next_day["target_day"] == 2
-    assert t_next_day["target_date"] == "2027-02-15"
-    assert t_next_day["next_order_index"] == 1
+    assert s_hint["requested_target_day"] == 2
+    assert s_hint["target_day_locked"] is True
+    assert s_hint["days"][1]["date"] == "2027-02-15"
+    assert s_hint["days"][1]["category_counts"] == {}
+    assert s_hint["days"][1]["stops"] == []
 
 
 # ---------------------------------------------------------------------------

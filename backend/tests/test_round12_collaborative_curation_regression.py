@@ -417,6 +417,7 @@ async def test_issue_74_intercity_initial_curation_persists_two_stops_and_exclud
                     "originCity": "Hà Nội",
                     "transitMode": "NONE",
                     "transitNote": "xe máy tự có",
+                    "isHotelPrebooked": True,
                 },
             )
         )

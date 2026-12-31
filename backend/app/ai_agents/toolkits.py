@@ -19,7 +19,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import logging
 import re
-from typing import Any, Callable, Dict, List, Literal, Optional
+from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple
 import unicodedata
 
 from pydantic import ValidationError
@@ -45,7 +45,12 @@ from app.ai_agents.grounding.map_verifier import (
 )
 from app.ai_agents.persistence import (
     AgentPlanPersistenceService,
+    ensure_real_backup_options,
     ensure_real_candidate_options,
+    get_overview_role,
+    is_fixed_checkout_stop,
+    is_ota_hotel_ref_id,
+    is_transport_ref_id,
 )
 from app.ai_agents.schemas import (
     MacroDraftOutput,
@@ -134,6 +139,38 @@ def _user_requested_late_night_dining(state: AgentState) -> bool:
                     texts.append(content)
     combined = " ".join(texts).lower()
     return any(marker in combined for marker in _LATE_NIGHT_DINING_MARKERS)
+
+
+def _prepare_half_day_guard_stops(
+    same_day_stops: Sequence[PlaceStopDTO],
+    candidate_stop: PlaceStopDTO,
+) -> Tuple[List[PlaceStopDTO], List[PlaceStopDTO]]:
+    """Return `(same_half_day_neighbors, ordered_with_sequential_index)` for Tier-3 guard (Issue 113).
+
+    Excludes `StopCategory.TRANSPORT` and fixed Day N hotel check-out anchors consistently across
+    `commit_next_stop`, `insert_plan_stop`, and `update_open_stop`, sorts chronologically by
+    `start_time`, and assigns temporary sequential `order_index` `1..N` on copies so placeholder
+    or stale `order_index` values never flip directional category limits.
+    """
+    target_bucket = get_half_day_bucket(candidate_stop.time_slot)
+    neighbors = [
+        s
+        for s in same_day_stops
+        if s.category != StopCategory.TRANSPORT
+        and not is_fixed_checkout_stop(s.metadata, s.slot_title)
+        and get_half_day_bucket(s.time_slot) == target_bucket
+    ]
+    if not neighbors:
+        return [], []
+    ordered = sorted(
+        [*neighbors, candidate_stop],
+        key=lambda s: (_normalize_sort_dt(s.start_time), s.order_index),
+    )
+    sequential = [
+        s.model_copy(update={"order_index": idx})
+        for idx, s in enumerate(ordered, start=1)
+    ]
+    return neighbors, sequential
 
 
 def _validate_stop_local_time_guards(
@@ -495,7 +532,46 @@ def build_update_trip_facts_tool() -> FunctionTool:
                 },
                 "group_size": {
                     "type": "integer",
-                    "description": "Confirmed number of travelers (1..50).",
+                    "description": "Confirmed number of travelers (1..100).",
+                },
+                "outbound_time_window": {
+                    "type": "string",
+                    "description": (
+                        "Optional preferred outbound departure/start time window (transport-agnostic: "
+                        "applies to flights, trains, buses, motorbike/car, or day hangouts, e.g. '07:30', "
+                        "'sáng 08:00-10:00', '14:00')."
+                    ),
+                },
+                "return_time_window": {
+                    "type": "string",
+                    "description": (
+                        "Optional preferred return departure/flight time window on the final day "
+                        "(e.g. '15:00', 'chiều 16:00-18:00')."
+                    ),
+                },
+                "flight_trip_type": {
+                    "type": "string",
+                    "enum": ["ROUND_TRIP", "ONE_WAY"],
+                    "description": "Optional flight trip type when transit_mode is FLIGHT: 'ROUND_TRIP' or 'ONE_WAY'.",
+                },
+                "preferred_airline": {
+                    "type": "string",
+                    "description": "Optional preferred airline when flying (e.g. 'Vietnam Airlines', 'Vietjet', 'Bamboo').",
+                },
+                "rooms_count": {
+                    "type": "integer",
+                    "description": "Optional requested number of hotel/homestay rooms (1..30, e.g. 2 rooms for 4 guests).",
+                },
+                "hotel_preference": {
+                    "type": "string",
+                    "description": (
+                        "Optional lodging preference stated by the group (e.g. 'khách sạn 4 sao gần biển ~1.5tr/đêm', "
+                        "'homestay view núi gần trung tâm')."
+                    ),
+                },
+                "is_hotel_prebooked": {
+                    "type": "boolean",
+                    "description": "Optional: whether accommodation is already booked separately.",
                 },
             },
         },
@@ -518,6 +594,13 @@ def build_update_trip_facts_tool() -> FunctionTool:
         transit_note: Optional[str] = None,
         is_transit_prebooked: Optional[bool] = None,
         group_size: Optional[int] = None,
+        outbound_time_window: Optional[str] = None,
+        return_time_window: Optional[str] = None,
+        flight_trip_type: Optional[Literal["ROUND_TRIP", "ONE_WAY"]] = None,
+        preferred_airline: Optional[str] = None,
+        rooms_count: Optional[int] = None,
+        hotel_preference: Optional[str] = None,
+        is_hotel_prebooked: Optional[bool] = None,
     ) -> Dict[str, Any]:
         updated: Dict[str, Any] = {}
         next_desires = dict(state.user_desires or {})
@@ -550,8 +633,8 @@ def build_update_trip_facts_tool() -> FunctionTool:
             updated["duration_days"] = int(duration_days)
 
         if group_size is not None:
-            if group_size < 1 or group_size > 50:
-                raise ValueError("group_size must be between 1 and 50.")
+            if group_size < 1 or group_size > 100:
+                raise ValueError("group_size must be between 1 and 100.")
             state.group_size = int(group_size)
             updated["group_size"] = state.group_size
 
@@ -599,6 +682,43 @@ def build_update_trip_facts_tool() -> FunctionTool:
         if clean_theme:
             next_desires["theme"] = clean_theme[:255]
             updated["theme"] = clean_theme[:255]
+
+        clean_outbound_win = clean_optional_text(outbound_time_window)
+        if clean_outbound_win:
+            next_desires["outbound_time_window"] = clean_outbound_win[:120]
+            updated["outbound_time_window"] = clean_outbound_win[:120]
+
+        clean_return_win = clean_optional_text(return_time_window)
+        if clean_return_win:
+            next_desires["return_time_window"] = clean_return_win[:120]
+            updated["return_time_window"] = clean_return_win[:120]
+
+        if flight_trip_type is not None:
+            ftt_upper = str(flight_trip_type).strip().upper()
+            if ftt_upper not in ("ROUND_TRIP", "ONE_WAY"):
+                raise ValueError("flight_trip_type must be 'ROUND_TRIP' or 'ONE_WAY'.")
+            next_desires["flight_trip_type"] = ftt_upper
+            updated["flight_trip_type"] = ftt_upper
+
+        clean_airline = clean_optional_text(preferred_airline)
+        if clean_airline:
+            next_desires["preferred_airline"] = clean_airline[:120]
+            updated["preferred_airline"] = clean_airline[:120]
+
+        if rooms_count is not None:
+            if rooms_count < 1 or rooms_count > 30:
+                raise ValueError("rooms_count must be between 1 and 30.")
+            next_desires["rooms_count"] = int(rooms_count)
+            updated["rooms_count"] = int(rooms_count)
+
+        clean_hotel_pref = clean_optional_text(hotel_preference)
+        if clean_hotel_pref:
+            next_desires["hotel_preference"] = clean_hotel_pref[:255]
+            updated["hotel_preference"] = clean_hotel_pref[:255]
+
+        if is_hotel_prebooked is not None:
+            next_desires["is_hotel_prebooked"] = bool(is_hotel_prebooked)
+            updated["is_hotel_prebooked"] = bool(is_hotel_prebooked)
 
         if scope is not None:
             scope_upper = str(scope).strip().upper()
@@ -1016,6 +1136,7 @@ class _TravelFeasibilityTool(FunctionTool):
                     if state.end_date is not None and state.end_date > state.start_date
                     else None
                 )
+                eff_pax = max(1, int(group_size or state.group_size or 1))
                 try:
                     flight_snap = await asyncio.wait_for(
                         f_svc.search_flights(
@@ -1024,7 +1145,7 @@ class _TravelFeasibilityTool(FunctionTool):
                             state.start_date.isoformat(),
                             return_date=ret_iso,
                             currency="VND",
-                            adults=1,
+                            adults=eff_pax,
                             limit=3,
                             timeout=3.5,
                         ),
@@ -1037,7 +1158,10 @@ class _TravelFeasibilityTool(FunctionTool):
                             "destination_iata": dest_iata,
                             "departure_date": state.start_date.isoformat(),
                             "return_date": ret_iso,
-                            "lowest_price_per_person": flight_snap.get("lowest_price"),
+                            "adults": eff_pax,
+                            "lowest_price_per_person": flight_snap.get("lowest_price_per_person")
+                            or flight_snap.get("lowest_price"),
+                            "lowest_total_price": flight_snap.get("lowest_price"),
                             "currency": flight_snap.get("currency", "VND"),
                             "sample_flight": {
                                 "airlines": top_flight.get("airlines"),
@@ -1047,9 +1171,12 @@ class _TravelFeasibilityTool(FunctionTool):
                                 "duration_minutes": top_flight.get("duration_minutes"),
                                 "duration_text": top_flight.get("duration_text"),
                                 "price": top_flight.get("price"),
+                                "price_per_person": top_flight.get("price_per_person"),
                             },
                             "source": "plane_ticket",
                         }
+                        if flight_snap.get("group_batching"):
+                            res["live_flight_snapshot"]["group_batching"] = flight_snap["group_batching"]
                 except Exception as exc:
                     logger.info(
                         "check_travel_feasibility live flight snapshot skipped (%s -> %s): %s",
@@ -1513,14 +1640,14 @@ def build_get_travel_route_tool(
 def build_search_flights_tool(
     flight_service: Optional[FlightService] = None,
 ) -> FunctionTool:
-    """Read-only live flight search tool wrapping plane_ticket (Issue 84)."""
+    """Read-only live flight search tool wrapping plane_ticket v0.4.0 (Issues 84, 92)."""
     flights = flight_service or FlightService()
     description = (
-        "Search live flight schedules, durations, fares (default VND), and booking links via "
-        "Google Flights / Kiwi (plus optional Vietnam Airlines official fare matrix for round-trip). "
-        "Accepts either Vietnam/ASEAN city names (e.g. 'Hà Nội', 'Đà Nẵng', 'Phú Quốc', 'Đà Lạt') "
-        "or 3-letter IATA airport codes ('HAN', 'SGN', 'DAD', 'DLI', 'PQC', 'CXR'). "
-        "Fails open honestly if no live flights can be retrieved; never fabricates prices."
+        "Search live flight schedules, durations, per-person & group fares (default VND), layovers, "
+        "and booking links via Google Flights / Kiwi (plus optional Vietnam Airlines fare matrix). "
+        "Supports 1-100 adults (auto-splitting groups > 9 pax into PNR batches), children, infants, "
+        "time-window filters (HH:MM), max_price_vnd, nonstop/max_stops, cabin, and sorting. "
+        "Accepts Vietnam/global city names ('Hà Nội', 'Đà Nẵng', 'Tokyo') or 3-letter IATA codes."
     )
     tool_def = format_tool_definition(
         name="search_flights",
@@ -1550,11 +1677,49 @@ def build_search_flights_tool(
                 },
                 "adults": {
                     "type": "integer",
-                    "description": "Number of adult passengers (default 1).",
+                    "description": "Number of adult passengers (1-100; defaults to room group_size or 1).",
+                },
+                "children": {
+                    "type": "integer",
+                    "description": "Optional number of child passengers (0-50, default 0).",
+                },
+                "infants": {
+                    "type": "integer",
+                    "description": "Optional number of infant passengers (0..adults, default 0).",
+                },
+                "cabin": {
+                    "type": "string",
+                    "enum": ["economy", "premium economy", "business", "first"],
+                    "description": "Cabin class (default 'economy').",
                 },
                 "nonstop": {
                     "type": "boolean",
                     "description": "If true, prefer direct nonstop flights.",
+                },
+                "max_stops": {
+                    "type": "integer",
+                    "description": "Optional maximum number of stops (0 = direct only, 1 = max 1 stop).",
+                },
+                "max_price_vnd": {
+                    "type": "integer",
+                    "description": "Optional max total fare cap in VND.",
+                },
+                "departure_after": {
+                    "type": "string",
+                    "description": "Optional earliest departure time in HH:MM (e.g. '07:00').",
+                },
+                "departure_before": {
+                    "type": "string",
+                    "description": "Optional latest departure time in HH:MM (e.g. '11:30').",
+                },
+                "arrival_before": {
+                    "type": "string",
+                    "description": "Optional latest arrival time in HH:MM (e.g. '14:00').",
+                },
+                "sort_by": {
+                    "type": "string",
+                    "enum": ["price", "duration", "departure"],
+                    "description": "Sort order (default 'price').",
                 },
                 "airline_filter": {
                     "type": "string",
@@ -1574,25 +1739,45 @@ def build_search_flights_tool(
     )
 
     async def search_flights(
+        state: AgentState,
         origin: str,
         destination: str,
         departure_date: str,
         return_date: Optional[str] = None,
         currency: str = "VND",
-        adults: int = 1,
+        adults: Optional[int] = None,
+        children: int = 0,
+        infants: int = 0,
+        cabin: str = "economy",
         nonstop: bool = False,
+        max_stops: Optional[int] = None,
+        max_price_vnd: Optional[int] = None,
+        departure_after: Optional[str] = None,
+        departure_before: Optional[str] = None,
+        arrival_before: Optional[str] = None,
+        sort_by: str = "price",
         airline_filter: Optional[str] = None,
         limit: int = 5,
         include_vna_matrix: bool = False,
     ) -> Dict[str, Any]:
+        eff_adults = max(1, int(adults if adults is not None else (state.group_size or 1)))
         return await flights.search_flights(
             origin=origin,
             destination=destination,
             departure_date=departure_date,
             return_date=return_date,
             currency=currency,
-            adults=max(1, int(adults)),
+            adults=eff_adults,
+            children=max(0, int(children)),
+            infants=max(0, int(infants)),
+            cabin=cabin,
             nonstop=bool(nonstop),
+            max_stops=max_stops,
+            max_price_vnd=max_price_vnd,
+            departure_after=departure_after,
+            departure_before=departure_before,
+            arrival_before=arrival_before,
+            sort_by=sort_by,
             airline_filter=airline_filter,
             limit=max(1, min(10, int(limit))),
             include_vna_matrix=bool(include_vna_matrix),
@@ -1873,21 +2058,26 @@ def build_read_only_travel_tools(
     @tool(
         name="search_hotels",
         description=(
-            "Search live hotels, resorts, homestays, and villas via Agoda / Google Hotels / Airbnb "
-            "(failing open to Google Places if OTA lookup is unavailable). Returns live nightly/total "
-            "prices, room availability snapshots, GPS coordinates, and direct booking links. "
-            "Use `homestay_only=True` or `property_type='homestay'` to include Airbnb listings, and "
-            "`center_lat`/`center_lng`/`max_distance_km` to filter near a confirmed stop."
+            "Search live hotels, resorts, homestays, and villas via Google Hotels / Agoda / iVIVU / Airbnb "
+            "(failing open to Google Places if OTA lookup is unavailable). Prefer this tool over "
+            "`search_places(category='HOTEL')` for lodging lookup. Returns canonical `place_ref_id` "
+            "(`google_hotels:<id>`, `agoda:<id>`, `ivivu:<id>`, `airbnb:<id>`), live nightly/total prices, "
+            "room availability snapshots, check-in/out times, amenities, GPS coordinates, and direct booking links. "
+            "Supports 1-100 guests, children, up to 30 rooms, `min_stars`, `homestay_only=True` for Airbnb/villas, "
+            "and `center_lat`/`center_lng`/`max_distance_km`."
         ),
     )
     async def search_hotels(
+        state: AgentState,
         destination: str,
         checkin: Optional[str] = None,
         checkout: Optional[str] = None,
-        guests: int = 2,
+        guests: Optional[int] = None,
+        children: int = 0,
         rooms: int = 1,
         max_price_vnd: Optional[float] = None,
         min_rating: Optional[float] = None,
+        min_stars: Optional[float] = None,
         available_only: bool = False,
         keyword: Optional[str] = None,
         homestay_only: bool = False,
@@ -1896,16 +2086,19 @@ def build_read_only_travel_tools(
         center_lng: Optional[float] = None,
         max_distance_km: Optional[float] = None,
     ) -> Dict[str, Any]:
+        eff_guests = max(1, int(guests if guests is not None else (state.group_size or 2)))
         live_fn = getattr(travel, "search_hotels_live", None)
         if callable(live_fn):
-            return await live_fn(
+            res = await live_fn(
                 destination=destination,
                 checkin=checkin,
                 checkout=checkout,
-                guests=max(1, guests),
-                rooms=max(1, rooms),
+                guests=eff_guests,
+                children=max(0, int(children)),
+                rooms=max(1, int(rooms)),
                 max_price_vnd=max_price_vnd,
                 min_rating=min_rating,
+                min_stars=min_stars,
                 available_only=bool(available_only),
                 keyword=keyword,
                 homestay_only=bool(homestay_only),
@@ -1914,11 +2107,57 @@ def build_read_only_travel_tools(
                 center_lng=center_lng,
                 max_distance_km=max_distance_km,
             )
+            # Issue 91: Cache live OTA hotel listings in state.user_desires["cached_hotel_pool"]
+            # so commit_next_stop can accept canonical OTA place_ref_ids directly without flaky Places re-search.
+            hotels_list = res.get("hotels") if isinstance(res, dict) else None
+            if isinstance(hotels_list, list) and hotels_list:
+                desires = dict(state.user_desires or {})
+                existing_pool = desires.get("cached_hotel_pool")
+                pool_by_ref: Dict[str, Dict[str, Any]] = {}
+                if isinstance(existing_pool, list):
+                    for item in existing_pool:
+                        if isinstance(item, dict) and item.get("place_ref_id"):
+                            pool_by_ref[str(item["place_ref_id"])] = dict(item)
+                for h in hotels_list:
+                    if not isinstance(h, dict):
+                        continue
+                    prov = str(h.get("provider") or "").strip().lower()
+                    hid = str(h.get("hotel_id") or h.get("place_id") or "").strip()
+                    ref_id = str(h.get("place_ref_id") or "").strip()
+                    if not ref_id and prov and hid:
+                        ref_id = hid if prov == "google_places" else f"{prov}:{hid}"
+                    if not ref_id or not h.get("name"):
+                        continue
+                    cached_h: Dict[str, Any] = {
+                        "place_ref_id": ref_id,
+                        "provider": prov,
+                        "hotel_id": hid,
+                        "name": str(h["name"]).strip(),
+                    }
+                    for hk in (
+                        "address",
+                        "lat",
+                        "lng",
+                        "price_per_night",
+                        "total_price",
+                        "check_in_time",
+                        "check_out_time",
+                        "check_in_out_is_default",
+                        "amenities",
+                        "rating",
+                        "star_rating",
+                    ):
+                        if h.get(hk) is not None and h.get(hk) != "":
+                            cached_h[hk] = h[hk]
+                    pool_by_ref[ref_id] = cached_h
+                desires["cached_hotel_pool"] = list(pool_by_ref.values())[-20:]
+                state.user_desires = desires
+            return res
         resp = await travel.search_hotels(
             query=destination,
             checkin=checkin,
             checkout=checkout,
-            guests=max(1, guests),
+            guests=eff_guests,
         )
         hotels_out: List[Dict[str, Any]] = []
         for idx, item in enumerate(resp.hotels[:8]):
@@ -1952,18 +2191,20 @@ def build_read_only_travel_tools(
         name="inspect_hotel",
         description=(
             "Inspect a specific hotel/homestay to fetch live room types, remaining available room "
-            "counts, nightly/total prices, breakfast & refundable flags, contact phone, official "
-            "website, multi-OTA booking links, and compact guest reviews. Pass `agoda_hotel_id` "
-            "(from `search_hotels`) or `hotel_name` + `destination`."
+            "counts, nightly/total prices, verified check-in/out times, amenities, breakfast & refundable flags, "
+            "contact phone, official website, multi-OTA booking links, and compact guest reviews. "
+            "Pass `agoda_hotel_id` (from `search_hotels`) or `hotel_name` + `destination`."
         ),
     )
     async def inspect_hotel(
+        state: AgentState,
         agoda_hotel_id: Optional[str] = None,
         hotel_name: Optional[str] = None,
         destination: str = "",
         check_in: Optional[str] = None,
         check_out: Optional[str] = None,
-        adults: int = 2,
+        adults: Optional[int] = None,
+        children: int = 0,
         rooms: int = 1,
     ) -> Dict[str, Any]:
         inspect_fn = getattr(travel, "inspect_hotel", None)
@@ -1973,13 +2214,15 @@ def build_read_only_travel_tools(
                 "source": "unavailable",
                 "note": "Hotel detail inspection is unavailable in this runtime.",
             }
+        eff_adults = max(1, int(adults if adults is not None else (state.group_size or 2)))
         return await inspect_fn(
             agoda_hotel_id=agoda_hotel_id,
             hotel_name=hotel_name,
             destination=destination,
             check_in=check_in,
             check_out=check_out,
-            adults=max(1, int(adults)),
+            adults=eff_adults,
+            children=max(0, int(children)),
             rooms=max(1, int(rooms)),
         )
 
@@ -2235,6 +2478,109 @@ def _normalize_micro_output_payload(output: Any) -> Any:
     return normalized
 
 
+def _match_cached_hotel_entry(
+    state: AgentState,
+    stop_dto: PlaceStopDTO,
+) -> Optional[Dict[str, Any]]:
+    """Match a `StopCategory.HOTEL` stop against live OTA listings cached by `search_hotels` (Issue 91)."""
+    if stop_dto.category != StopCategory.HOTEL:
+        return None
+    raw_pool = (state.user_desires or {}).get("cached_hotel_pool")
+    if not isinstance(raw_pool, list) or not raw_pool:
+        return None
+
+    ref_clean = (stop_dto.place_ref_id or "").strip()
+    ref_lower = ref_clean.lower()
+    name_norm = " ".join((stop_dto.place_name or "").strip().lower().split())
+
+    for entry in raw_pool:
+        if not isinstance(entry, dict):
+            continue
+        e_ref = str(entry.get("place_ref_id") or "").strip().lower()
+        e_hid = str(entry.get("hotel_id") or "").strip().lower()
+        if ref_lower and (ref_lower == e_ref or (e_hid and ref_lower == e_hid)):
+            return entry
+
+    if is_ota_hotel_ref_id(ref_clean):
+        for entry in raw_pool:
+            if not isinstance(entry, dict):
+                continue
+            e_name = " ".join(str(entry.get("name") or "").strip().lower().split())
+            if name_norm and e_name and (name_norm == e_name or name_norm in e_name or e_name in name_norm):
+                return entry
+    return None
+
+
+def _hydrate_stop_from_cached_hotel(
+    stop_dto: PlaceStopDTO,
+    entry: Dict[str, Any],
+    state: AgentState,
+) -> PlaceStopDTO:
+    """Hydrate canonical OTA hotel ref, coordinates, address, check-in/out metadata, and candidates (Issue 91)."""
+    canonical_ref = str(entry.get("place_ref_id") or stop_dto.place_ref_id).strip()
+    addr = str(entry.get("address") or stop_dto.address or stop_dto.place_name).strip()[:500]
+    lat_val = entry.get("lat")
+    lng_val = entry.get("lng")
+    eff_lat = float(lat_val) if isinstance(lat_val, (int, float)) and -90.0 <= float(lat_val) <= 90.0 else stop_dto.lat
+    eff_lng = float(lng_val) if isinstance(lng_val, (int, float)) and -180.0 <= float(lng_val) <= 180.0 else stop_dto.lng
+
+    next_meta = dict(stop_dto.metadata or {})
+    if entry.get("provider"):
+        next_meta["hotel_provider"] = str(entry["provider"])
+    if entry.get("hotel_id"):
+        next_meta["hotel_id"] = str(entry["hotel_id"])
+    if entry.get("check_in_time"):
+        next_meta["check_in_time"] = str(entry["check_in_time"])
+    if entry.get("check_out_time"):
+        next_meta["check_out_time"] = str(entry["check_out_time"])
+    if isinstance(entry.get("check_in_out_is_default"), bool):
+        next_meta["check_in_out_is_default"] = entry["check_in_out_is_default"]
+    if isinstance(entry.get("amenities"), list) and entry["amenities"]:
+        next_meta["amenities"] = [str(a).strip() for a in entry["amenities"] if str(a).strip()][:8]
+    if entry.get("price_per_night") is not None:
+        next_meta["price_per_night"] = float(entry["price_per_night"])
+
+    # Also hydrate any candidate_options matching cached_hotel_pool entries
+    pool_by_ref: Dict[str, Dict[str, Any]] = {}
+    pool_by_hid: Dict[str, Dict[str, Any]] = {}
+    for p in (state.user_desires or {}).get("cached_hotel_pool") or []:
+        if not isinstance(p, dict):
+            continue
+        if p.get("place_ref_id"):
+            pool_by_ref[str(p["place_ref_id"]).strip().lower()] = p
+        if p.get("hotel_id"):
+            pool_by_hid[str(p["hotel_id"]).strip().lower()] = p
+
+    hydrated_cands: List[CandidateOption] = []
+    for cand in stop_dto.candidate_options or []:
+        c_key = (cand.place_ref_id or "").strip().lower()
+        c_match = pool_by_ref.get(c_key) or pool_by_hid.get(c_key)
+        if c_match:
+            updates: Dict[str, Any] = {
+                "place_ref_id": str(c_match.get("place_ref_id") or cand.place_ref_id),
+            }
+            if not cand.address and c_match.get("address"):
+                updates["address"] = str(c_match["address"])[:500]
+            if cand.lat is None and isinstance(c_match.get("lat"), (int, float)):
+                updates["lat"] = float(c_match["lat"])
+            if cand.lng is None and isinstance(c_match.get("lng"), (int, float)):
+                updates["lng"] = float(c_match["lng"])
+            hydrated_cands.append(cand.model_copy(update=updates))
+        else:
+            hydrated_cands.append(cand)
+
+    return stop_dto.model_copy(
+        update={
+            "place_ref_id": canonical_ref,
+            "address": addr,
+            "lat": eff_lat,
+            "lng": eff_lng,
+            "candidate_options": hydrated_cands,
+            "metadata": next_meta,
+        }
+    )
+
+
 def build_commit_next_stop_tool(
     *,
     map_verifier: Optional[MapVerifierService] = None,
@@ -2285,31 +2631,69 @@ def build_commit_next_stop_tool(
                 "Fix these exact fields and retry: " + "; ".join(concise_errors)
             ) from exc
 
+        # Issue 114: Enforce requested_target_day deterministically when the user clicked
+        # '+ Tìm điểm tiếp theo' on a specific Day tab.
+        raw_req_day = (state.user_desires or {}).get("requested_target_day")
+        if raw_req_day is not None:
+            try:
+                req_day_int: Optional[int] = int(raw_req_day)
+            except (TypeError, ValueError):
+                req_day_int = None
+            if req_day_int is not None and req_day_int >= 1 and draft.stop.day_number != req_day_int:
+                raise ValueError(
+                    f"Day lock violation: the user requested a stop on Day {req_day_int} "
+                    f"(requested_target_day={req_day_int}), but you attempted to commit a stop on "
+                    f"Day {draft.stop.day_number}. Schedule this stop strictly inside a free "
+                    f"non-overlapping window on Day {req_day_int}, or call `ask_user` if Day "
+                    f"{req_day_int} genuinely has no valid time window left."
+                )
+
         active_existing = [
             s for s in state.plan_stops if s.stop_status not in _INACTIVE_STOP_STATUSES
         ]
-        # Issue 60: Enforce trip-wide cross-day place_ref_id uniqueness across ALL active stops
-        duplicate_existing = next(
-            (s for s in active_existing if s.place_ref_id == draft.stop.place_ref_id),
-            None,
+        is_checkout_anchor = (
+            draft.stop.category == StopCategory.HOTEL
+            and is_fixed_checkout_stop(draft.stop.metadata, draft.stop.slot_title)
         )
-        if duplicate_existing is not None:
-            raise ValueError(
-                f"Venue '{draft.stop.place_name}' ({draft.stop.place_ref_id}) is already scheduled "
-                f"on Day {duplicate_existing.day_number} (Stop #{duplicate_existing.order_index}). "
-                "Do NOT repeat venues across days — pick a genuinely different real venue for this slot."
+        is_grounded_transport = draft.stop.category == StopCategory.TRANSPORT
+
+        # Issue 60 & 95: Enforce trip-wide cross-day place_ref_id uniqueness across ALL active stops,
+        # exempting Day N fixed hotel check-out which intentionally reuses the Day 1 hotel place_ref_id.
+        if not is_checkout_anchor:
+            duplicate_existing = next(
+                (s for s in active_existing if s.place_ref_id == draft.stop.place_ref_id),
+                None,
             )
+            if duplicate_existing is not None:
+                raise ValueError(
+                    f"Venue '{draft.stop.place_name}' ({draft.stop.place_ref_id}) is already scheduled "
+                    f"on Day {duplicate_existing.day_number} (Stop #{duplicate_existing.order_index}). "
+                    "Do NOT repeat venues across days — pick a genuinely different real venue for this slot."
+                )
 
         same_day_active = [
             s for s in active_existing if s.day_number == draft.stop.day_number
         ]
 
-        # Issue 74: On the very first Day 1 curation of an intercity trip, deterministically
+        def _is_boundary_anchor(stop_obj: PlaceStopDTO) -> bool:
+            if is_fixed_checkout_stop(stop_obj.metadata, stop_obj.slot_title):
+                return True
+            ov_r = get_overview_role(stop_obj.metadata)
+            if ov_r in ("hotel_booking", "return_flight"):
+                return True
+            return False
+
+        boundary_same_day = [s for s in same_day_active if _is_boundary_anchor(s)]
+        non_boundary_same_day = [s for s in same_day_active if not _is_boundary_anchor(s)]
+
+        # Issue 74 & 94: On the very first Day 1 curation of an intercity trip, deterministically
         # construct Mốc #1 (TRANSPORT, SELECTED_AFTER_VOTE) from the pre-computed live route
-        # so Mốc #1 + Mốc #2 (VOTING_OPEN) persist together in 1 turn.
+        # honoring any user-stated `preferred_departure_hhmm` (unless draft.stop is itself Mốc #1 TRANSPORT).
         pending_intercity_route = (
             (state.user_desires or {}).get("pending_intercity_departure_route")
-            if len(active_existing) == 0 and draft.stop.day_number == 1
+            if len(active_existing) == 0
+            and draft.stop.day_number == 1
+            and not is_grounded_transport
             else None
         )
         departure_stop: Optional[PlaceStopDTO] = None
@@ -2323,10 +2707,24 @@ def build_commit_next_stop_tool(
                     draft.stop.stop_date, time(4, 0), tzinfo=VN_TIMEZONE
                 )
                 inferred_start = stop2_start_vn - timedelta(minutes=dep_duration_min)
+                pref_hhmm = pending_intercity_route.get("preferred_departure_hhmm")
+                default_h, default_m = 7, 0
+                if isinstance(pref_hhmm, str) and ":" in pref_hhmm:
+                    try:
+                        p_h, p_m = pref_hhmm.strip().split(":", 1)
+                        cand_h, cand_m = int(p_h), int(p_m[:2])
+                        if 4 <= cand_h <= 23 and 0 <= cand_m <= 59:
+                            default_h, default_m = cand_h, cand_m
+                    except ValueError:
+                        pass
                 default_start = datetime.combine(
-                    draft.stop.stop_date, time(7, 0), tzinfo=VN_TIMEZONE
+                    draft.stop.stop_date, time(default_h, default_m), tzinfo=VN_TIMEZONE
                 )
-                dep_start_vn = max(earliest_allowed, min(inferred_start, default_start))
+                dep_start_vn = (
+                    default_start
+                    if isinstance(pref_hhmm, str) and ":" in pref_hhmm and (default_start + timedelta(minutes=dep_duration_min)) <= stop2_start_vn
+                    else max(earliest_allowed, min(inferred_start, default_start))
+                )
             dep_end_vn = dep_start_vn + timedelta(minutes=dep_duration_min)
             if dep_start_vn.hour < 12:
                 dep_slot = TimeSlot.MORNING
@@ -2408,75 +2806,193 @@ def build_commit_next_stop_tool(
         candidate_stop = draft.stop.model_copy(
             update={
                 "order_index": next_order_idx,
-                "stop_status": StopStatus.VOTING_OPEN,
+                "stop_status": (
+                    StopStatus.SELECTED_AFTER_VOTE
+                    if is_checkout_anchor
+                    else StopStatus.VOTING_OPEN
+                ),
                 "is_initial_stop": True,
                 "is_finalized_stop": False,
             }
         )
 
-        # Issue 61 & 74: Deterministic Asia/Ho_Chi_Minh (+07:00) date, time-slot, dining-hour & chronological guards
-        prev_same_day_stop = (
-            departure_stop
-            if departure_stop is not None
-            else (
-                max(same_day_active, key=lambda s: (_normalize_sort_dt(s.end_time), s.order_index))
-                if same_day_active
-                else None
+        # Issue 61, 74, 95 & 100: Gap-aware Asia/Ho_Chi_Minh (+07:00) chronological & non-overlap guards.
+        # Allow filling intra-day free windows BEFORE pre-anchored boundary blocks (e.g., 08:45–14:00 before
+        # Day 1 14:00 hotel check-in, or Day N morning before 11:00 check-out / afternoon before return_flight - 90m),
+        # while enforcing strict chronological progression within regular stops and zero overlap with any stop!
+        cand_end_preview = _to_vn_local(candidate_stop.end_time)
+
+        if departure_stop is not None:
+            prev_same_day_stop = departure_stop
+        elif non_boundary_same_day:
+            # Find boundary blocks strictly AFTER candidate_stop; if inserting in a gap before a boundary,
+            # only enforce chronological ordering against non-boundary stops in or before that gap.
+            has_boundary_after = any(
+                _to_vn_local(b.start_time) >= cand_end_preview for b in boundary_same_day
             )
-        )
+            if has_boundary_after:
+                earlier_non_boundary = [
+                    s
+                    for s in non_boundary_same_day
+                    if _to_vn_local(s.start_time) < cand_end_preview
+                ]
+                prev_same_day_stop = (
+                    max(earlier_non_boundary, key=lambda s: (_normalize_sort_dt(s.end_time), s.order_index))
+                    if earlier_non_boundary
+                    else None
+                )
+            else:
+                prev_same_day_stop = max(
+                    non_boundary_same_day,
+                    key=lambda s: (_normalize_sort_dt(s.end_time), s.order_index),
+                )
+        else:
+            prev_same_day_stop = None
+
         candidate_stop = _validate_stop_local_time_guards(
             candidate_stop,
             prev_same_day_stop=prev_same_day_stop,
-            allow_late_night_dining=_user_requested_late_night_dining(state),
+            allow_late_night_dining=_user_requested_late_night_dining(state) or is_grounded_transport,
         )
 
-        # Tier-2 live map & opening-hours check on THAT 1 destination stop only
-        # (Intercity TRANSPORT leg Mốc #1 is grounded by GeoMasterService.compute_route and bypasses destination bounds.)
-        ver = await verifier.verify_stop(candidate_stop, destination=state.destination)
-        if not ver.is_verified:
-            reasons = "; ".join(ver.rejection_reasons) or ver.status.value
-            raise ValueError(
-                f"Tier-2 map/opening-hours verification rejected '{candidate_stop.place_name}' "
-                f"({candidate_stop.place_ref_id}) [{ver.status.value}]: {reasons}. "
-                "Choose another real venue from search_places or cached_poi_pool and retry."
+        if same_day_active and not is_checkout_anchor:
+            cand_start_vn = _to_vn_local(candidate_stop.start_time)
+            cand_end_vn = _to_vn_local(candidate_stop.end_time)
+            for existing_s in same_day_active:
+                e_start = _to_vn_local(existing_s.start_time)
+                e_end = _to_vn_local(existing_s.end_time)
+                ov_r = get_overview_role(existing_s.metadata)
+                # Enforce 90-minute pre-flight airport check-in buffer before return_flight on Day N
+                if ov_r == "return_flight" and not is_grounded_transport:
+                    airport_cutoff = e_start - timedelta(minutes=90)
+                    if cand_start_vn >= e_start:
+                        raise ValueError(
+                            f"Cannot schedule '{candidate_stop.place_name}' at {cand_start_vn.strftime('%H:%M')} "
+                            f"after the locked return flight ({e_start.strftime('%H:%M')}–{e_end.strftime('%H:%M')} +07:00)."
+                        )
+                    if cand_end_vn > airport_cutoff:
+                        raise ValueError(
+                            f"Stop '{candidate_stop.place_name}' ({cand_start_vn.strftime('%H:%M')}–"
+                            f"{cand_end_vn.strftime('%H:%M')} +07:00) violates the 90-minute airport check-in buffer "
+                            f"before return flight at {e_start.strftime('%H:%M')} (+07:00). "
+                            f"End this stop at or before {airport_cutoff.strftime('%H:%M')} (+07:00)."
+                        )
+                if cand_start_vn < e_end and e_start < cand_end_vn:
+                    raise ValueError(
+                        f"Time overlap on Day {candidate_stop.day_number}: "
+                        f"{cand_start_vn.strftime('%H:%M')}–{cand_end_vn.strftime('%H:%M')} (+07:00) "
+                        f"overlaps with existing stop '{existing_s.slot_title or existing_s.place_name}' "
+                        f"({e_start.strftime('%H:%M')}–{e_end.strftime('%H:%M')} +07:00). "
+                        "Schedule this stop strictly inside a free non-overlapping window."
+                    )
+
+        # Tier-2 live map & opening-hours check on THAT 1 destination stop only:
+        # - Issue 94: Grounded intercity TRANSPORT legs (outbound/return flights or road legs) bypass MapVerifier.
+        # - Issue 95: Fixed Day N HOTEL check-out reuses Day 1 hotel coords & bypasses MapVerifier / Distance Guard.
+        # - Issue 91: StopCategory.HOTEL matching cached_hotel_pool accepts canonical OTA hotel IDs directly.
+        if is_checkout_anchor:
+            day1_hotel = next(
+                (
+                    s
+                    for s in active_existing
+                    if s.category == StopCategory.HOTEL
+                    and not is_fixed_checkout_stop(s.metadata, s.slot_title)
+                ),
+                None,
             )
-        grounded_stop = ver.apply_to_stop(candidate_stop)
+            co_meta = dict(candidate_stop.metadata or {})
+            co_meta["fixed_anchor"] = True
+            co_meta["is_hotel_checkout"] = True
+            co_meta.setdefault("slot_title", "Trả phòng & dọn đồ")
+            grounded_stop = candidate_stop.model_copy(
+                update={
+                    "slot_title": candidate_stop.slot_title or "Trả phòng & dọn đồ",
+                    "place_name": day1_hotel.place_name if day1_hotel else candidate_stop.place_name,
+                    "place_ref_id": day1_hotel.place_ref_id if day1_hotel else candidate_stop.place_ref_id,
+                    "address": day1_hotel.address if day1_hotel else candidate_stop.address,
+                    "lat": day1_hotel.lat if day1_hotel else candidate_stop.lat,
+                    "lng": day1_hotel.lng if day1_hotel else candidate_stop.lng,
+                    "estimated_cost": Decimal("0"),
+                    "cost_per_person": Decimal("0"),
+                    "transit_cost": Decimal("0"),
+                    "stop_status": StopStatus.SELECTED_AFTER_VOTE,
+                    "candidate_options": [],
+                    "backup_options": [],
+                    "metadata": co_meta,
+                }
+            )
+        elif is_grounded_transport:
+            # Issue 94 & 97: Keep real per-person flight fare on the stop card (never show "Miễn phí");
+            # double-counting is prevented in the running-budget sum below instead of zeroing estimated_cost.
+            grounded_stop = candidate_stop.model_copy(
+                update={
+                    "backup_options": [],
+                }
+            )
+        else:
+            ota_hotel_match = _match_cached_hotel_entry(state, candidate_stop)
+            if ota_hotel_match is not None:
+                grounded_stop = _hydrate_stop_from_cached_hotel(candidate_stop, ota_hotel_match, state)
+            else:
+                ver = await verifier.verify_stop(candidate_stop, destination=state.destination)
+                if not ver.is_verified:
+                    reasons = "; ".join(ver.rejection_reasons) or ver.status.value
+                    raise ValueError(
+                        f"Tier-2 map/opening-hours verification rejected '{candidate_stop.place_name}' "
+                        f"({candidate_stop.place_ref_id}) [{ver.status.value}]: {reasons}. "
+                        "Choose another real venue from search_places, search_hotels, or cached_poi_pool and retry."
+                    )
+                grounded_stop = ver.apply_to_stop(candidate_stop)
 
         # Tier-3 Distance Guard ONLY against already-confirmed/active DESTINATION stops in the same (day_number, half_day)
-        # Issue 74: Exclude StopCategory.TRANSPORT intercity stops so Mốc #2 is never rejected for origin_city distance.
-        target_bucket = get_half_day_bucket(grounded_stop.time_slot)
-        same_half_day_stops = [
+        # Issues 74, 94, 95, 100 & 113: Exclude StopCategory.TRANSPORT and fixed Day N check-out; preserve
+        # chronological start_time order with sequential temp order_index so 2-opt never flips timed stops.
+        last_guard_hop = None
+        if not is_grounded_transport and not is_checkout_anchor:
+            target_bucket = get_half_day_bucket(grounded_stop.time_slot)
+            same_half_day_stops, ordered_half_day = _prepare_half_day_guard_stops(
+                same_day_active,
+                grounded_stop,
+            )
+            if same_half_day_stops:
+                report = await clustering.enforce_distance_guard_async(
+                    ordered_half_day,
+                    group_size=state.group_size,
+                    preserve_chronological_order=True,
+                )
+                if not report.passed or report.rejected_stops:
+                    anchors_str = ", ".join(
+                        f"'{s.place_name}' ({s.lat:.4f}, {s.lng:.4f})" for s in same_half_day_stops
+                    )
+                    violations_text = "; ".join(report.violations)
+                    raise ValueError(
+                        f"Tier-3 Distance Guard failed for '{grounded_stop.place_name}' "
+                        f"[{grounded_stop.category.value}] in Day {grounded_stop.day_number} ({target_bucket}). "
+                        f"Existing anchor(s): {anchors_str}. Violations: {violations_text}. "
+                        "Keep dining/cafe/shopping stops within <= 2.5 km & <= 20 min, and attractions "
+                        "within <= 30 min road time (<= 12 km), or schedule far landmarks as a solo MORNING stop."
+                    )
+                if report.clusters and report.clusters[-1].hops:
+                    last_guard_hop = next(
+                        (
+                            h
+                            for h in reversed(report.clusters[-1].hops)
+                            if h.to_place_id == grounded_stop.place_ref_id
+                        ),
+                        report.clusters[-1].hops[-1],
+                    )
+
+        # Derive transit hop metrics from immediately preceding chronological DESTINATION stop on the same day
+        cand_start_for_hop = _to_vn_local(grounded_stop.start_time)
+        same_day_dest_preceding = [
             s
             for s in same_day_active
             if s.category != StopCategory.TRANSPORT
-            and get_half_day_bucket(s.time_slot) == target_bucket
+            and not is_fixed_checkout_stop(s.metadata, s.slot_title)
+            and _to_vn_local(s.end_time) <= cand_start_for_hop
         ]
-        last_guard_hop = None
-        if same_half_day_stops:
-            report = await clustering.enforce_distance_guard_async(
-                [*same_half_day_stops, grounded_stop]
-            )
-            if not report.passed or report.rejected_stops:
-                anchors_str = ", ".join(
-                    f"'{s.place_name}' ({s.lat:.4f}, {s.lng:.4f})" for s in same_half_day_stops
-                )
-                violations_text = "; ".join(report.violations)
-                raise ValueError(
-                    f"Tier-3 Distance Guard failed for '{grounded_stop.place_name}' "
-                    f"[{grounded_stop.category.value}] in Day {grounded_stop.day_number} ({target_bucket}). "
-                    f"Existing anchor(s): {anchors_str}. Violations: {violations_text}. "
-                    "Keep dining/cafe/shopping stops within <= 2.5 km & <= 20 min, and attractions "
-                    "within <= 30 min road time (<= 12 km), or schedule far landmarks as a solo MORNING stop."
-                )
-            if report.clusters and report.clusters[-1].hops:
-                last_guard_hop = report.clusters[-1].hops[-1]
-
-        # Derive transit hop metrics from immediately preceding active DESTINATION stop on the same day
-        same_day_dest_active = [
-            s for s in same_day_active if s.category != StopCategory.TRANSPORT
-        ]
-        if same_day_dest_active:
-            prev_stop = max(same_day_dest_active, key=lambda s: s.order_index)
+        if same_day_dest_preceding and not is_grounded_transport and not is_checkout_anchor:
+            prev_stop = max(same_day_dest_preceding, key=lambda s: (_to_vn_local(s.end_time), s.order_index))
             if (
                 last_guard_hop is not None
                 and last_guard_hop.from_place_id == prev_stop.place_ref_id
@@ -2484,7 +3000,11 @@ def build_commit_next_stop_tool(
             ):
                 hop = last_guard_hop
             else:
-                hop = await clustering.estimate_hop_metrics_async(prev_stop, grounded_stop)
+                hop = await clustering.estimate_hop_metrics_async(
+                    prev_stop,
+                    grounded_stop,
+                    group_size=state.group_size,
+                )
             grounded_stop = grounded_stop.model_copy(
                 update={
                     "transport_mode": hop.transport_mode,
@@ -2503,35 +3023,70 @@ def build_commit_next_stop_tool(
                 }
             )
 
-        # Pre-populate 2-3 real nearby (<= 2.5 km) votable candidate_options,
-        # excluding venues already scheduled on any day (Issues 54 & 60)
-        used_place_ids = {s.place_ref_id for s in active_existing if s.place_ref_id}
-        filtered_backups = [
-            b
-            for b in (grounded_stop.backup_options or [])
-            if b.place_ref_id not in used_place_ids
-        ]
-        grounded_stop = grounded_stop.model_copy(update={"backup_options": filtered_backups})
-        ensured_candidates = ensure_real_candidate_options(
-            grounded_stop,
-            excluded_place_ref_ids=used_place_ids,
-        )
-        grounded_stop = grounded_stop.model_copy(
-            update={"candidate_options": ensured_candidates}
-        )
+        # Pre-populate 2-3 real nearby (<= 2.5 km) votable candidate_options & real backup_options
+        if not is_checkout_anchor:
+            used_place_ids = {s.place_ref_id for s in active_existing if s.place_ref_id}
+            if is_grounded_transport:
+                # Keep supplied flight/transit candidate_options verbatim (with start_time/end_time), zero backups
+                grounded_stop = grounded_stop.model_copy(update={"backup_options": []})
+            else:
+                filtered_backups = [
+                    b
+                    for b in (grounded_stop.backup_options or [])
+                    if b.place_ref_id not in used_place_ids
+                ]
+                grounded_stop = grounded_stop.model_copy(update={"backup_options": filtered_backups})
+                ensured_candidates = ensure_real_candidate_options(
+                    grounded_stop,
+                    excluded_place_ref_ids=used_place_ids,
+                )
+                grounded_stop = grounded_stop.model_copy(
+                    update={"candidate_options": ensured_candidates}
+                )
+                hotel_or_poi_pool = (
+                    state.user_desires.get("cached_hotel_pool")
+                    if grounded_stop.category == StopCategory.HOTEL
+                    and isinstance(state.user_desires, dict)
+                    and state.user_desires.get("cached_hotel_pool")
+                    else (
+                        state.user_desires.get("cached_poi_pool")
+                        if isinstance(state.user_desires, dict)
+                        else None
+                    )
+                )
+                ensured_backups = ensure_real_backup_options(
+                    grounded_stop,
+                    excluded_place_ref_ids=used_place_ids,
+                    cached_poi_pool=hotel_or_poi_pool,
+                )
+                grounded_stop = grounded_stop.model_copy(
+                    update={"backup_options": ensured_backups}
+                )
 
-        # Running-budget check across already-committed stops + this new stop
+        # Running-budget check across already-committed stops + this new stop.
+        # Issue 97: Exclude StopCategory.TRANSPORT estimated_cost when `transit_info` already holds
+        # intercity transit budget so displaying real flight fares on cards never double-counts budget.
         transit_cost = (
             state.transit_info.total_transit_cost
             if state.transit_info and not state.transit_info.is_prebooked
             else Decimal("0")
         )
+        exclude_transport_fares = transit_cost > Decimal("0")
         already_committed_cost = transit_cost + sum(
-            (s.estimated_cost + s.transit_cost for s in active_existing),
+            (
+                (Decimal("0") if (exclude_transport_fares and s.category == StopCategory.TRANSPORT) else s.estimated_cost)
+                + s.transit_cost
+                for s in active_existing
+            ),
             Decimal("0"),
         )
+        new_stop_cost_for_budget = (
+            Decimal("0")
+            if (exclude_transport_fares and grounded_stop.category == StopCategory.TRANSPORT)
+            else grounded_stop.estimated_cost
+        )
         new_running_cost = (
-            already_committed_cost + grounded_stop.estimated_cost + grounded_stop.transit_cost
+            already_committed_cost + new_stop_cost_for_budget + grounded_stop.transit_cost
         )
         budget_limit = state.effective_total_budget()
         if (
@@ -2572,7 +3127,7 @@ def build_commit_next_stop_tool(
             "order_index": grounded_stop.order_index,
             "place_name": grounded_stop.place_name,
             "place_ref_id": grounded_stop.place_ref_id,
-            "candidates_count": len(ensured_candidates),
+            "candidates_count": len(grounded_stop.candidate_options),
             "running_cost": str(new_running_cost),
             "is_day_complete": bool(draft.is_day_complete),
             "is_itinerary_complete": bool(draft.is_itinerary_complete),
@@ -3172,6 +3727,18 @@ def build_add_stop_candidate_option_tool(
                 "lng": {"type": "number", "description": "Real longitude from search_places."},
                 "estimated_cost": {"type": "number", "description": "Estimated cost in VND (>= 0)."},
                 "reason": {"type": "string", "description": "Short reason why this alternative fits the group."},
+                "start_time": {
+                    "type": "string",
+                    "description": "Optional explicit +07:00 ISO start time for flight/scheduled candidates (e.g. '2027-01-03T09:15:00+07:00').",
+                },
+                "end_time": {
+                    "type": "string",
+                    "description": "Optional explicit +07:00 ISO end time for flight/scheduled candidates (e.g. '2027-01-03T10:35:00+07:00').",
+                },
+                "duration_minutes": {
+                    "type": "integer",
+                    "description": "Optional duration in minutes for flight/scheduled candidates.",
+                },
                 "stop_id": {"type": "string", "description": "Target PlanStop UUID if known from get_room_context."},
                 "target_place_ref_id": {"type": "string", "description": "Target stop's current place_ref_id."},
                 "target_place_name": {"type": "string", "description": "Target stop's current place name."},
@@ -3192,6 +3759,9 @@ def build_add_stop_candidate_option_tool(
         lng: Optional[float] = None,
         estimated_cost: Optional[float] = None,
         reason: Optional[str] = None,
+        start_time: Optional[str] = None,
+        end_time: Optional[str] = None,
+        duration_minutes: Optional[int] = None,
         stop_id: Optional[str] = None,
         target_place_ref_id: Optional[str] = None,
         target_place_name: Optional[str] = None,
@@ -3207,9 +3777,11 @@ def build_add_stop_candidate_option_tool(
                 "Cannot add stop candidates because the plan is already final-locked."
             )
         if not place_ref_id or not place_ref_id.strip():
-            raise ValueError("place_ref_id is required; call `search_places` first to get a real venue.")
+            raise ValueError("place_ref_id is required; call `search_places`, `search_hotels`, or `search_flights` first.")
         if session_factory is None:
             raise ValueError("Database session_factory is required to persist stop candidates.")
+        parsed_start = _parse_vn_iso_datetime(start_time, "start_time") if start_time else None
+        parsed_end = _parse_vn_iso_datetime(end_time, "end_time") if end_time else None
         async with session_factory() as db_session:
             res = await AgentPlanPersistenceService.add_stop_candidate_option_in_room(
                 db_session,
@@ -3222,6 +3794,9 @@ def build_add_stop_candidate_option_tool(
                 lng=lng,
                 estimated_cost=estimated_cost,
                 reason=reason,
+                start_time=parsed_start,
+                end_time=parsed_end,
+                duration_minutes=duration_minutes,
                 stop_id=stop_id,
                 target_place_ref_id=target_place_ref_id,
                 target_place_name=target_place_name,
@@ -3241,6 +3816,7 @@ def build_add_stop_candidate_option_tool(
                 "plan_id": res["plan_id"],
                 "stop_id": res["stop_id"],
                 "day_number": res.get("day_number"),
+                "overview_role": res.get("overview_role"),
                 "added_candidate_id": res["added_candidate_id"],
                 "reopened": bool(res.get("reopened")),
             },
@@ -3350,6 +3926,7 @@ def _db_plan_stop_to_dto(
         stop_status=status_enum,
         selected_candidate_id=row.selected_candidate_id,
         note=row.note,
+        metadata=dict(row.metadata_) if isinstance(row.metadata_, dict) else {},
     )
 
 
@@ -3408,6 +3985,24 @@ def _parse_optional_candidates(
         )
         est_cost_dec = _to_decimal(_sanitize_decimal_field(item.get("estimated_cost"))) or Decimal("0")
         dist_val = item.get("distance_km")
+        c_start: Optional[datetime] = None
+        c_end: Optional[datetime] = None
+        if item.get("start_time"):
+            try:
+                c_start = _parse_vn_iso_datetime(item.get("start_time"), "candidate.start_time")
+            except ValueError:
+                c_start = None
+        if item.get("end_time"):
+            try:
+                c_end = _parse_vn_iso_datetime(item.get("end_time"), "candidate.end_time")
+            except ValueError:
+                c_end = None
+        raw_dur = item.get("duration_minutes")
+        c_dur: Optional[int] = None
+        if isinstance(raw_dur, (int, float)) and int(raw_dur) > 0:
+            c_dur = int(raw_dur)
+        elif c_start is not None and c_end is not None and c_end > c_start:
+            c_dur = max(1, int(round((c_end - c_start).total_seconds() / 60)))
         parsed.append(
             CandidateOption(
                 candidate_id=str(item.get("candidate_id") or f"cand-d{day_number}-ins-{idx}"),
@@ -3424,6 +4019,9 @@ def _parse_optional_candidates(
                 description=str(item["description"]).strip()[:500]
                 if isinstance(item.get("description"), str) and item["description"].strip()
                 else None,
+                start_time=c_start,
+                end_time=c_end,
+                duration_minutes=c_dur,
                 votes=[],
             )
         )
@@ -3550,6 +4148,15 @@ def build_insert_plan_stop_tool(
                 "lat": {"type": "number", "description": "Real latitude from search_places."},
                 "lng": {"type": "number", "description": "Real longitude from search_places."},
                 "estimated_cost": {"type": "number", "description": "Estimated total group cost in VND (>= 0)."},
+                "overview_role": {
+                    "type": "string",
+                    "enum": ["outbound_flight", "return_flight", "hotel_booking"],
+                    "description": (
+                        "Optional Stage 3 Overview logistics role. Pass 'outbound_flight' or 'return_flight' "
+                        "when inserting a missing round-trip flight stop (or 'hotel_booking' for lodging) "
+                        "so it renders on the Overview ('Tổng Quan') voting tab instead of only Day 1..N."
+                    ),
+                },
                 "note": {"type": "string", "description": "Short helpful description in Vietnamese."},
                 "candidate_options": {
                     "type": "array",
@@ -3616,6 +4223,7 @@ def build_insert_plan_stop_tool(
         stop_date: Optional[str] = None,
         slot_title: Optional[str] = None,
         estimated_cost: Optional[Any] = 0,
+        overview_role: Optional[Literal["outbound_flight", "return_flight", "hotel_booking"]] = None,
         note: Optional[str] = None,
         candidate_options: Optional[List[Dict[str, Any]]] = None,
         backup_options: Optional[List[Dict[str, Any]]] = None,
@@ -3627,18 +4235,28 @@ def build_insert_plan_stop_tool(
         if session_factory is None:
             raise ValueError("Database session_factory is required to insert a PlanStop.")
 
-        clean_ref = (place_ref_id or "").strip()
-        if not is_valid_place_id(clean_ref):
-            raise ValueError(
-                f"Invalid `place_ref_id='{place_ref_id}'`. Call `search_places` first and use its exact real `place_id`."
-            )
-
         norm_cat = _normalize_enum_str(category)
         if norm_cat not in StopCategory._value2member_map_:
             raise ValueError(
                 f"Invalid category '{category}'. Allowed: {[c.value for c in StopCategory]}."
             )
         cat_enum = StopCategory(norm_cat)
+
+        clean_ref = (place_ref_id or "").strip()
+        clean_overview_role = (overview_role or "").strip().lower() or None
+        if clean_overview_role not in (None, "outbound_flight", "return_flight", "hotel_booking"):
+            raise ValueError(
+                "overview_role must be one of 'outbound_flight', 'return_flight', or 'hotel_booking'."
+            )
+        is_flight_or_transport = cat_enum == StopCategory.TRANSPORT or clean_overview_role in (
+            "outbound_flight",
+            "return_flight",
+        )
+        is_ota_hotel_ref = cat_enum == StopCategory.HOTEL and is_ota_hotel_ref_id(clean_ref)
+        if not clean_ref or (not is_flight_or_transport and not is_ota_hotel_ref and not is_valid_place_id(clean_ref)):
+            raise ValueError(
+                f"Invalid `place_ref_id='{place_ref_id}'`. Call `search_places` first and use its exact real `place_id`."
+            )
 
         norm_slot = _normalize_enum_str(time_slot)
         if norm_slot not in TimeSlot._value2member_map_:
@@ -3665,6 +4283,20 @@ def build_insert_plan_stop_tool(
         )
         parsed_backups = _parse_optional_backups(backup_options, fallback_category=cat_enum)
 
+        stop_metadata: Dict[str, Any] = {}
+        if isinstance(slot_title, str) and slot_title.strip():
+            stop_metadata["slot_title"] = slot_title.strip()[:120]
+        if clean_overview_role:
+            stop_metadata["overview_role"] = clean_overview_role
+            if clean_overview_role == "outbound_flight":
+                stop_metadata["flight_leg"] = "outbound"
+                stop_metadata["price_unit"] = "per_person"
+            elif clean_overview_role == "return_flight":
+                stop_metadata["flight_leg"] = "return"
+                stop_metadata["price_unit"] = "per_person"
+            elif clean_overview_role == "hotel_booking":
+                stop_metadata["price_unit"] = "total_stay"
+
         candidate_dto = PlaceStopDTO(
             day_number=int(day_number),
             stop_date=parsed_stop_date,
@@ -3685,12 +4317,18 @@ def build_insert_plan_stop_tool(
             lat=float(lat),
             lng=float(lng),
             estimated_cost=cost_dec,
+            transport_mode=(
+                TransportMode.FLIGHT
+                if clean_overview_role in ("outbound_flight", "return_flight")
+                else TransportMode.TAXI_GRAB
+            ),
             stop_status=StopStatus.VOTING_OPEN,
             is_initial_stop=True,
             is_finalized_stop=False,
             candidate_options=parsed_cands,
             backup_options=parsed_backups,
             note=note.strip()[:500] if isinstance(note, str) and note.strip() else None,
+            metadata=stop_metadata,
         )
 
         # Round 8 local +07:00 date, time-slot, and pre-dawn dining guards (mid-day insert: no append-only prev_end)
@@ -3730,42 +4368,46 @@ def build_insert_plan_stop_tool(
                     "Choose a free gap or call `update_open_stop` to shift the conflicting open stop first."
                 )
 
-        # Tier-2 live map & opening-hours check
-        ver = await verifier.verify_stop(candidate_dto, destination=state.destination)
-        if not ver.is_verified:
-            reasons = "; ".join(ver.rejection_reasons) or ver.status.value
-            raise ValueError(
-                f"Tier-2 verification rejected '{candidate_dto.place_name}' "
-                f"({candidate_dto.place_ref_id}) [{ver.status.value}]: {reasons}. "
-                "Pick another real venue from search_places."
-            )
-        grounded_stop = ver.apply_to_stop(candidate_dto)
+        # Tier-2 live map & opening-hours check (bypass for TRANSPORT / Overview flight legs)
+        if is_flight_or_transport or is_ota_hotel_ref:
+            grounded_stop = candidate_dto
+        else:
+            ver = await verifier.verify_stop(candidate_dto, destination=state.destination)
+            if not ver.is_verified:
+                reasons = "; ".join(ver.rejection_reasons) or ver.status.value
+                raise ValueError(
+                    f"Tier-2 verification rejected '{candidate_dto.place_name}' "
+                    f"({candidate_dto.place_ref_id}) [{ver.status.value}]: {reasons}. "
+                    "Pick another real venue from search_places."
+                )
+            grounded_stop = ver.apply_to_stop(candidate_dto)
 
         # Tier-3 category-/OSRM-aware Distance Guard against same-(day_number, half_day) DESTINATION neighbors
-        # Issue 74: Exclude StopCategory.TRANSPORT intercity stops from destination clustering.
+        # Issues 74 & 113: Exclude StopCategory.TRANSPORT & fixed check-out; preserve chronological order.
         target_bucket = get_half_day_bucket(grounded_stop.time_slot)
-        same_half_day_neighbors = [
-            s
-            for s in same_day_dtos
-            if s.category != StopCategory.TRANSPORT
-            and get_half_day_bucket(s.time_slot) == target_bucket
-        ]
-        if grounded_stop.category != StopCategory.TRANSPORT and same_half_day_neighbors:
-            ordered_half_day = sorted(
-                [*same_half_day_neighbors, grounded_stop],
-                key=lambda s: _normalize_sort_dt(s.start_time),
+        if grounded_stop.category != StopCategory.TRANSPORT and not is_fixed_checkout_stop(
+            grounded_stop.metadata, grounded_stop.slot_title
+        ):
+            same_half_day_neighbors, ordered_half_day = _prepare_half_day_guard_stops(
+                same_day_dtos,
+                grounded_stop,
             )
-            report = await clustering.enforce_distance_guard_async(ordered_half_day)
-            if not report.passed or report.rejected_stops:
-                anchors_str = ", ".join(
-                    f"'{s.place_name}' ({s.lat:.4f}, {s.lng:.4f})" for s in same_half_day_neighbors
+            if same_half_day_neighbors:
+                report = await clustering.enforce_distance_guard_async(
+                    ordered_half_day,
+                    group_size=state.group_size,
+                    preserve_chronological_order=True,
                 )
-                violations_text = "; ".join(report.violations)
-                raise ValueError(
-                    f"Tier-3 Distance Guard failed for '{grounded_stop.place_name}' "
-                    f"[{grounded_stop.category.value}] in Day {grounded_stop.day_number} ({target_bucket}). "
-                    f"Same half-day neighbor(s): {anchors_str}. Violations: {violations_text}."
-                )
+                if not report.passed or report.rejected_stops:
+                    anchors_str = ", ".join(
+                        f"'{s.place_name}' ({s.lat:.4f}, {s.lng:.4f})" for s in same_half_day_neighbors
+                    )
+                    violations_text = "; ".join(report.violations)
+                    raise ValueError(
+                        f"Tier-3 Distance Guard failed for '{grounded_stop.place_name}' "
+                        f"[{grounded_stop.category.value}] in Day {grounded_stop.day_number} ({target_bucket}). "
+                        f"Same half-day neighbor(s): {anchors_str}. Violations: {violations_text}."
+                    )
 
         # Compute transit metrics from immediately preceding chronological DESTINATION stop on the same day
         preceding = [
@@ -3775,7 +4417,11 @@ def build_insert_plan_stop_tool(
         ]
         if preceding:
             prev_stop = max(preceding, key=lambda s: _to_vn_local(s.end_time))
-            hop = await clustering.estimate_hop_metrics_async(prev_stop, grounded_stop)
+            hop = await clustering.estimate_hop_metrics_async(
+                prev_stop,
+                grounded_stop,
+                group_size=state.group_size,
+            )
             grounded_stop = grounded_stop.model_copy(
                 update={
                     "transport_mode": hop.transport_mode,
@@ -3899,7 +4545,7 @@ def build_update_open_stop_tool(
                 "note": {"type": "string", "description": "Optional updated Vietnamese note."},
                 "candidate_options": {
                     "type": "array",
-                    "description": "Optional replacement list of 2-3 real nearby votable candidates.",
+                    "description": "Optional replacement list of 2-3 real nearby votable candidates (or real flights with start_time/end_time/duration_minutes).",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -3912,6 +4558,9 @@ def build_update_open_stop_tool(
                             "estimated_cost": {"type": "number"},
                             "distance_km": {"type": "number"},
                             "description": {"type": "string"},
+                            "start_time": {"type": "string"},
+                            "end_time": {"type": "string"},
+                            "duration_minutes": {"type": "integer"},
                         },
                         "required": ["place_name", "place_ref_id"],
                     },
@@ -4071,9 +4720,16 @@ def build_update_open_stop_tool(
             val is not None for val in (place_name, place_ref_id, lat, lng, address)
         )
         new_ref = (place_ref_id.strip() if isinstance(place_ref_id, str) and place_ref_id.strip() else base_dto.place_ref_id)
-        if place_ref_id is not None and not is_valid_place_id(new_ref):
+        is_transport_update = new_cat_enum == StopCategory.TRANSPORT
+        is_ota_hotel_update = new_cat_enum == StopCategory.HOTEL and is_ota_hotel_ref_id(new_ref)
+        if (
+            place_ref_id is not None
+            and not is_valid_place_id(new_ref)
+            and not (is_transport_update and is_transport_ref_id(new_ref))
+            and not is_ota_hotel_update
+        ):
             raise ValueError(
-                f"Invalid `place_ref_id='{place_ref_id}'`. Call `search_places` first and use its real `place_id`."
+                f"Invalid `place_ref_id='{place_ref_id}'`. Call `search_places`, `search_hotels`, or `search_flights` first and use its real ID."
             )
 
         new_cost_dec = (
@@ -4133,7 +4789,7 @@ def build_update_open_stop_tool(
         merged_dto = _validate_stop_local_time_guards(
             merged_dto,
             prev_same_day_stop=None,
-            allow_late_night_dining=_user_requested_late_night_dining(state),
+            allow_late_night_dining=_user_requested_late_night_dining(state) or is_transport_update,
         )
 
         other_rows = [s for s in db_active_stops if s.id != target_row.id]
@@ -4165,30 +4821,38 @@ def build_update_open_stop_tool(
                 )
 
         grounded_dto = merged_dto
-        if venue_changed:
-            ver = await verifier.verify_stop(merged_dto, destination=state.destination)
-            if not ver.is_verified:
-                reasons = "; ".join(ver.rejection_reasons) or ver.status.value
-                raise ValueError(
-                    f"Tier-2 verification rejected '{merged_dto.place_name}' "
-                    f"({merged_dto.place_ref_id}) [{ver.status.value}]: {reasons}."
-                )
-            grounded_dto = ver.apply_to_stop(merged_dto)
+        if venue_changed and not is_transport_update:
+            ota_match = _match_cached_hotel_entry(state, merged_dto) if new_cat_enum == StopCategory.HOTEL else None
+            if ota_match is not None:
+                grounded_dto = _hydrate_stop_from_cached_hotel(merged_dto, ota_match, state)
+            elif is_ota_hotel_update:
+                grounded_dto = merged_dto
+            else:
+                ver = await verifier.verify_stop(merged_dto, destination=state.destination)
+                if not ver.is_verified:
+                    reasons = "; ".join(ver.rejection_reasons) or ver.status.value
+                    raise ValueError(
+                        f"Tier-2 verification rejected '{merged_dto.place_name}' "
+                        f"({merged_dto.place_ref_id}) [{ver.status.value}]: {reasons}."
+                    )
+                grounded_dto = ver.apply_to_stop(merged_dto)
 
-        if (venue_changed or time_slot is not None) and grounded_dto.category != StopCategory.TRANSPORT:
+        if (
+            (venue_changed or time_slot is not None)
+            and grounded_dto.category != StopCategory.TRANSPORT
+            and not is_fixed_checkout_stop(grounded_dto.metadata, grounded_dto.slot_title)
+        ):
             target_bucket = get_half_day_bucket(grounded_dto.time_slot)
-            same_half_day_neighbors = [
-                s
-                for s in other_same_day
-                if s.category != StopCategory.TRANSPORT
-                and get_half_day_bucket(s.time_slot) == target_bucket
-            ]
+            same_half_day_neighbors, ordered_half_day = _prepare_half_day_guard_stops(
+                other_same_day,
+                grounded_dto,
+            )
             if same_half_day_neighbors:
-                ordered_half_day = sorted(
-                    [*same_half_day_neighbors, grounded_dto],
-                    key=lambda s: _normalize_sort_dt(s.start_time),
+                report = await clustering.enforce_distance_guard_async(
+                    ordered_half_day,
+                    group_size=state.group_size,
+                    preserve_chronological_order=True,
                 )
-                report = await clustering.enforce_distance_guard_async(ordered_half_day)
                 if not report.passed or report.rejected_stops:
                     anchors_str = ", ".join(
                         f"'{s.place_name}' ({s.lat:.4f}, {s.lng:.4f})"
@@ -4214,7 +4878,11 @@ def build_update_open_stop_tool(
             ]
             if preceding:
                 prev_stop = max(preceding, key=lambda s: _to_vn_local(s.end_time))
-                hop = await clustering.estimate_hop_metrics_async(prev_stop, grounded_dto)
+                hop = await clustering.estimate_hop_metrics_async(
+                    prev_stop,
+                    grounded_dto,
+                    group_size=state.group_size,
+                )
                 updated_tmode = hop.transport_mode
                 updated_tdur = hop.duration_minutes
                 updated_tdist = hop.road_distance_km
@@ -4222,13 +4890,17 @@ def build_update_open_stop_tool(
 
         serialized_cands: Optional[List[Dict[str, Any]]] = None
         if parsed_cands is not None:
-            used_other_refs = {s.place_ref_id for s in other_dtos if s.place_ref_id}
-            ensured = ensure_real_candidate_options(
-                grounded_dto.model_copy(update={"candidate_options": parsed_cands}),
-                excluded_place_ref_ids=used_other_refs,
-            )
-            serialized_cands = [c.model_dump(mode="json") for c in ensured]
-        elif venue_changed and parsed_backups:
+            if is_transport_update:
+                # Issue 99: Preserve flight candidate_options verbatim (with per-flight times & fares)
+                serialized_cands = [c.model_dump(mode="json") for c in parsed_cands]
+            else:
+                used_other_refs = {s.place_ref_id for s in other_dtos if s.place_ref_id}
+                ensured = ensure_real_candidate_options(
+                    grounded_dto.model_copy(update={"candidate_options": parsed_cands}),
+                    excluded_place_ref_ids=used_other_refs,
+                )
+                serialized_cands = [c.model_dump(mode="json") for c in ensured]
+        elif venue_changed and parsed_backups and not is_transport_update:
             used_other_refs = {s.place_ref_id for s in other_dtos if s.place_ref_id}
             ensured = ensure_real_candidate_options(
                 grounded_dto.model_copy(update={"candidate_options": [], "backup_options": parsed_backups}),
@@ -4282,6 +4954,7 @@ def build_update_open_stop_tool(
                 "stop_id": res["stop_id"],
                 "day_number": res["day_number"],
                 "order_index": res["order_index"],
+                "overview_role": res.get("overview_role"),
             },
         )
         return {"status": "updated", **res}
@@ -4289,6 +4962,103 @@ def build_update_open_stop_tool(
     return FunctionTool(
         func=update_open_stop,
         name="update_open_stop",
+        description=description,
+        tool_definition=tool_def,
+    )
+
+
+def build_remove_open_stop_tool(
+    session_factory: Optional[Callable[[], Any]] = None,
+) -> FunctionTool:
+    """Guarded Stage 3 chat tool to cancel/remove an unconfirmed VOTING_OPEN stop (Issue 101)."""
+    description = (
+        "Remove/cancel an unwanted unconfirmed (`VOTING_OPEN` / `INITIAL_PROPOSED`) stop in Stage 3 "
+        "(`macro_locked == True`, `final_locked == False`) and re-index remaining stops on that day `1..N`. "
+        "Protects Host-confirmed (`SELECTED_AFTER_VOTE`) stops and trip logistics anchors (flights, hotel "
+        "booking, luggage drop, hotel checkout). Prefer `update_open_stop` when the user wants to edit/move "
+        "a stop instead of cancelling it."
+    )
+    tool_def = format_tool_definition(
+        name="remove_open_stop",
+        description=description,
+        parameters={
+            "type": "object",
+            "properties": {
+                "stop_id": {
+                    "type": "string",
+                    "description": "Target PlanStop UUID from `active_plan_summary.stops`.",
+                },
+                "target_place_name": {
+                    "type": "string",
+                    "description": "Target stop's place_name or slot_title if stop_id is omitted.",
+                },
+                "target_place_ref_id": {
+                    "type": "string",
+                    "description": "Target stop's place_ref_id if stop_id is omitted.",
+                },
+                "day_number": {
+                    "type": "integer",
+                    "description": "Target stop's 1-based day number (paired with order_index).",
+                },
+                "order_index": {
+                    "type": "integer",
+                    "description": "Target stop's 1-based order index on day_number.",
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Brief user-stated reason for removing this stop.",
+                },
+            },
+        },
+    )
+
+    async def remove_open_stop(
+        state: AgentState,
+        stop_id: Optional[str] = None,
+        target_place_name: Optional[str] = None,
+        target_place_ref_id: Optional[str] = None,
+        day_number: Optional[int] = None,
+        order_index: Optional[int] = None,
+        reason: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        if not state.macro_locked:
+            raise ValueError("Cannot remove stops before the macro plan is locked by the Host.")
+        if state.final_locked:
+            raise ValueError("Cannot remove stops because the itinerary is already final-locked.")
+        if session_factory is None:
+            raise ValueError("Database session_factory is required to remove a PlanStop.")
+
+        async with session_factory() as db_session:
+            res = await AgentPlanPersistenceService.remove_plan_stop_in_room(
+                db_session,
+                state.event_id,
+                stop_id=stop_id,
+                target_place_ref_id=target_place_ref_id,
+                target_place_name=target_place_name,
+                day_number=day_number,
+                order_index=order_index,
+                allow_confirmed=False,
+            )
+
+        _queue_room_ui_broadcast(
+            state,
+            "plan:updated",
+            {
+                "action": "stop_removed",
+                "plan_id": res["plan_id"],
+                "stop_id": res["removed_stop_id"],
+                "day_number": res["day_number"],
+            },
+        )
+        return {
+            "status": "removed",
+            "reason": (reason or "").strip() or None,
+            **res,
+        }
+
+    return FunctionTool(
+        func=remove_open_stop,
+        name="remove_open_stop",
         description=description,
         tool_definition=tool_def,
     )

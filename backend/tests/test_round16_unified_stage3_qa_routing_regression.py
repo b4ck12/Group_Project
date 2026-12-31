@@ -210,12 +210,11 @@ async def test_issue_82_stage3_agent_qa_injects_next_slot_target_when_zero_open_
     ctx_data = json.loads(ctx_instr.split("Real Room Context:\n", 1)[1])
     assert ctx_data["qa_stage"] == "stage3_detailed"
     assert ctx_data["open_stops_count"] == 0
-    assert ctx_data["next_slot_target"]["target_day"] == 1
-    assert ctx_data["next_slot_target"]["target_date"] == "2026-12-28"
-    assert ctx_data["next_slot_target"]["next_order_index"] == 3
-    assert ctx_data["next_slot_target"]["min_start_time_vn"] == "2026-12-28T09:30:00+07:00"
-    assert ctx_data["next_slot_target"]["anchor_stop"]["place_name"] == "Phở Gà Lâm Quán"
-    assert ctx_data["next_slot_target"]["remaining_budget_vnd"] == "3900000"
+    assert ctx_data["schedule_context"]["total_days"] == 2
+    assert ctx_data["schedule_context"]["remaining_budget_vnd"] == "3900000"
+    assert ctx_data["schedule_context"]["days"][0]["date"] == "2026-12-28"
+    assert ctx_data["schedule_context"]["days"][0]["stops"][0]["place"] == "Phở Gà Lâm Quán"
+    assert ctx_data["schedule_context"]["days"][0]["stops"][0]["time"] == "08:20–09:30"
     assert len(ctx_data["daily_themes"]) == 2
 
     # When an open voting stop exists (open_stops_count == 1), next_slot_target is omitted
@@ -241,7 +240,7 @@ async def test_issue_82_stage3_agent_qa_injects_next_slot_target_when_zero_open_
     )
     ctx_data_2 = json.loads(ctx_instr_2.split("Real Room Context:\n", 1)[1])
     assert ctx_data_2["open_stops_count"] == 1
-    assert "next_slot_target" not in ctx_data_2
+    assert "schedule_context" not in ctx_data_2
 
 
 # ---------------------------------------------------------------------------

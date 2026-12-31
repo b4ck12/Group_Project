@@ -6,12 +6,17 @@ from fastapi import APIRouter, BackgroundTasks, Depends
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai_agents.persistence import (
+    get_overview_role,
+    is_fixed_anchor_stop,
+    is_overview_logistics_stop,
+)
 from app.api.v1.dependencies import get_event_membership, require_host, require_member
 from app.core.database import get_db
 from app.core.redis_events import enqueue_ai_task
 from app.models.chat_message import ChatMessage
 from app.models.checkpoint import AgentCheckpoint
-from app.models.enums import ChatMessageType, ChatRole, StopStatus, TimeSlot
+from app.models.enums import ChatMessageType, ChatRole, StopCategory, StopStatus, TimeSlot
 from app.models.event import Event, EventMember
 from app.models.plan import Plan
 from app.models.stop import PlanStop
@@ -82,8 +87,22 @@ def build_post_lock_discussion_nudge(
     macro_roadmap: Any = None,
     is_itinerary_complete: bool = False,
     group_size: Optional[int] = None,
+    overview_logistics_completed: bool = False,
 ) -> str:
-    """Build a deterministic fail-open Vietnamese post-lock reminder respecting solo vs group size (Issues 73, 80)."""
+    """Build a deterministic fail-open Vietnamese post-lock reminder respecting solo vs group size (Issues 73, 80, 100)."""
+    is_solo = group_size == 1
+    if overview_logistics_completed:
+        if is_solo:
+            return (
+                "Tuyệt vời! Bạn đã chốt xong phần **Tổng Quan** (chuyến bay / chỗ lưu trú cùng mốc nhận–trả phòng) rồi. "
+                "Bạn chuyển sang tab **Ngày 1** rồi bấm **Tìm điểm tiếp theo**, hoặc nhắn **@TripMate** món ăn sáng / hoạt động đầu ngày bạn muốn nhé!"
+            )
+        return (
+            "Tuyệt vời! Cả nhóm đã chốt xong phần **Tổng Quan** (chuyến bay / chỗ lưu trú cùng mốc nhận–trả phòng) rồi. "
+            "Cả nhóm cứ bàn thoải mái xem sáng Ngày 1 muốn ăn gì, đi đâu (nhắn bình thường mình sẽ không chen ngang), "
+            "rồi chuyển sang tab **Ngày 1** bấm **Tìm điểm tiếp theo** hoặc tag **@TripMate** nhé!"
+        )
+
     day_num = int(getattr(locked_stop, "day_number", 1) or 1)
     place_name = str(getattr(locked_stop, "place_name", "") or "điểm dừng vừa chọn").strip()
     start_str = _to_vn_time_str(getattr(locked_stop, "start_time", None))
@@ -98,7 +117,6 @@ def build_post_lock_discussion_nudge(
     cur_theme, total_days = _extract_roadmap_day_theme(macro_roadmap, day_num)
     next_theme, _ = _extract_roadmap_day_theme(macro_roadmap, day_num + 1)
     has_next_day = day_num < total_days
-    is_solo = group_size == 1
 
     end_dt = getattr(locked_stop, "end_time", None)
     end_minutes: Optional[int] = None
@@ -244,9 +262,43 @@ async def _maybe_post_post_lock_discussion_nudge(
         active_stops = list(active_stops_res.scalars().all())
         if not active_stops:
             return None
-        latest_stop = max(active_stops, key=_active_stop_chronological_key)
-        if latest_stop.id != locked_stop_id:
+        # Tail-only guard (Issues 65, 95 & 100):
+        # Case 1: Host just locked the LAST open Overview Logistics stop (flight/hotel) and zero curated
+        # Day 1..N activity stops exist yet -> fire the "Overview complete -> ready for Day 1" nudge!
+        # Case 2: Normal Day 1..N activity stop locked -> ignore pre-anchored fixed anchors & Day N return_flight.
+        non_overview_activity_stops = [
+            s
+            for s in active_stops
+            if not is_fixed_anchor_stop(getattr(s, "metadata_", None))
+            and not is_overview_logistics_stop(getattr(s, "metadata_", None))
+            and getattr(s, "category", None) != StopCategory.TRANSPORT
+        ]
+        locked_row = next((s for s in active_stops if s.id == locked_stop_id), None)
+        if locked_row is None:
             return None
+
+        overview_just_completed = bool(
+            is_overview_logistics_stop(getattr(locked_row, "metadata_", None))
+            and len(non_overview_activity_stops) == 0
+        )
+        if not overview_just_completed:
+            curated_active_stops = [
+                s
+                for s in active_stops
+                if not is_fixed_anchor_stop(getattr(s, "metadata_", None))
+                and get_overview_role(getattr(s, "metadata_", None)) != "return_flight"
+                and not (
+                    get_overview_role(getattr(s, "metadata_", None)) == "hotel_booking"
+                    and len(non_overview_activity_stops) > 0
+                )
+            ]
+            if not curated_active_stops:
+                return None
+            latest_stop = max(curated_active_stops, key=_active_stop_chronological_key)
+            if latest_stop.id != locked_stop_id:
+                return None
+        else:
+            latest_stop = locked_row
 
         # Issue 80: Prefer lightweight single-turn AI worker task for natural context-aware nudge
         entry_id = await enqueue_ai_task(
@@ -256,6 +308,7 @@ async def _maybe_post_post_lock_discussion_nudge(
                 "plan_id": plan_id,
                 "locked_stop_id": locked_stop_id,
                 "user_id": user_id,
+                "overview_logistics_completed": overview_just_completed,
             },
         )
         if entry_id is not None:
@@ -292,6 +345,7 @@ async def _maybe_post_post_lock_discussion_nudge(
             macro_roadmap=macro_roadmap,
             is_itinerary_complete=is_itinerary_complete,
             group_size=resolved_group_size,
+            overview_logistics_completed=overview_just_completed,
         )
         now = datetime.now(timezone.utc)
         ai_msg = ChatMessage(

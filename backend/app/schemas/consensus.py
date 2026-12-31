@@ -66,12 +66,15 @@ class CandidateOption(BaseModel):
     address: Optional[str] = None
     lat: Optional[float] = None
     lng: Optional[float] = None
-    estimated_cost: float = Field(default=0.0, ge=0.0)
+    estimated_cost: Optional[float] = Field(default=0.0, ge=0.0)
     distance_km: Optional[float] = Field(default=None, ge=0.0)
     image_url: Optional[str] = None
     description: Optional[str] = None
     matched_desire: Optional[Dict[str, str]] = None
     is_indoor_backup: bool = False
+    start_time: Optional[datetime] = None
+    end_time: Optional[datetime] = None
+    duration_minutes: Optional[int] = Field(default=None, gt=0)
     votes: List[str] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
