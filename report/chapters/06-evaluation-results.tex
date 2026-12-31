@@ -1,54 +1,61 @@
 \chapter{Testing, Evaluation, and Deployment}\label{chap:evaluation}
 
-This chapter evaluates how well TripMate AI meets the requirements from \Cref{chap:analysis}. We report automated backend and frontend test results, our 100-prompt place grounding benchmark, an end-to-end Da Nang group trip case study, captured screenshots of the live UI, cloud deployment pipelines, and honest error analysis.
+\section{Test Setup and Functional Verification}\label{sec:functional-tests}
 
-\section{Evaluation Methodology and Test Setup}\label{sec:eval-methodology}
+Tests ran on local Windows/Docker setups (PostgreSQL 15, Redis 7) and Linux GitHub Actions CI (Python 3.11, Node.js 22). \Cref{tab:test-summary} reports the measured results, and \Cref{tab:test-breakdown} groups the 92 backend test modules by functional area. All frontend lint, DTO contract, and build checks passed with zero errors. Locally on Windows, 642 of 646 backend test cases passed; the 4 failures came solely from missing optional packages (Vietnamese PDF font path and Locust CLI package), both provided in Linux CI.
 
-We verified TripMate AI across four test layers on both local Windows/Docker environments (PostgreSQL 15 and Redis 7) and our GitHub Actions Linux CI pipeline (Python 3.11 and Node.js 22):
-
-\begin{itemize}
-  \item \textbf{Backend automated tests:} 92 \texttt{pytest} / \texttt{pytest-asyncio} modules covering authentication, RBAC, invite policies, Two-Stage Consensus locks, AI toolkits, security sanitization, and export services.
-  \item \textbf{Frontend static and contract checks:} \texttt{oxlint} (104 rules across 65 files), TypeScript production build (\texttt{tsc -b \&\& vite build}), and 14 DTO contract parity tests (\texttt{npm run test:types}).
-  \item \textbf{AI grounding benchmark:} Deterministic 100-prompt evaluation harness (\path{backend/tests/evaluation/grounding_benchmark.py}) spanning five cities and 20 adversarial fake places.
-  \item \textbf{Performance and SLA checks:} Locust load-test profile (\path{backend/tests/load_test/locustfile.py} and \path{sla.py}) targeting 50--100 concurrent users, 150--250 req/s, error rate below \SI{0.5}{\percent}, and AI Worker RAM below \SI{512}{\mega\byte}.
-\end{itemize}
-
-\section{Functional and Integration Testing}\label{sec:functional-tests}
-
-\Cref{tab:test-summary} summarizes the verification commands executed directly against our final codebase. On the frontend, all lint, type-check, bundle, and DTO contract checks passed with zero errors. On the backend, 642 out of 646 test cases passed on the local Windows run. The 4 local failures came solely from missing optional local binary/dev packages (\texttt{fpdf2} system font path in \texttt{test\_export\_pdf\_api.py} and \texttt{locust} CLI in \texttt{test\_load\_test\_suite.py}), which are installed by \texttt{requirements-dev.txt} in Linux CI.
-
-\begin{table}[H]
+\begin{table}[htbp]
 \centering
-\small
-\setlength{\tabcolsep}{4.5pt}
-\caption{Summary of automated backend and frontend verification runs on the final codebase.}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Automated backend and frontend verification results.}
 \label{tab:test-summary}
-\begin{tabularx}{\textwidth}{@{}P{3.3cm}P{3.9cm}P{2.5cm}L@{}}
+\begin{tabularx}{\textwidth}{@{}P{3.2cm}P{3.8cm}P{2.8cm}L@{}}
 \toprule
-\textbf{Suite / Command} & \textbf{Scope} & \textbf{Result} & \textbf{Notes} \\
+\textbf{Test Suite} & \textbf{Scope} & \textbf{Result} & \textbf{Notes} \\
 \midrule
-\path{pytest -q} (Backend) & 92 modules (646 cases: Auth, Events, Consensus, AI, Security) & 642 passed, 4 env-failed & 4 failures on Windows local env only (PDF font / Locust dev pkg). \\
-\path{pytest test_events_api.py} & Room CRUD, \path{my_role}, join policies & 10 / 10 passed & Verified in \SI{2.30}{\second} after F5 role fix. \\
-\path{npm run lint} (\texttt{oxlint}) & 65 frontend source files (104 rules) & 0 errors, 0 warnings & Completed in \SI{128}{\milli\second}. \\
-\path{npm run test:types} & 8 DTO contract suites & 14 / 14 passed & Confirms TypeScript and Pydantic parity (\SI{112}{\milli\second}). \\
-\path{npm run build} & \texttt{tsc -b \&\& vite build} & Passed & 2,320 modules bundled in \SI{1.89}{\second}. \\
+Backend full suite & 92 modules (646 cases) & 642 passed, 4 env failures & Missing Windows font/Locust dev packages. \\
+Room \& Events API & CRUD, \path{my_role}, join policies & 10 / 10 passed & Verified in \SI{2.30}{\second} after role fix. \\
+Frontend lint (\texttt{oxlint}) & 65 files (104 rules) & 0 errors, 0 warnings & Completed in \SI{128}{\milli\second}. \\
+DTO contract tests & 8 TypeScript/Pydantic suites & 14 / 14 passed & Schema parity (\SI{112}{\milli\second}). \\
+Production build & Type check + Vite bundle & Passed & 2,320 modules in \SI{1.89}{\second}. \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\section{AI Agent Grounding and End-to-End Case Study}\label{sec:ai-case-study}
-
-To measure hallucination resistance objectively, we ran \texttt{python -m tests.evaluation.grounding\_benchmark} in offline deterministic mode. The benchmark tests 100 prompts (20 prompts each in Da Nang, Hanoi, Ho Chi Minh City, Bangkok, and Singapore) plus 20 adversarial fake points of interest (POIs). \Cref{tab:grounding-metrics} reports the measured results: the grounding layer verified 300/300 real POIs (\SI{100}{\percent}, exceeding the \SI{98}{\percent} target) and rejected all 20 fake POIs (\SI{0}{\percent} accepted) with an average verification latency of \SI{0.35}{\milli\second}.
-
-\begin{table}[H]
+\begin{table}[htbp]
 \centering
-\small
-\setlength{\tabcolsep}{5pt}
-\caption[Grounding benchmark results across five cities]{Measured results from the 100-prompt grounding benchmark (\texttt{grounding\_benchmark.py}, offline deterministic mode).}
-\label{tab:grounding-metrics}
-\begin{tabularx}{\textwidth}{@{}P{3.4cm}cccL@{}}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Distribution of the 92 automated backend test modules by functional domain.}
+\label{tab:test-breakdown}
+\begin{tabularx}{\textwidth}{@{}P{4.2cm}P{1.4cm}L@{}}
 \toprule
-\textbf{City / Metric} & \textbf{Prompts} & \textbf{Verified POIs} & \textbf{Rate} & \textbf{Target Verdict} \\
+\textbf{Domain} & \textbf{Modules} & \textbf{Primary Behaviors Covered} \\
+\midrule
+AI Agent, Grounding \& Regression & 33 & State machine, checkpoints, map verifier, \SI{2.5}{\kilo\meter}/\SI{12}{\kilo\meter} clustering, benchmark, 18 regression test suites. \\
+External APIs, Cache \& Real-Time & 17 & Places, weather, currency, OSRM routing, Redis streams/cache, WebSocket broadcast. \\
+Plans, Consensus, Votes \& Export & 14 & Macro/Final Lock, voting, 1-click swap, \texttt{v2->v3} adaptation, PDF/\texttt{.ics} export. \\
+DB, Infra, Monitoring \& Load SLA & 11 & ORM models, migrations, config, health probe, tracing, SLA checks. \\
+Rooms, Invites, Social \& Extras & 9 & Room CRUD, 3-mode invite policies, friends, profiles, checklists, memories. \\
+Auth, OAuth2, RBAC \& Security & 8 & JWT rotation, OTP/reset, OAuth2, RBAC guards, XSS and prompt-injection filtering. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Grounding Benchmark and Da Nang Case Study}\label{sec:ai-case-study}
+
+A 100-prompt offline deterministic grounding benchmark tested five cities (20 prompts each) plus 20 fake test points of interest (POIs). As shown in \Cref{tab:grounding-metrics}, the grounding layer verified 300/300 real POIs (\SI{100}{\percent}, exceeding the \SI{98}{\percent} target) and rejected all 20 fake POIs (\SI{0}{\percent} accepted) with an average latency of \SI{0.35}{\milli\second}.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption[Grounding benchmark results across five cities]{100-prompt grounding benchmark results (offline deterministic mode).}
+\label{tab:grounding-metrics}
+\begin{tabularx}{\textwidth}{@{}P{3.2cm}cccL@{}}
+\toprule
+\textbf{City / Metric} & \textbf{Prompts} & \textbf{Verified POIs} & \textbf{Rate} & \textbf{Verdict} \\
 \midrule
 Da Nang & 20 & 60 / 60 & \SI{100.00}{\percent} & Pass ($\ge \SI{98}{\percent}$) \\
 Hanoi & 20 & 60 / 60 & \SI{100.00}{\percent} & Pass ($\ge \SI{98}{\percent}$) \\
@@ -56,143 +63,132 @@ Ho Chi Minh City & 20 & 60 / 60 & \SI{100.00}{\percent} & Pass ($\ge \SI{98}{\pe
 Bangkok & 20 & 60 / 60 & \SI{100.00}{\percent} & Pass ($\ge \SI{98}{\percent}$) \\
 Singapore & 20 & 60 / 60 & \SI{100.00}{\percent} & Pass ($\ge \SI{98}{\percent}$) \\
 \midrule
-\textbf{Total Real POIs} & \textbf{100} & \textbf{300 / 300} & \textbf{\SI{100.00}{\percent}} & \textbf{Avg latency: \SI{0.35}{\milli\second}} \\
-\textbf{Fake Adversarial POIs} & \textbf{20} & \textbf{0 / 20 accepted} & \textbf{\SI{0.00}{\percent}} & \textbf{Pass ($= \SI{0}{\percent}$)} \\
+\textbf{Total Real POIs} & \textbf{100} & \textbf{300 / 300} & \textbf{\SI{100.00}{\percent}} & \textbf{Avg: \SI{0.35}{\milli\second}} \\
+\textbf{Fake Test POIs} & \textbf{20} & \textbf{0 / 20 accepted} & \textbf{\SI{0.00}{\percent}} & \textbf{Pass ($= \SI{0}{\percent}$)} \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-We also walked through a complete end-to-end group trip scenario: four friends planning a 2-day Da Nang weekend trip (budget \SI{1.5}{\text{M}} VND per person). In Stage 1, members filled in the Prep Form and asked \texttt{@TripMate} for coastal sightseeing and local food; the Host then locked the Macro roadmap. In Stage 2, the AI Worker committed four verified Day 1 stops with OSRM travel checks, listed in \Cref{tab:case-study-stops}. Members voted 3--1 for Bep Cuon Da Nang over Hai San Be Man, keeping Hai San Be Man in the 1-click Backup Pool. \Cref{fig:case-study-route} shows the verified route markers rendered on the Leaflet map.
+We also traced a 2-day Da Nang weekend trip for four friends (\SI{1.5}{\text{M}} VND/person). \Cref{tab:case-trace} shows how a chat request passes through phase transitions, grounding checks, and group votes before producing the verified Day 1 stops in \Cref{tab:case-study-stops} and map route in \Cref{fig:case-study-route}.
 
-\begin{table}[H]
+\begin{table}[htbp]
 \centering
-\small
-\setlength{\tabcolsep}{4.5pt}
-\caption{Day 1 itinerary generated and verified in the Da Nang 2-day group trip case study.}
-\label{tab:case-study-stops}
-\begin{tabularx}{\textwidth}{@{}P{2.0cm}P{2.9cm}P{1.9cm}P{2.2cm}L@{}}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Step-by-step execution trace for the Da Nang group trip case study.}
+\label{tab:case-trace}
+\begin{tabularx}{\textwidth}{@{}P{1.9cm}P{3.2cm}P{3.4cm}L@{}}
 \toprule
-\textbf{Time (+07:00)} & \textbf{Verified Place} & \textbf{Category} & \textbf{OSRM Leg} & \textbf{Consensus Status} \\
+\textbf{Stage / Event} & \textbf{Input / Trigger} & \textbf{System Action} & \textbf{Outcome} \\
 \midrule
-08:00--10:00 & My Khe Beach & Attraction & Start & Selected (4/4 votes); Cham Museum in backup pool. \\
-11:30--13:00 & Bep Cuon Da Nang & Restaurant & \SI{0.9}{\kilo\meter} (\SI{4}{\minute}) & Voting open (3 vs 1 over Hai San Be Man). \\
-14:00--15:30 & Reply 1988 Cafe & Cafe & \SI{2.9}{\kilo\meter} (\SI{8}{\minute}) & Selected (3/4 votes); indoor group seating. \\
-16:15--18:00 & Linh Ung Pagoda & Attraction & \SI{7.4}{\kilo\meter} (\SI{16}{\minute}) & Selected (4/4 votes); Son Tra sunset viewpoint. \\
+1. Intake & \texttt{@TripMate} weekend beach \& food & Filter queues task; Worker updates trip facts & Prep Form synced; asks if budget is missing. \\
+2. Macro & Group ready; Host lock & Proposes coastal and local food themes; Macro Lock & Plan \texttt{v1} locked; phase $\to$ \texttt{MICRO\_CURATION}. \\
+3. Grounding & Propose Day 1 stops & Verifies real IDs, OSRM legs, and \texttt{+07:00} slots & Invalid/distant places blocked; 4 stops and backups saved. \\
+4. Consensus & Live UP/DOWN votes & Broadcasts counts via Room WS; Host locks stop & Bep Cuon receives 3--1; Hai San Be Man stays backup. \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\begin{figure}[H]
+\par\vspace{8pt}\noindent
+\begin{minipage}[c]{0.66\textwidth}
 \centering
-\includegraphics[width=0.48\textwidth]{fig-6-1-case-study-route.png}
-\caption{Verified Day 1 route pins and polyline on the Leaflet map for the Da Nang group trip case study.}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\captionof{table}{Day 1 stops verified in the Da Nang group trip case study.}
+\label{tab:case-study-stops}
+\begin{tabularx}{\linewidth}{@{}P{1.7cm}P{2.2cm}P{1.6cm}L@{}}
+\toprule
+\textbf{Time} & \textbf{Place} & \textbf{OSRM Leg} & \textbf{Status} \\
+\midrule
+08:00--10:00 & My Khe Beach & Start & Selected (4/4); Cham Museum backup. \\
+11:30--13:00 & Bep Cuon Da Nang & \SI{0.9}{\kilo\meter} (\SI{4}{\minute}) & Voting (3--1 vs.\ Hai San Be Man). \\
+14:00--15:30 & Reply 1988 Cafe & \SI{2.9}{\kilo\meter} (\SI{8}{\minute}) & Selected (3/4); indoor seating. \\
+16:15--18:00 & Linh Ung Pagoda & \SI{7.4}{\kilo\meter} (\SI{16}{\minute}) & Selected (4/4); Son Tra viewpoint. \\
+\bottomrule
+\end{tabularx}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.31\textwidth}
+\centering
+\includegraphics[width=\linewidth,height=8.2cm,keepaspectratio]{fig-6-1-case-study-route.jpg}
+\captionof{figure}{Da Nang Day 1 Leaflet route.}
 \label{fig:case-study-route}
-\end{figure}
-
-\section{Performance, Security, and Load Testing}\label{sec:perf-security-tests}
-
-Performance targets are enforced in code via \path{backend/tests/load_test/sla.py}, which validates Locust runs against 50--100 concurrent users across 10--20 rooms, 150--250 req/s throughput, error rate below \SI{0.5}{\percent}, and AI Worker RAM below \SI{512}{\mega\byte}. Every Locust request attaches a W3C \texttt{traceparent} header so OpenTelemetry spans can be traced end to end. \Cref{fig:locust-benchmark} reserves space for the live staging Locust latency and throughput curves once executed against the deployed Render environment.
-
-\diagramplaceholder{fig:locust-benchmark}{figures/fig-6-2-locust-benchmark.png}{Locust load-test benchmark plot: response time (p50/p95 in ms) and throughput (req/s) under 50--100 concurrent users across 10--20 rooms against sla.py thresholds.}{Locust load-test response time (p50/p95) and throughput curves under concurrent room users.}
-
-Security controls were verified by dedicated pytest modules (\path{test_auth_security_audit.py}, \path{test_security_injection_fixes.py}, \path{test_security_middlewares.py}, and \path{test_input_sanitization_and_prompt_defense.py}), all passing in our test run. These tests confirm HTML/XSS stripping with \texttt{bleach}, JWT refresh token rotation, Host-only RBAC enforcement on lock and moderation endpoints, rate limiting on authentication routes, and prompt-injection defense in room chat inputs.
+\end{minipage}
+\par\vspace{8pt}
 
 \section{Visual Results}\label{sec:visual-results}
 
-To verify the implemented user interface, we captured eleven screens from the running application at 2x Retina resolution via headless browser automation. \Cref{fig:ui-landing-auth} shows the public landing page with the bilingual switcher and Sign In entry point, and \Cref{fig:ui-trips-list} shows the Trips dashboard with accurate Host/Member role badges, role filters, and Join by Code controls. Inside a trip room, \Cref{fig:ui-workspace-macro} shows Stage 1 (Macro Consensus) with the Group Discussion pane, Trip Preparation Form, and Leaflet map, while \Cref{fig:ui-workspace-micro} shows Stage 2 (Micro Curation) with icon-only room controls, candidate voting cards, backup pool, PDF/\texttt{.ics} export buttons, and synchronized route pins. \Cref{fig:ui-export-pdf-history} presents the Itinerary Version History modal with per-stop vote records. Supporting social, profile, and post-trip modules are shown in \Cref{fig:ui-friends-social} (Friends and Social Graph), \Cref{fig:ui-checklist} (Shared Packing Checklist), \Cref{fig:ui-social-memories} (Trip Memories blog feed), and \Cref{fig:ui-profile-settings} (Profile Settings). Finally, two-tier governance is shown in \Cref{fig:ui-admin-telemetry} (Room Settings with three-mode invite policies and pending join requests) and \Cref{fig:ui-system-admin} (System Admin dashboard with platform stats and LLM token telemetry).
+\Cref{fig:ui-onboarding,fig:ui-planning,fig:ui-social,fig:ui-governance} display eleven screenshots grouped across four user flows: sign-in and room entry, Two-Stage Consensus planning, social and post-trip collaboration, and room/platform administration.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
 \centering
-\includegraphics[width=0.95\textwidth]{fig-6-3-ui-landing-auth.png}
-\caption{TripMate AI landing page showing the bilingual interface, quick workspace preview, and Sign In entry point.}
-\label{fig:ui-landing-auth}
+\begin{subfigure}[t]{0.485\textwidth}
+  \includegraphics[width=\linewidth]{fig-6-3-ui-landing-auth.jpg}
+  \caption{Landing page and bilingual Sign In entry.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.485\textwidth}
+  \includegraphics[width=\linewidth]{fig-6-11-ui-trips-list.jpg}
+  \caption{Trips dashboard with role badges and filters.}
+\end{subfigure}
+\caption{Sign-in and room entry views.}
+\label{fig:ui-onboarding}
 \end{figure}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
 \centering
-\includegraphics[width=0.95\textwidth]{fig-6-11-ui-trips-list.png}
-\caption{Trips dashboard displaying role badges (Host vs. Member), member counts, role/location filters, and Join by Code controls.}
-\label{fig:ui-trips-list}
+\begin{subfigure}[t]{0.485\textwidth}
+  \includegraphics[width=\linewidth]{fig-6-4-ui-workspace-macro.jpg}
+  \caption{Stage 1 Macro Consensus (Prep Form).}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.485\textwidth}
+  \includegraphics[width=\linewidth]{fig-6-5-ui-workspace-micro.jpg}
+  \caption{Stage 2 Micro Curation and voting.}
+\end{subfigure}\\[6pt]
+\begin{subfigure}[t]{0.485\textwidth}
+  \includegraphics[width=\linewidth]{fig-6-6-ui-export-pdf-history.jpg}
+  \caption{Plan version and vote history.}
+\end{subfigure}
+\caption{Two-Stage Consensus workspace and version history.}
+\label{fig:ui-planning}
 \end{figure}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
 \centering
-\includegraphics[width=0.95\textwidth]{fig-6-4-ui-workspace-macro.png}
-\caption{Three-pane collaborative workspace in Stage 1 Macro Consensus with Group Discussion, Trip Preparation Form, and Leaflet map.}
-\label{fig:ui-workspace-macro}
+\begin{subfigure}[t]{0.485\textwidth}
+  \includegraphics[width=\linewidth]{fig-6-9-ui-friends-social.jpg}
+  \caption{Friends and social graph.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.485\textwidth}
+  \includegraphics[width=\linewidth]{fig-6-10-ui-checklist.jpg}
+  \caption{Shared packing checklist.}
+\end{subfigure}\\[6pt]
+\begin{subfigure}[t]{0.485\textwidth}
+  \includegraphics[width=\linewidth]{fig-6-7-ui-social-memories.jpg}
+  \caption{Trip Memories photo feed.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.485\textwidth}
+  \includegraphics[width=\linewidth]{fig-6-12-ui-profile-settings.jpg}
+  \caption{User profile and travel preferences.}
+\end{subfigure}
+\caption{Social, checklist, memory, and profile views.}
+\label{fig:ui-social}
 \end{figure}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
 \centering
-\includegraphics[width=0.95\textwidth]{fig-6-5-ui-workspace-micro.png}
-\caption{Stage 2 Micro Curation workspace showing icon-only room controls, Da Nang stop voting cards, backup pool, PDF/.ics export buttons, and synchronized Leaflet route pins.}
-\label{fig:ui-workspace-micro}
+\begin{subfigure}[t]{0.485\textwidth}
+  \includegraphics[width=\linewidth]{fig-6-8-ui-admin-telemetry.jpg}
+  \caption{Room settings and invite policies.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.485\textwidth}
+  \includegraphics[width=\linewidth]{fig-6-13-ui-system-admin.jpg}
+  \caption{System Admin stats and LLM usage logs.}
+\end{subfigure}
+\caption{Room-level and platform-level administration consoles.}
+\label{fig:ui-governance}
 \end{figure}
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=0.95\textwidth]{fig-6-6-ui-export-pdf-history.png}
-\caption[Itinerary Version History modal]{Itinerary Version History modal displaying candidate vote counts and non-destructive version tracking.}
-\label{fig:ui-export-pdf-history}
-\end{figure}
+\section{Security, Deployment, and Limitations}\label{sec:discussion}
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=0.95\textwidth]{fig-6-9-ui-friends-social.png}
-\caption{Friends and Social Graph view supporting user search, two-way friend requests, and direct room invitations.}
-\label{fig:ui-friends-social}
-\end{figure}
+Automated security tests verify \texttt{bleach} XSS stripping, JWT refresh rotation, Host-only RBAC guards, authentication rate limits, and filtering against prompt injection. SLA target checks define 50--100 concurrent users, 150--250 req/s, under \SI{0.5}{\percent} errors, and under \SI{512}{\mega\byte} AI Worker RAM with W3C \texttt{traceparent} tracing; live staging Locust measurements have not yet been collected.
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=0.95\textwidth]{fig-6-10-ui-checklist.png}
-\caption{Shared Packing Checklist view with item categories, member assignments, and completion tracking.}
-\label{fig:ui-checklist}
-\end{figure}
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=0.95\textwidth]{fig-6-7-ui-social-memories.png}
-\caption{Trip Memories blog feed for sharing post-trip photos, stop tags, ratings, likes, and group comments.}
-\label{fig:ui-social-memories}
-\end{figure}
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=0.95\textwidth]{fig-6-12-ui-profile-settings.png}
-\caption{User Profile and Account Settings view showing personal travel preferences, bio, and profile customization.}
-\label{fig:ui-profile-settings}
-\end{figure}
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=0.95\textwidth]{fig-6-8-ui-admin-telemetry.png}
-\caption{Room Management modal showing three-mode invite policies, invite code/link controls, and member role administration.}
-\label{fig:ui-admin-telemetry}
-\end{figure}
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=0.95\textwidth]{fig-6-13-ui-system-admin.png}
-\caption{System Admin dashboard displaying platform-wide user/room totals, role controls, and LLM token/latency telemetry.}
-\label{fig:ui-system-admin}
-\end{figure}
-
-\section{Cloud Deployment and Observability}\label{sec:cloud-deployment}
-
-Continuous integration and deployment are automated through three GitHub Actions workflows in \texttt{.github/workflows/}: \texttt{ci.yml} runs \texttt{ruff check .} and \texttt{pytest} for the backend alongside \texttt{npm run lint} and \texttt{npm run test:types} for the frontend on every push and pull request to \texttt{main}; \texttt{cd-backend.yml} and \texttt{cd-frontend.yml} trigger production deployments.
-
-Production hosting uses Render Blueprint (\path{render.yaml}) in Singapore to run \texttt{tripmate-gateway} (\path{Dockerfile.prod}) and \texttt{tripmate-ai-worker} (\path{Dockerfile.worker}), connected to Supabase PostgreSQL (Supavisor port 6543) and Upstash Redis over TLS. The frontend SPA deploys to Vercel (\path{vercel.json}). Runtime observability combines \path{/api/healthz} readiness checks, OpenTelemetry tracing (\path{app/core/telemetry.py}), and per-call LLM token and latency records in \texttt{core.agent\_logs} (\Cref{fig:cicd-pipeline}).
-
-\diagramplaceholder{fig:cicd-pipeline}{figures/fig-6-9-cicd-pipeline.png}{GitHub Actions CI/CD workflow screenshot or diagram showing green checks for ci.yml (ruff + pytest + oxlint + test:types), cd-backend.yml (Render), and cd-frontend.yml (Vercel).}{GitHub Actions CI/CD workflows and live multi-cloud deployment pipeline.}
-
-\section{Discussion and Error Analysis}\label{sec:discussion}
-
-Our testing highlighted four practical limitations and trade-offs:
-
-\begin{enumerate}
-  \item \textbf{Third-party API rate limits:} Live map scraping (\texttt{GG\_Place}) and public OSRM servers can rate-limit burst traffic. Wrapping calls with \texttt{PyBreaker} and falling back to OSM Nominatim and Haversine distance prevented user-facing crashes, though travel times are less accurate when OSRM falls back to straight-line estimates.
-  \item \textbf{Dual AI chat paths:} Fast read-only questions use the SSE endpoint (\texttt{/api/v1/ai/chat/stream}), while itinerary mutations run through the Redis Streams AI Worker. Keeping prompt rules aligned across both paths required strict regression testing.
-  \item \textbf{Free-tier cold starts:} Render free-tier web instances sleep after inactivity. Adding the lightweight \texttt{/api/healthz} probe helps monitor uptime, but first-request latency after idle periods remains noticeable.
-  \item \textbf{Cross-OS test dependencies:} Running the full backend suite on Windows exposed 4 environment-specific test failures (Vietnamese PDF font lookup and Locust CLI package), reminding us to align local developer environments closely with Linux CI containers.
-\end{enumerate}
+Three GitHub Actions workflows automate CI (lint, backend tests, frontend DTO checks on \texttt{main}) and CD to Render (separate Gateway and Worker in Singapore) and Vercel (frontend SPA), backed by Supabase PostgreSQL, Upstash Redis, \path{/api/healthz}, OpenTelemetry, and \texttt{core.agent\_logs}. Four practical limitations remain: third-party map and OSRM rate limits (reduced by circuit breakers and Haversine fallback), offline-only grounding benchmark scope (live LLM cost and latency are untested at scale), keeping prompts consistent across the SSE and Worker paths, and Render free-tier startup delays after idle periods plus two missing optional test packages on Windows.

@@ -9,7 +9,7 @@
 \usepackage[T1]{fontenc}
 \usepackage[english]{babel}
 \usepackage{newtxtext,newtxmath}
-\usepackage[a4paper,top=2.5cm,bottom=2.5cm,left=2.5cm,right=2.5cm]{geometry}
+\usepackage[a4paper,top=2.2cm,bottom=2.2cm,left=2.2cm,right=2.2cm]{geometry}
 
 \usepackage{graphicx}
 \usepackage{booktabs}
@@ -29,6 +29,14 @@
 \usepackage{xurl}
 \usepackage{hyphenat}
 \urlstyle{same}
+
+% Compact spacing to keep main matter strictly within 25 pages
+\setlist{nosep,topsep=3pt,leftmargin=1.4em}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{4pt}
+\setlength{\belowcaptionskip}{2pt}
 
 % Prevent right-margin overflow (Overfull \hbox) in prose and tables
 \emergencystretch=3em
