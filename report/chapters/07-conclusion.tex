@@ -1,20 +1,23 @@
 \chapter{Conclusion and Future Work}\label{chap:conclusion}
 
-This chapter summarizes what our team built and verified in TripMate AI, links our results back to the project goals in \Cref{chap:introduction}, and outlines concrete engineering improvements for future versions.
+TripMate AI combines collaborative group chat, an interactive map, and a grounded AI planning agent for groups of 2--10 users. \Cref{tab:objective-verdict} maps each objective from \Cref{sec:objectives} to verified results.
 
-\section{Conclusion}\label{sec:conclusion}
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Summary of project objectives and verified delivery outcomes.}
+\label{tab:objective-verdict}
+\begin{tabularx}{\textwidth}{@{}P{3.2cm}P{4.4cm}P{2.2cm}L@{}}
+\toprule
+\textbf{Objective} & \textbf{Delivered Mechanism} & \textbf{Target} & \textbf{Measured Result} \\
+\midrule
+Two-Stage Consensus & Macro/Micro state machine, lock guards, 1-click swap, \texttt{v2->v3} cloning & Implemented & Verified by 14 plan/vote/export test modules and Da Nang trace. \\
+Four-Tier Grounding & Pydantic, live map ID check, OSRM (\SI{2.5}{\kilo\meter}/\SI{12}{\kilo\meter}), voting & $\ge\SI{98}{\percent}$ real, \SI{0}{\percent} fake & 300/300 real (\SI{100}{\percent}), 0/20 fake accepted (offline benchmark). \\
+Real-time decoupled updates & Dual WS, Redis Pub/Sub, Streams AI Worker & $\le\SI{512}{\mega\byte}$ RAM & Operational in cloud setup; live Locust data pending. \\
+Complete web delivery & Auth/OTP/OAuth2, policies, PDF/\texttt{.ics}, checklists, memories, CI/CD & Zero errors and passing tests & 0 lint errors, 14/14 DTO tests, 642/646 backend tests passed (4 missing Windows packages). \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
-TripMate AI addresses three common bottlenecks in group travel planning: scattered tools, consensus deadlocks, and unreliable AI travel suggestions. By combining real-time group chat, an interactive Leaflet map, and a unified tool-calling AI agent inside one shared room, groups of 2--10 users can plan trips from initial ideas to an exportable schedule without switching apps.
-
-All four project objectives from \Cref{sec:objectives} were implemented and tested. First, the Two-Stage Consensus workflow separates high-level Macro Consensus from per-stop Micro Curation, keeping the Host in control of locks and avoiding repeated full-plan rewrites. Second, the Four-Tier Grounding Pipeline verified 300/300 real POIs (\SI{100}{\percent}) and accepted 0/20 fake adversarial places in our 100-prompt benchmark. Third, dual WebSocket channels backed by Redis Pub/Sub and Redis Streams synchronize room updates in real time while decoupling LLM inference into an independent AI Worker. Fourth, the platform delivers complete supporting features (JWT/OTP/OAuth2 auth, three-mode room invite policies, Vietnamese PDF and \texttt{.ics} export, checklists, Trip Memories, and CI/CD cloud deployment) backed by 17 PostgreSQL tables, 17 REST router groups, 646 backend test cases, and zero-error frontend builds.
-
-\section{Future Work}\label{sec:future-work}
-
-Based on our evaluation and error analysis in \Cref{sec:discussion}, four next steps would improve TripMate AI further:
-
-\begin{itemize}
-  \item \textbf{Semantic preference memory (\texttt{pgvector}):} Add a dedicated \texttt{vectors} schema in PostgreSQL to store embeddings of past trip preferences and user reviews so the AI agent can personalize future trips across rooms.
-  \item \textbf{Unified SSE and Worker routing:} Consolidate read-only SSE chat and asynchronous Worker tool calls behind a single orchestration layer to simplify maintenance and support live token streaming during plan mutations.
-  \item \textbf{Mobile PWA and push notifications:} Package the responsive SPA as a Progressive Web App (PWA) with Web Push notifications for join requests, vote deadlines, and on-trip weather alerts.
-  \item \textbf{Direct booking and expense splitting:} Integrate live airline/hotel deep-link pricing and an automated group bill-splitting module linked to itinerary stop costs.
-\end{itemize}
+Future work focuses on four priorities: (1) collecting live staging Locust metrics and running end-to-end LLM tests for response time, token cost, and ambiguous prompts; (2) adding long-term preference memory using vector search (\texttt{pgvector}); (3) combining read-only SSE streaming and Worker orchestration under one layer; and (4) adding Progressive Web App push notifications, direct booking links with live prices, and automatic group expense splitting.

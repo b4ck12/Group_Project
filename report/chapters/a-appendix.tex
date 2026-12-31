@@ -1,60 +1,58 @@
 \chapter{Appendices}\label{chap:appendix}
 
-This appendix provides reproducible local setup commands, the complete API and WebSocket endpoint reference, and our team's sprint milestone summary.
+\section{Local Development Setup}\label{sec:app-local-setup}
 
-\section{Local Development and Deployment Setup}\label{sec:app-local-setup}
-
-Developers can run TripMate AI locally with Docker Compose (PostgreSQL 15 and Redis 7), Python 3.11, and Node.js 22:
+Prerequisites: Docker Compose (PostgreSQL 15, Redis 7), Python 3.11, and Node.js 22.
 
 \begin{enumerate}
-  \item \textbf{Environment variables:} Copy \texttt{.env.example} to \texttt{.env} and set \texttt{DATABASE\_URL}, \texttt{REDIS\_URL}, \texttt{SECRET\_KEY}, and \texttt{DEEPSEEK\_API\_KEY} (optional: \texttt{OPENAI\_API\_KEY}, \texttt{GOOGLE\_API\_KEY}, OAuth2 keys).
-  \item \textbf{Start data services:} Run \texttt{docker compose up -d} from the repository root to start local PostgreSQL and Redis containers.
-  \item \textbf{Run migrations and Backend Gateway:} Inside \texttt{backend/}, install dependencies (\texttt{pip install -r requirements.txt}), run \texttt{alembic upgrade head} (applies all 15 migrations), and start FastAPI with \texttt{uvicorn app.main:app --reload --port 8000}.
-  \item \textbf{Start AI Worker:} In a second terminal inside \texttt{backend/}, run \texttt{python -m app.worker} to consume tasks from the \texttt{ai:tasks} Redis Stream.
-  \item \textbf{Start Frontend SPA:} Inside \texttt{frontend/}, run \texttt{npm install} followed by \texttt{npm run dev} (served at \texttt{http://localhost:5173}).
+  \item Copy the environment template and set the database URL, Redis URL, JWT secret, and DeepSeek API key (optional: OpenAI, Gemini, and OAuth2 keys).
+  \item Start containers with \texttt{docker compose up -d}.
+  \item Install backend packages, apply all 15 migrations (\texttt{alembic upgrade head}), and start the ASGI server on port 8000.
+  \item Start the asynchronous AI Worker in a second terminal to consume \texttt{ai:tasks}.
+  \item Install frontend packages and start Vite on port 5173.
 \end{enumerate}
 
 \section{Complete REST API and WebSocket Reference}\label{sec:app-api-reference}
 
-\Cref{tab:app-api-full} lists the primary REST router modules and WebSocket endpoints mounted in \texttt{backend/app/main.py} together with their authentication and role requirements.
+\Cref{tab:app-api-full} lists all mounted REST router groups and WebSocket endpoints by domain.
 
-\begin{table}[H]
+\begin{table}[htbp]
 \centering
-\footnotesize
-\setlength{\tabcolsep}{4pt}
-\caption{Complete REST API and WebSocket endpoint reference by router module.}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Complete REST API and WebSocket reference by domain.}
 \label{tab:app-api-full}
-\begin{tabularx}{\textwidth}{@{}P{2.2cm}P{4.5cm}P{1.9cm}L@{}}
+\begin{tabularx}{\textwidth}{@{}P{2.3cm}P{4.6cm}P{1.9cm}L@{}}
 \toprule
-\textbf{Module} & \textbf{Key Endpoints} & \textbf{Auth / Role} & \textbf{Description} \\
+\textbf{Domain / Router} & \textbf{Key Endpoints} & \textbf{Auth} & \textbf{Description} \\
 \midrule
-\path{auth.py} & \path{POST /auth/register}, \path{/login}, \path{/refresh-token}, \path{/verify-otp}, \path{/oauth/*} & Public / JWT & Account registration, JWT cookie rotation, OTP, Google/Facebook OAuth2. \\
-\path{users.py} & \path{GET/PATCH /users/me}, \path{/users/{id}}, \path{/users/me/posts} & Member & Profile settings, dietary tags, public user profile and posts. \\
-\path{events.py} & \path{GET/POST /events}, \path{/events/join-by-code}, \path{/events/{id}/members} & Member / Host & Room CRUD (returns \path{my_role}, \path{member_count}), join policies, member roles. \\
-\path{invitations.py} & \path{POST/GET /invitations}, \path{/invitations/{id}/accept} & Member / Host & Direct and email room invitations with expiry checks. \\
-\path{friends.py} & \path{GET /friends}, \path{/friends/search}, \path{/friends/requests} & Member & Social search, two-way friend requests, room friend invites. \\
-\path{room_state.py} & \path{GET/PATCH /events/{id}/room-state}, \path{POST /uploads/image} & Member & Prep Form sync, readiness flags, and photo uploads for blog/avatars. \\
-\path{chat.py} & \path{GET/POST /events/{id}/chat} & Member & Persistent room messages, replies, and \texttt{@TripMate} mentions. \\
-\path{plans.py} & \path{GET/POST /events/{id}/plans}, \path{/macro-lock}, \path{/final-lock}, \path{/history} & Member / Host & Two-Stage Consensus locks, plan history, clone/versioning, and \texttt{v2 -> v3} adaptation. \\
-\path{votes.py} & \path{POST /stops/{id}/vote}, \path{/swap}, \path{/lock} & Member / Host & Candidate UP/DOWN voting, 1-click backup swap, stop lock. \\
-\path{ai.py} & \path{GET /ai/chat/stream} & Member & Read-only SSE streaming assistant with room context hydration. \\
-\path{places.py}, \path{utils.py} & \path{GET /places/search}, \path{/hotels/compare}, \path{/tours/search}, \path{/routes/matrix}, \path{/utils/weather} & Member & POI lookup, hotel/tour search, OSRM routing matrix, weather, exchange rates. \\
-\path{export.py} & \path{GET/POST /export/pdf}, \path{GET /export/ics} & Member & Vietnamese PDF (\texttt{fpdf2} + snapshot fallback) and \texttt{.ics} calendar export. \\
-\path{checklist.py}, \path{memories.py} & \path{CRUD /events/{id}/checklist}, \path{CRUD /memories} & Member & Shared packing checklist and post-trip memory posts with comments. \\
-\path{admin.py} & \path{GET /admin/dashboard/stats}, \path{/admin/users}, \path{/admin/events}, \path{/admin/usage/tokens} & System Admin & Platform analytics, user role management, \path{agent_logs} telemetry. \\
-\path{ws.py}, \path{healthz.py} & \path{WS /ws/rooms/{id}}, \path{WS /ws/user}, \path{GET /api/healthz} & JWT / Public & Real-time room broadcast, user alerts, and service health probe. \\
+Authentication & \path{POST /auth/register}, \path{/login}, \path{/refresh-token}, \path{/verify-otp}, \path{/oauth/*} & Public / JWT & Registration, JWT cookie rotation, OTP, OAuth2. \\
+Users \& Profiles & \path{GET/PATCH /users/me}, \path{/users/{id}}, \path{/users/me/posts} & Member & Profile, dietary tags, public posts. \\
+Events \& Rooms & \path{GET/POST /events}, \path{/events/join-by-code}, \path{/events/{id}/members} & Member / Host & CRUD (\path{my_role}, \path{member_count}), policies, roles. \\
+Invitations & \path{POST/GET /invitations}, \path{/invitations/{id}/accept} & Member / Host & Direct and email room invites with expiry. \\
+Social Graph & \path{GET /friends}, \path{/friends/search}, \path{/friends/requests} & Member & Search, mutual friends, room invites. \\
+Room State \& Uploads & \path{GET/PATCH /events/{id}/room-state}, \path{POST /uploads/image} & Member & Prep Form, readiness, photo uploads. \\
+Group Chat & \path{GET/POST /events/{id}/chat} & Member & Stored messages and \texttt{@TripMate} mentions. \\
+Plans \& Consensus & \path{GET/POST /events/{id}/plans}, \path{/macro-lock}, \path{/final-lock}, \path{/history} & Member / Host & Locks, version history, \texttt{v2 -> v3} adaptation. \\
+Stop Voting & \path{POST /stops/{id}/vote}, \path{/swap}, \path{/lock} & Member / Host & UP/DOWN voting, 1-click swap, stop lock. \\
+AI SSE Stream & \path{GET /ai/chat/stream} & Member & Read-only SSE streaming assistant. \\
+Places \& Utilities & \path{GET /places/search}, \path{/hotels/compare}, \path{/tours/search}, \path{/routes/matrix}, \path{/utils/weather} & Member & POIs, hotels, tours, OSRM, weather, currency. \\
+Export & \path{GET/POST /export/pdf}, \path{GET /export/ics} & Member & Unicode PDF (with snapshot fallback) and \texttt{.ics}. \\
+Checklist \& Memories & \path{CRUD /events/{id}/checklist}, \path{CRUD /memories} & Member & Packing checklist and rated photo memories. \\
+Platform Admin & \path{GET /admin/dashboard/stats}, \path{/admin/users}, \path{/admin/events}, \path{/admin/usage/tokens} & System Admin & Analytics, role control, AI usage logs. \\
+WebSockets \& Health & \path{WS /ws/rooms/{id}}, \path{WS /ws/user}, \path{GET /api/healthz} & JWT / Public & Real-time room updates, notifications, health probe. \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\section{Team Contribution and Milestone Log}\label{sec:app-team-log}
+\section{Sprint Milestone Summary}\label{sec:app-team-log}
 
-Development ran across Sprint 0 (Contract-First setup) and four implementation sprints:
+Development progressed across Sprint 0 (shared API and schema planning) and four development sprints:
 
 \begin{itemize}
-  \item \textbf{Sprint 0 (Contract Session):} Database schema specification, FastAPI router skeletons, OpenAPI contracts, MSW mocks, Docker Compose, GitHub Actions CI, and frontend design tokens.
-  \item \textbf{Sprint 1 (Core Foundation):} SQLAlchemy models and initial Alembic migrations, JWT/OTP/OAuth2 auth, HTTPX/Redis/PyBreaker client layer, landing page, bilingual i18n, and OpenAI SDK state-machine skeleton.
-  \item \textbf{Sprint 2 (Rooms \& Grounding):} Room CRUD and three-mode invite policies, Places/Weather/Currency services, 3-pane workspace with Leaflet map, Stage 1 Macro Consensus, and Four-Tier Grounding Pipeline.
-  \item \textbf{Sprint 3 (Micro Curation \& Export):} Stop voting cards, 1-click backup swaps, Final Lock, JSONB checkpoints, packing checklist, Trip Memories, and Vietnamese PDF / \texttt{.ics} export.
-  \item \textbf{Sprint 4 (Real-Time, Hardening \& Deployment):} Dual WebSocket + Redis Pub/Sub sync, Gateway Input Filter, on-trip Living Itinerary adaptation, 100-prompt grounding benchmark, OWASP security audit, Locust SLA tests, and Vercel/Render production deployment.
+  \item \textbf{Sprint 0:} DB schema, OpenAPI contracts, router skeletons, MSW mock data, Docker Compose, CI, design tokens.
+  \item \textbf{Sprint 1:} ORM models and migrations, JWT/OTP/OAuth2, async HTTP/Redis/circuit-breaker layer, landing page, i18n, agent skeleton.
+  \item \textbf{Sprint 2:} Rooms and 3-mode policies, Places/Weather/currency services, 3-pane Leaflet workspace, Stage 1, Four-Tier Grounding.
+  \item \textbf{Sprint 3:} Stop voting, 1-click swaps, Final Lock, checkpoints, checklists, memories, PDF/\texttt{.ics} export.
+  \item \textbf{Sprint 4:} Dual WebSockets and Redis Pub/Sub, Input Filter, Living Itinerary, grounding benchmark, security tests, SLA checks, cloud deployment.
 \end{itemize}

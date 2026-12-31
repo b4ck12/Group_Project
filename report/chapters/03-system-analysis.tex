@@ -1,194 +1,87 @@
 \chapter{System Analysis and Requirements}\label{chap:analysis}
 
-This chapter defines what TripMate AI must do for its users and what quality limits the system must meet. These functional and non-functional requirements directly guide the architecture in \Cref{chap:design} and the test plan in \Cref{chap:evaluation}.
-
 \section{Functional Requirements}\label{sec:functional-requirements}
 
-We group the system's functional requirements into four domain modules that match the navigation structure of the web application.
+Functional requirements are grouped into four modules matching the application navigation:
 
-\subsection{Authentication, Profiles, and Social Graph}\label{sec:fr-auth-social}
-
-Users must be able to register and sign in with email and password, receive a 6-digit email OTP for verification or password reset, or log in through Google and Facebook OAuth2. Access tokens use short-lived JWTs paired with HTTP-only refresh cookie rotation. After logging in, each user can edit their profile (name, bio, quote, uploaded avatar and cover photo, interests, dietary tags, travel pace), publish personal travel posts (\texttt{user\_posts}), and view public profiles of other users. For social networking, users can search accounts by name or email, send and respond to two-way friend requests, configure friend request privacy policies, and invite accepted friends directly into any trip room.
-
-\subsection{Collaborative Rooms and Access Policies}\label{sec:fr-rooms}
-
-Any registered user can create a trip room and automatically become its Host. Each room generates an invite code and shareable link. The Host can choose one of three room invite policies: \texttt{APPROVAL\_REQUIRED} (the Host approves join requests), \texttt{FRIENDS\_AUTO} (friends of room members enter automatically while others wait for approval), or \texttt{INSTANT} (anyone with the code or link joins immediately). The Host can also approve or reject pending requests, promote or remove members, and delete the room. At the platform level, a System Admin can inspect users, rooms, and AI usage logs.
-
-\subsection{Two-Stage Consensus and AI Planning}\label{sec:fr-ai-planning}
-
-Inside a room, members discuss preferences in real-time chat and call the AI assistant with \texttt{@TripMate}. Members also fill in a shared Prep Form (destination, dates, budget, transport mode, trip vibe) and toggle their readiness state. During Stage 1 (Macro Consensus), the AI proposes high-level trip directions and daily themes, and the Host triggers Macro Lock once the group agrees. During Stage 2 (Micro Curation), the AI proposes verified venues for each time slot with backup options. Members vote thumbs-up or thumbs-down on candidates, unlock stops progressively, swap a stop with a backup in one click, and wait for the Host to trigger Final Lock. After Final Lock, if weather or group plans change, the room can adapt a stop into a new non-destructive Living Itinerary version.
-
-\subsection{Maps, Export, Checklists, and Trip Memories}\label{sec:fr-supporting}
-
-The Trips dashboard lists all rooms with role badges (Host or Member), member counts, unread message badges, role/destination/month filters, and dedicated flows for creating a new room or joining by invite code. Inside a room, an interactive Leaflet map displays verified stop markers and routes synchronized with the active day tab. Restaurant stops also display recommended dishes with estimated prices (\texttt{FoodModal}), and hotel, tour, and flight helpers (\texttt{flight\_service.py}) assist with lodging and transit comparisons. Real-time in-app notifications (Navbar bell with unread counter over User WS) and automated email alerts (\texttt{notification\_service.py}) inform members when join requests are moderated or when the next voting slot opens. Once stops are ready, members can export the itinerary as a Vietnamese-compatible PDF file or an \texttt{.ics} calendar file. Each room also provides a shared packing checklist with categories and member assignments, plus a Trip Memories blog feed where members upload photos, rate visited stops (1--5 stars), like posts, and write nested comments.
+\begin{itemize}
+  \item \textbf{Auth, Profiles, and Social Graph:} Email/password sign-in, 6-digit email OTP verification and password reset, Google/Facebook OAuth2, JWT access tokens with HTTP-only refresh cookie rotation, editable profiles (bio, avatar, interests, dietary tags, travel pace), public posts, user search, mutual friend requests, and direct room invites.
+  \item \textbf{Collaborative Rooms and Access Policies:} Room creation (the creator becomes Host), shareable invite codes and links, and three access policies: \texttt{APPROVAL\_REQUIRED}, \texttt{FRIENDS\_AUTO}, and \texttt{INSTANT}. Hosts approve or reject join requests and manage members; System Admins view users, rooms, and AI usage logs.
+  \item \textbf{Two-Stage Consensus and AI Planning:} Group chat with \texttt{@TripMate} mentions, shared Prep Form, readiness toggles, Stage 1 daily themes and Macro Lock, Stage 2 verified stops with backup options, UP/DOWN voting, one-click swap, Final Lock, and post-lock Living Itinerary adaptation.
+  \item \textbf{Maps, Export, Checklists, and Memories:} Trips dashboard with role badges, member counts, and filters; day-synced Leaflet map with dish suggestions and hotel/tour/flight helpers; real-time and email notifications; Vietnamese PDF and \texttt{.ics} export; shared packing checklists; and rated Trip Memories posts with likes and nested comments.
+\end{itemize}
 
 \section{Non-Functional Requirements}\label{sec:non-functional-requirements}
 
-Beyond user features, the platform must stay fast, secure, and stable within free-tier cloud resources. \Cref{tab:nfr} lists our non-functional targets and how each target is verified.
+\Cref{tab:nfr} summarizes the system quality targets and verification methods.
 
-\begin{table}[H]
+\begin{table}[htbp]
 \centering
-\small
-\setlength{\tabcolsep}{5pt}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
 \caption{Non-functional requirements, target thresholds, and verification methods.}
 \label{tab:nfr}
-\begin{tabularx}{\textwidth}{@{}P{2.4cm}P{4.8cm}L@{}}
+\begin{tabularx}{\textwidth}{@{}P{2.2cm}P{5.4cm}L@{}}
 \toprule
-\textbf{Category} & \textbf{Target Requirement} & \textbf{Verification Method} \\
+\textbf{Category} & \textbf{Target} & \textbf{Verification} \\
 \midrule
-API Performance & Support 50--100 concurrent users (150--250 req/s) with error rate below \SI{0.5}{\percent}. & Locust load test suite (\texttt{locustfile.py} and \texttt{sla.py}). \\
-Resource Limit & Keep the AI Worker memory usage below \SI{512}{\mega\byte} on Render free tier. & Runtime profiling and SLA check in \texttt{sla.py}. \\
-AI Grounding & Achieve at least \SI{98}{\percent} real POI verification and \SI{0}{\percent} fake POI acceptance. & 100-prompt benchmark (\texttt{grounding\_benchmark.py}). \\
-Fault Tolerance & Isolate third-party map, weather, and flight outages without crashing requests. & PyBreaker circuit breaker unit and chaos tests. \\
-Security & Mitigate OWASP Top 10 risks: XSS sanitization, JWT rotation, rate limits, RBAC, HSTS \cite{owasp_top10}. & Automated security audit and prompt-defense tests. \\
-Usability & Responsive 3-pane desktop layout, 3-tab mobile view, bilingual \texttt{en}/\texttt{vi} UI. & Playwright browser verification across viewports. \\
+Performance & 50--100 concurrent users (150--250 req/s), error rate $<\SI{0.5}{\percent}$. & Locust profile and SLA checks. \\
+Memory & AI Worker RAM $<\SI{512}{\mega\byte}$ on Render free tier. & Runtime profiling and SLA checks. \\
+Grounding & $\ge\SI{98}{\percent}$ real POI verification, \SI{0}{\percent} fake accepted. & 100-prompt offline benchmark. \\
+Fault Tolerance & Handle map, weather, and flight outages without crashes. & Circuit-breaker unit and failure tests. \\
+Security & Address OWASP Top 10 risks: XSS, JWT rotation, rate limits, RBAC, HSTS \cite{owasp_top10}. & Security and prompt-injection test suites. \\
+Usability & Responsive 3-pane desktop, 3-tab mobile, \texttt{en}/\texttt{vi} UI. & Headless browser checks. \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\section{Use Case Modeling}\label{sec:use-case-modeling}
+\section{Actors, Use Cases, and RBAC}\label{sec:use-case-modeling}
 
-TripMate AI interacts with five actors: Guest (unauthenticated visitor), Registered Member (authenticated room participant), Host (room creator or promoted room manager), System Admin (platform administrator), and the AI Agent (asynchronous worker responding to room mentions and lock events). \Cref{fig:usecase-overall} illustrates the overall use case boundaries across these actors, and \Cref{tab:rbac-matrix} defines the Role-Based Access Control (RBAC) permissions enforced by backend guards across these roles.
+Five actors interact with TripMate AI: Guest, Registered Member, Host, System Admin, and the asynchronous AI Agent. \Cref{fig:usecase-overall} shows all seven functional subsystems, \Cref{tab:rbac-matrix} defines the Role-Based Access Control (RBAC) matrix, and \Cref{tab:use-cases} summarizes the six core use cases.
 
-\diagramplaceholder{fig:usecase-overall}{figures/fig-3-1-usecase-overall.png}{Overall UML Use Case Diagram showing all five actors (Guest, Registered Member, Host, System Admin, AI Agent) interacting with Auth/Social, Room Management, Two-Stage Consensus Planning, Export/Memories, and Platform Administration.}{Overall Use Case Diagram of TripMate AI across actors and system modules.}
-
-\begin{table}[H]
+\begin{figure}[htbp]
 \centering
-\small
-\setlength{\tabcolsep}{5pt}
-\caption{Role-Based Access Control (RBAC) permission matrix across platform roles.}
+\includegraphics[width=0.92\textwidth,height=12.4cm,keepaspectratio]{fig-3-1-usecase-overall.jpg}
+\caption{Overall Use Case Diagram across actors and seven functional subsystems.}
+\label{fig:usecase-overall}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Role-Based Access Control (RBAC) permission matrix.}
 \label{tab:rbac-matrix}
 \begin{tabularx}{\textwidth}{@{}Lcccc@{}}
 \toprule
-\textbf{Action / Endpoint Group} & \textbf{Guest} & \textbf{Member} & \textbf{Host} & \textbf{System Admin} \\
+\textbf{Action / Endpoint Group} & \textbf{Guest} & \textbf{Member} & \textbf{Host} & \textbf{Admin} \\
 \midrule
-Browse landing page, sign up, login, OAuth2 & Yes & Yes & Yes & Yes \\
-Create room, join by invite code, edit own profile & No & Yes & Yes & Yes \\
-Send room chat, call \texttt{@TripMate}, vote on stops & No & Yes & Yes & Yes \\
+Landing page, register, login, OAuth2 & Yes & Yes & Yes & Yes \\
+Create/join room, edit own profile, manage friends & No & Yes & Yes & Yes \\
+Room chat, \texttt{@TripMate}, vote, swap, export, checklist, memories & No & Yes & Yes & Yes \\
 Approve/reject join requests, change invite policy & No & No & Yes & Yes \\
-Trigger Macro Lock, Final Lock, or delete room & No & No & Yes & Yes \\
-Export PDF / \texttt{.ics}, edit checklist, post memories & No & Yes & Yes & Yes \\
-View platform users, rooms, and \texttt{agent\_logs} telemetry & No & No & No & Yes \\
+Macro Lock, Final Lock, delete room & No & No & Yes & Yes \\
+Platform stats, user roles, AI usage logs & No & No & No & Yes \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\section{Use Case Specifications}\label{sec:use-case-specs}
-
-To clarify the main user journeys, \Cref{fig:activity-consensus} depicts the end-to-end Two-Stage Consensus planning activity flow, and we specify the six core use cases in detail: authentication and OAuth2 (\Cref{tab:uc-01}), room creation and join moderation (\Cref{tab:uc-02}), Stage 1 Macro Consensus (\Cref{tab:uc-03}), Stage 2 Micro Curation and voting (\Cref{tab:uc-04}), export and social modules (\Cref{tab:uc-05}), and platform system administration (\Cref{tab:uc-06}).
-
-\diagramplaceholder{fig:activity-consensus}{figures/fig-3-2-activity-consensus.png}{UML Activity Diagram with swimlanes (Members, Host, AI Agent) from Prep Form \& Readiness -> Stage 1 Macro Proposals -> Macro Lock -> Stage 2 Grounded Micro Curation -> Candidate Voting \& 1-Click Swap -> Final Lock -> On-Trip Living Itinerary Adaptation.}{Activity diagram of the Two-Stage Consensus planning lifecycle.}
-
-\begin{table}[H]
+\begin{table}[htbp]
 \centering
-\small
-\setlength{\tabcolsep}{5pt}
-\caption{UC-01: User Authentication, Email OTP, and OAuth2 Login.}
-\label{tab:uc-01}
-\begin{tabularx}{\textwidth}{@{}P{3.0cm}L@{}}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Summary of core use case specifications (UC-01 to UC-06).}
+\label{tab:use-cases}
+\begin{tabularx}{\textwidth}{@{}P{1.1cm}P{2.2cm}P{1.9cm}P{5.5cm}L@{}}
 \toprule
-\textbf{Field} & \textbf{Specification} \\
+\textbf{ID} & \textbf{Use Case} & \textbf{Actors} & \textbf{Main Flow} & \textbf{Error Case / Postcondition} \\
 \midrule
-Actors & Guest, Registered Member \\
-Preconditions & User has a valid email address or Google/Facebook account. \\
-Main Flow & 1. User opens Auth Modal and chooses Email/Password, Register with OTP, or Google/Facebook OAuth2. \newline 2. Backend validates credentials or OAuth2 callback token and hashes password via \texttt{bcrypt}. \newline 3. Server issues an HS256 JWT access token and sets an HTTP-only refresh cookie. \newline 4. Frontend stores session state and loads the user profile. \\
-Alternative / Error & Invalid password, expired 6-digit OTP, or rate-limit breach returns HTTP 400/401/429 with an actionable message; user can request a new OTP or reset password. \\
-Postconditions & User is authenticated and redirected to the Trips dashboard. \\
-\bottomrule
-\end{tabularx}
-\end{table}
-
-\begin{table}[H]
-\centering
-\small
-\setlength{\tabcolsep}{5pt}
-\caption{UC-02: Trip Room Creation, Invite Policies, and Join Moderation.}
-\label{tab:uc-02}
-\begin{tabularx}{\textwidth}{@{}P{3.0cm}L@{}}
-\toprule
-\textbf{Field} & \textbf{Specification} \\
-\midrule
-Actors & Host, Registered Member \\
-Preconditions & User is authenticated. \\
-Main Flow & 1. Host creates a room with title, destination, dates, and invite policy (\texttt{APPROVAL\_REQUIRED}, \texttt{FRIENDS\_AUTO}, or \texttt{INSTANT}). \newline 2. Backend generates an invite code and registers the creator as \texttt{HOST} in \texttt{core.event\_members}. \newline 3. Another user enters the invite code or link via Join by Code. \newline 4. Backend checks the room policy and either adds the user as \texttt{MEMBER} immediately or creates a pending join request and notifies the Host. \\
-Alternative / Error & Invalid invite code returns HTTP 404; if Host rejects a pending request, the requester receives a real-time notification via User WS. \\
-Postconditions & Approved users appear in the room member list and see accurate \texttt{my\_role} badges on the Trips dashboard. \\
-\bottomrule
-\end{tabularx}
-\end{table}
-
-\begin{table}[H]
-\centering
-\small
-\setlength{\tabcolsep}{5pt}
-\caption{UC-03: Stage 1 Macro Consensus Planning and Macro Lock.}
-\label{tab:uc-03}
-\begin{tabularx}{\textwidth}{@{}P{3.0cm}L@{}}
-\toprule
-\textbf{Field} & \textbf{Specification} \\
-\midrule
-Actors & Host, Member, AI Agent \\
-Preconditions & Room exists in \texttt{PLANNING} state with at least one member. \\
-Main Flow & 1. Members fill in the Prep Form (destination, duration, budget, transport, vibe) and toggle Ready. \newline 2. Members chat and mention \texttt{@TripMate}; Gateway Input Filter enqueues a task onto Redis Stream \texttt{ai:tasks}. \newline 3. AI Worker calls \texttt{update\_trip\_facts} and proposes Macro directions and daily themes. \newline 4. Host triggers Macro Lock (\texttt{POST /plans/\{id\}/macro-lock}). \\
-Alternative / Error & Non-host attempting Macro Lock receives HTTP 403. If LLM provider fails, Model Abstraction Layer falls back to secondary provider. \\
-Postconditions & Plan \texttt{v1} macro roadmap is locked and the room advances to Stage 2 Micro Curation. \\
-\bottomrule
-\end{tabularx}
-\end{table}
-
-\begin{table}[H]
-\centering
-\small
-\setlength{\tabcolsep}{5pt}
-\caption{UC-04: Stage 2 Micro Curation, Stop Voting, 1-Click Swap, and Final Lock.}
-\label{tab:uc-04}
-\begin{tabularx}{\textwidth}{@{}P{3.0cm}L@{}}
-\toprule
-\textbf{Field} & \textbf{Specification} \\
-\midrule
-Actors & Host, Member, AI Agent \\
-Preconditions & Room has completed Macro Lock. \\
-Main Flow & 1. AI Worker commits verified candidate stops and backup pools passing the Four-Tier Grounding Pipeline (\texttt{GG\_Place}/OSM + OSRM + \texttt{+07:00} time guards). \newline 2. Members vote UP/DOWN on candidates in real time; vote counts broadcast over Room WS. \newline 3. Host locks each stop to unlock the next slot, or swaps any stop with a backup in one click. \newline 4. Host triggers Final Lock to freeze \texttt{v2}; if conditions change on-trip, Host adapts a stop into \texttt{v3}. \\
-Alternative / Error & If OSRM is unreachable, \texttt{PyBreaker} falls back to Haversine distance; unverified candidate POIs are rejected before DB insertion. \\
-Postconditions & Finalized or adapted itinerary is persisted in \texttt{core.plans} with full non-destructive version history. \\
-\bottomrule
-\end{tabularx}
-\end{table}
-
-\begin{table}[H]
-\centering
-\small
-\setlength{\tabcolsep}{5pt}
-\caption{UC-05: Itinerary Export, Packing Checklist, Friends, and Trip Memories Blog.}
-\label{tab:uc-05}
-\begin{tabularx}{\textwidth}{@{}P{3.0cm}L@{}}
-\toprule
-\textbf{Field} & \textbf{Specification} \\
-\midrule
-Actors & Host, Member \\
-Preconditions & User is a member of an active trip room. \\
-Main Flow & 1. Member clicks Export PDF (\texttt{fpdf2}) or Export \texttt{.ics} to download the schedule. \newline 2. Members add, assign, and check off items in the shared Packing Checklist. \newline 3. Users search friends, accept two-way friend requests, and invite friends to rooms. \newline 4. After visiting stops, members upload photos (\path{POST /uploads/image}) and publish rated Trip Memories blog posts with likes and comments. \\
-Alternative / Error & Oversized or invalid image uploads are rejected with HTTP 400; PDF export falls back to client snapshot payload if no locked DB plan exists. \\
-Postconditions & Exported files are downloaded and social/checklist/memory records are persisted in PostgreSQL. \\
-\bottomrule
-\end{tabularx}
-\end{table}
-
-\begin{table}[H]
-\centering
-\small
-\setlength{\tabcolsep}{5pt}
-\caption{UC-06: Platform System Administration and AI Telemetry Monitoring.}
-\label{tab:uc-06}
-\begin{tabularx}{\textwidth}{@{}P{3.0cm}L@{}}
-\toprule
-\textbf{Field} & \textbf{Specification} \\
-\midrule
-Actors & System Admin \\
-Preconditions & Authenticated user has \texttt{SystemRole.ADMIN}. \\
-Main Flow & 1. System Admin opens \path{/admin}. \newline 2. Frontend fetches platform metrics (\path{/admin/dashboard/stats}), user list, active rooms, and token usage (\path{/admin/usage/tokens}). \newline 3. Admin audits LLM calls in \texttt{core.agent\_logs}, updates user roles, or deletes abusive rooms. \\
-Alternative / Error & Non-admin requests receive HTTP 403; an admin cannot demote the last remaining platform administrator. \\
-Postconditions & Platform governance changes are persisted and reflected immediately in the dashboard. \\
+UC-01 & Auth, OTP \& OAuth2 & Guest, Member & Email/password, 6-digit OTP, or Google/Facebook OAuth2; \texttt{bcrypt} check; issue HS256 JWT and HTTP-only refresh cookie. & 400/401/429 on invalid credentials or expired OTP; redirects to Trips dashboard. \\
+UC-02 & Room Creation \& Join Policy & Host, Member & Host sets invite policy (\texttt{APPROVAL\_REQUIRED}, \texttt{FRIENDS\_AUTO}, \texttt{INSTANT}); code or link adds member or creates request. & 404 invalid code; WS notification on reject; accurate role badge saved. \\
+UC-03 & Macro Consensus (Stage 1) & Host, Member, AI & Members complete Prep Form and mention \texttt{@TripMate}; filtered task queues to \texttt{ai:tasks}; AI proposes themes; Host applies Macro Lock. & 403 non-Host lock attempt; LLM fallback on outage; plan \texttt{v1} locked. \\
+UC-04 & Micro Curation (Stage 2) & Host, Member, AI & AI saves verified stops and backups; members vote UP/DOWN; Host locks stops, swaps backups, applies Final Lock or adapted \texttt{v3}. & Haversine fallback on routing outage; unverified POIs blocked. \\
+UC-05 & Export, Checklist \& Memories & Host, Member & Export Unicode PDF or \texttt{.ics}; assign packing items; add friends; upload photos and post rated memories with comments. & 400 invalid/oversized image; PDF snapshot fallback if unlocked. \\
+UC-06 & Platform Administration & System Admin & View dashboard metrics, user list, active rooms, and token/response-time logs; update roles or remove abusive rooms. & 403 non-Admin access; last System Admin cannot be demoted. \\
 \bottomrule
 \end{tabularx}
 \end{table}
