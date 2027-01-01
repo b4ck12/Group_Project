@@ -2215,42 +2215,6 @@ def build_read_only_travel_tools(
         )
 
     @tool(
-        name="search_tours",
-        description="Search real tours and attractions for a destination with booking links.",
-    )
-    async def search_tours(
-        destination: str,
-        keyword: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        resp = await travel.search_tours_and_activities(
-            destination=destination,
-            keyword=keyword,
-        )
-        results_out: List[Dict[str, Any]] = []
-        for item in resp.results[:8]:
-            results_out.append(
-                {
-                    "place": item.place.to_llm_compact_dict(),
-                    "live_ticket_vnd": str(item.estimated_ticket_vnd)
-                    if item.estimated_ticket_vnd is not None
-                    else None,
-                    "duration_hours": item.duration_hours,
-                    "provider_links": [
-                        {
-                            "provider": link.provider,
-                            "booking_url": link.booking_url,
-                            "price_vnd": str(link.estimated_price_vnd)
-                            if link.estimated_price_vnd is not None
-                            else None,
-                            "is_live_price": link.is_live_price,
-                        }
-                        for link in item.provider_links
-                    ],
-                }
-            )
-        return {"total": len(results_out), "results": results_out}
-
-    @tool(
         name="get_weather",
         description="Fetch real current weather, daily forecast, and rain alert for (lat, lng).",
     )
@@ -2277,7 +2241,6 @@ def build_read_only_travel_tools(
         search_hotels,
         inspect_hotel,
         build_search_flights_tool(flight_service=flights),
-        search_tours,
         get_weather,
         get_exchange_rate,
         build_get_travel_route_tool(geo_service=geo),
