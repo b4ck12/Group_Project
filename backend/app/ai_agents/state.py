@@ -90,10 +90,6 @@ class DailyThemeDTO(BaseModel):
     day: int = Field(..., ge=1)
     theme: str = Field(..., min_length=1, max_length=255)
     summary: Optional[str] = None
-    pacing: Literal["RELAXED", "BALANCED", "PACKED"] = "BALANCED"
-    morning_focus: Optional[str] = None
-    afternoon_focus: Optional[str] = None
-    evening_focus: Optional[str] = None
 
     def to_roadmap_theme(self) -> RoadmapTheme:
         """Convert to the consensus API RoadmapTheme schema."""
@@ -197,8 +193,6 @@ class AgentMessageDTO(BaseModel):
 
     role: Literal["system", "user", "assistant", "tool"]
     content: str
-    name: Optional[str] = None
-    tool_call_id: Optional[str] = None
 
 
 class AgentState(BaseModel):
