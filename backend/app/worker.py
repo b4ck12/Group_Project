@@ -130,7 +130,6 @@ WORKER_REDIS_SOCKET_TIMEOUT = (READ_BLOCK_MS / 1000.0) + 5.0
 
 READ_ONLY_QA_TOOL_NAMES = frozenset(
     {
-        "get_current_time",
         "get_room_context",
         "list_checklist_items",
         "search_places",

@@ -58,7 +58,7 @@ from app.ai_agents.schemas import (
     classify_budget_tier,
 )
 from app.ai_agents.state import AgentMessageDTO, AgentState, PlaceStopDTO, TransitInfoDTO
-from app.ai_agents.state_machine import VN_TIMEZONE, build_ask_user_tool, get_vietnam_now_context
+from app.ai_agents.state_machine import VN_TIMEZONE, build_ask_user_tool
 from app.ai_agents.tools import (
     BaseTool,
     FunctionTool,
@@ -343,23 +343,6 @@ def _to_decimal(raw: Any) -> Optional[Decimal]:
         return Decimal(str(raw))
     except (InvalidOperation, ValueError):
         return None
-
-
-def build_get_current_time_tool() -> FunctionTool:
-    """Return authoritative current date/time in Asia/Ho_Chi_Minh (UTC+7) (Issue 2)."""
-
-    @tool(
-        name="get_current_time",
-        description=(
-            "Return the exact current date, day of week, and 24-hour time in Vietnam "
-            "(Asia/Ho_Chi_Minh, UTC+7). Use whenever the user asks what time/date it is or "
-            "refers to relative dates like today, tomorrow, or this weekend."
-        ),
-    )
-    def get_current_time() -> Dict[str, Any]:
-        return get_vietnam_now_context()
-
-    return get_current_time
 
 
 def _normalize_city_key(name: str) -> str:
@@ -4832,7 +4815,6 @@ def build_macro_toolkit(
 ) -> List[BaseTool]:
     """Phase 1 toolkit: zero venue/POI APIs (optional live road & flight feasibility lookup)."""
     return [
-        build_get_current_time_tool(),
         build_get_room_context_tool(session_factory),
         build_update_trip_facts_tool(),
         build_upsert_macro_proposal_tool(session_factory),
@@ -4872,7 +4854,6 @@ def build_next_stop_toolkit(
         category_aware=True,
     )
     return [
-        build_get_current_time_tool(),
         build_get_room_context_tool(session_factory),
         *build_read_only_travel_tools(
             places_service=places,
@@ -4912,7 +4893,6 @@ def build_chat_qa_toolkit(
         )
     }
     return [
-        build_get_current_time_tool(),
         build_get_room_context_tool(session_factory),
         build_list_checklist_items_tool(session_factory),
         read_tools["search_places"],

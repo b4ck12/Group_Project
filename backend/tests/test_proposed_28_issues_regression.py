@@ -29,8 +29,9 @@ from app.ai_agents.model_abstraction import (
 from app.ai_agents.state import AgentPhase, AgentState
 from app.ai_agents.state_machine import TwoPhaseStateMachine, get_vietnam_now_context
 from app.ai_agents.toolkits import (
+    build_calculate_budget_matrix_tool,
     build_check_travel_feasibility_tool,
-    build_get_current_time_tool,
+    build_macro_toolkit,
     build_update_trip_facts_tool,
 )
 from app.api.v1.ai import get_llm_model
@@ -118,15 +119,13 @@ def test_issue_17_and_18_budget_and_duration_parsing_rejects_fragments():
     assert normalize_transit_mode("Tàu hỏa") == "TRAIN"
 
 
-def test_issue_2_current_time_tool_and_vietnam_timezone():
+def test_issue_2_vietnam_timezone_context_and_no_redundant_time_tool():
     now_ctx = get_vietnam_now_context()
     assert now_ctx["timezone"] == "Asia/Ho_Chi_Minh"
     assert now_ctx["utc_offset"] == "+07:00"
     assert "UTC+7" in now_ctx["human_vi"]
-
-    time_tool = build_get_current_time_tool()
-    res = time_tool.func()
-    assert res["timezone"] == "Asia/Ho_Chi_Minh"
+    # Frozen timestamp is injected into system instructions directly; no redundant get_current_time tool
+    assert "get_current_time" not in {t.name for t in build_macro_toolkit()}
 
 
 @pytest.mark.asyncio
@@ -325,7 +324,20 @@ async def test_issue_24_and_27_and_28_worker_persists_text_reply_and_trace():
     mock_model.generate = AsyncMock(
         side_effect=[
             LlmResponse(
-                content=[ToolCall(tool_call_id="tc_time", name="get_current_time", arguments={})],
+                content=[
+                    ToolCall(
+                        tool_call_id="tc_budget",
+                        name="calculate_budget_matrix",
+                        arguments={
+                            "total_budget_vnd": 8000000,
+                            "scope": "VACATION",
+                            "duration_days": 2,
+                            "group_size": 4,
+                            "transit_mode": "FLIGHT",
+                            "is_transit_prebooked": False,
+                        },
+                    )
+                ],
                 usage_metadata={"input_tokens": 20, "output_tokens": 10},
             ),
             LlmResponse(
@@ -361,7 +373,7 @@ async def test_issue_24_and_27_and_28_worker_persists_text_reply_and_trace():
             return False
 
     dal = _MemDAL()
-    sm = TwoPhaseStateMachine(model=mock_model, macro_tools=[build_get_current_time_tool()])
+    sm = TwoPhaseStateMachine(model=mock_model, macro_tools=[build_calculate_budget_matrix_tool()])
     runtime = AgentWorkerRuntime(
         model=mock_model,
         checkpoint_dal=dal,
@@ -380,9 +392,9 @@ async def test_issue_24_and_27_and_28_worker_persists_text_reply_and_trace():
     assert res["event_type"] == "chat:message"
     assert res["chat_message_id"] == "msg_persisted_1"
     assert "UTC+7" in res["answer"]
-    assert any("get_current_time -> ok" in entry for entry in res["agentTrace"])
+    assert any("calculate_budget_matrix -> ok" in entry for entry in res["agentTrace"])
     assert len(persisted_replies) == 1
-    assert any("get_current_time -> ok" in entry for entry in persisted_replies[0][1]["agentTrace"])
+    assert any("calculate_budget_matrix -> ok" in entry for entry in persisted_replies[0][1]["agentTrace"])
 
 
 @pytest.mark.asyncio
