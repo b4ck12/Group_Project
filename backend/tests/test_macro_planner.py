@@ -1,29 +1,20 @@
-"""Unit tests for TASK-209 Tier-1 Macro Planning schemas and MacroPlannerNode."""
+"""Unit tests for TASK-209 Tier-1 Macro Planning schemas and budget breakdown matrices."""
 
-from datetime import date
 from decimal import Decimal
-import json
-from unittest.mock import AsyncMock
 
 from pydantic import ValidationError
 import pytest
 
-from app.ai_agents.model_abstraction import LLMModelAbstraction, LlmResponse
-from app.ai_agents.nodes.macro_planner import MacroDraftValidationError, MacroPlannerNode
 from app.ai_agents.schemas import (
     MacroDraftOutput,
     build_budget_breakdown,
     classify_budget_tier,
 )
 from app.ai_agents.state import (
-    AgentPhase,
-    AgentState,
     BudgetBreakdownDTO,
     DailyThemeDTO,
     TransitInfoDTO,
 )
-from app.ai_agents.state_machine import TwoPhaseStateMachine
-from app.ai_agents.tools import tool
 from app.models.enums import BudgetTier, EventScope
 from app.schemas.consensus import RoadmapTheme
 
@@ -189,114 +180,3 @@ def test_macro_draft_output_schema_enforcement():
                 DailyThemeDTO(day=2, theme="Day 2"),
             ],
         )
-
-
-@pytest.mark.asyncio
-async def test_macro_planner_node_forbids_external_tools():
-    @tool
-    def external_api_tool(q: str) -> str:
-        """Forbidden in Phase 1."""
-        return q
-
-    node = MacroPlannerNode(model=LLMModelAbstraction(providers=[]))
-    state = AgentState(event_id="evt_209", destination="Đà Nẵng")
-
-    with pytest.raises(ValueError, match="forbids external tools"):
-        await node(state, "Draft plan", tools=[external_api_tool])
-
-
-@pytest.mark.asyncio
-async def test_macro_planner_node_retries_on_validation_error_and_updates_state():
-    draft = _valid_macro_draft(duration_days=3, total_budget=Decimal("16000000"))
-    captured_prompts: list[str] = []
-
-    mock_model = AsyncMock(spec=LLMModelAbstraction)
-
-    async def fake_generate_structured(prompt: str, response_model, system_instruction=None):
-        captured_prompts.append(prompt)
-        if len(captured_prompts) == 1:
-            raise json.JSONDecodeError("Expecting value", "bad", 0)
-        return draft, LlmResponse(
-            provider="deepseek",
-            model="deepseek-chat",
-            usage_metadata={"input_tokens": 120, "output_tokens": 180},
-        )
-
-    mock_model.generate_structured = AsyncMock(side_effect=fake_generate_structured)
-
-    node = MacroPlannerNode(model=mock_model, max_retries=2)
-    state = AgentState(
-        event_id="evt_209_retry",
-        destination="Đà Nẵng",
-        start_date=date(2026, 12, 18),
-        end_date=date(2026, 12, 20),
-        group_size=4,
-        user_desires={"max_budget_vnd": 16000000},
-    )
-
-    updated = await node(state, user_input="Lên khung 3 ngày ở Đà Nẵng")
-
-    assert len(captured_prompts) == 2
-    assert "failed strict schema validation" in captured_prompts[1]
-    assert len(updated.daily_themes) == 3
-    assert updated.budget_breakdown == draft.budget_breakdown
-    assert updated.transit_info == draft.transit_info
-    assert updated.running_cost == draft.transit_info.total_transit_cost
-    assert updated.macro_locked is False
-    assert updated.messages[-1].role == "assistant"
-    assert updated.messages[-1].content == draft.summary
-    assert len(node.last_usage_records) == 1
-
-
-@pytest.mark.asyncio
-async def test_macro_planner_node_raises_after_exhausting_retries():
-    mock_model = AsyncMock(spec=LLMModelAbstraction)
-    mock_model.generate_structured = AsyncMock(
-        side_effect=json.JSONDecodeError("bad json", "{", 0)
-    )
-
-    node = MacroPlannerNode(model=mock_model, max_retries=1)
-    state = AgentState(event_id="evt_209_fail", destination="Đà Lạt")
-
-    with pytest.raises(MacroDraftValidationError) as exc_info:
-        await node(state, user_input="Lên lịch Đà Lạt")
-    assert len(exc_info.value.errors) == 2
-    assert mock_model.generate_structured.await_count == 2
-
-
-@pytest.mark.asyncio
-async def test_macro_planner_integrates_with_two_phase_state_machine():
-    @tool
-    def google_places_search(q: str) -> str:
-        """Must not be exposed in Phase 1."""
-        return q
-
-    draft = _valid_macro_draft(duration_days=1, scope=EventScope.DAY_HANGOUT, total_budget=Decimal("1200000"), is_prebooked=True)
-    mock_model = AsyncMock(spec=LLMModelAbstraction)
-    mock_model.generate_structured = AsyncMock(
-        return_value=(draft, LlmResponse(provider="deepseek", model="deepseek-chat"))
-    )
-
-    macro_node = MacroPlannerNode(model=mock_model)
-    sm = TwoPhaseStateMachine(
-        model=mock_model,
-        tools=[google_places_search],
-        macro_handler=macro_node,
-    )
-    state = AgentState(
-        event_id="evt_209_sm",
-        scope=EventScope.DAY_HANGOUT,
-        destination="Hà Nội",
-        group_size=4,
-        macro_locked=False,
-        final_locked=False,
-    )
-
-    result = await sm.run(state, user_input="Đi chơi 1 ngày quanh Hồ Gươm")
-
-    assert result.status == "awaiting_macro_lock"
-    assert result.state.phase == AgentPhase.MACRO_PLANNING
-    assert result.state.macro_locked is False
-    assert result.state.step_count == 1
-    assert len(result.state.daily_themes) == 1
-    assert result.state.budget_breakdown.accommodation_budget == Decimal("0")

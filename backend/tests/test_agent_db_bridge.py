@@ -9,10 +9,8 @@ import pytest
 
 from app.ai_agents.dal import AgentCheckpointDAL, CheckpointNotFoundError, CheckpointRecord
 from app.ai_agents.model_abstraction import LLMModelAbstraction, LlmResponse, Message
-from app.ai_agents.nodes.adaptive_replanner import AdaptiveReplannerNode
-from app.ai_agents.nodes.macro_planner import MacroPlannerNode
-from app.ai_agents.nodes.micro_curator import MicroCuratorNode
 from app.ai_agents.persistence import AgentPlanPersistenceService
+from app.ai_agents.state_machine import TwoPhaseStateMachine
 from app.ai_agents.schemas import SingleStopAdaptationOutput, build_budget_breakdown
 from app.ai_agents.state import (
     AgentPhase,
@@ -325,37 +323,33 @@ async def test_worker_runtime_persists_macro_micro_adapt_qa_and_sync_locks():
             content=[Message(role="assistant", content="Bánh xèo rất ngon.")],
         )
     )
-    mock_macro = MagicMock(spec=MacroPlannerNode)
-    mock_macro.last_usage_records = []
-    mock_macro.side_effect = AsyncMock(return_value=_sample_state("ev-b"))
-
-    mock_micro = MagicMock(spec=MicroCuratorNode)
-    mock_micro.last_usage_records = []
-    mock_micro.side_effect = AsyncMock(
-        return_value=_sample_state("ev-b", phase=AgentPhase.MICRO_CURATION, macro_locked=True)
-    )
-
-    mock_adapt = MagicMock(spec=AdaptiveReplannerNode)
-    mock_adapt.last_usage_records = []
     adapt_out = SingleStopAdaptationOutput(
         target_place_ref_id="ChIJ_cafe_1",
         change_reason="Rain",
         summary="Swapped",
         replacement_stop=_sample_stop_dto("ChIJ_indoor", "Reply 1988 Cafe"),
     )
-    mock_adapt.adapt_single_stop = AsyncMock(
-        return_value=(
-            _sample_state("ev-b", phase=AgentPhase.FINALIZED, macro_locked=True, final_locked=True),
-            adapt_out,
-        )
-    )
+
+    async def fake_macro_handler(state, user_input="", tools=None):
+        return _sample_state("ev-b")
+
+    async def fake_micro_handler(state, user_input="", tools=None):
+        return _sample_state("ev-b", phase=AgentPhase.MICRO_CURATION, macro_locked=True)
+
+    async def fake_finalized_handler(state, user_input="", tools=None):
+        updated = _sample_state("ev-b", phase=AgentPhase.FINALIZED, macro_locked=True, final_locked=True)
+        updated.user_desires["last_adaptation"] = adapt_out.model_dump(mode="json")
+        return updated
 
     runtime = AgentWorkerRuntime(
         model=mock_model,
         checkpoint_dal=mock_dal,
-        macro_node=mock_macro,
-        micro_node=mock_micro,
-        adaptive_node=mock_adapt,
+        state_machine=TwoPhaseStateMachine(
+            model=mock_model,
+            macro_handler=fake_macro_handler,
+            micro_handler=fake_micro_handler,
+            finalized_handler=fake_finalized_handler,
+        ),
         plan_persistence=mock_persistence,
         session_factory=_session_factory,
     )

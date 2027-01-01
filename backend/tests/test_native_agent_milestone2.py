@@ -19,11 +19,6 @@ from app.ai_agents.model_abstraction import (
     Message,
     ToolCall,
 )
-from app.ai_agents.nodes.adaptive_replanner import (
-    AdaptiveReplanError,
-    select_target_stop,
-)
-from app.ai_agents.nodes.micro_curator import filter_pois_by_price_level
 from app.ai_agents.schemas import (
     MacroDraftOutput,
     MicroCurationOutput,
@@ -398,26 +393,12 @@ async def test_native_react_phase3_adapt_stop_asks_user_when_ambiguous_or_commit
     assert saved.plan_stops[1].stop_status == StopStatus.ADAPTED_ON_TRIP
 
 
-def test_zero_silent_fallbacks_in_price_filter_target_selection_and_ota_links():
-    # 1. filter_pois_by_price_level returns [] instead of unfiltered fallback
-    luxury_only = [
-        POIItem(place_id="ChIJ_lux", name="Luxury Spot", price_level=4),
-    ]
-    assert filter_pois_by_price_level(luxury_only, BudgetTier.BUDGET) == []
-
-    # 2. select_target_stop refuses to guess active_entries[0] when multiple stops are ambiguous
-    stops = [
-        _sample_stop("ChIJ_s1", "Stop 1", order_index=1, stop_status=StopStatus.FINALIZED_LOCKED),
-        _sample_stop("ChIJ_s2", "Stop 2", order_index=2, stop_status=StopStatus.FINALIZED_LOCKED),
-    ]
-    with pytest.raises(AdaptiveReplanError, match="Ambiguous target stop"):
-        select_target_stop(stops)
-
-    # 3. build_lodging_provider_links never fabricates synthetic OTA multipliers
+def test_zero_silent_fallbacks_in_ota_links_and_offline_travel():
+    # 1. build_lodging_provider_links never fabricates synthetic OTA multipliers
     links = build_lodging_provider_links(hotel_name="Sala Hotel", live_google_price_vnd=None)
     assert all(link.estimated_price_vnd is None and link.is_live_price is False for link in links)
 
-    # 4. ExternalTravelService returns [] instead of fabricating synthetic hotels when offline
+    # 2. ExternalTravelService returns [] instead of fabricating synthetic hotels when offline
     mock_places = AsyncMock(spec=GooglePlacesService)
     mock_places.api_key = ""
     mock_places.use_web_client = False

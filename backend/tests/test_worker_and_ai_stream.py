@@ -18,9 +18,6 @@ from app.ai_agents.model_abstraction import (
     LlmResponse,
     Message,
 )
-from app.ai_agents.nodes.adaptive_replanner import AdaptiveReplannerNode
-from app.ai_agents.nodes.macro_planner import MacroPlannerNode
-from app.ai_agents.nodes.micro_curator import MicroCuratorNode
 from app.ai_agents.schemas import SingleStopAdaptationOutput
 from app.ai_agents.state import (
     AgentPhase,
@@ -28,6 +25,7 @@ from app.ai_agents.state import (
     DailyThemeDTO,
     PlaceStopDTO,
 )
+from app.ai_agents.state_machine import TwoPhaseStateMachine
 from app.api.v1.ai import get_llm_model
 from app.main import app
 from app.models.enums import StopCategory, StopStatus, TimeSlot
@@ -112,21 +110,16 @@ def _fake_redis() -> MagicMock:
 async def test_worker_runtime_phase1_macro_plan_and_checkpoint_and_pubsub():
     dal = _InMemoryDAL()
     mock_model = AsyncMock(spec=LLMModelAbstraction)
-    mock_macro = MagicMock(spec=MacroPlannerNode)
-    mock_macro.last_usage_records = [{"input_tokens": 100, "output_tokens": 150}]
 
     async def fake_macro(state: AgentState, user_input: str = "", tools=None):
         state.daily_themes = [DailyThemeDTO(day=1, theme="Biển Mỹ Khê & Hải sản")]
         state.running_cost = Decimal("1500000")
         return state
 
-    mock_macro.side_effect = fake_macro
-    mock_macro.__call__ = fake_macro
-
     runtime = AgentWorkerRuntime(
         model=mock_model,
         checkpoint_dal=dal,
-        macro_node=mock_macro,
+        state_machine=TwoPhaseStateMachine(model=mock_model, macro_handler=fake_macro),
     )
     fake_redis = _fake_redis()
 
@@ -172,8 +165,6 @@ async def test_worker_runtime_phase2_micro_curation_from_recovered_checkpoint():
     await dal.save_checkpoint(macro_locked_state)
 
     mock_model = AsyncMock(spec=LLMModelAbstraction)
-    mock_micro = MagicMock(spec=MicroCuratorNode)
-    mock_micro.last_usage_records = [{"input_tokens": 200, "output_tokens": 300}]
 
     async def fake_micro(state: AgentState, user_input: str = "", tools=None):
         assert state.macro_locked is True
@@ -181,12 +172,10 @@ async def test_worker_runtime_phase2_micro_curation_from_recovered_checkpoint():
         state.running_cost = Decimal("110000")
         return state
 
-    mock_micro.side_effect = fake_micro
-
     runtime = AgentWorkerRuntime(
         model=mock_model,
         checkpoint_dal=dal,
-        micro_node=mock_micro,
+        state_machine=TwoPhaseStateMachine(model=mock_model, micro_handler=fake_micro),
     )
     fake_redis = _fake_redis()
 
@@ -233,19 +222,23 @@ async def test_worker_runtime_adapt_stop_on_trip():
         summary="Đã đổi sang quán cafe trong nhà.",
         replacement_stop=replacement,
     )
-    mock_adaptive = MagicMock(spec=AdaptiveReplannerNode)
-    mock_adaptive.last_usage_records = [{"input_tokens": 90, "output_tokens": 80}]
-    mock_adaptive.adapt_single_stop = AsyncMock(
-        return_value=(
-            finalized.model_copy(update={"plan_stops": [replacement]}),
-            adaptation,
+    async def fake_adapt(state: AgentState, user_input: str = "", tools=None):
+        updated = finalized.model_copy(
+            update={
+                "plan_stops": [replacement],
+                "user_desires": {
+                    **state.user_desires,
+                    "last_adaptation": adaptation.model_dump(mode="json"),
+                },
+            }
         )
-    )
+        return updated
 
+    mock_model = AsyncMock(spec=LLMModelAbstraction)
     runtime = AgentWorkerRuntime(
-        model=AsyncMock(spec=LLMModelAbstraction),
+        model=mock_model,
         checkpoint_dal=dal,
-        adaptive_node=mock_adaptive,
+        state_machine=TwoPhaseStateMachine(model=mock_model, finalized_handler=fake_adapt),
     )
     fake_redis = _fake_redis()
 

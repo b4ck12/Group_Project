@@ -14,7 +14,6 @@ from app.ai_agents.model_abstraction import (
     LlmResponse,
     ToolCall,
 )
-from app.ai_agents.nodes.macro_planner import MacroPlannerNode
 from app.ai_agents.state import AgentPhase, AgentState
 from app.ai_agents.state_machine import (
     ASK_USER_TOOL_NAME,
@@ -87,19 +86,6 @@ def test_clean_optional_text_rejects_ui_placeholders():
     assert clean_optional_text("Linh hoạt") is None
     assert clean_optional_text("  ") is None
     assert clean_optional_text("Huế") == "Huế"
-
-
-def test_macro_planner_guidance_never_invents_3_days_1m_or_flight():
-    node = MacroPlannerNode(model=LLMModelAbstraction(providers=[]))
-    state = AgentState(event_id="evt_missing", destination="Nha Trang")
-    guidance = node._build_baseline_guidance(state)
-    assert guidance["destination"] == "Nha Trang"
-    assert guidance["duration_days"] is None
-    assert guidance["total_budget"] is None
-    assert guidance["suggested_transit_mode"] is None
-    assert guidance["baseline_budget_breakdown"] is None
-    assert "dates" in guidance["missing_fields"]
-    assert "total_budget" in guidance["missing_fields"]
 
 
 @pytest.mark.asyncio
