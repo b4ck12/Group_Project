@@ -31,14 +31,12 @@ from app.ai_agents.context_loader import (
 )
 from app.ai_agents.grounding.geo_clustering import (
     GeoClusteringService,
-    build_geo_cluster_tool,
     get_half_day_bucket,
 )
 from app.ai_agents.grounding.map_verifier import (
     MapVerifierService,
     PlaceCandidateInput,
     VerificationStatus,
-    build_verify_place_tool,
     haversine_km,
     is_valid_place_id,
 )
@@ -4846,7 +4844,8 @@ def build_next_stop_toolkit(
     map_verifier: Optional[MapVerifierService] = None,
     geo_clustering: Optional[GeoClusteringService] = None,
 ) -> List[BaseTool]:
-    """Focused Phase 2 progressive toolkit exposing ONLY `commit_next_stop` (Issue 55)."""
+    """Focused Phase 2 progressive toolkit (9 tools: live grounding + ask_user + commit_next_stop)."""
+    _ = (session_factory, currency_service)
     places = places_service or GooglePlacesService()
     geo = geo_service or GeoMasterService()
     verifier = map_verifier or MapVerifierService(
@@ -4857,18 +4856,24 @@ def build_next_stop_toolkit(
         geo_service=geo,
         category_aware=True,
     )
-    return [
-        build_get_room_context_tool(session_factory),
-        *build_read_only_travel_tools(
+    read_tools = {
+        t.name: t
+        for t in build_read_only_travel_tools(
             places_service=places,
             travel_service=travel_service,
             geo_service=geo,
             weather_service=weather_service,
-            currency_service=currency_service,
             flight_service=flight_service,
-        ),
-        build_verify_place_tool(verifier),
-        build_geo_cluster_tool(clustering),
+        )
+    }
+    return [
+        read_tools["search_places"],
+        read_tools["get_place_details"],
+        read_tools["search_hotels"],
+        read_tools["inspect_hotel"],
+        read_tools["search_flights"],
+        read_tools["get_weather"],
+        read_tools["get_travel_route"],
         build_ask_user_tool(),
         build_commit_next_stop_tool(map_verifier=verifier, geo_clustering=clustering),
     ]

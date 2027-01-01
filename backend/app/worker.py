@@ -143,6 +143,34 @@ READ_ONLY_QA_TOOL_NAMES = frozenset(
     }
 )
 
+STAGE_READ_ONLY_QA_TOOL_NAMES: Dict[str, frozenset[str]] = {
+    "stage1_prep": frozenset(
+        {
+            "get_room_context",
+            "list_checklist_items",
+            "search_places",
+            "search_hotels",
+            "search_flights",
+            "get_weather",
+            "get_exchange_rate",
+            "get_travel_route",
+        }
+    ),
+    "stage2_proposals": READ_ONLY_QA_TOOL_NAMES,
+    "stage3_detailed": READ_ONLY_QA_TOOL_NAMES,
+    "stage4_finalized": frozenset(
+        {
+            "get_room_context",
+            "list_checklist_items",
+            "search_places",
+            "get_place_details",
+            "get_weather",
+            "get_exchange_rate",
+            "get_travel_route",
+        }
+    ),
+}
+
 SHARED_QA_ROOM_WRITE_TOOL_NAMES = frozenset(
     {
         "upsert_checklist_items",
@@ -2209,8 +2237,11 @@ class AgentWorkerRuntime:
             )
             now_ctx = get_vietnam_now_context()
             qa_stage, stage_instructions, allowed_write_tools = resolve_qa_stage(qa_state)
+            stage_read_tools = STAGE_READ_ONLY_QA_TOOL_NAMES.get(
+                qa_stage, READ_ONLY_QA_TOOL_NAMES
+            )
             allowed_qa_names = (
-                READ_ONLY_QA_TOOL_NAMES
+                stage_read_tools
                 | SHARED_QA_ROOM_WRITE_TOOL_NAMES
                 | allowed_write_tools
             )

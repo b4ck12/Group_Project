@@ -401,6 +401,20 @@ def test_issue_83_and_84_toolkits_exposure_and_realtime_boundaries():
     assert "upsert_checklist_items" in SHARED_QA_ROOM_WRITE_TOOL_NAMES
     assert "search_flights" in macro_names
     assert {"search_hotels", "inspect_hotel", "search_flights"} <= next_stop_names
+    # T7 stage scoping assertions
+    assert len(next_stop_names) == 9
+    assert "verify_place_on_map" not in next_stop_names
+    assert "evaluate_distance_guard" not in next_stop_names
+    assert "get_room_context" not in next_stop_names
+    assert "get_exchange_rate" not in next_stop_names
+
+    from app.worker import STAGE_READ_ONLY_QA_TOOL_NAMES
+
+    assert "inspect_hotel" not in STAGE_READ_ONLY_QA_TOOL_NAMES["stage1_prep"]
+    assert "get_place_details" not in STAGE_READ_ONLY_QA_TOOL_NAMES["stage1_prep"]
+    assert "search_flights" not in STAGE_READ_ONLY_QA_TOOL_NAMES["stage4_finalized"]
+    assert "search_hotels" not in STAGE_READ_ONLY_QA_TOOL_NAMES["stage4_finalized"]
+    assert "inspect_hotel" not in STAGE_READ_ONLY_QA_TOOL_NAMES["stage4_finalized"]
 
     # Verify transparency boundaries reflect live OTA/flight snapshots vs unverifiable clock hours/amenities
     assert "OTA hotel/homestay price" in REALTIME_CAPABILITY_BOUNDARIES
