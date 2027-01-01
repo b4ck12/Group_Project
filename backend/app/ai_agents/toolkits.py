@@ -52,6 +52,7 @@ from app.ai_agents.persistence import (
 from app.ai_agents.schemas import (
     MacroDraftOutput,
     NextStopCurationOutput,
+    NextStopInputSchema,
     build_budget_breakdown,
     classify_budget_tier,
 )
@@ -409,11 +410,8 @@ _VALID_TRANSIT_MODES = ("FLIGHT", "TRAIN", "INTERCITY_BUS", "NONE")
 def build_update_trip_facts_tool() -> FunctionTool:
     """Persist confirmed partial trip facts onto AgentState with strict schema enums (Issues 16, 43, 44)."""
     description = (
-        "Save confirmed trip facts from the user onto AgentState so they persist across "
-        "turns and sync live to the room database and Prep Form UI. Call this BEFORE calling "
-        "`ask_user` whenever the user confirms destination, dates, duration_days, budget, "
-        "available_window, origin_city, transit_mode, transit_note, is_transit_prebooked, "
-        "theme, group_size, or scope. Never guess or fabricate unstated values."
+        "Save user-confirmed trip facts onto AgentState and sync live to the room Prep UI. "
+        "Call before `ask_user` whenever facts are stated; never guess unstated fields."
     )
     tool_def = format_tool_definition(
         name="update_trip_facts",
@@ -421,124 +419,32 @@ def build_update_trip_facts_tool() -> FunctionTool:
         parameters={
             "type": "object",
             "properties": {
-                "destination": {
-                    "type": "string",
-                    "description": "Confirmed destination city or region.",
-                },
-                "origin_city": {
-                    "type": "string",
-                    "description": "Confirmed departure / origin city.",
-                },
-                "start_date": {
-                    "type": "string",
-                    "description": "Confirmed start date in YYYY-MM-DD format.",
-                },
-                "end_date": {
-                    "type": "string",
-                    "description": "Confirmed end date in YYYY-MM-DD format.",
-                },
-                "duration_days": {
-                    "type": "integer",
-                    "description": "Confirmed trip duration in days (1..30).",
-                },
-                "total_budget_vnd": {
-                    "type": "number",
-                    "description": (
-                        "Total group budget in VND across ALL members. "
-                        "If the user states a per-person budget, pass `budget_per_person_vnd` instead "
-                        "(or multiply by group_size for total_budget_vnd)."
-                    ),
-                },
-                "budget_per_person_vnd": {
-                    "type": "number",
-                    "description": (
-                        "Budget per person in VND when the user states a per-person amount "
-                        "(e.g. 800000 for '800k/người'). Sets budget_mode='per_person' automatically."
-                    ),
-                },
-                "budget_mode": {
-                    "type": "string",
-                    "enum": ["per_person", "total"],
-                    "description": "Whether the Prep form budget display is per-person or group total.",
-                },
-                "available_window": {
-                    "type": "string",
-                    "description": (
-                        "User-stated available date/time window (e.g. 'Cuối tuần này', 'T6–CN', "
-                        "'Sáng mai đi · 28/12 – 29/12/2026'). When the user mentions concrete dates "
-                        "or departure timing, also pass a concise human-readable `available_window` "
-                        "alongside `start_date`/`end_date`."
-                    ),
-                },
-                "theme": {
-                    "type": "string",
-                    "description": "User-stated travel style / theme (e.g. 'Thư giãn, biển, ẩm thực').",
-                },
-                "scope": {
-                    "type": "string",
-                    "enum": ["VACATION", "DAY_HANGOUT"],
-                    "description": "Trip scope: 'VACATION' for multi-day/intercity trips, 'DAY_HANGOUT' for same-day local outings.",
-                },
+                "destination": {"type": "string", "description": "Destination city/region."},
+                "origin_city": {"type": "string", "description": "Departure city."},
+                "start_date": {"type": "string", "description": "Start date (YYYY-MM-DD)."},
+                "end_date": {"type": "string", "description": "End date (YYYY-MM-DD)."},
+                "duration_days": {"type": "integer", "description": "Trip duration in days (1..30)."},
+                "total_budget_vnd": {"type": "number", "description": "Total group budget in VND."},
+                "budget_per_person_vnd": {"type": "number", "description": "Per-person budget in VND (sets budget_mode='per_person')."},
+                "budget_mode": {"type": "string", "enum": ["per_person", "total"], "description": "Budget display mode."},
+                "available_window": {"type": "string", "description": "Human-readable date/time window (e.g. 'T6–CN', '28/12–29/12')."},
+                "theme": {"type": "string", "description": "Travel style/theme."},
+                "scope": {"type": "string", "enum": ["VACATION", "DAY_HANGOUT"], "description": "Trip scope."},
                 "transit_mode": {
                     "type": "string",
                     "enum": ["FLIGHT", "TRAIN", "INTERCITY_BUS", "NONE"],
-                    "description": (
-                        "Strict intercity transit enum: 'FLIGHT', 'TRAIN', 'INTERCITY_BUS', or 'NONE'. "
-                        "ALWAYS use 'NONE' for self-drive, own motorbike ('xe máy tự có', 'phượt xe máy'), "
-                        "own car, or no intercity ticket, and record the exact user detail in `transit_note`."
-                    ),
+                    "description": "Intercity transit mode ('NONE' for self-drive/own motorbike; put details in transit_note).",
                 },
-                "transit_note": {
-                    "type": "string",
-                    "description": "Optional user-stated transit detail preserved verbatim (e.g. 'xe máy tự có', 'Vietnam Airlines').",
-                },
-                "is_transit_prebooked": {
-                    "type": "boolean",
-                    "description": "Whether intercity tickets are already booked / paid separately.",
-                },
-                "group_size": {
-                    "type": "integer",
-                    "description": "Confirmed number of travelers (1..100).",
-                },
-                "outbound_time_window": {
-                    "type": "string",
-                    "description": (
-                        "Optional preferred outbound departure/start time window (transport-agnostic: "
-                        "applies to flights, trains, buses, motorbike/car, or day hangouts, e.g. '07:30', "
-                        "'sáng 08:00-10:00', '14:00')."
-                    ),
-                },
-                "return_time_window": {
-                    "type": "string",
-                    "description": (
-                        "Optional preferred return departure/flight time window on the final day "
-                        "(e.g. '15:00', 'chiều 16:00-18:00')."
-                    ),
-                },
-                "flight_trip_type": {
-                    "type": "string",
-                    "enum": ["ROUND_TRIP", "ONE_WAY"],
-                    "description": "Optional flight trip type when transit_mode is FLIGHT: 'ROUND_TRIP' or 'ONE_WAY'.",
-                },
-                "preferred_airline": {
-                    "type": "string",
-                    "description": "Optional preferred airline when flying (e.g. 'Vietnam Airlines', 'Vietjet', 'Bamboo').",
-                },
-                "rooms_count": {
-                    "type": "integer",
-                    "description": "Optional requested number of hotel/homestay rooms (1..30, e.g. 2 rooms for 4 guests).",
-                },
-                "hotel_preference": {
-                    "type": "string",
-                    "description": (
-                        "Optional lodging preference stated by the group (e.g. 'khách sạn 4 sao gần biển ~1.5tr/đêm', "
-                        "'homestay view núi gần trung tâm')."
-                    ),
-                },
-                "is_hotel_prebooked": {
-                    "type": "boolean",
-                    "description": "Optional: whether accommodation is already booked separately.",
-                },
+                "transit_note": {"type": "string", "description": "User transit detail (e.g. 'xe máy tự có')."},
+                "is_transit_prebooked": {"type": "boolean", "description": "Intercity tickets already booked."},
+                "group_size": {"type": "integer", "description": "Travelers count (1..100)."},
+                "outbound_time_window": {"type": "string", "description": "Preferred outbound departure window (e.g. '07:30', 'sáng 08:00-10:00')."},
+                "return_time_window": {"type": "string", "description": "Preferred final-day return window (e.g. 'chiều 16:00-18:00')."},
+                "flight_trip_type": {"type": "string", "enum": ["ROUND_TRIP", "ONE_WAY"], "description": "Flight trip type."},
+                "preferred_airline": {"type": "string", "description": "Preferred airline."},
+                "rooms_count": {"type": "integer", "description": "Requested hotel rooms (1..30)."},
+                "hotel_preference": {"type": "string", "description": "Lodging preference (stars, area, style, nightly budget)."},
+                "is_hotel_prebooked": {"type": "boolean", "description": "Accommodation already booked."},
             },
         },
     )
@@ -1419,11 +1325,9 @@ def build_get_travel_route_tool(
     """Wrap GeoMasterService.compute_route for live mode-specific motorbike/walking/driving directions (Issue 72)."""
     geo = geo_service or GeoMasterService()
     description = (
-        "Compute live point-to-point road distance, travel time, and transit estimate between two "
-        "places for a specific travel mode: 'two_wheeler' (motorbike — default for Vietnam), "
-        "'walking', 'driving', 'bicycling', or 'transit'. Whenever coordinates are known from "
-        "room stops or `search_places`, pass `origin_lat`/`origin_lng` and `dest_lat`/`dest_lng` "
-        "to skip geocoding hops and maximize accuracy."
+        "Compute live road distance, duration, and transit cost between two places "
+        "('two_wheeler' default for Vietnam, 'walking', 'driving', 'bicycling', 'transit'). "
+        "Pass coordinates when known to skip geocoding."
     )
     tool_def = format_tool_definition(
         name="get_travel_route",
@@ -1431,29 +1335,19 @@ def build_get_travel_route_tool(
         parameters={
             "type": "object",
             "properties": {
-                "origin": {
-                    "type": "string",
-                    "description": "Origin place name, address, or 'lat,lng' string.",
-                },
-                "destination": {
-                    "type": "string",
-                    "description": "Destination place name, address, or 'lat,lng' string.",
-                },
+                "origin": {"type": "string", "description": "Origin name, address, or 'lat,lng'."},
+                "destination": {"type": "string", "description": "Destination name, address, or 'lat,lng'."},
                 "mode": {
                     "type": "string",
                     "enum": ["two_wheeler", "walking", "driving", "bicycling", "transit"],
-                    "description": (
-                        "Travel mode: 'two_wheeler' for motorbike, 'walking' for on-foot, "
-                        "'driving' for car/taxi, 'bicycling' for bicycle, 'transit' for public transit. "
-                        "Defaults to 'two_wheeler'."
-                    ),
+                    "description": "Travel mode (default 'two_wheeler').",
                 },
-                "origin_lat": {"type": "number", "description": "Optional origin latitude (skips geocoding)."},
-                "origin_lng": {"type": "number", "description": "Optional origin longitude (skips geocoding)."},
-                "dest_lat": {"type": "number", "description": "Optional destination latitude (skips geocoding)."},
-                "dest_lng": {"type": "number", "description": "Optional destination longitude (skips geocoding)."},
-                "near_lat": {"type": "number", "description": "Optional biasing latitude near the trip area."},
-                "near_lng": {"type": "number", "description": "Optional biasing longitude near the trip area."},
+                "origin_lat": {"type": "number"},
+                "origin_lng": {"type": "number"},
+                "dest_lat": {"type": "number"},
+                "dest_lng": {"type": "number"},
+                "near_lat": {"type": "number"},
+                "near_lng": {"type": "number"},
             },
             "required": ["origin", "destination"],
         },
@@ -1609,11 +1503,9 @@ def build_search_flights_tool(
     """Read-only live flight search tool wrapping plane_ticket v0.4.0 (Issues 84, 92)."""
     flights = flight_service or FlightService()
     description = (
-        "Search live flight schedules, durations, per-person & group fares (default VND), layovers, "
-        "and booking links via Google Flights / Kiwi (plus optional Vietnam Airlines fare matrix). "
-        "Supports 1-100 adults (auto-splitting groups > 9 pax into PNR batches), children, infants, "
-        "time-window filters (HH:MM), max_price_vnd, nonstop/max_stops, cabin, and sorting. "
-        "Accepts Vietnam/global city names ('Hà Nội', 'Đà Nẵng', 'Tokyo') or 3-letter IATA codes."
+        "Search live flights (schedules, durations, VND fares, layovers, booking links) "
+        "by city name or IATA code. Supports 1-100 adults, children, infants, time windows (HH:MM), "
+        "cabin, nonstop/max_stops, max_price_vnd, and airline_filter."
     )
     tool_def = format_tool_definition(
         name="search_flights",
@@ -1621,84 +1513,25 @@ def build_search_flights_tool(
         parameters={
             "type": "object",
             "properties": {
-                "origin": {
-                    "type": "string",
-                    "description": "Origin city name or 3-letter IATA airport code (e.g. 'Hà Nội' or 'HAN').",
-                },
-                "destination": {
-                    "type": "string",
-                    "description": "Destination city name or 3-letter IATA airport code (e.g. 'Đà Nẵng' or 'DAD').",
-                },
-                "departure_date": {
-                    "type": "string",
-                    "description": "Departure date in YYYY-MM-DD format.",
-                },
-                "return_date": {
-                    "type": "string",
-                    "description": "Optional return date in YYYY-MM-DD format for round-trip fares.",
-                },
-                "currency": {
-                    "type": "string",
-                    "description": "Currency code (default 'VND').",
-                },
-                "adults": {
-                    "type": "integer",
-                    "description": "Number of adult passengers (1-100; defaults to room group_size or 1).",
-                },
-                "children": {
-                    "type": "integer",
-                    "description": "Optional number of child passengers (0-50, default 0).",
-                },
-                "infants": {
-                    "type": "integer",
-                    "description": "Optional number of infant passengers (0..adults, default 0).",
-                },
-                "cabin": {
-                    "type": "string",
-                    "enum": ["economy", "premium economy", "business", "first"],
-                    "description": "Cabin class (default 'economy').",
-                },
-                "nonstop": {
-                    "type": "boolean",
-                    "description": "If true, prefer direct nonstop flights.",
-                },
-                "max_stops": {
-                    "type": "integer",
-                    "description": "Optional maximum number of stops (0 = direct only, 1 = max 1 stop).",
-                },
-                "max_price_vnd": {
-                    "type": "integer",
-                    "description": "Optional max total fare cap in VND.",
-                },
-                "departure_after": {
-                    "type": "string",
-                    "description": "Optional earliest departure time in HH:MM (e.g. '07:00').",
-                },
-                "departure_before": {
-                    "type": "string",
-                    "description": "Optional latest departure time in HH:MM (e.g. '11:30').",
-                },
-                "arrival_before": {
-                    "type": "string",
-                    "description": "Optional latest arrival time in HH:MM (e.g. '14:00').",
-                },
-                "sort_by": {
-                    "type": "string",
-                    "enum": ["price", "duration", "departure"],
-                    "description": "Sort order (default 'price').",
-                },
-                "airline_filter": {
-                    "type": "string",
-                    "description": "Optional airline name/code filter (e.g. 'Vietnam Airlines', 'VietJet', 'VN').",
-                },
-                "limit": {
-                    "type": "integer",
-                    "description": "Max flight options to return (1-10, default 5).",
-                },
-                "include_vna_matrix": {
-                    "type": "boolean",
-                    "description": "Optional: when return_date is set, also query Vietnam Airlines official round-trip fare matrix.",
-                },
+                "origin": {"type": "string", "description": "Origin city or IATA (e.g. 'Hà Nội', 'HAN')."},
+                "destination": {"type": "string", "description": "Destination city or IATA (e.g. 'Đà Nẵng', 'DAD')."},
+                "departure_date": {"type": "string", "description": "Departure date (YYYY-MM-DD)."},
+                "return_date": {"type": "string", "description": "Return date (YYYY-MM-DD) for round-trip."},
+                "currency": {"type": "string", "description": "Currency (default 'VND')."},
+                "adults": {"type": "integer", "description": "Adults (1-100)."},
+                "children": {"type": "integer", "description": "Children (0-50)."},
+                "infants": {"type": "integer", "description": "Infants (0..adults)."},
+                "cabin": {"type": "string", "enum": ["economy", "premium economy", "business", "first"]},
+                "nonstop": {"type": "boolean"},
+                "max_stops": {"type": "integer"},
+                "max_price_vnd": {"type": "integer"},
+                "departure_after": {"type": "string", "description": "Earliest departure (HH:MM)."},
+                "departure_before": {"type": "string", "description": "Latest departure (HH:MM)."},
+                "arrival_before": {"type": "string", "description": "Latest arrival (HH:MM)."},
+                "sort_by": {"type": "string", "enum": ["price", "duration", "departure"]},
+                "airline_filter": {"type": "string", "description": "Airline name/code filter."},
+                "limit": {"type": "integer", "description": "Max options (1-10, default 5)."},
+                "include_vna_matrix": {"type": "boolean", "description": "Also query VNA round-trip matrix."},
             },
             "required": ["origin", "destination", "departure_date"],
         },
@@ -1876,20 +1709,30 @@ def build_read_only_travel_tools(
     currency = currency_service or CurrencyService()
     flights = flight_service or FlightService()
 
-    @tool(
-        name="search_places",
-        description=(
-            "Search real venues/restaurants/cafes/attractions/hotels via Google Places / GG_Place. "
-            "ALWAYS pass an explicit `category` ('ATTRACTION', 'RESTAURANT', 'CAFE', 'HOTEL', "
-            "'ENTERTAINMENT', 'SHOPPING') matching the upcoming stop slot. "
-            "Supports coordinate-radius nearby mode: pass `center_lat`, `center_lng`, and optional "
-            "`radius_meters` (default 2000m) to find venues directly around a confirmed stop. "
-            "Returns up to 8 compact verified records with place_id, coordinates, rating, price_level, "
-            "and live parsed price when available (set `include_hours=True` only if weekday hours are "
-            "needed). Raises an error if the upstream provider fails."
-        ),
+    search_places_desc = (
+        "Search real venues (restaurants, cafes, attractions, hotels) via Google Places / GG_Place. "
+        "Pass explicit `category` ('ATTRACTION', 'RESTAURANT', 'CAFE', 'HOTEL', 'ENTERTAINMENT', "
+        "'SHOPPING'); pass `lat`, `lng`, and `radius_m` (default 2000) to search nearby a stop. "
+        "Returns up to 8 compact records (set `include_hours=True` only when weekday hours are needed)."
     )
-    async def search_places(
+    search_places_def = format_tool_definition(
+        name="search_places",
+        description=search_places_desc,
+        parameters={
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Search keyword or area."},
+                "category": {"type": "string", "description": "Venue category (ATTRACTION, RESTAURANT, CAFE, HOTEL, ENTERTAINMENT, SHOPPING)."},
+                "lat": {"type": "number", "description": "Center latitude for nearby search."},
+                "lng": {"type": "number", "description": "Center longitude for nearby search."},
+                "radius_m": {"type": "integer", "description": "Search radius in meters (default 2000 nearby / 5000 text)."},
+                "open_now": {"type": "boolean"},
+                "include_hours": {"type": "boolean"},
+            },
+        },
+    )
+
+    async def _search_places_fn(
         state: AgentState,
         query: str = "",
         category: Optional[str] = None,
@@ -1904,17 +1747,21 @@ def build_read_only_travel_tools(
     ) -> Dict[str, Any]:
         eff_lat = center_lat if center_lat is not None else lat
         eff_lng = center_lng if center_lng is not None else lng
-        eff_radius = radius_meters or radius_m or (2000 if center_lat is not None else 5000)
+        eff_radius = radius_meters or radius_m or (2000 if (center_lat is not None or (lat is not None and not query)) else 5000)
 
         nearby_fn = getattr(places, "search_nearby", None)
-        if (
+        use_nearby = (
             center_lat is not None
             and center_lng is not None
-            and callable(nearby_fn)
-        ):
+        ) or (
+            lat is not None
+            and lng is not None
+            and not query
+        )
+        if use_nearby and eff_lat is not None and eff_lng is not None and callable(nearby_fn):
             resp = await nearby_fn(
-                lat=float(center_lat),
-                lng=float(center_lng),
+                lat=float(eff_lat),
+                lng=float(eff_lng),
                 radius=int(eff_radius),
                 category=category,
                 keyword=query or None,
@@ -1992,6 +1839,13 @@ def build_read_only_travel_tools(
             )
         return result_payload
 
+    search_places = FunctionTool(
+        func=_search_places_fn,
+        name="search_places",
+        description=search_places_desc,
+        tool_definition=search_places_def,
+    )
+
     @tool(
         name="get_place_details",
         description=(
@@ -2029,13 +1883,9 @@ def build_read_only_travel_tools(
     @tool(
         name="search_hotels",
         description=(
-            "Search live hotels, resorts, homestays, and villas via Google Hotels / Agoda / iVIVU / Airbnb "
-            "(failing open to Google Places if OTA lookup is unavailable). Prefer this tool over "
-            "`search_places(category='HOTEL')` for lodging lookup. Returns canonical `place_ref_id` "
-            "(`google_hotels:<id>`, `agoda:<id>`, `ivivu:<id>`, `airbnb:<id>`), live nightly/total prices, "
-            "room availability snapshots, check-in/out times, amenities, GPS coordinates, and direct booking links. "
-            "Supports 1-100 guests, children, up to 30 rooms, `min_stars`, `homestay_only=True` for Airbnb/villas, "
-            "and `center_lat`/`center_lng`/`max_distance_km`."
+            "Search live hotels, resorts, homestays, and villas via OTA APIs (Google Hotels/Agoda/iVIVU/Airbnb, "
+            "with Places fallback). Prefer over `search_places(category='HOTEL')` for lodging; returns canonical "
+            "`place_ref_id`, live prices, check-in/out times, amenities, coords, and booking links."
         ),
     )
     async def search_hotels(
@@ -2161,10 +2011,9 @@ def build_read_only_travel_tools(
     @tool(
         name="inspect_hotel",
         description=(
-            "Inspect a specific hotel/homestay to fetch live room types, remaining available room "
-            "counts, nightly/total prices, verified check-in/out times, amenities, breakfast & refundable flags, "
-            "contact phone, official website, multi-OTA booking links, and compact guest reviews. "
-            "Pass `agoda_hotel_id` (from `search_hotels`) or `hotel_name` + `destination`."
+            "Inspect one hotel/homestay for live room types, availability, nightly/total prices, "
+            "check-in/out times, amenities, contact info, and guest reviews. Pass `agoda_hotel_id` "
+            "or `hotel_name` + `destination`."
         ),
     )
     async def inspect_hotel(
@@ -2331,14 +2180,18 @@ def _normalize_single_stop_dict(item: Any) -> Any:
                 cleaned_dishes.append(dish)
         stop_copy["recommended_dishes"] = cleaned_dishes
 
-    # Sanitize nested candidate_options and backup_options cost + category casing
+    # Ensure lean NextStopInputSchema payloads without order_index/candidate_id validate cleanly
+    if stop_copy.get("order_index") is None:
+        stop_copy["order_index"] = 1
     for pool_key in ("candidate_options", "backup_options"):
         raw_pool = stop_copy.get(pool_key)
         if isinstance(raw_pool, list):
             cleaned_pool: List[Any] = []
-            for entry in raw_pool:
+            for idx, entry in enumerate(raw_pool, start=1):
                 if isinstance(entry, dict):
                     entry_copy = dict(entry)
+                    if pool_key == "candidate_options" and not entry_copy.get("candidate_id"):
+                        entry_copy["candidate_id"] = f"cand-d{stop_copy.get('day_number', 1)}-{idx}"
                     if "category" in entry_copy:
                         entry_copy["category"] = _normalize_enum_str(entry_copy.get("category"))
                     if "estimated_cost" in entry_copy:
@@ -2480,19 +2333,14 @@ def build_commit_next_stop_tool(
     valid_categories = ", ".join(c.value for c in StopCategory)
     valid_slots = ", ".join(s.value for s in TimeSlot)
     description = (
-        "Validate and commit EXACTLY ONE next chronological `PlanStop` (`NextStopCurationOutput`) "
-        "onto AgentState without modifying already-confirmed stops. "
-        f"Strict StopCategory enum: [{valid_categories}]. "
-        f"Strict TimeSlot enum: [{valid_slots}]. "
-        "Runs Tier-1 strict validation, Asia/Ho_Chi_Minh (+07:00) time-slot & chronological guards, "
-        "Tier-2 live map check on THIS stop only, Tier-3 category- & OSRM-travel-time-aware "
-        "Distance Guard against already-confirmed stops in the same (day_number, half_day), "
-        "running-budget check, and pre-populates 2-3 real nearby `candidate_options`."
+        "Validate and commit ONE next chronological PlanStop onto AgentState without modifying "
+        "confirmed stops. Runs +07:00 time/uniqueness guards, Tier-2 map check, Tier-3 category-/OSRM "
+        "Distance Guard, budget check, and seeds 2-3 real nearby `candidate_options`."
     )
     tool_def = build_model_schema_tool_definition(
         name="commit_next_stop",
         description=description,
-        model_cls=NextStopCurationOutput,
+        model_cls=NextStopInputSchema,
     )
 
     async def _commit_next_stop(state: AgentState, output: Dict[str, Any]) -> Dict[str, Any]:
@@ -3170,13 +3018,8 @@ def build_upsert_day_theme_option_tool(
 ) -> FunctionTool:
     """Guarded tool to append/update a votable day theme option in Phần 2 · Chủ đề từng ngày (Issues 45, 57)."""
     description = (
-        "Append a genuinely DISTINCT alternative day theme option (opt2, opt3, ...) or edit an "
-        "existing option under 'Phần 2 · Chủ đề từng ngày' for a specific day BEFORE Host macro lock "
-        "(`macro_locked == False`). Option #1 on every day is ALREADY seeded when "
-        "`upsert_macro_proposal` or `commit_macro_plan` ran — so when the user asks to add themes "
-        "for each day ('thêm chủ đề cho từng ngày'), you MUST propose a fresh, different alternative "
-        "angle/title for group voting rather than repeating Option #1 (duplicate titles are rejected). "
-        "By default preserves existing options so members can vote between them. Never locks the plan."
+        "Append a DISTINCT votable day-theme option (or edit one via `replace_option_id`) under "
+        "'Phần 2 · Chủ đề từng ngày' before Host macro lock. Duplicate titles are rejected; never locks."
     )
     tool_def = format_tool_definition(
         name="upsert_day_theme_option",
@@ -3184,30 +3027,11 @@ def build_upsert_day_theme_option_tool(
         parameters={
             "type": "object",
             "properties": {
-                "day_number": {
-                    "type": "integer",
-                    "description": "1-based day number (e.g. 1 for Ngày 1, 2 for Ngày 2).",
-                },
-                "theme_title": {
-                    "type": "string",
-                    "description": (
-                        "Concise, DISTINCT alternative theme title for that day (e.g. 'Về với biển' "
-                        "or 'Săn mây & Cafe view núi'). Must NOT repeat Option #1's existing title "
-                        "unless `replace_option_id` is explicitly provided."
-                    ),
-                },
-                "main_mission": {
-                    "type": "string",
-                    "description": "Short description of activities/vibe for this day theme option.",
-                },
-                "proposal_key": {
-                    "type": "string",
-                    "description": "Target macro direction key (defaults to 'A').",
-                },
-                "replace_option_id": {
-                    "type": "string",
-                    "description": "Omit to append a new votable option alongside existing ones; pass an option id only if explicitly asked to overwrite it.",
-                },
+                "day_number": {"type": "integer", "description": "1-based day number."},
+                "theme_title": {"type": "string", "description": "Distinct theme title for this day."},
+                "main_mission": {"type": "string", "description": "Short activity/vibe summary."},
+                "proposal_key": {"type": "string", "description": "Target direction key (default 'A')."},
+                "replace_option_id": {"type": "string", "description": "Option id to overwrite; omit to append."},
             },
             "required": ["day_number", "theme_title"],
         },
@@ -3281,14 +3105,8 @@ def build_add_stop_candidate_option_tool(
 ) -> FunctionTool:
     """Guarded tool to append a verified real place into a stop's candidate_options before final_locked (Issues 45, 65)."""
     description = (
-        "Insert a real venue (obtained from `search_places` / `get_place_details`) into a target "
-        "stop's votable `candidate_options` list for the SAME activity/time slot during detailed "
-        "planning (`macro_locked == True` and `final_locked == False`). Automatically preserves the "
-        "original AI stop as Candidate #1 AND automatically reopens an already-confirmed "
-        "`SELECTED_AFTER_VOTE` stop back to `VOTING_OPEN` so the group can vote and the Host can "
-        "re-confirm. Do NOT use this to insert a brand-new activity into a free gap (use "
-        "`insert_plan_stop`) or to move an open stop's time (use `update_open_stop`). "
-        "NEVER fabricate place_ref_id or coordinates — always call `search_places` first."
+        "Add a real venue (from `search_places`) into a stop's `candidate_options` for the SAME "
+        "slot before final lock (auto-reopens confirmed stops to `VOTING_OPEN`)."
     )
     tool_def = format_tool_definition(
         name="add_stop_candidate_option",
@@ -3296,44 +3114,25 @@ def build_add_stop_candidate_option_tool(
         parameters={
             "type": "object",
             "properties": {
-                "place_name": {"type": "string", "description": "Exact real venue name from search_places."},
-                "place_ref_id": {"type": "string", "description": "Exact real place_id from search_places."},
+                "place_name": {"type": "string"},
+                "place_ref_id": {"type": "string"},
                 "category": {
                     "type": "string",
-                    "enum": [
-                        "ATTRACTION",
-                        "RESTAURANT",
-                        "CAFE",
-                        "HOTEL",
-                        "ENTERTAINMENT",
-                        "TRANSPORT",
-                        "SHOPPING",
-                        "OTHER",
-                    ],
-                    "description": "Venue category.",
+                    "enum": ["ATTRACTION", "RESTAURANT", "CAFE", "HOTEL", "ENTERTAINMENT", "TRANSPORT", "SHOPPING", "OTHER"],
                 },
-                "address": {"type": "string", "description": "Real venue address from search_places."},
-                "lat": {"type": "number", "description": "Real latitude from search_places."},
-                "lng": {"type": "number", "description": "Real longitude from search_places."},
-                "estimated_cost": {"type": "number", "description": "Estimated cost in VND (>= 0)."},
-                "reason": {"type": "string", "description": "Short reason why this alternative fits the group."},
-                "start_time": {
-                    "type": "string",
-                    "description": "Optional explicit +07:00 ISO start time for flight/scheduled candidates (e.g. '2027-01-03T09:15:00+07:00').",
-                },
-                "end_time": {
-                    "type": "string",
-                    "description": "Optional explicit +07:00 ISO end time for flight/scheduled candidates (e.g. '2027-01-03T10:35:00+07:00').",
-                },
-                "duration_minutes": {
-                    "type": "integer",
-                    "description": "Optional duration in minutes for flight/scheduled candidates.",
-                },
-                "stop_id": {"type": "string", "description": "Target PlanStop UUID if known from get_room_context."},
-                "target_place_ref_id": {"type": "string", "description": "Target stop's current place_ref_id."},
-                "target_place_name": {"type": "string", "description": "Target stop's current place name."},
-                "day_number": {"type": "integer", "description": "Target stop day number (1-based)."},
-                "order_index": {"type": "integer", "description": "Target stop order index within the day (1-based)."},
+                "address": {"type": "string"},
+                "lat": {"type": "number"},
+                "lng": {"type": "number"},
+                "estimated_cost": {"type": "number", "description": "VND (>= 0)."},
+                "reason": {"type": "string"},
+                "start_time": {"type": "string", "description": "+07:00 ISO start (flights/scheduled)."},
+                "end_time": {"type": "string", "description": "+07:00 ISO end (flights/scheduled)."},
+                "duration_minutes": {"type": "integer"},
+                "stop_id": {"type": "string"},
+                "target_place_ref_id": {"type": "string"},
+                "target_place_name": {"type": "string"},
+                "day_number": {"type": "integer"},
+                "order_index": {"type": "integer"},
             },
             "required": ["place_name", "place_ref_id"],
         },
@@ -3680,15 +3479,8 @@ def build_insert_plan_stop_tool(
         category_aware=True,
     )
     description = (
-        "Insert a brand-new real `PlanStop` (`stop_status = VOTING_OPEN`, with 2–3 real "
-        "`candidate_options`) into a free, non-overlapping time gap on a target day BEFORE final "
-        "lock (`macro_locked == True` and `final_locked == False`), e.g. inserting an afternoon "
-        "sightseeing stop (`15:30–17:00`) between check-in (`14:00–15:30`) and dinner (`18:00–19:30`). "
-        "ALWAYS call `search_places` first to obtain real `place_ref_id`, coordinates, and 1–2 "
-        "nearby alternative venues to pass in `candidate_options`. Automatically validates "
-        "Asia/Ho_Chi_Minh (+07:00) date/time-slot/pre-dawn guards, non-overlap across the day, "
-        "trip-wide cross-day uniqueness, Tier-2 verification, Tier-3 category-/OSRM-aware Distance "
-        "Guard against same-half-day neighbors, and re-indexes the day `1..N` chronologically."
+        "Insert a new `VOTING_OPEN` stop into a free non-overlapping gap before final lock "
+        "(validates +07:00 time, uniqueness, Tier-2/3 guards, and re-indexes `1..N`)."
     )
     tool_def = format_tool_definition(
         name="insert_plan_stop",
@@ -3696,61 +3488,30 @@ def build_insert_plan_stop_tool(
         parameters={
             "type": "object",
             "properties": {
-                "day_number": {"type": "integer", "description": "1-based day number (e.g. 1)."},
-                "stop_date": {
-                    "type": "string",
-                    "description": "Local YYYY-MM-DD date of this day (optional; inferred from start_time if omitted).",
-                },
-                "time_slot": {
-                    "type": "string",
-                    "enum": ["MORNING", "AFTERNOON", "EVENING"],
-                    "description": "Time slot matching start_time in +07:00 (MORNING 05:00-12:00, AFTERNOON 11:30-18:00, EVENING 17:30-23:30).",
-                },
-                "start_time": {
-                    "type": "string",
-                    "description": "Explicit +07:00 ISO start timestamp (e.g. '2026-12-26T15:30:00+07:00').",
-                },
-                "end_time": {
-                    "type": "string",
-                    "description": "Explicit +07:00 ISO end timestamp (e.g. '2026-12-26T17:00:00+07:00').",
-                },
-                "slot_title": {
-                    "type": "string",
-                    "description": "Concise 2–6 word Vietnamese activity title for this slot (e.g. 'Tham quan & chụp ảnh', 'Ăn trưa đặc sản', 'Cà phê chiều ngắm mây') — NEVER a venue name.",
-                },
-                "place_name": {"type": "string", "description": "Exact real venue name from search_places."},
-                "place_ref_id": {"type": "string", "description": "Exact real place_id from search_places."},
+                "day_number": {"type": "integer"},
+                "stop_date": {"type": "string", "description": "YYYY-MM-DD (inferred if omitted)."},
+                "time_slot": {"type": "string", "enum": ["MORNING", "AFTERNOON", "EVENING"]},
+                "start_time": {"type": "string", "description": "+07:00 ISO start."},
+                "end_time": {"type": "string", "description": "+07:00 ISO end."},
+                "slot_title": {"type": "string", "description": "2-6 word Vietnamese activity title (not venue name)."},
+                "place_name": {"type": "string"},
+                "place_ref_id": {"type": "string"},
                 "category": {
                     "type": "string",
-                    "enum": [
-                        "ATTRACTION",
-                        "RESTAURANT",
-                        "CAFE",
-                        "HOTEL",
-                        "ENTERTAINMENT",
-                        "TRANSPORT",
-                        "SHOPPING",
-                        "OTHER",
-                    ],
-                    "description": "Venue category.",
+                    "enum": ["ATTRACTION", "RESTAURANT", "CAFE", "HOTEL", "ENTERTAINMENT", "TRANSPORT", "SHOPPING", "OTHER"],
                 },
-                "address": {"type": "string", "description": "Real venue address from search_places."},
-                "lat": {"type": "number", "description": "Real latitude from search_places."},
-                "lng": {"type": "number", "description": "Real longitude from search_places."},
-                "estimated_cost": {"type": "number", "description": "Estimated total group cost in VND (>= 0)."},
+                "address": {"type": "string"},
+                "lat": {"type": "number"},
+                "lng": {"type": "number"},
+                "estimated_cost": {"type": "number", "description": "Total group VND (>= 0)."},
                 "overview_role": {
                     "type": "string",
                     "enum": ["outbound_flight", "return_flight", "hotel_booking"],
-                    "description": (
-                        "Optional Stage 3 Overview logistics role. Pass 'outbound_flight' or 'return_flight' "
-                        "when inserting a missing round-trip flight stop (or 'hotel_booking' for lodging) "
-                        "so it renders on the Overview ('Tổng Quan') voting tab instead of only Day 1..N."
-                    ),
+                    "description": "Stage 3 Overview ('Tổng Quan') logistics role.",
                 },
-                "note": {"type": "string", "description": "Short helpful description in Vietnamese."},
+                "note": {"type": "string"},
                 "candidate_options": {
                     "type": "array",
-                    "description": "Optional list of 2-3 real nearby votable alternatives from search_places (primary venue is automatically preserved as Candidate #1).",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -3769,7 +3530,6 @@ def build_insert_plan_stop_tool(
                 },
                 "backup_options": {
                     "type": "array",
-                    "description": "Optional nearby backup venues (<= 2.5 km) from search_places.",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -4073,15 +3833,9 @@ def build_update_open_stop_tool(
         category_aware=True,
     )
     description = (
-        "Reschedule (`start_time`/`end_time`/`time_slot`/`slot_title`) and/or replace the "
-        "venue/category/cost/`candidate_options` of an unconfirmed `VOTING_OPEN` stop BEFORE "
-        "final lock (`macro_locked == True` and `final_locked == False`). On an already-confirmed "
-        "`SELECTED_AFTER_VOTE` stop prior to final lock, ALSO allows schedule-time/title-only "
-        "updates (`start_time`, `end_time`, `time_slot`, `stop_date`, `slot_title`) while keeping "
-        "`SELECTED_AFTER_VOTE` and its confirmed venue untouched (venue/candidate edits on "
-        "confirmed stops remain rejected — use `add_stop_candidate_option` or ask the Host to "
-        "click 'Mở lại chọn'). Validates +07:00 time guards, non-overlap against neighboring "
-        "stops on the day, trip-wide uniqueness, Tier-2/Tier-3 checks, and re-indexes `1..N`."
+        "Reschedule or replace a `VOTING_OPEN` stop before final lock (on confirmed stops, allows "
+        "time/title-only shifts while keeping venue & status intact). Validates +07:00 guards, "
+        "non-overlap, uniqueness, Tier-2/3, and re-indexes `1..N`."
     )
     tool_def = format_tool_definition(
         name="update_open_stop",
@@ -4089,53 +3843,29 @@ def build_update_open_stop_tool(
         parameters={
             "type": "object",
             "properties": {
-                "stop_id": {"type": "string", "description": "Target PlanStop UUID from active_plan_summary.stops."},
-                "target_place_ref_id": {"type": "string", "description": "Target stop's current place_ref_id."},
-                "target_place_name": {"type": "string", "description": "Target stop's current place name."},
-                "day_number": {"type": "integer", "description": "Target stop day number (1-based)."},
-                "order_index": {"type": "integer", "description": "Target stop order index within the day (1-based)."},
-                "stop_date": {"type": "string", "description": "Optional updated local YYYY-MM-DD date."},
-                "time_slot": {
-                    "type": "string",
-                    "enum": ["MORNING", "AFTERNOON", "EVENING"],
-                    "description": "Optional updated time_slot matching start_time in +07:00.",
-                },
-                "start_time": {
-                    "type": "string",
-                    "description": "Optional updated explicit +07:00 ISO start timestamp (e.g. '2026-12-26T19:00:00+07:00').",
-                },
-                "end_time": {
-                    "type": "string",
-                    "description": "Optional updated explicit +07:00 ISO end timestamp (e.g. '2026-12-26T20:30:00+07:00').",
-                },
-                "slot_title": {
-                    "type": "string",
-                    "description": "Optional updated 2–6 word Vietnamese activity title (e.g. 'Check-in nhận phòng', 'Ăn tối địa phương') — NOT a venue name.",
-                },
-                "place_name": {"type": "string", "description": "Optional new real venue name from search_places."},
-                "place_ref_id": {"type": "string", "description": "Optional new real place_id from search_places."},
+                "stop_id": {"type": "string"},
+                "target_place_ref_id": {"type": "string"},
+                "target_place_name": {"type": "string"},
+                "day_number": {"type": "integer"},
+                "order_index": {"type": "integer"},
+                "stop_date": {"type": "string", "description": "YYYY-MM-DD."},
+                "time_slot": {"type": "string", "enum": ["MORNING", "AFTERNOON", "EVENING"]},
+                "start_time": {"type": "string", "description": "+07:00 ISO start."},
+                "end_time": {"type": "string", "description": "+07:00 ISO end."},
+                "slot_title": {"type": "string", "description": "2-6 word Vietnamese activity title."},
+                "place_name": {"type": "string"},
+                "place_ref_id": {"type": "string"},
                 "category": {
                     "type": "string",
-                    "enum": [
-                        "ATTRACTION",
-                        "RESTAURANT",
-                        "CAFE",
-                        "HOTEL",
-                        "ENTERTAINMENT",
-                        "TRANSPORT",
-                        "SHOPPING",
-                        "OTHER",
-                    ],
-                    "description": "Optional updated venue category.",
+                    "enum": ["ATTRACTION", "RESTAURANT", "CAFE", "HOTEL", "ENTERTAINMENT", "TRANSPORT", "SHOPPING", "OTHER"],
                 },
-                "address": {"type": "string", "description": "Optional updated real address."},
-                "lat": {"type": "number", "description": "Optional updated real latitude."},
-                "lng": {"type": "number", "description": "Optional updated real longitude."},
-                "estimated_cost": {"type": "number", "description": "Optional updated total group cost in VND (>= 0)."},
-                "note": {"type": "string", "description": "Optional updated Vietnamese note."},
+                "address": {"type": "string"},
+                "lat": {"type": "number"},
+                "lng": {"type": "number"},
+                "estimated_cost": {"type": "number", "description": "Total group VND (>= 0)."},
+                "note": {"type": "string"},
                 "candidate_options": {
                     "type": "array",
-                    "description": "Optional replacement list of 2-3 real nearby votable candidates (or real flights with start_time/end_time/duration_minutes).",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -4157,7 +3887,6 @@ def build_update_open_stop_tool(
                 },
                 "backup_options": {
                     "type": "array",
-                    "description": "Optional updated backup venues.",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -4562,11 +4291,8 @@ def build_remove_open_stop_tool(
 ) -> FunctionTool:
     """Guarded Stage 3 chat tool to cancel/remove an unconfirmed VOTING_OPEN stop (Issue 101)."""
     description = (
-        "Remove/cancel an unwanted unconfirmed (`VOTING_OPEN` / `INITIAL_PROPOSED`) stop in Stage 3 "
-        "(`macro_locked == True`, `final_locked == False`) and re-index remaining stops on that day `1..N`. "
-        "Protects Host-confirmed (`SELECTED_AFTER_VOTE`) stops and trip logistics anchors (flights, hotel "
-        "booking, luggage drop, hotel checkout). Prefer `update_open_stop` when the user wants to edit/move "
-        "a stop instead of cancelling it."
+        "Remove an unconfirmed `VOTING_OPEN` stop in Stage 3 and re-index remaining stops `1..N`. "
+        "Protects confirmed stops and logistics anchors."
     )
     tool_def = format_tool_definition(
         name="remove_open_stop",
@@ -4574,30 +4300,12 @@ def build_remove_open_stop_tool(
         parameters={
             "type": "object",
             "properties": {
-                "stop_id": {
-                    "type": "string",
-                    "description": "Target PlanStop UUID from `active_plan_summary.stops`.",
-                },
-                "target_place_name": {
-                    "type": "string",
-                    "description": "Target stop's place_name or slot_title if stop_id is omitted.",
-                },
-                "target_place_ref_id": {
-                    "type": "string",
-                    "description": "Target stop's place_ref_id if stop_id is omitted.",
-                },
-                "day_number": {
-                    "type": "integer",
-                    "description": "Target stop's 1-based day number (paired with order_index).",
-                },
-                "order_index": {
-                    "type": "integer",
-                    "description": "Target stop's 1-based order index on day_number.",
-                },
-                "reason": {
-                    "type": "string",
-                    "description": "Brief user-stated reason for removing this stop.",
-                },
+                "stop_id": {"type": "string"},
+                "target_place_name": {"type": "string"},
+                "target_place_ref_id": {"type": "string"},
+                "day_number": {"type": "integer"},
+                "order_index": {"type": "integer"},
+                "reason": {"type": "string"},
             },
         },
     )
@@ -4661,10 +4369,8 @@ def build_adapt_finalized_stop_tool(
     """Guarded tool for on-trip single-stop adaptation (`v2 FINALIZED -> v3 ONGOING`) from chat (Issue 53)."""
     verifier = map_verifier
     description = (
-        "Non-destructively replace ONE stop in a finalized/ongoing itinerary (`final_locked == True`) "
-        "by auto-cloning `v2 FINALIZED -> v3 ONGOING` (or updating `v3 ONGOING`), keeping `v2` immutable. "
-        "ALWAYS call `search_places` first to get a real verified `new_place_ref_id`, `new_place_name`, "
-        "`address`, `lat`, and `lng` within ~2.5 km of the target stop. NEVER fabricate place IDs."
+        "Non-destructively replace ONE stop on a finalized/ongoing trip (cloning `v2 -> v3 ONGOING`) "
+        "with a real venue within 2.5 km from `search_places`."
     )
     tool_def = format_tool_definition(
         name="adapt_finalized_stop",
@@ -4672,33 +4378,23 @@ def build_adapt_finalized_stop_tool(
         parameters={
             "type": "object",
             "properties": {
-                "new_place_name": {"type": "string", "description": "Exact real replacement venue name from search_places."},
-                "new_place_ref_id": {"type": "string", "description": "Exact real place_id from search_places."},
-                "change_reason": {"type": "string", "description": "Concise human reason for the on-trip change (e.g. 'Trời mưa to, đổi sang quán cafe trong nhà gần đó')."},
-                "address": {"type": "string", "description": "Real replacement venue address from search_places."},
-                "lat": {"type": "number", "description": "Real latitude from search_places."},
-                "lng": {"type": "number", "description": "Real longitude from search_places."},
-                "estimated_cost": {"type": "number", "description": "Estimated cost in VND (>= 0)."},
+                "new_place_name": {"type": "string"},
+                "new_place_ref_id": {"type": "string"},
+                "change_reason": {"type": "string"},
+                "address": {"type": "string"},
+                "lat": {"type": "number"},
+                "lng": {"type": "number"},
+                "estimated_cost": {"type": "number", "description": "VND (>= 0)."},
                 "category": {
                     "type": "string",
-                    "enum": [
-                        "ATTRACTION",
-                        "RESTAURANT",
-                        "CAFE",
-                        "HOTEL",
-                        "ENTERTAINMENT",
-                        "TRANSPORT",
-                        "SHOPPING",
-                        "OTHER",
-                    ],
-                    "description": "Replacement venue category.",
+                    "enum": ["ATTRACTION", "RESTAURANT", "CAFE", "HOTEL", "ENTERTAINMENT", "TRANSPORT", "SHOPPING", "OTHER"],
                 },
-                "note": {"type": "string", "description": "Short helpful note about the replacement stop."},
-                "stop_id": {"type": "string", "description": "Target active PlanStop UUID from room context."},
-                "target_place_ref_id": {"type": "string", "description": "Target stop's current place_ref_id."},
-                "target_place_name": {"type": "string", "description": "Target stop's current place name."},
-                "day_number": {"type": "integer", "description": "Target stop day number (1-based)."},
-                "order_index": {"type": "integer", "description": "Target stop order index within the day (1-based)."},
+                "note": {"type": "string"},
+                "stop_id": {"type": "string"},
+                "target_place_ref_id": {"type": "string"},
+                "target_place_name": {"type": "string"},
+                "day_number": {"type": "integer"},
+                "order_index": {"type": "integer"},
             },
             "required": ["new_place_name", "new_place_ref_id", "change_reason"],
         },

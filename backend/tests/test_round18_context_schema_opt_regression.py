@@ -547,17 +547,27 @@ def test_issue_90_pydantic_commit_tool_schemas_stripped_by_at_least_20_percent()
     assert not _has_null_anyof_branch(clean_macro_params)
     assert not _has_null_anyof_branch(clean_next_params)
 
-    # Nested $defs and required fields remain intact
-    assert "PlaceStopDTO" in clean_next_params["$defs"]
-    assert "CandidateOption" in clean_next_params["$defs"]
-    assert "BackupOption" in clean_next_params["$defs"]
-    assert "RecommendedDishItem" in clean_next_params["$defs"]
+    # Nested $defs and required fields remain intact (lean NextStopInputSchema omits backend-managed fields)
+    assert "StopInputSchema" in clean_next_params["$defs"]
+    assert "CandidateOptionInputSchema" in clean_next_params["$defs"]
+    assert "BackupOptionInputSchema" in clean_next_params["$defs"]
+    assert "RecommendedDishInputSchema" in clean_next_params["$defs"]
+    stop_props = clean_next_params["$defs"]["StopInputSchema"]["properties"]
+    for backend_only in ("order_index", "stop_status", "is_initial_stop", "is_finalized_stop", "selected_candidate_id"):
+        assert backend_only not in stop_props
     assert clean_next_params["properties"]["output"]["required"] == ["summary", "stop"]
 
     # Property literally named "title" (in upsert_macro_proposal) MUST NOT be stripped!
     upsert_params = build_upsert_macro_proposal_tool().tool_definition["function"]["parameters"]
     assert "title" in upsert_params["properties"]
     assert upsert_params["properties"]["title"]["type"] == "string"
+
+    # T9b: search_places exposes only lat/lng/radius_m in JSON schema (hiding duplicate aliases)
+    sp_tool = next(t for t in build_read_only_travel_tools() if t.name == "search_places")
+    sp_props = sp_tool.tool_definition["function"]["parameters"]["properties"]
+    assert {"lat", "lng", "radius_m"} <= set(sp_props.keys())
+    for alias in ("center_lat", "center_lng", "radius_meters"):
+        assert alias not in sp_props
 
     # build_structured_output_tool also strips noise while preserving $defs
     structured_params = build_structured_output_tool(NextStopCurationOutput).tool_definition["function"]["parameters"]

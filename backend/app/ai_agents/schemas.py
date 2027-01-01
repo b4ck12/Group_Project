@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 from typing import Any, Dict, List, Literal, Optional
 
@@ -14,7 +14,7 @@ from app.ai_agents.state import (
     PlaceStopDTO,
     TransitInfoDTO,
 )
-from app.models.enums import BudgetTier, EventScope
+from app.models.enums import BudgetTier, EventScope, StopCategory, TimeSlot
 
 _THOUSAND = Decimal("1000")
 
@@ -198,6 +198,83 @@ class NextStopCurationOutput(BaseModel):
         max_length=500,
         description="Optional concise Vietnamese note for the intercity departure milestone (Mốc #1).",
     )
+    is_day_complete: bool = False
+    is_itinerary_complete: bool = False
+    over_budget_warning: Optional[str] = None
+
+
+class RecommendedDishInputSchema(BaseModel):
+    """Lean LLM tool-input schema for a recommended dish."""
+
+    dish_name: str = Field(..., min_length=1, max_length=255)
+    estimated_price: float = Field(default=0.0, ge=0)
+    tags: List[str] = Field(default_factory=list)
+    dietary_match: bool = True
+
+
+class CandidateOptionInputSchema(BaseModel):
+    """Lean LLM tool-input schema for a votable candidate option (omits backend-managed vote fields)."""
+
+    candidate_id: Optional[str] = None
+    place_name: str = Field(..., min_length=1, max_length=255)
+    place_ref_id: str = Field(..., min_length=1, max_length=255)
+    category: StopCategory
+    address: Optional[str] = None
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    estimated_cost: Optional[float] = Field(default=None, ge=0)
+    distance_km: Optional[float] = None
+    description: Optional[str] = None
+    start_time: Optional[datetime] = None
+    end_time: Optional[datetime] = None
+    duration_minutes: Optional[int] = None
+
+
+class BackupOptionInputSchema(BaseModel):
+    """Lean LLM tool-input schema for a nearby backup venue."""
+
+    option_index: int = Field(default=1, ge=1)
+    place_name: str = Field(..., min_length=1, max_length=255)
+    place_ref_id: str = Field(..., min_length=1, max_length=255)
+    category: StopCategory
+    address: Optional[str] = None
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    estimated_cost: float = Field(default=0.0, ge=0)
+    distance_km: Optional[float] = None
+    reason: Optional[str] = None
+
+
+class StopInputSchema(BaseModel):
+    """Lean LLM tool-input schema for `commit_next_stop` (omits backend-overwritten fields)."""
+
+    day_number: int = Field(..., ge=1)
+    stop_date: date
+    time_slot: TimeSlot
+    start_time: datetime
+    end_time: datetime
+    duration_minutes: int = Field(..., ge=5)
+    slot_title: Optional[str] = Field(default=None, max_length=120)
+    place_name: str = Field(..., min_length=1, max_length=255)
+    place_ref_id: str = Field(..., min_length=1, max_length=255)
+    address: str = Field(..., min_length=1, max_length=500)
+    category: StopCategory
+    lat: float = Field(..., ge=-90, le=90)
+    lng: float = Field(..., ge=-180, le=180)
+    estimated_cost: float = Field(default=0.0, ge=0)
+    recommended_dishes: List[RecommendedDishInputSchema] = Field(default_factory=list)
+    candidate_options: List[CandidateOptionInputSchema] = Field(default_factory=list)
+    backup_options: List[BackupOptionInputSchema] = Field(default_factory=list)
+    note: Optional[str] = Field(default=None, max_length=500)
+
+
+class NextStopInputSchema(BaseModel):
+    """Lean JSON Schema wrapper for `commit_next_stop` tool definition."""
+
+    summary: str = Field(..., min_length=1, max_length=1000)
+    stop: StopInputSchema
+    departure_start_time: Optional[datetime] = None
+    departure_note: Optional[str] = Field(default=None, max_length=500)
     is_day_complete: bool = False
     is_itinerary_complete: bool = False
     over_budget_warning: Optional[str] = None
