@@ -223,17 +223,17 @@ class CandidateOptionInputSchema(BaseModel):
     lat: Optional[float] = None
     lng: Optional[float] = None
     estimated_cost: Optional[float] = Field(default=None, ge=0)
-    distance_km: Optional[float] = None
+    distance_km: Optional[float] = Field(default=None, ge=0)
     description: Optional[str] = None
     start_time: Optional[datetime] = None
     end_time: Optional[datetime] = None
-    duration_minutes: Optional[int] = None
+    duration_minutes: Optional[int] = Field(default=None, gt=0)
 
 
 class BackupOptionInputSchema(BaseModel):
     """Lean LLM tool-input schema for a nearby backup venue."""
 
-    option_index: int = Field(default=1, ge=1)
+    option_index: int = Field(default=2, ge=2)
     place_name: str = Field(..., min_length=1, max_length=255)
     place_ref_id: str = Field(..., min_length=1, max_length=255)
     category: StopCategory
@@ -241,7 +241,7 @@ class BackupOptionInputSchema(BaseModel):
     lat: Optional[float] = None
     lng: Optional[float] = None
     estimated_cost: float = Field(default=0.0, ge=0)
-    distance_km: Optional[float] = None
+    distance_km: float = Field(default=0.0, ge=0)
     reason: Optional[str] = None
 
 

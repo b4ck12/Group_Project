@@ -575,10 +575,11 @@ def build_commit_next_stop_tool(
 def build_add_stop_candidate_option_tool(
     session_factory: Optional[Callable[[], Any]] = None,
 ) -> FunctionTool:
-    """Guarded tool to append a verified real place into a stop's candidate_options before final_locked (Issues 45, 65)."""
+    """Guarded tool to append 1-5 verified real options into a stop's candidate_options before final_locked (Issues 45, 65)."""
     description = (
-        "Add a real venue (from `search_places`) into a stop's `candidate_options` for the SAME "
-        "slot before final lock (auto-reopens confirmed stops to `VOTING_OPEN`)."
+        "Add 1-5 real venue, hotel, or flight options (from `search_places`, `search_hotels`, "
+        "or `search_flights`) into a stop's `candidate_options` for the SAME slot in one call "
+        "before final lock (auto-reopens confirmed stops to `VOTING_OPEN`)."
     )
     tool_def = format_tool_definition(
         name="add_stop_candidate_option",
@@ -586,34 +587,62 @@ def build_add_stop_candidate_option_tool(
         parameters={
             "type": "object",
             "properties": {
-                "place_name": {"type": "string"},
-                "place_ref_id": {"type": "string"},
-                "category": {
-                    "type": "string",
-                    "enum": ["ATTRACTION", "RESTAURANT", "CAFE", "HOTEL", "ENTERTAINMENT", "TRANSPORT", "SHOPPING", "OTHER"],
+                "candidates": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 5,
+                    "description": "1-5 candidate options to append to the target stop.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "place_name": {"type": "string"},
+                            "place_ref_id": {"type": "string"},
+                            "category": {
+                                "type": "string",
+                                "enum": [
+                                    "ATTRACTION",
+                                    "RESTAURANT",
+                                    "CAFE",
+                                    "HOTEL",
+                                    "ENTERTAINMENT",
+                                    "TRANSPORT",
+                                    "SHOPPING",
+                                    "OTHER",
+                                ],
+                            },
+                            "address": {"type": "string"},
+                            "lat": {"type": "number"},
+                            "lng": {"type": "number"},
+                            "estimated_cost": {"type": "number", "description": "VND (>= 0)."},
+                            "reason": {"type": "string"},
+                            "start_time": {
+                                "type": "string",
+                                "description": "+07:00 ISO start (flights/scheduled).",
+                            },
+                            "end_time": {
+                                "type": "string",
+                                "description": "+07:00 ISO end (flights/scheduled).",
+                            },
+                            "duration_minutes": {"type": "integer"},
+                        },
+                        "required": ["place_name", "place_ref_id"],
+                    },
                 },
-                "address": {"type": "string"},
-                "lat": {"type": "number"},
-                "lng": {"type": "number"},
-                "estimated_cost": {"type": "number", "description": "VND (>= 0)."},
-                "reason": {"type": "string"},
-                "start_time": {"type": "string", "description": "+07:00 ISO start (flights/scheduled)."},
-                "end_time": {"type": "string", "description": "+07:00 ISO end (flights/scheduled)."},
-                "duration_minutes": {"type": "integer"},
                 "stop_id": {"type": "string"},
                 "target_place_ref_id": {"type": "string"},
                 "target_place_name": {"type": "string"},
                 "day_number": {"type": "integer"},
                 "order_index": {"type": "integer"},
             },
-            "required": ["place_name", "place_ref_id"],
+            "required": ["candidates"],
         },
     )
 
     async def add_stop_candidate_option(
         state: AgentState,
-        place_name: str,
-        place_ref_id: str,
+        candidates: Optional[List[Dict[str, Any]]] = None,
+        place_name: Optional[str] = None,
+        place_ref_id: Optional[str] = None,
         category: Optional[str] = None,
         address: Optional[str] = None,
         lat: Optional[float] = None,
@@ -637,33 +666,75 @@ def build_add_stop_candidate_option_tool(
             raise ValueError(
                 "Cannot add stop candidates because the plan is already final-locked."
             )
-        if not place_ref_id or not place_ref_id.strip():
-            raise ValueError("place_ref_id is required; call `search_places`, `search_hotels`, or `search_flights` first.")
         if session_factory is None:
             raise ValueError("Database session_factory is required to persist stop candidates.")
-        parsed_start = _parse_vn_iso_datetime(start_time, "start_time") if start_time else None
-        parsed_end = _parse_vn_iso_datetime(end_time, "end_time") if end_time else None
-        async with session_factory() as db_session:
-            res = await AgentPlanPersistenceService.add_stop_candidate_option_in_room(
-                db_session,
-                state.event_id,
-                place_name=place_name,
-                place_ref_id=place_ref_id,
-                category=category,
-                address=address,
-                lat=lat,
-                lng=lng,
-                estimated_cost=estimated_cost,
-                reason=reason,
-                start_time=parsed_start,
-                end_time=parsed_end,
-                duration_minutes=duration_minutes,
-                stop_id=stop_id,
-                target_place_ref_id=target_place_ref_id,
-                target_place_name=target_place_name,
-                day_number=day_number,
-                order_index=order_index,
-            )
+
+        if candidates is not None:
+            if not isinstance(candidates, list) or not candidates:
+                raise ValueError("candidates must be a non-empty list of 1-5 options.")
+            parsed_candidates: List[Dict[str, Any]] = []
+            for idx, item in enumerate(candidates[:5]):
+                if not isinstance(item, dict):
+                    raise ValueError(f"candidates[{idx}] must be an object.")
+                ref = str(item.get("place_ref_id") or "").strip()
+                name = str(item.get("place_name") or "").strip()
+                if not ref or not name:
+                    raise ValueError(
+                        f"candidates[{idx}] requires non-empty place_name and place_ref_id; "
+                        "call `search_places`, `search_hotels`, or `search_flights` first."
+                    )
+                entry = dict(item)
+                if entry.get("start_time"):
+                    entry["start_time"] = _parse_vn_iso_datetime(
+                        str(entry["start_time"]), f"candidates[{idx}].start_time"
+                    )
+                if entry.get("end_time"):
+                    entry["end_time"] = _parse_vn_iso_datetime(
+                        str(entry["end_time"]), f"candidates[{idx}].end_time"
+                    )
+                parsed_candidates.append(entry)
+            async with session_factory() as db_session:
+                res = await AgentPlanPersistenceService.add_stop_candidate_options_in_room(
+                    db_session,
+                    state.event_id,
+                    candidates=parsed_candidates,
+                    stop_id=stop_id,
+                    target_place_ref_id=target_place_ref_id,
+                    target_place_name=target_place_name,
+                    day_number=day_number,
+                    order_index=order_index,
+                )
+        else:
+            if not place_ref_id or not place_ref_id.strip():
+                raise ValueError(
+                    "place_ref_id is required; call `search_places`, `search_hotels`, or `search_flights` first."
+                )
+            if not place_name or not place_name.strip():
+                raise ValueError("place_name is required.")
+            parsed_start = _parse_vn_iso_datetime(start_time, "start_time") if start_time else None
+            parsed_end = _parse_vn_iso_datetime(end_time, "end_time") if end_time else None
+            async with session_factory() as db_session:
+                res = await AgentPlanPersistenceService.add_stop_candidate_option_in_room(
+                    db_session,
+                    state.event_id,
+                    place_name=place_name,
+                    place_ref_id=place_ref_id,
+                    category=category,
+                    address=address,
+                    lat=lat,
+                    lng=lng,
+                    estimated_cost=estimated_cost,
+                    reason=reason,
+                    start_time=parsed_start,
+                    end_time=parsed_end,
+                    duration_minutes=duration_minutes,
+                    stop_id=stop_id,
+                    target_place_ref_id=target_place_ref_id,
+                    target_place_name=target_place_name,
+                    day_number=day_number,
+                    order_index=order_index,
+                )
+
         ws_action = (
             "stop_reopened_with_candidate"
             if res.get("reopened")
@@ -679,6 +750,7 @@ def build_add_stop_candidate_option_tool(
                 "day_number": res.get("day_number"),
                 "overview_role": res.get("overview_role"),
                 "added_candidate_id": res["added_candidate_id"],
+                "added_candidate_ids": res.get("added_candidate_ids") or [res["added_candidate_id"]],
                 "reopened": bool(res.get("reopened")),
             },
         )

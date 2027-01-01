@@ -223,9 +223,13 @@ async def chat_stream(
         try:
             active_contents: List[ContentItem] = list(contents)
             direct_answer: Optional[str] = None
+            stream_tool_defs: List[Dict[str, Any]] = []
 
             if can_run_tools:
                 qa_tools = build_qa_toolkit(stage=None, session_factory=AsyncSessionLocal)
+                stream_tool_defs = [
+                    t.tool_definition for t in qa_tools if t.tool_definition is not None
+                ]
                 loop_res = await run_qa_tool_loop(
                     model=model,
                     state=qa_state,
@@ -250,6 +254,8 @@ async def chat_stream(
                 stream_request = LlmRequest(
                     instructions=instructions,
                     contents=active_contents,
+                    tools=stream_tool_defs,
+                    tool_choice="none" if stream_tool_defs else None,
                 )
                 async for token in model.stream_text(stream_request):
                     if chunks_emitted == 0:

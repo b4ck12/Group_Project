@@ -50,7 +50,10 @@ async def test_log_agent_metrics_persists_all_fields():
         mock_db,
         agent_name="macro_planner",
         input_tokens=1250,
+        cached_input_tokens=1000,
         output_tokens=840,
+        llm_calls=3,
+        step_metrics=[{"step": 1, "in": 1250, "hit": 1000, "miss": 250, "hit_pct": 80.0, "out": 840}],
         ttft_ms=780,
         total_duration_ms=4200,
         status="SUCCESS",
@@ -61,11 +64,19 @@ async def test_log_agent_metrics_persists_all_fields():
 
     assert isinstance(entry, AgentLog)
     assert entry.agent_name == "macro_planner"
+    assert entry.llm_calls == 3
     assert entry.input_tokens == 1250
+    assert entry.cached_input_tokens == 1000
+    assert entry.uncached_input_tokens == 250
+    assert entry.cache_hit_pct == 80.0
+    assert entry.cache_miss_pct == 20.0
     assert entry.output_tokens == 840
     assert entry.ttft_ms == 780
     assert entry.total_duration_ms == 4200
     assert entry.duration_ms == 4200
+    assert entry.step_metrics_json == [
+        {"step": 1, "in": 1250, "hit": 1000, "miss": 250, "hit_pct": 80.0, "out": 840}
+    ]
     assert entry.status == "SUCCESS"
     assert entry.event_id == "evt_403_1"
     mock_db.add.assert_called_once_with(entry)
@@ -84,14 +95,21 @@ async def test_log_agent_metrics_clamps_negative_values():
         mock_db,
         agent_name="chat_qa",
         input_tokens=-50,
+        cached_input_tokens=-10,
         output_tokens=-10,
+        llm_calls=-2,
         ttft_ms=-5,
         total_duration_ms=-100,
         status="ERROR",
     )
 
     assert entry is not None
+    assert entry.llm_calls == 0
     assert entry.input_tokens == 0
+    assert entry.cached_input_tokens == 0
+    assert entry.uncached_input_tokens == 0
+    assert entry.cache_hit_pct == 0.0
+    assert entry.cache_miss_pct == 0.0
     assert entry.output_tokens == 0
     assert entry.ttft_ms == 0
     assert entry.total_duration_ms == 0
@@ -125,10 +143,10 @@ async def test_get_event_metrics_summary_aggregates_and_handles_empty():
     mock_db = MagicMock()
 
     populated_res = MagicMock()
-    populated_res.one.return_value = (3, 3000, 1500, Decimal("620.556"), Decimal("3400.251"))
+    populated_res.one.return_value = (3, 3000, 2400, 1500, Decimal("620.556"), Decimal("3400.251"))
 
     empty_res = MagicMock()
-    empty_res.one.return_value = (0, 0, 0, None, None)
+    empty_res.one.return_value = (0, 0, 0, 0, None, None)
 
     mock_db.execute = AsyncMock(side_effect=[populated_res, empty_res])
 
@@ -137,6 +155,10 @@ async def test_get_event_metrics_summary_aggregates_and_handles_empty():
         "event_id": "evt_403_1",
         "total_calls": 3,
         "total_input_tokens": 3000,
+        "total_cached_input_tokens": 2400,
+        "total_uncached_input_tokens": 600,
+        "cache_hit_pct": 80.0,
+        "cache_miss_pct": 20.0,
         "total_output_tokens": 1500,
         "avg_ttft_ms": 620.56,
         "avg_total_duration_ms": 3400.25,
@@ -147,6 +169,10 @@ async def test_get_event_metrics_summary_aggregates_and_handles_empty():
         "event_id": "evt_empty",
         "total_calls": 0,
         "total_input_tokens": 0,
+        "total_cached_input_tokens": 0,
+        "total_uncached_input_tokens": 0,
+        "cache_hit_pct": 0.0,
+        "cache_miss_pct": 0.0,
         "total_output_tokens": 0,
         "avg_ttft_ms": None,
         "avg_total_duration_ms": 0.0,

@@ -46,28 +46,21 @@ class StopPersistenceMixin:
     """Stage 3/4 stop append, insert, update, delete, candidate, and adapt DB operations."""
 
     @staticmethod
-    async def add_stop_candidate_option_in_room(
+    async def add_stop_candidate_options_in_room(
         db: AsyncSession,
         event_id: str,
         *,
-        place_name: str,
-        place_ref_id: str,
-        category: Optional[str] = None,
-        address: Optional[str] = None,
-        lat: Optional[float] = None,
-        lng: Optional[float] = None,
-        estimated_cost: Optional[float] = None,
-        reason: Optional[str] = None,
-        start_time: Optional[datetime] = None,
-        end_time: Optional[datetime] = None,
-        duration_minutes: Optional[int] = None,
+        candidates: List[Dict[str, Any]],
         stop_id: Optional[str] = None,
         target_place_ref_id: Optional[str] = None,
         target_place_name: Optional[str] = None,
         day_number: Optional[int] = None,
         order_index: Optional[int] = None,
     ) -> Dict[str, Any]:
-        """Insert a verified alternative place into a stop's candidate_options before final_locked (Issue 45)."""
+        """Insert 1-5 verified alternative options into a stop's candidate_options in one transaction."""
+        if not isinstance(candidates, list) or not candidates:
+            raise ValueError("At least one candidate option is required.")
+
         ev_res = await db.execute(select(Event).where(Event.id == event_id))
         event = ev_res.scalar_one_or_none()
         if event is None:
@@ -142,39 +135,116 @@ class StopPersistenceMixin:
                 }
             )
 
-        cand_id = f"cand_{uuid.uuid4().hex[:8]}"
-        cat_val = (
-            category.strip().upper()
-            if isinstance(category, str) and category.strip().upper() in StopCategory._value2member_map_
-            else (
-                target_stop.category.value
-                if hasattr(target_stop.category, "value")
-                else StopCategory.OTHER.value
-            )
-        )
-        new_cand_entry: Dict[str, Any] = {
-            "candidate_id": cand_id,
-            "place_name": place_name.strip()[:255],
-            "place_ref_id": place_ref_id.strip()[:255],
-            "category": cat_val,
-            "address": address.strip()[:500] if isinstance(address, str) and address.strip() else None,
-            "lat": float(lat) if lat is not None else None,
-            "lng": float(lng) if lng is not None else None,
-            "estimated_cost": float(estimated_cost) if estimated_cost is not None and estimated_cost >= 0 else 0.0,
-            "description": reason.strip()[:500] if isinstance(reason, str) and reason.strip() else None,
-            "votes": [],
+        existing_ref_ids = {
+            str(opt.get("place_ref_id") or "").strip()
+            for opt in options
+            if isinstance(opt, dict) and str(opt.get("place_ref_id") or "").strip()
         }
-        if start_time is not None:
-            new_cand_entry["start_time"] = _to_vn_aware(start_time).isoformat(timespec="seconds")
-        if end_time is not None:
-            new_cand_entry["end_time"] = _to_vn_aware(end_time).isoformat(timespec="seconds")
-        if duration_minutes is not None and int(duration_minutes) > 0:
-            new_cand_entry["duration_minutes"] = int(duration_minutes)
-        elif start_time is not None and end_time is not None and end_time > start_time:
-            new_cand_entry["duration_minutes"] = max(
-                1, int(round((_to_vn_aware(end_time) - _to_vn_aware(start_time)).total_seconds() / 60))
+        default_cat = (
+            target_stop.category.value
+            if hasattr(target_stop.category, "value")
+            else StopCategory.OTHER.value
+        )
+
+        added_candidate_ids: List[str] = []
+        added_place_names: List[str] = []
+        skipped: List[Dict[str, str]] = []
+
+        for raw_item in candidates[:5]:
+            if not isinstance(raw_item, dict):
+                skipped.append({"reason": "invalid_candidate_object"})
+                continue
+            item_name = str(raw_item.get("place_name") or "").strip()[:255]
+            item_ref = str(raw_item.get("place_ref_id") or "").strip()[:255]
+            if not item_name or not item_ref:
+                skipped.append(
+                    {
+                        "place_name": item_name,
+                        "place_ref_id": item_ref,
+                        "reason": "missing_place_name_or_ref_id",
+                    }
+                )
+                continue
+            if item_ref in existing_ref_ids:
+                skipped.append(
+                    {
+                        "place_name": item_name,
+                        "place_ref_id": item_ref,
+                        "reason": "duplicate_candidate",
+                    }
+                )
+                continue
+
+            raw_cat = raw_item.get("category")
+            cat_val = (
+                raw_cat.strip().upper()
+                if isinstance(raw_cat, str)
+                and raw_cat.strip().upper() in StopCategory._value2member_map_
+                else default_cat
             )
-        options.append(new_cand_entry)
+            raw_addr = raw_item.get("address")
+            raw_lat = raw_item.get("lat")
+            raw_lng = raw_item.get("lng")
+            raw_cost = raw_item.get("estimated_cost")
+            raw_reason = raw_item.get("reason")
+            raw_start = raw_item.get("start_time")
+            raw_end = raw_item.get("end_time")
+            raw_dur = raw_item.get("duration_minutes")
+
+            cand_id = f"cand_{uuid.uuid4().hex[:8]}"
+            new_cand_entry: Dict[str, Any] = {
+                "candidate_id": cand_id,
+                "place_name": item_name,
+                "place_ref_id": item_ref,
+                "category": cat_val,
+                "address": raw_addr.strip()[:500]
+                if isinstance(raw_addr, str) and raw_addr.strip()
+                else None,
+                "lat": float(raw_lat) if raw_lat is not None else None,
+                "lng": float(raw_lng) if raw_lng is not None else None,
+                "estimated_cost": float(raw_cost)
+                if raw_cost is not None and float(raw_cost) >= 0
+                else 0.0,
+                "description": raw_reason.strip()[:500]
+                if isinstance(raw_reason, str) and raw_reason.strip()
+                else None,
+                "votes": [],
+            }
+            if raw_start is not None:
+                new_cand_entry["start_time"] = _to_vn_aware(raw_start).isoformat(
+                    timespec="seconds"
+                )
+            if raw_end is not None:
+                new_cand_entry["end_time"] = _to_vn_aware(raw_end).isoformat(
+                    timespec="seconds"
+                )
+            if raw_dur is not None and int(raw_dur) > 0:
+                new_cand_entry["duration_minutes"] = int(raw_dur)
+            elif raw_start is not None and raw_end is not None and raw_end > raw_start:
+                new_cand_entry["duration_minutes"] = max(
+                    1,
+                    int(
+                        round(
+                            (_to_vn_aware(raw_end) - _to_vn_aware(raw_start)).total_seconds()
+                            / 60
+                        )
+                    ),
+                )
+
+            options.append(new_cand_entry)
+            existing_ref_ids.add(item_ref)
+            added_candidate_ids.append(cand_id)
+            added_place_names.append(item_name)
+
+        if not added_candidate_ids:
+            reasons = ", ".join(
+                f"{s.get('place_name') or s.get('place_ref_id') or 'item'}: {s.get('reason')}"
+                for s in skipped
+            )
+            raise ValueError(
+                f"No new candidates were added to stop '{target_stop.place_name}' ({reasons or 'invalid input'})."
+            )
+
         target_stop.candidate_options = list(options)
         # Issue 65: Before final_locked, adding a new candidate to an already-confirmed stop
         # automatically reopens it to VOTING_OPEN so the UI expands all options for voting & re-confirmation.
@@ -191,8 +261,12 @@ class StopPersistenceMixin:
             "order_index": target_stop.order_index,
             "overview_role": get_overview_role(target_stop.metadata_),
             "target_place_name": target_stop.place_name,
-            "added_candidate_id": cand_id,
-            "place_name": place_name.strip()[:255],
+            "added_candidate_id": added_candidate_ids[0],
+            "added_candidate_ids": added_candidate_ids,
+            "added_count": len(added_candidate_ids),
+            "place_name": added_place_names[0],
+            "added_place_names": added_place_names,
+            "skipped": skipped,
             "candidates_count": len(options),
             "reopened": reopened,
             "stop_status": (
@@ -201,6 +275,54 @@ class StopPersistenceMixin:
                 else str(target_stop.stop_status)
             ),
         }
+
+    @staticmethod
+    async def add_stop_candidate_option_in_room(
+        db: AsyncSession,
+        event_id: str,
+        *,
+        place_name: str,
+        place_ref_id: str,
+        category: Optional[str] = None,
+        address: Optional[str] = None,
+        lat: Optional[float] = None,
+        lng: Optional[float] = None,
+        estimated_cost: Optional[float] = None,
+        reason: Optional[str] = None,
+        start_time: Optional[datetime] = None,
+        end_time: Optional[datetime] = None,
+        duration_minutes: Optional[int] = None,
+        stop_id: Optional[str] = None,
+        target_place_ref_id: Optional[str] = None,
+        target_place_name: Optional[str] = None,
+        day_number: Optional[int] = None,
+        order_index: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Insert a single verified alternative place into a stop's candidate_options before final_locked."""
+        return await StopPersistenceMixin.add_stop_candidate_options_in_room(
+            db,
+            event_id,
+            candidates=[
+                {
+                    "place_name": place_name,
+                    "place_ref_id": place_ref_id,
+                    "category": category,
+                    "address": address,
+                    "lat": lat,
+                    "lng": lng,
+                    "estimated_cost": estimated_cost,
+                    "reason": reason,
+                    "start_time": start_time,
+                    "end_time": end_time,
+                    "duration_minutes": duration_minutes,
+                }
+            ],
+            stop_id=stop_id,
+            target_place_ref_id=target_place_ref_id,
+            target_place_name=target_place_name,
+            day_number=day_number,
+            order_index=order_index,
+        )
 
     @staticmethod
     async def insert_plan_stop_in_room(

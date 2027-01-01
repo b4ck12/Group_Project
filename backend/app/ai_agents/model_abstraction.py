@@ -432,6 +432,7 @@ def _parse_completion(
         "finish_reason": finish_reason,
         "provider": provider_name,
         "model": model_name,
+        "tools": [c.name for c in content_items if isinstance(c, ToolCall)],
     }
     if cache_miss_tokens is not None:
         usage_metadata["prompt_cache_miss_tokens"] = cache_miss_tokens
@@ -647,6 +648,10 @@ class LLMModelAbstraction:
                 "max_tokens": request.max_tokens or self.default_max_tokens,
                 "stream": True,
             }
+            if request.tools:
+                kwargs["tools"] = request.tools
+                if request.tool_choice is not None:
+                    kwargs["tool_choice"] = request.tool_choice
             if request.temperature is not None:
                 kwargs["temperature"] = request.temperature
 

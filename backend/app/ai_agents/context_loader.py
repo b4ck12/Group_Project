@@ -224,7 +224,7 @@ class ActivePlanSnapshot(BaseModel):
     total_budget: Optional[Decimal] = None
     macro_roadmap: List[Dict[str, Any]] = Field(default_factory=list)
     stops: List[Dict[str, Any]] = Field(default_factory=list)
-    votes_summary: Dict[str, Dict[str, int]] = Field(default_factory=dict)
+    votes_summary: Dict[str, Any] = Field(default_factory=dict)
 
 
 class GroupReadinessContext(BaseModel):
@@ -558,7 +558,7 @@ class AgentContextLoader:
                     )
                 ).scalars().all()
                 stop_ids = [s.id for s in stops_rows]
-                votes_summary: Dict[str, Dict[str, int]] = {}
+                votes_summary: Dict[str, Any] = {}
                 if stop_ids:
                     try:
                         vote_rows = (
@@ -566,11 +566,67 @@ class AgentContextLoader:
                                 select(PlanVote).where(PlanVote.stop_id.in_(stop_ids))
                             )
                         ).scalars().all()
+                        member_names_by_id = {
+                            m.user_id: (m.full_name or m.user_id)
+                            for m in members
+                            if m.user_id
+                        }
+                        cand_name_lookup: Dict[tuple[str, str], str] = {}
+                        for s in stops_rows:
+                            for opt in (s.candidate_options or []):
+                                if isinstance(opt, dict) and opt.get("candidate_id"):
+                                    cand_name_lookup[(s.id, str(opt["candidate_id"]))] = str(
+                                        opt.get("place_name") or opt["candidate_id"]
+                                    )
+
+                        candidate_buckets: Dict[str, Dict[str, Dict[str, Any]]] = {}
+                        legacy_buckets: Dict[str, Dict[str, int]] = {}
                         for v in vote_rows:
-                            bucket = votes_summary.setdefault(v.stop_id, {"UP": 0, "DOWN": 0})
-                            v_val = v.value.value if hasattr(v.value, "value") else str(v.value)
-                            if v_val in bucket:
-                                bucket[v_val] += 1
+                            cand_id = str(getattr(v, "candidate_id", "") or "").strip()
+                            if cand_id:
+                                stop_cands = candidate_buckets.setdefault(v.stop_id, {})
+                                cand_name = (
+                                    str(getattr(v, "candidate_name", "") or "").strip()
+                                    or cand_name_lookup.get((v.stop_id, cand_id))
+                                    or cand_id
+                                )
+                                entry = stop_cands.setdefault(
+                                    cand_id,
+                                    {
+                                        "candidate_id": cand_id,
+                                        "candidate_name": cand_name,
+                                        "votes": 0,
+                                        "voters": [],
+                                    },
+                                )
+                                entry["votes"] += 1
+                                voter_label = member_names_by_id.get(v.user_id) or v.user_id
+                                if voter_label and voter_label not in entry["voters"]:
+                                    entry["voters"].append(voter_label)
+                            elif v.value is not None:
+                                v_val = (
+                                    v.value.value
+                                    if hasattr(v.value, "value")
+                                    else str(v.value)
+                                )
+                                if v_val in ("UP", "DOWN"):
+                                    bucket = legacy_buckets.setdefault(
+                                        v.stop_id, {"UP": 0, "DOWN": 0}
+                                    )
+                                    bucket[v_val] += 1
+
+                        for sid, cand_map in candidate_buckets.items():
+                            ordered = sorted(
+                                cand_map.values(),
+                                key=lambda item: (-item["votes"], item["candidate_name"]),
+                            )
+                            votes_summary[sid] = {
+                                "total_votes": sum(item["votes"] for item in ordered),
+                                "by_candidate": ordered,
+                            }
+                        for sid, legacy_counts in legacy_buckets.items():
+                            if sid not in votes_summary:
+                                votes_summary[sid] = legacy_counts
                     except Exception as exc:
                         logger.debug("Skipping PlanVote load for %s: %s", event_id, exc)
 

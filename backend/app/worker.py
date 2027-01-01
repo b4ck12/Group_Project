@@ -296,12 +296,34 @@ class AgentWorkerRuntime:
         cache_hit_ratio_pct = (
             round((cached_input_tokens / input_tokens) * 100.0, 1) if input_tokens > 0 else 0.0
         )
+        step_metrics: List[Dict[str, Any]] = []
+        for idx, rec in enumerate(usage_records, start=1):
+            step_in = max(0, int(rec.get("input_tokens") or 0))
+            step_hit = min(step_in, max(0, int(rec.get("cached_input_tokens") or 0)))
+            step_miss = max(0, step_in - step_hit)
+            step_out = max(0, int(rec.get("output_tokens") or 0))
+            step_entry: Dict[str, Any] = {
+                "step": idx,
+                "in": step_in,
+                "hit": step_hit,
+                "miss": step_miss,
+                "hit_pct": round((step_hit / step_in) * 100.0, 1) if step_in > 0 else 0.0,
+                "out": step_out,
+            }
+            if isinstance(rec.get("tools"), list):
+                step_entry["tools"] = [str(t) for t in rec["tools"]]
+            if rec.get("duration_ms") is not None:
+                step_entry["ms"] = max(0, int(rec.get("duration_ms") or 0))
+            step_metrics.append(step_entry)
+
         logger.info(
-            "agent_metrics event_id=%s agent=%s status=%s input_tokens=%d cached_input_tokens=%d "
-            "cache_hit_ratio_pct=%.1f output_tokens=%d ttft_ms=%s total_duration_ms=%d",
+            "agent_metrics event_id=%s agent=%s status=%s llm_calls=%d input_tokens=%d "
+            "cached_input_tokens=%d cache_hit_ratio_pct=%.1f output_tokens=%d ttft_ms=%s "
+            "total_duration_ms=%d",
             event_id,
             agent_name,
             status,
+            len(usage_records),
             input_tokens,
             cached_input_tokens,
             cache_hit_ratio_pct,
@@ -317,7 +339,10 @@ class AgentWorkerRuntime:
                     db_session,
                     agent_name=agent_name,
                     input_tokens=input_tokens,
+                    cached_input_tokens=cached_input_tokens,
                     output_tokens=output_tokens,
+                    llm_calls=len(usage_records),
+                    step_metrics=step_metrics or None,
                     ttft_ms=tracker.ttft_ms,
                     total_duration_ms=total_duration_ms,
                     status=status,

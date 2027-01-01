@@ -378,13 +378,46 @@ def _normalize_single_stop_dict(item: Any) -> Any:
             for idx, entry in enumerate(raw_pool, start=1):
                 if isinstance(entry, dict):
                     entry_copy = dict(entry)
-                    if pool_key == "candidate_options" and not entry_copy.get("candidate_id"):
-                        entry_copy["candidate_id"] = f"cand-d{stop_copy.get('day_number', 1)}-{idx}"
+                    if pool_key == "candidate_options":
+                        if not entry_copy.get("candidate_id"):
+                            entry_copy["candidate_id"] = f"cand-d{stop_copy.get('day_number', 1)}-{idx}"
+                        raw_dur = entry_copy.get("duration_minutes")
+                        if raw_dur is not None:
+                            try:
+                                if int(raw_dur) <= 0:
+                                    entry_copy["duration_minutes"] = None
+                            except (TypeError, ValueError):
+                                entry_copy["duration_minutes"] = None
+                        raw_dist = entry_copy.get("distance_km")
+                        if raw_dist is not None:
+                            try:
+                                if float(raw_dist) < 0:
+                                    entry_copy["distance_km"] = 0.0
+                            except (TypeError, ValueError):
+                                entry_copy["distance_km"] = None
+                    elif pool_key == "backup_options":
+                        raw_opt_idx = entry_copy.get("option_index")
+                        try:
+                            parsed_opt_idx = int(raw_opt_idx) if raw_opt_idx is not None else 0
+                        except (TypeError, ValueError):
+                            parsed_opt_idx = 0
+                        if parsed_opt_idx < 2:
+                            entry_copy["option_index"] = idx + 1
+                        if entry_copy.get("distance_km") is None:
+                            entry_copy["distance_km"] = 0.0
+                        else:
+                            try:
+                                entry_copy["distance_km"] = max(0.0, float(entry_copy["distance_km"]))
+                            except (TypeError, ValueError):
+                                entry_copy["distance_km"] = 0.0
+                        if entry_copy.get("estimated_cost") is None:
+                            entry_copy["estimated_cost"] = 0.0
                     if "category" in entry_copy:
                         entry_copy["category"] = _normalize_enum_str(entry_copy.get("category"))
                     if "estimated_cost" in entry_copy:
-                        entry_copy["estimated_cost"] = _sanitize_decimal_field(
-                            entry_copy.get("estimated_cost")
+                        sanitized_cost = _sanitize_decimal_field(entry_copy.get("estimated_cost"))
+                        entry_copy["estimated_cost"] = (
+                            0.0 if (pool_key == "backup_options" and sanitized_cost is None) else sanitized_cost
                         )
                     cleaned_pool.append(entry_copy)
                 else:
