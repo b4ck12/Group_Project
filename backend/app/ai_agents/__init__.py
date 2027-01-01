@@ -56,7 +56,6 @@ from app.ai_agents.persistence import AgentPlanPersistenceService
 from app.ai_agents.schemas import (
     MacroDraftOutput,
     NextStopCurationOutput,
-    SingleStopAdaptationOutput,
     build_budget_breakdown,
     classify_budget_tier,
 )
@@ -82,8 +81,6 @@ from app.ai_agents.toolkits import (
     build_check_travel_feasibility_tool,
     build_commit_macro_plan_tool,
     build_commit_next_stop_tool,
-    build_commit_stop_adaptation_tool,
-    build_finalized_toolkit,
     build_get_current_time_tool,
     build_get_room_context_tool,
     build_macro_toolkit,
@@ -137,7 +134,6 @@ __all__ = [
     "RoomContextSnapshot",
     "RoomMemberContext",
     "RouteMatrixProvider",
-    "SingleStopAdaptationOutput",
     "ToolCall",
     "ToolResult",
     "TransitHopMetrics",
@@ -151,8 +147,6 @@ __all__ = [
     "build_check_travel_feasibility_tool",
     "build_commit_macro_plan_tool",
     "build_commit_next_stop_tool",
-    "build_commit_stop_adaptation_tool",
-    "build_finalized_toolkit",
     "build_geo_cluster_tool",
     "build_get_current_time_tool",
     "build_get_room_context_tool",

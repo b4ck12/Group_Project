@@ -11,7 +11,7 @@ from app.ai_agents.dal import AgentCheckpointDAL, CheckpointNotFoundError, Check
 from app.ai_agents.model_abstraction import LLMModelAbstraction, LlmResponse, Message
 from app.ai_agents.persistence import AgentPlanPersistenceService
 from app.ai_agents.state_machine import TwoPhaseStateMachine
-from app.ai_agents.schemas import SingleStopAdaptationOutput, build_budget_breakdown
+from app.ai_agents.schemas import build_budget_breakdown
 from app.ai_agents.state import (
     AgentPhase,
     AgentState,
@@ -139,64 +139,6 @@ async def test_sync_macro_draft_creates_and_updates_plan_macro_roadmap():
 
 
 @pytest.mark.asyncio
-async def test_sync_single_stop_adaptation_delegates_to_plan_service_adapt():
-    v2 = Plan(
-        id="p-v2",
-        event_id="ev-1",
-        version_number=2,
-        title="Da Nang v2",
-        status=PlanStatus.FINALIZED,
-        is_active=True,
-    )
-    target_stop = PlanStop(
-        id="s-beach",
-        plan_id="p-v2",
-        day_number=1,
-        order_index=1,
-        place_name="Bãi biển Mỹ Khê",
-        place_ref_id="ChIJ_beach",
-        stop_status=StopStatus.FINALIZED_LOCKED,
-    )
-    db = MagicMock()
-    db.execute = AsyncMock(
-        side_effect=[
-            _mock_result(scalar=v2),
-            _mock_result(scalar=target_stop),
-        ]
-    )
-    adaptation = SingleStopAdaptationOutput(
-        target_place_ref_id="ChIJ_beach",
-        change_reason="Trời mưa lớn",
-        is_indoor_replacement=True,
-        summary="Swapped indoors.",
-        replacement_stop=_sample_stop_dto("ChIJ_indoor", "Reply 1988 Cafe"),
-    )
-    expected = StopAdaptationResponse(
-        previous_stop_id="s-beach",
-        new_stop_id="s-new",
-        new_place_name="Reply 1988 Cafe",
-        new_place_ref_id="ChIJ_indoor",
-        stop_status=StopStatus.ADAPTED_ON_TRIP,
-        replaced_by_stop_id="s-new",
-        change_reason="Trời mưa lớn",
-        cloned_plan_id="p-v3",
-        updated_at=datetime.now(timezone.utc),
-    )
-
-    with patch(
-        "app.ai_agents.persistence.PlanService.adapt_stop_on_trip",
-        AsyncMock(return_value=expected),
-    ) as mock_adapt:
-        result = await AgentPlanPersistenceService.sync_single_stop_adaptation_to_plan(
-            db, "ev-1", adaptation, actor_user_id="u-1"
-        )
-    assert result == expected
-    mock_adapt.assert_awaited_once()
-    assert mock_adapt.call_args.kwargs["stop_id"] == "s-beach"
-    assert mock_adapt.call_args.kwargs["plan_id"] == "p-v2"
-
-
-@pytest.mark.asyncio
 async def test_persist_agent_chat_reply_writes_ai_chat_message():
     db = MagicMock()
     db.add = MagicMock()
@@ -249,19 +191,6 @@ async def test_worker_runtime_persists_macro_micro_adapt_qa_and_sync_locks():
     mock_persistence.sync_macro_draft_to_plan = AsyncMock(
         return_value=Plan(id="p-macro", event_id="ev-b", version_number=1, title="Draft")
     )
-    mock_persistence.sync_single_stop_adaptation_to_plan = AsyncMock(
-        return_value=StopAdaptationResponse(
-            previous_stop_id="s-old",
-            new_stop_id="s-new",
-            new_place_name="Reply 1988 Cafe",
-            new_place_ref_id="ChIJ_indoor",
-            stop_status=StopStatus.ADAPTED_ON_TRIP,
-            replaced_by_stop_id="s-new",
-            change_reason="Rain",
-            cloned_plan_id="p-v3",
-            updated_at=now,
-        )
-    )
     saved_chat = MagicMock()
     saved_chat.id = "chat-ai-1"
     mock_persistence.persist_agent_chat_reply = AsyncMock(return_value=saved_chat)
@@ -274,23 +203,8 @@ async def test_worker_runtime_persists_macro_micro_adapt_qa_and_sync_locks():
             content=[Message(role="assistant", content="Bánh xèo rất ngon.")],
         )
     )
-    adapt_out = SingleStopAdaptationOutput(
-        target_place_ref_id="ChIJ_cafe_1",
-        change_reason="Rain",
-        summary="Swapped",
-        replacement_stop=_sample_stop_dto("ChIJ_indoor", "Reply 1988 Cafe"),
-    )
-
     async def fake_macro_handler(state, user_input="", tools=None):
         return _sample_state("ev-b")
-
-    async def fake_micro_handler(state, user_input="", tools=None):
-        return _sample_state("ev-b", phase=AgentPhase.MICRO_CURATION, macro_locked=True)
-
-    async def fake_finalized_handler(state, user_input="", tools=None):
-        updated = _sample_state("ev-b", phase=AgentPhase.FINALIZED, macro_locked=True, final_locked=True)
-        updated.user_desires["last_adaptation"] = adapt_out.model_dump(mode="json")
-        return updated
 
     runtime = AgentWorkerRuntime(
         model=mock_model,
@@ -298,8 +212,6 @@ async def test_worker_runtime_persists_macro_micro_adapt_qa_and_sync_locks():
         state_machine=TwoPhaseStateMachine(
             model=mock_model,
             macro_handler=fake_macro_handler,
-            micro_handler=fake_micro_handler,
-            finalized_handler=fake_finalized_handler,
         ),
         plan_persistence=mock_persistence,
         session_factory=_session_factory,
@@ -331,16 +243,6 @@ async def test_worker_runtime_persists_macro_micro_adapt_qa_and_sync_locks():
     )
     assert macro_res["plan_id"] == "p-macro"
     mock_persistence.sync_macro_draft_to_plan.assert_awaited_once()
-
-    # 4. ADAPT_STOP delegates to PlanService.adapt_stop_on_trip
-    adapt_res = await runtime.execute_task(
-        event_id="ev-b",
-        task_type="ADAPT_STOP",
-        payload={"target_place_ref_id": "ChIJ_cafe_1", "content": "Trời mưa"},
-    )
-    assert adapt_res["cloned_plan_id"] == "p-v3"
-    assert adapt_res["new_stop_id"] == "s-new"
-    mock_persistence.sync_single_stop_adaptation_to_plan.assert_awaited_once()
 
 
 @pytest.mark.asyncio

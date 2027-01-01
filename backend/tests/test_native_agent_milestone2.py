@@ -22,7 +22,6 @@ from app.ai_agents.model_abstraction import (
 from app.ai_agents.schemas import (
     MacroDraftOutput,
     NextStopCurationOutput,
-    SingleStopAdaptationOutput,
     build_budget_breakdown,
 )
 from app.ai_agents.state import (
@@ -34,7 +33,6 @@ from app.ai_agents.state import (
 )
 from app.ai_agents.state_machine import TwoPhaseStateMachine
 from app.ai_agents.toolkits import (
-    build_finalized_toolkit,
     build_macro_toolkit,
     build_next_stop_toolkit,
 )
@@ -298,91 +296,6 @@ async def test_native_react_phase2_commit_rejects_unverified_stop_and_recovers_v
     assert tool_events[0].content[0].status == "error"
     assert "CLOSED_AT_TIME" in str(tool_events[0].content[0].content[0])
     assert tool_events[1].content[0].status == "success"
-
-
-@pytest.mark.asyncio
-async def test_native_react_phase3_adapt_stop_asks_user_when_ambiguous_or_commits():
-    beach = _sample_stop(
-        "ChIJ_beach",
-        "Bãi biển Mỹ Khê",
-        order_index=1,
-        stop_status=StopStatus.FINALIZED_LOCKED,
-    )
-    cafe = _sample_stop(
-        "ChIJ_indoor_cafe",
-        "Reply 1988 Cafe",
-        lat=16.0600,
-        lng=108.2465,
-        order_index=1,
-        stop_status=StopStatus.ADAPTED_ON_TRIP,
-    )
-
-    mock_verifier = AsyncMock(spec=MapVerifierService)
-    mock_verifier.verify_stop = AsyncMock(
-        return_value=PlaceVerificationResult(
-            status=VerificationStatus.VERIFIED,
-            is_verified=True,
-            verified_place_id="ChIJ_indoor_cafe",
-            verified_name="Reply 1988 Cafe",
-            verified_lat=16.0600,
-            verified_lng=108.2465,
-            verified_address="Đà Nẵng",
-        )
-    )
-
-    adapt_output = SingleStopAdaptationOutput(
-        target_place_ref_id="ChIJ_beach",
-        change_reason="Trời mưa to",
-        is_indoor_replacement=True,
-        summary="Đã đổi Bãi biển Mỹ Khê sang Reply 1988 Cafe.",
-        replacement_stop=cafe,
-    )
-
-    mock_model = AsyncMock(spec=LLMModelAbstraction)
-    mock_model.generate = AsyncMock(
-        side_effect=[
-            LlmResponse(
-                content=[
-                    ToolCall(
-                        tool_call_id="tc_adapt",
-                        name="commit_stop_adaptation",
-                        arguments={"output": adapt_output.model_dump(mode="json")},
-                    )
-                ]
-            ),
-            LlmResponse(content=[Message(role="assistant", content=adapt_output.summary)]),
-        ]
-    )
-
-    dal = _InMemoryDAL()
-    await dal.save_checkpoint(
-        AgentState(
-            event_id="evt_native_p3",
-            phase=AgentPhase.FINALIZED,
-            macro_locked=True,
-            final_locked=True,
-            destination="Đà Nẵng",
-            plan_stops=[beach],
-        )
-    )
-
-    sm = TwoPhaseStateMachine(
-        model=mock_model,
-        macro_tools=build_macro_toolkit(),
-        finalized_tools=build_finalized_toolkit(map_verifier=mock_verifier),
-    )
-    runtime = AgentWorkerRuntime(model=mock_model, checkpoint_dal=dal, state_machine=sm)
-    res = await runtime.execute_task(
-        event_id="evt_native_p3",
-        task_type="ADAPT_STOP",
-        payload={"target_place_ref_id": "ChIJ_beach", "content": "Trời mưa quá, đổi điểm này"},
-    )
-
-    assert res["event_type"] == "plan:updated"
-    assert res["adaptation"]["new_place_ref_id"] == "ChIJ_indoor_cafe"
-    saved = dal.snapshots["evt_native_p3"][-1]
-    assert saved.plan_stops[0].stop_status == StopStatus.SKIPPED_ON_TRIP
-    assert saved.plan_stops[1].stop_status == StopStatus.ADAPTED_ON_TRIP
 
 
 def test_zero_silent_fallbacks_in_ota_links_and_offline_travel():

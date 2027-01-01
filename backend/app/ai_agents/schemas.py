@@ -15,7 +15,6 @@ from app.ai_agents.state import (
     TransitInfoDTO,
 )
 from app.models.enums import BudgetTier, EventScope
-from app.schemas.consensus import StopAdaptationRequest
 
 _THOUSAND = Decimal("1000")
 
@@ -202,32 +201,3 @@ class NextStopCurationOutput(BaseModel):
     is_day_complete: bool = False
     is_itinerary_complete: bool = False
     over_budget_warning: Optional[str] = None
-
-
-class SingleStopAdaptationOutput(BaseModel):
-    """Tier-1 strict Pydantic schema for urgent single-stop on-trip adaptation (TASK-310)."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    target_place_ref_id: str = Field(..., min_length=1, max_length=255)
-    change_reason: str = Field(..., min_length=1, max_length=500)
-    is_indoor_replacement: bool = True
-    summary: str = Field(..., min_length=1, max_length=1000)
-    replacement_stop: PlaceStopDTO
-
-    @model_validator(mode="after")
-    def validate_replacement_differs(self) -> SingleStopAdaptationOutput:
-        """Ensure replacement stop actually differs from the target stop being replaced."""
-        if self.replacement_stop.place_ref_id == self.target_place_ref_id:
-            raise ValueError(
-                "replacement_stop.place_ref_id must differ from target_place_ref_id."
-            )
-        return self
-
-    def to_stop_adaptation_request(self) -> StopAdaptationRequest:
-        """Map validated adaptation output to `StopAdaptationRequest` (TASK-307)."""
-        return StopAdaptationRequest(
-            new_place_name=self.replacement_stop.place_name,
-            new_place_ref_id=self.replacement_stop.place_ref_id,
-            change_reason=self.change_reason,
-        )

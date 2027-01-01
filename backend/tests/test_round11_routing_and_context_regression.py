@@ -35,7 +35,6 @@ from app.ai_agents.state_machine import (
     VN_TIMEZONE,
 )
 from app.ai_agents.toolkits import (
-    build_finalized_toolkit,
     build_get_travel_route_tool,
     build_next_stop_toolkit,
 )
@@ -505,7 +504,6 @@ def test_issue_72_get_travel_route_registered_in_qa_and_phase_toolkits():
         assert "get_travel_route" in effective_names
 
     assert "get_travel_route" in {t.name for t in build_next_stop_toolkit()}
-    assert "get_travel_route" in {t.name for t in build_finalized_toolkit()}
 
 
 @pytest.mark.asyncio

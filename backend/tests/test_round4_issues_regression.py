@@ -526,6 +526,29 @@ async def test_issue_53_adapt_finalized_stop_tool_and_no_unlock_hallucination():
                 target_place_name="Hồ Xuân Hương",
             )
 
+        # Guard 2b: rejects replacement venue > 2.5 km from target stop (Distance Guard)
+        far_verifier = MagicMock()
+        far_verifier.verify_place = AsyncMock(
+            return_value=PlaceVerificationResult(
+                status=VerificationStatus.VERIFIED,
+                is_verified=True,
+                verified_place_id="ChIJFarCauDatDalat99",
+                verified_name="Đồi Chè Cầu Đất",
+                verified_address="Xuân Trường, Đà Lạt",
+                verified_lat=11.8331,
+                verified_lng=108.5567,
+            )
+        )
+        far_tool = build_adapt_finalized_stop_tool(session_factory, map_verifier=far_verifier)
+        with pytest.raises(ValueError, match="Distance Guard"):
+            await far_tool(
+                locked_state,
+                new_place_name="Đồi Chè Cầu Đất",
+                new_place_ref_id="ChIJFarCauDatDalat99",
+                change_reason="Trời mưa",
+                target_place_name="Hồ Xuân Hương",
+            )
+
         # Success: clones v2 -> v3 ONGOING and queues WS plan:updated broadcast
         res = await tool(
             locked_state,

@@ -18,7 +18,6 @@ from app.ai_agents.model_abstraction import (
     LlmResponse,
     Message,
 )
-from app.ai_agents.schemas import SingleStopAdaptationOutput
 from app.ai_agents.state import (
     AgentPhase,
     AgentState,
@@ -198,70 +197,6 @@ async def test_worker_runtime_phase2_micro_curation_from_recovered_checkpoint():
     assert fake_redis.publish.await_count == 3
     last_published = json.loads(fake_redis.publish.call_args.args[1])
     assert last_published["type"] == "plan:updated"
-    fake_redis.xack.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_worker_runtime_adapt_stop_on_trip():
-    dal = _InMemoryDAL()
-    finalized = AgentState(
-        event_id="evt_w3",
-        phase=AgentPhase.FINALIZED,
-        macro_locked=True,
-        final_locked=True,
-        destination="Đà Nẵng",
-        plan_stops=[_sample_stop("ChIJ_beach", "Bãi biển Mỹ Khê")],
-    )
-    await dal.save_checkpoint(finalized)
-
-    replacement = _sample_stop("ChIJ_indoor_cafe", "Reply 1988 Cafe")
-    adaptation = SingleStopAdaptationOutput(
-        target_place_ref_id="ChIJ_beach",
-        change_reason="Trời mưa lớn",
-        is_indoor_replacement=True,
-        summary="Đã đổi sang quán cafe trong nhà.",
-        replacement_stop=replacement,
-    )
-    async def fake_adapt(state: AgentState, user_input: str = "", tools=None):
-        updated = finalized.model_copy(
-            update={
-                "plan_stops": [replacement],
-                "user_desires": {
-                    **state.user_desires,
-                    "last_adaptation": adaptation.model_dump(mode="json"),
-                },
-            }
-        )
-        return updated
-
-    mock_model = AsyncMock(spec=LLMModelAbstraction)
-    runtime = AgentWorkerRuntime(
-        model=mock_model,
-        checkpoint_dal=dal,
-        state_machine=TwoPhaseStateMachine(model=mock_model, finalized_handler=fake_adapt),
-    )
-    fake_redis = _fake_redis()
-
-    result = await process_stream_entry(
-        fake_redis,
-        "1700000000000-3",
-        {
-            "event_id": "evt_w3",
-            "task_type": "ADAPT_STOP",
-            "payload": json.dumps(
-                {
-                    "content": "Trời mưa, đổi quán trong nhà",
-                    "target_place_ref_id": "ChIJ_beach",
-                    "require_indoor": True,
-                }
-            ),
-        },
-        runtime=runtime,
-    )
-
-    assert result["agent_result"]["event_type"] == "plan:updated"
-    assert result["agent_result"]["checkpoint_version"] == 2
-    assert result["agent_result"]["adaptation"]["new_place_ref_id"] == "ChIJ_indoor_cafe"
     fake_redis.xack.assert_awaited_once()
 
 

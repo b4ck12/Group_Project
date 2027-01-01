@@ -46,7 +46,6 @@ from app.ai_agents.persistence import (
     is_fixed_anchor_stop,
     is_overview_logistics_stop,
 )
-from app.ai_agents.schemas import SingleStopAdaptationOutput
 from app.ai_agents.state import AgentPhase, AgentState, PlaceStopDTO
 from app.schemas.consensus import CandidateOption
 from app.ai_agents.state_machine import (
@@ -65,7 +64,6 @@ from app.ai_agents.toolkits import (
     build_adapt_finalized_stop_tool,
     build_add_stop_candidate_option_tool,
     build_chat_qa_toolkit,
-    build_finalized_toolkit,
     build_insert_plan_stop_tool,
     build_macro_toolkit,
     build_next_stop_toolkit,
@@ -1901,7 +1899,6 @@ class AgentWorkerRuntime:
             model=model,
             macro_tools=build_macro_toolkit(session_factory=session_factory),
             tools=build_next_stop_toolkit(session_factory=session_factory),
-            finalized_tools=build_finalized_toolkit(session_factory=session_factory),
         )
         self.plan_persistence = plan_persistence or (
             AgentPlanPersistenceService() if session_factory is not None else None
@@ -2501,212 +2498,6 @@ class AgentWorkerRuntime:
                 qa_result["chat_message_id"] = saved_msg.id
                 qa_result["message_id"] = saved_msg.id
             return qa_result
-
-        if kind == "ADAPT_STOP":
-            state, _recovered = await self.checkpoint_dal.recover_or_initialize_state(
-                event_id,
-                default_factory=lambda: build_initial_agent_state(event_id, payload),
-            )
-            state = await self._hydrate_state_from_db(event_id, state)
-            trigger_dict = {
-                k: v
-                for k, v in {
-                    "target_place_ref_id": payload.get("target_place_ref_id"),
-                    "target_day": payload.get("target_day"),
-                    "target_order_index": payload.get("target_order_index"),
-                    "current_lat": payload.get("current_lat"),
-                    "current_lng": payload.get("current_lng"),
-                    "reason": payload.get("reason"),
-                    "require_indoor": payload.get("require_indoor"),
-                }.items()
-                if v is not None
-            }
-
-            adapt_trace: List[str] = []
-            # Native ReAct Phase 3 loop: let the agent inspect weather, search places,
-            # ask_user if target stop or location is unclear, or commit_stop_adaptation.
-            adapt_state = state.model_copy(
-                update={
-                    "macro_locked": True,
-                    "final_locked": True,
-                    "phase": AgentPhase.FINALIZED,
-                    "user_desires": {
-                        **state.user_desires,
-                        "adaptation_trigger": trigger_dict,
-                    },
-                }
-            )
-            adapt_prompt = raw_content or (
-                f"Adapt a single itinerary stop (reason: {trigger_dict.get('reason') or 'user request'})."
-            )
-            exec_result = await self.state_machine.run(adapt_state, user_input=adapt_prompt)
-            usage_records = list(exec_result.usage_records)
-            adapt_trace = list(exec_result.agent_trace)
-
-            if exec_result.status == "awaiting_user_input":
-                record = await self.checkpoint_dal.save_checkpoint(
-                    exec_result.state,
-                    metadata={
-                        "task_type": task_type,
-                        "execution_status": "awaiting_user_input",
-                        "missing_fields": exec_result.missing_fields,
-                    },
-                )
-                question_text = (
-                    exec_result.pending_question
-                    or (exec_result.output if isinstance(exec_result.output, str) else "")
-                    or "Bạn muốn thay đổi điểm dừng nào hoặc nhóm đang ở khu vực nào?"
-                )
-                saved_q = await self._persist_with_session(
-                    event_id,
-                    lambda db: self.plan_persistence.persist_agent_chat_reply(  # type: ignore[union-attr]
-                        db,
-                        event_id,
-                        question_text,
-                        metadata={
-                            "awaiting_user_input": True,
-                            "missing_fields": list(exec_result.missing_fields),
-                            "suggested_options": list(exec_result.suggested_options),
-                            "checkpoint_version": record.version,
-                            "agentTrace": adapt_trace,
-                        },
-                    ),
-                )
-                await self._record_metrics(
-                    agent_name="tripmate_adaptive_replanner",
-                    usage_records=usage_records,
-                    tracker=tracker,
-                    status="SUCCESS",
-                    event_id=event_id,
-                    user_id=user_id,
-                )
-                ask_res: Dict[str, Any] = {
-                    "event_type": "chat:message",
-                    "status": "awaiting_user_input",
-                    "execution_status": "awaiting_user_input",
-                    "awaiting_user_input": True,
-                    "phase": exec_result.state.phase.value,
-                    "checkpoint_version": record.version,
-                    "question": question_text,
-                    "answer": question_text,
-                    "missing_fields": list(exec_result.missing_fields),
-                    "suggested_options": list(exec_result.suggested_options),
-                    "agentTrace": adapt_trace,
-                }
-                if saved_q is not None and getattr(saved_q, "id", None):
-                    ask_res["chat_message_id"] = saved_q.id
-                    ask_res["message_id"] = saved_q.id
-                return ask_res
-
-            updated_state = exec_result.state
-            raw_adapt = (updated_state.user_desires or {}).get("last_adaptation")
-            if not isinstance(raw_adapt, dict):
-                record = await self.checkpoint_dal.save_checkpoint(
-                    updated_state,
-                    metadata={"task_type": task_type, "execution_status": exec_result.status},
-                )
-                fallback_text = (
-                    (exec_result.output if isinstance(exec_result.output, str) else "")
-                    or exec_result.error_message
-                    or (
-                        "Xin lỗi, @TripMate AI chưa thể xử lý thay đổi điểm dừng trong lượt này. "
-                        "Bạn thử nêu rõ tên điểm dừng muốn đổi giúp mình nhé!"
-                    )
-                )
-                saved_fallback = await self._persist_with_session(
-                    event_id,
-                    lambda db: self.plan_persistence.persist_agent_chat_reply(  # type: ignore[union-attr]
-                        db,
-                        event_id,
-                        fallback_text,
-                        metadata={
-                            "execution_status": exec_result.status,
-                            "checkpoint_version": record.version,
-                            "agentTrace": adapt_trace,
-                        },
-                    ),
-                )
-                await self._record_metrics(
-                    agent_name="tripmate_adaptive_replanner",
-                    usage_records=usage_records,
-                    tracker=tracker,
-                    status="SUCCESS" if exec_result.status != "error" else "ERROR",
-                    event_id=event_id,
-                    user_id=user_id,
-                )
-                fallback_res: Dict[str, Any] = {
-                    "event_type": "chat:message",
-                    "status": exec_result.status,
-                    "phase": updated_state.phase.value,
-                    "checkpoint_version": record.version,
-                    "answer": fallback_text,
-                    "agentTrace": adapt_trace,
-                }
-                if saved_fallback is not None and getattr(saved_fallback, "id", None):
-                    fallback_res["chat_message_id"] = saved_fallback.id
-                    fallback_res["message_id"] = saved_fallback.id
-                return fallback_res
-            adaptation = SingleStopAdaptationOutput.model_validate(raw_adapt)
-
-            record = await self.checkpoint_dal.save_checkpoint(
-                updated_state,
-                metadata={
-                    "task_type": task_type,
-                    "adapted_stop": adaptation.target_place_ref_id,
-                },
-            )
-            db_adapt = await self._persist_with_session(
-                event_id,
-                lambda db: self.plan_persistence.sync_single_stop_adaptation_to_plan(  # type: ignore[union-attr]
-                    db,
-                    event_id,
-                    adaptation,
-                    plan_id=plan_id,
-                    actor_user_id=user_id,
-                ),
-            )
-            saved_adapt_msg = None
-            if adaptation.summary and adaptation.summary.strip():
-                saved_adapt_msg = await self._persist_with_session(
-                    event_id,
-                    lambda db: self.plan_persistence.persist_agent_chat_reply(  # type: ignore[union-attr]
-                        db,
-                        event_id,
-                        adaptation.summary,
-                        message_type=ChatMessageType.AGENT_TRIGGER,
-                        metadata={
-                            "adaptation": True,
-                            "checkpoint_version": record.version,
-                            "agentTrace": adapt_trace,
-                        },
-                    ),
-                )
-            await self._record_metrics(
-                agent_name="tripmate_adaptive_replanner",
-                usage_records=usage_records,
-                tracker=tracker,
-                status="SUCCESS",
-                event_id=event_id,
-                user_id=user_id,
-            )
-            adapt_result: Dict[str, Any] = {
-                "event_type": "plan:updated",
-                "status": "completed",
-                "phase": updated_state.phase.value,
-                "checkpoint_version": record.version,
-                "summary": adaptation.summary,
-                "adaptation": adaptation.to_stop_adaptation_request().model_dump(mode="json"),
-                "stops_count": len(updated_state.plan_stops),
-                "running_cost": str(updated_state.running_cost),
-                "agentTrace": adapt_trace,
-            }
-            if db_adapt is not None:
-                adapt_result["cloned_plan_id"] = db_adapt.cloned_plan_id
-                adapt_result["new_stop_id"] = db_adapt.new_stop_id
-            if saved_adapt_msg is not None and getattr(saved_adapt_msg, "id", None):
-                adapt_result["chat_message_id"] = saved_adapt_msg.id
-                adapt_result["message_id"] = saved_adapt_msg.id
-            return adapt_result
 
         if kind == "POST_LOCK_NUDGE":
             return await self._execute_post_lock_nudge(

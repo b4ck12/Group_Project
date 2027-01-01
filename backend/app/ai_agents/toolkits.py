@@ -6,8 +6,8 @@ Provides:
 - Phase 2 (MICRO_CURATION): live grounding tools + Tier-2/3/budget validating
   `commit_next_stop` that returns exact rejection reasons as ToolResult errors
   instead of silently overriding stops in Python.
-- Phase 3 (FINALIZED / On-Trip Adaptation): weather + nearby search + Tier-2 +
-  `ask_user` + validating `commit_stop_adaptation`.
+- Stage 4 (FINALIZED / On-Trip Adaptation): Stage 4 QA `adapt_finalized_stop`
+  clones `v2 FINALIZED -> v3 ONGOING` directly with Tier-2 & 2.5 km guards.
 - Chat / Q&A (Read-Only): `get_room_context` + read-only live travel/weather/forex tools
   with NO commit tools so chat never mutates the itinerary.
 """
@@ -30,7 +30,6 @@ from app.ai_agents.context_loader import (
     clean_optional_text,
 )
 from app.ai_agents.grounding.geo_clustering import (
-    DEFAULT_MAX_RADIUS_KM,
     GeoClusteringService,
     build_geo_cluster_tool,
     get_half_day_bucket,
@@ -55,7 +54,6 @@ from app.ai_agents.persistence import (
 from app.ai_agents.schemas import (
     MacroDraftOutput,
     NextStopCurationOutput,
-    SingleStopAdaptationOutput,
     build_budget_breakdown,
     classify_budget_tier,
 )
@@ -3055,130 +3053,6 @@ def build_commit_next_stop_tool(
     )
 
 
-def build_commit_stop_adaptation_tool(
-    *,
-    map_verifier: Optional[MapVerifierService] = None,
-) -> FunctionTool:
-    """Validating commit gate for Phase 3 single-stop non-destructive adaptation."""
-    verifier = map_verifier or MapVerifierService()
-    description = (
-        "Validate and commit a single-stop non-destructive replacement "
-        "(`SingleStopAdaptationOutput`). Verifies the target stop exists, the replacement is "
-        "verified via Tier-2 live map & opening hours, and lies within 2.5 km of the replaced stop."
-    )
-    tool_def = build_model_schema_tool_definition(
-        name="commit_stop_adaptation",
-        description=description,
-        model_cls=SingleStopAdaptationOutput,
-    )
-
-    async def _commit_stop_adaptation(state: AgentState, output: Dict[str, Any]) -> Dict[str, Any]:
-        draft = SingleStopAdaptationOutput.model_validate(output)
-        target_idx: Optional[int] = None
-        target_stop: Optional[PlaceStopDTO] = None
-        for idx, stop in enumerate(state.plan_stops):
-            if (
-                stop.place_ref_id == draft.target_place_ref_id
-                and stop.stop_status not in _INACTIVE_STOP_STATUSES
-            ):
-                target_idx = idx
-                target_stop = stop
-                break
-
-        if target_idx is None or target_stop is None:
-            raise ValueError(
-                f"Active stop with place_ref_id='{draft.target_place_ref_id}' not found. "
-                "Inspect `get_room_context` or call `ask_user` to confirm which stop to replace."
-            )
-
-        # Preserve exact slot timing of target_stop
-        replacement = draft.replacement_stop.model_copy(
-            update={
-                "day_number": target_stop.day_number,
-                "stop_date": target_stop.stop_date,
-                "time_slot": target_stop.time_slot,
-                "order_index": target_stop.order_index,
-                "start_time": target_stop.start_time,
-                "end_time": target_stop.end_time,
-                "duration_minutes": target_stop.duration_minutes,
-                "stop_status": StopStatus.ADAPTED_ON_TRIP,
-                "is_initial_stop": False,
-                "is_finalized_stop": True,
-            }
-        )
-
-        # Tier-2 live map verification (rejects NOT_FOUND, CLOSED_AT_TIME, PROVIDER_ERROR;
-        # allows real GPS/place_id-verified venues when provider omits weekday_hours)
-        ver = await verifier.verify_stop(replacement, destination=state.destination)
-        if not ver.is_verified or ver.status not in (
-            VerificationStatus.VERIFIED,
-            VerificationStatus.UNVERIFIED_HOURS,
-        ):
-            reasons = "; ".join(ver.rejection_reasons) or ver.status.value
-            raise ValueError(
-                f"Replacement stop '{replacement.place_name}' failed Tier-2 verification "
-                f"[{ver.status.value}]: {reasons}. Pick another verified venue or call `ask_user`."
-            )
-
-        grounded_replacement = ver.apply_to_stop(replacement)
-        dist_km = haversine_km(
-            target_stop.lat,
-            target_stop.lng,
-            grounded_replacement.lat,
-            grounded_replacement.lng,
-        )
-        if dist_km > DEFAULT_MAX_RADIUS_KM:
-            raise ValueError(
-                f"Replacement stop '{replacement.place_name}' is {dist_km:.2f} km from "
-                f"'{target_stop.place_name}' (exceeds {DEFAULT_MAX_RADIUS_KM} km Distance Guard). "
-                "Search closer venues or call `ask_user`."
-            )
-
-        final_adaptation = draft.model_copy(update={"replacement_stop": grounded_replacement})
-
-        updated_stops: List[PlaceStopDTO] = []
-        for idx, stop in enumerate(state.plan_stops):
-            if idx == target_idx:
-                updated_stops.append(
-                    stop.model_copy(update={"stop_status": StopStatus.SKIPPED_ON_TRIP})
-                )
-                updated_stops.append(grounded_replacement)
-            else:
-                updated_stops.append(stop)
-
-        state.plan_stops = updated_stops
-        active_cost = Decimal("0")
-        if state.transit_info and not state.transit_info.is_prebooked:
-            active_cost += state.transit_info.total_transit_cost
-        for s in updated_stops:
-            if s.stop_status not in _INACTIVE_STOP_STATUSES:
-                active_cost += s.estimated_cost + s.transit_cost
-        state.running_cost = active_cost
-        state.pending_questions = []
-        state.missing_fields = []
-        state.suggested_options = []
-        state.user_desires = {
-            **state.user_desires,
-            "last_adaptation": final_adaptation.model_dump(mode="json"),
-        }
-        state.messages.append(AgentMessageDTO(role="assistant", content=final_adaptation.summary))
-        return {
-            "status": "committed",
-            "target_place_ref_id": final_adaptation.target_place_ref_id,
-            "replacement_place_name": grounded_replacement.place_name,
-            "replacement_place_ref_id": grounded_replacement.place_ref_id,
-            "distance_km": round(dist_km, 2),
-            "summary": final_adaptation.summary,
-        }
-
-    return FunctionTool(
-        func=_commit_stop_adaptation,
-        name="commit_stop_adaptation",
-        description=description,
-        tool_definition=tool_def,
-    )
-
-
 def _queue_room_ui_broadcast(
     state: AgentState,
     event_type: str,
@@ -5012,45 +4886,6 @@ def build_next_stop_toolkit(
         build_geo_cluster_tool(clustering),
         build_ask_user_tool(),
         build_commit_next_stop_tool(map_verifier=verifier, geo_clustering=clustering),
-    ]
-
-
-def build_finalized_toolkit(
-    *,
-    session_factory: Optional[Callable[[], Any]] = None,
-    places_service: Optional[GooglePlacesService] = None,
-    geo_service: Optional[GeoMasterService] = None,
-    weather_service: Optional[WeatherService] = None,
-    map_verifier: Optional[MapVerifierService] = None,
-    geo_clustering: Optional[GeoClusteringService] = None,
-) -> List[BaseTool]:
-    """Phase 3 toolkit: on-trip weather & nearby indoor adaptation + validating commit."""
-    places = places_service or GooglePlacesService()
-    geo = geo_service or GeoMasterService()
-    verifier = map_verifier or MapVerifierService(
-        places_service=places,
-        require_verified_hours=False,
-    )
-    clustering = geo_clustering or GeoClusteringService(geo_service=geo)
-    read_tools = {
-        t.name: t
-        for t in build_read_only_travel_tools(
-            places_service=places,
-            geo_service=geo,
-            weather_service=weather_service,
-        )
-    }
-    return [
-        build_get_current_time_tool(),
-        build_get_room_context_tool(session_factory),
-        read_tools["get_weather"],
-        read_tools["search_places"],
-        read_tools["get_place_details"],
-        read_tools["get_travel_route"],
-        build_verify_place_tool(verifier),
-        build_geo_cluster_tool(clustering),
-        build_ask_user_tool(),
-        build_commit_stop_adaptation_tool(map_verifier=verifier),
     ]
 
 

@@ -10,8 +10,8 @@ import uuid
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai_agents.grounding.geo_clustering import DEFAULT_MAX_RADIUS_KM
 from app.ai_agents.grounding.map_verifier import haversine_km, is_valid_place_id
-from app.ai_agents.schemas import SingleStopAdaptationOutput
 from app.ai_agents.state import AgentState, PlaceStopDTO
 from app.models.chat_message import ChatMessage
 from app.models.checklist import ChecklistItem
@@ -34,7 +34,6 @@ from app.schemas.consensus import (
     BackupOption,
     CandidateOption,
     StopAdaptationRequest,
-    StopAdaptationResponse,
 )
 from app.services.plan_service import PlanService
 
@@ -2307,57 +2306,6 @@ class AgentPlanPersistenceService:
         return plan, db_stop
 
     @staticmethod
-    async def sync_single_stop_adaptation_to_plan(
-        db: AsyncSession,
-        event_id: str,
-        adaptation: SingleStopAdaptationOutput,
-        *,
-        plan_id: Optional[str] = None,
-        actor_user_id: Optional[str] = None,
-    ) -> Optional[StopAdaptationResponse]:
-        """Apply an AI single-stop adaptation via `PlanService.adapt_stop_on_trip` (v2 -> v3)."""
-        if plan_id:
-            plan_res = await db.execute(
-                select(Plan).where(Plan.id == plan_id, Plan.event_id == event_id)
-            )
-        else:
-            plan_res = await db.execute(
-                select(Plan)
-                .where(
-                    Plan.event_id == event_id,
-                    Plan.is_active.is_(True),
-                    Plan.status.in_((PlanStatus.FINALIZED, PlanStatus.ONGOING)),
-                )
-                .order_by(Plan.version_number.desc())
-                .limit(1)
-            )
-        plan = plan_res.scalar_one_or_none()
-        if plan is None or plan.status not in (PlanStatus.FINALIZED, PlanStatus.ONGOING):
-            return None
-
-        stop_res = await db.execute(
-            select(PlanStop)
-            .where(
-                PlanStop.plan_id == plan.id,
-                PlanStop.place_ref_id == adaptation.target_place_ref_id,
-                PlanStop.stop_status.not_in(_INACTIVE_STOP_STATUSES),
-            )
-            .limit(1)
-        )
-        target_stop = stop_res.scalar_one_or_none()
-        if target_stop is None:
-            return None
-
-        return await PlanService.adapt_stop_on_trip(
-            db=db,
-            event_id=event_id,
-            plan_id=plan.id,
-            stop_id=target_stop.id,
-            request=adaptation.to_stop_adaptation_request(),
-            actor_user_id=actor_user_id,
-        )
-
-    @staticmethod
     async def adapt_finalized_stop_in_room(
         db: AsyncSession,
         event_id: str,
@@ -2444,6 +2392,31 @@ class AgentPlanPersistenceService:
             raise ValueError(
                 f"Could not identify the target stop to adapt. Active stops: {active_names}."
             )
+
+        clean_new_ref = new_place_ref_id.strip()[:255]
+        if clean_new_ref and clean_new_ref == (target_stop.place_ref_id or "").strip():
+            raise ValueError(
+                "Replacement stop must differ from the target stop being replaced."
+            )
+
+        if (
+            lat is not None
+            and lng is not None
+            and target_stop.lat is not None
+            and target_stop.lng is not None
+        ):
+            dist_km = haversine_km(
+                float(target_stop.lat),
+                float(target_stop.lng),
+                float(lat),
+                float(lng),
+            )
+            if dist_km > DEFAULT_MAX_RADIUS_KM:
+                raise ValueError(
+                    f"Replacement stop '{new_place_name}' is {dist_km:.2f} km from "
+                    f"'{target_stop.place_name}' (exceeds {DEFAULT_MAX_RADIUS_KM} km Distance Guard). "
+                    "Search closer venues within 2.5 km and retry."
+                )
 
         resolved_category: Optional[StopCategory] = None
         if isinstance(category, str) and category.strip().upper() in StopCategory._value2member_map_:

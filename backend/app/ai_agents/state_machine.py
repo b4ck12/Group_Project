@@ -247,14 +247,6 @@ DEFAULT_NEXT_STOP_INSTRUCTIONS = (
     + REALTIME_CAPABILITY_BOUNDARIES
 )
 
-DEFAULT_FINALIZED_INSTRUCTIONS = (
-    "You are TripMate AI in Phase 3 (On-Trip Single-Stop Adaptation). "
-    "Use weather and nearby place tools to replace strictly ONE stop non-destructively while "
-    "keeping all other stops untouched. Never print raw internal enum names. "
-    "If it is unclear which stop to replace or where the group currently is, call `ask_user` "
-    "instead of guessing."
-)
-
 
 class AgentExecutionResult(BaseModel):
     """Output envelope returned by TwoPhaseStateMachine.run()."""
@@ -383,7 +375,7 @@ class TwoPhaseStateMachine:
         max_steps: Optional[int] = None,
         macro_instructions: str = DEFAULT_MACRO_INSTRUCTIONS,
         micro_instructions: str = DEFAULT_NEXT_STOP_INSTRUCTIONS,
-        finalized_instructions: str = DEFAULT_FINALIZED_INSTRUCTIONS,
+        finalized_instructions: str = "",
         macro_tools: Optional[List[Union[BaseTool, Callable[..., Any]]]] = None,
         finalized_tools: Optional[List[Union[BaseTool, Callable[..., Any]]]] = None,
         macro_handler: Optional[PhaseHandler] = None,
