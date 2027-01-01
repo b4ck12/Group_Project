@@ -19,7 +19,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 import logging
 import re
-from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Literal, Optional
 import unicodedata
 
 from pydantic import ValidationError
@@ -31,7 +31,6 @@ from app.ai_agents.context_loader import (
 )
 from app.ai_agents.grounding.geo_clustering import (
     GeoClusteringService,
-    get_half_day_bucket,
 )
 from app.ai_agents.grounding.map_verifier import (
     MapVerifierService,
@@ -65,6 +64,17 @@ from app.ai_agents.shared_helpers import (
     to_decimal as _to_decimal,
     to_vn_datetime as _to_vn_local,
 )
+from app.ai_agents.stop_guards import (
+    check_day_time_non_overlap,
+    check_trip_wide_place_uniqueness,
+    compute_preceding_hop_metrics,
+    enforce_half_day_distance_guard,
+    prepare_half_day_guard_stops as _prepare_half_day_guard_stops,  # noqa: F401
+    resolve_target_stop,
+    user_requested_late_night_dining as _user_requested_late_night_dining,
+    validate_stop_local_time_guards as _validate_stop_local_time_guards,
+    verify_or_hydrate_stop_tier2,
+)
 from app.ai_agents.state import AgentMessageDTO, AgentState, PlaceStopDTO, TransitInfoDTO
 from app.ai_agents.state_machine import build_ask_user_tool
 from app.ai_agents.tools import (
@@ -88,156 +98,6 @@ from app.services.weather_service import WeatherService
 logger = logging.getLogger(__name__)
 
 _INACTIVE_STOP_STATUSES = {StopStatus.SKIPPED_ON_TRIP, StopStatus.REJECTED_IN_VOTE}
-_TIME_SLOT_LOCAL_WINDOWS: Dict[TimeSlot, tuple[int, int, str]] = {
-    TimeSlot.MORNING: (5 * 60, 12 * 60, "05:00–12:00"),
-    TimeSlot.AFTERNOON: (11 * 60 + 30, 18 * 60, "11:30–18:00"),
-    TimeSlot.EVENING: (17 * 60 + 30, 23 * 60 + 30, "17:30–23:30"),
-}
-_PRE_DAWN_DINING_END_MINUTES = 5 * 60 + 30  # 05:30 local Asia/Ho_Chi_Minh
-_LATE_NIGHT_DINING_MARKERS = (
-    "ăn đêm",
-    "an dem",
-    "ăn khuya",
-    "an khuya",
-    "xuyên đêm",
-    "xuyen dem",
-    "quán đêm",
-    "quan dem",
-    "late night",
-    "late-night",
-    "midnight",
-    "pre-dawn",
-    "predawn",
-    "24/7",
-    "24h",
-    "rạng sáng",
-    "rang sang",
-)
-
-
-def _user_requested_late_night_dining(state: AgentState) -> bool:
-    """Return True only if the user or room desires explicitly asked for pre-dawn / late-night dining."""
-    texts: List[str] = []
-    desires = state.user_desires or {}
-    for key in ("theme", "notes", "user_request"):
-        val = desires.get(key)
-        if isinstance(val, str) and val.strip():
-            texts.append(val)
-    prep = desires.get("prep_state")
-    if isinstance(prep, dict) and isinstance(prep.get("theme"), str):
-        texts.append(prep["theme"])
-    for msg in (state.messages or [])[-6:]:
-        if msg.role == "user" and msg.content:
-            texts.append(msg.content)
-    recent_chat = desires.get("recent_chat")
-    if isinstance(recent_chat, list):
-        for item in recent_chat[-6:]:
-            if isinstance(item, dict) and str(item.get("role", "")).upper() != "AI":
-                content = item.get("content")
-                if isinstance(content, str) and content.strip():
-                    texts.append(content)
-    combined = " ".join(texts).lower()
-    return any(marker in combined for marker in _LATE_NIGHT_DINING_MARKERS)
-
-
-def _prepare_half_day_guard_stops(
-    same_day_stops: Sequence[PlaceStopDTO],
-    candidate_stop: PlaceStopDTO,
-) -> Tuple[List[PlaceStopDTO], List[PlaceStopDTO]]:
-    """Return `(same_half_day_neighbors, ordered_with_sequential_index)` for Tier-3 guard (Issue 113).
-
-    Excludes `StopCategory.TRANSPORT` and fixed Day N hotel check-out anchors consistently across
-    `commit_next_stop`, `insert_plan_stop`, and `update_open_stop`, sorts chronologically by
-    `start_time`, and assigns temporary sequential `order_index` `1..N` on copies so placeholder
-    or stale `order_index` values never flip directional category limits.
-    """
-    target_bucket = get_half_day_bucket(candidate_stop.time_slot)
-    neighbors = [
-        s
-        for s in same_day_stops
-        if s.category != StopCategory.TRANSPORT
-        and not is_fixed_checkout_stop(s.metadata, s.slot_title)
-        and get_half_day_bucket(s.time_slot) == target_bucket
-    ]
-    if not neighbors:
-        return [], []
-    ordered = sorted(
-        [*neighbors, candidate_stop],
-        key=lambda s: (_normalize_sort_dt(s.start_time), s.order_index),
-    )
-    sequential = [
-        s.model_copy(update={"order_index": idx})
-        for idx, s in enumerate(ordered, start=1)
-    ]
-    return neighbors, sequential
-
-
-def _validate_stop_local_time_guards(
-    stop: PlaceStopDTO,
-    *,
-    prev_same_day_stop: Optional[PlaceStopDTO] = None,
-    allow_late_night_dining: bool = False,
-) -> PlaceStopDTO:
-    """Enforce Asia/Ho_Chi_Minh (+07:00) date, time-slot, dining-hour, and chronological guards (Issue 61)."""
-    local_start = _to_vn_local(stop.start_time)
-    local_end = _to_vn_local(stop.end_time)
-
-    # 1. Local Asia/Ho_Chi_Minh date MUST match stop_date
-    if local_start.date() != stop.stop_date:
-        raise ValueError(
-            f"Time-zone date mismatch for '{stop.place_name}': start_time converts to "
-            f"{local_start.isoformat(timespec='seconds')} (date {local_start.date().isoformat()}) in "
-            f"Asia/Ho_Chi_Minh (+07:00), which does not match stop_date={stop.stop_date.isoformat()}. "
-            "Always emit explicit '+07:00' local timestamps (YYYY-MM-DDTHH:MM:00+07:00) and never "
-            "manually convert to UTC 'Z'."
-        )
-
-    start_minutes = local_start.hour * 60 + local_start.minute
-
-    # 2. Reject pre-dawn RESTAURANT / CAFE (00:00–05:30 local) unless explicitly requested
-    if (
-        stop.category in (StopCategory.RESTAURANT, StopCategory.CAFE)
-        and start_minutes < _PRE_DAWN_DINING_END_MINUTES
-        and not allow_late_night_dining
-    ):
-        raise ValueError(
-            f"Unrealistic dining hour for '{stop.place_name}' ({stop.category.value}): "
-            f"{local_start.strftime('%H:%M')} (+07:00) falls in 00:00–05:30 pre-dawn hours. "
-            "Schedule meals/cafes during realistic Vietnam hours (breakfast 07:00–09:30, "
-            "lunch 11:30–13:30, afternoon 13:30–17:30, dinner 18:00–20:30) using '+07:00' timestamps."
-        )
-
-    # 3. Local start hour MUST match the declared time_slot window
-    # Issue 74: Allow early morning intercity TRANSPORT departures from 04:00 local time.
-    if stop.category == StopCategory.TRANSPORT and stop.time_slot == TimeSlot.MORNING:
-        min_m, max_m, label = (4 * 60, 12 * 60, "04:00–12:00")
-    else:
-        min_m, max_m, label = _TIME_SLOT_LOCAL_WINDOWS[stop.time_slot]
-    if not (min_m <= start_minutes <= max_m):
-        raise ValueError(
-            f"Time-slot mismatch for '{stop.place_name}': local start time "
-            f"{local_start.strftime('%H:%M')} (+07:00) does not match time_slot={stop.time_slot.value} "
-            f"(expected {label}). Allowed windows: MORNING 05:00–12:00 (04:00–12:00 for TRANSPORT), "
-            "AFTERNOON 11:30–18:00, EVENING 17:30–23:30. Use explicit '+07:00' timestamps."
-        )
-
-    # 4. Same-day stops MUST progress chronologically (start_time >= previous stop's end_time)
-    if prev_same_day_stop is not None:
-        prev_end_local = _to_vn_local(prev_same_day_stop.end_time)
-        if local_start < prev_end_local:
-            raise ValueError(
-                f"Chronological order violation on Day {stop.day_number}: '{stop.place_name}' "
-                f"starts at {local_start.strftime('%H:%M')} ({local_start.isoformat(timespec='seconds')}), "
-                f"which is earlier than previous stop '{prev_same_day_stop.place_name}' end_time "
-                f"({prev_end_local.strftime('%H:%M')}, {prev_end_local.isoformat(timespec='seconds')}). "
-                f"Schedule this stop at or after {prev_end_local.strftime('%H:%M')} (+07:00)."
-            )
-
-    # Normalize naive datetimes onto explicit +07:00 so DB persistence never mistakes them for UTC
-    if stop.start_time.tzinfo is None or stop.end_time.tzinfo is None:
-        return stop.model_copy(update={"start_time": local_start, "end_time": local_end})
-    return stop
-
 
 _CACHED_POI_POOL_MAX_TOTAL = 40
 _CACHED_POI_POOL_MAX_PER_CATEGORY = 8
@@ -2345,16 +2205,11 @@ def build_commit_next_stop_tool(
         # Issue 60 & 95: Enforce trip-wide cross-day place_ref_id uniqueness across ALL active stops,
         # exempting Day N fixed hotel check-out which intentionally reuses the Day 1 hotel place_ref_id.
         if not is_checkout_anchor:
-            duplicate_existing = next(
-                (s for s in active_existing if s.place_ref_id == draft.stop.place_ref_id),
-                None,
+            check_trip_wide_place_uniqueness(
+                draft.stop,
+                active_existing,
+                hint="Do NOT repeat venues across days — pick a genuinely different real venue for this slot.",
             )
-            if duplicate_existing is not None:
-                raise ValueError(
-                    f"Venue '{draft.stop.place_name}' ({draft.stop.place_ref_id}) is already scheduled "
-                    f"on Day {duplicate_existing.day_number} (Stop #{duplicate_existing.order_index}). "
-                    "Do NOT repeat venues across days — pick a genuinely different real venue for this slot."
-                )
 
         same_day_active = [
             s for s in active_existing if s.day_number == draft.stop.day_number
@@ -2541,35 +2396,16 @@ def build_commit_next_stop_tool(
         )
 
         if same_day_active and not is_checkout_anchor:
-            cand_start_vn = _to_vn_local(candidate_stop.start_time)
-            cand_end_vn = _to_vn_local(candidate_stop.end_time)
-            for existing_s in same_day_active:
-                e_start = _to_vn_local(existing_s.start_time)
-                e_end = _to_vn_local(existing_s.end_time)
-                ov_r = get_overview_role(existing_s.metadata)
-                # Enforce 90-minute pre-flight airport check-in buffer before return_flight on Day N
-                if ov_r == "return_flight" and not is_grounded_transport:
-                    airport_cutoff = e_start - timedelta(minutes=90)
-                    if cand_start_vn >= e_start:
-                        raise ValueError(
-                            f"Cannot schedule '{candidate_stop.place_name}' at {cand_start_vn.strftime('%H:%M')} "
-                            f"after the locked return flight ({e_start.strftime('%H:%M')}–{e_end.strftime('%H:%M')} +07:00)."
-                        )
-                    if cand_end_vn > airport_cutoff:
-                        raise ValueError(
-                            f"Stop '{candidate_stop.place_name}' ({cand_start_vn.strftime('%H:%M')}–"
-                            f"{cand_end_vn.strftime('%H:%M')} +07:00) violates the 90-minute airport check-in buffer "
-                            f"before return flight at {e_start.strftime('%H:%M')} (+07:00). "
-                            f"End this stop at or before {airport_cutoff.strftime('%H:%M')} (+07:00)."
-                        )
-                if cand_start_vn < e_end and e_start < cand_end_vn:
-                    raise ValueError(
-                        f"Time overlap on Day {candidate_stop.day_number}: "
-                        f"{cand_start_vn.strftime('%H:%M')}–{cand_end_vn.strftime('%H:%M')} (+07:00) "
-                        f"overlaps with existing stop '{existing_s.slot_title or existing_s.place_name}' "
-                        f"({e_start.strftime('%H:%M')}–{e_end.strftime('%H:%M')} +07:00). "
-                        "Schedule this stop strictly inside a free non-overlapping window."
-                    )
+            check_day_time_non_overlap(
+                candidate_stop.start_time,
+                candidate_stop.end_time,
+                same_day_active,
+                day_number=candidate_stop.day_number,
+                candidate_place_name=candidate_stop.place_name,
+                is_grounded_transport=is_grounded_transport,
+                check_return_flight_buffer=True,
+                hint="Schedule this stop strictly inside a free non-overlapping window.",
+            )
 
         # Tier-2 live map & opening-hours check on THAT 1 destination stop only:
         # - Issue 94: Grounded intercity TRANSPORT legs (outbound/return flights or road legs) bypass MapVerifier.
@@ -2615,98 +2451,57 @@ def build_commit_next_stop_tool(
                 }
             )
         else:
-            ota_hotel_match = _match_cached_hotel_entry(state, candidate_stop)
-            if ota_hotel_match is not None:
-                grounded_stop = _hydrate_stop_from_cached_hotel(candidate_stop, ota_hotel_match, state)
-            else:
-                ver = await verifier.verify_stop(candidate_stop, destination=state.destination)
-                if not ver.is_verified:
-                    reasons = "; ".join(ver.rejection_reasons) or ver.status.value
-                    raise ValueError(
-                        f"Tier-2 map/opening-hours verification rejected '{candidate_stop.place_name}' "
-                        f"({candidate_stop.place_ref_id}) [{ver.status.value}]: {reasons}. "
-                        "Choose another real venue from search_places, search_hotels, or cached_poi_pool and retry."
-                    )
-                grounded_stop = ver.apply_to_stop(candidate_stop)
+            grounded_stop = await verify_or_hydrate_stop_tier2(
+                candidate_stop,
+                state=state,
+                verifier=verifier,
+                match_cached_hotel_fn=_match_cached_hotel_entry,
+                hydrate_hotel_fn=_hydrate_stop_from_cached_hotel,
+                rejection_hint="Choose another real venue from search_places, search_hotels, or cached_poi_pool and retry.",
+            )
 
         # Tier-3 Distance Guard ONLY against already-confirmed/active DESTINATION stops in the same (day_number, half_day)
-        # Issues 74, 94, 95, 100 & 113: Exclude StopCategory.TRANSPORT and fixed Day N check-out; preserve
-        # chronological start_time order with sequential temp order_index so 2-opt never flips timed stops.
         last_guard_hop = None
         if not is_grounded_transport and not is_checkout_anchor:
-            target_bucket = get_half_day_bucket(grounded_stop.time_slot)
-            same_half_day_stops, ordered_half_day = _prepare_half_day_guard_stops(
-                same_day_active,
+            last_guard_hop = await enforce_half_day_distance_guard(
                 grounded_stop,
+                same_day_active,
+                clustering=clustering,
+                group_size=state.group_size,
+                extra_hint=(
+                    "Keep dining/cafe/shopping stops within <= 2.5 km & <= 20 min, and attractions "
+                    "within <= 30 min road time (<= 12 km), or schedule far landmarks as a solo MORNING stop."
+                ),
             )
-            if same_half_day_stops:
-                report = await clustering.enforce_distance_guard_async(
-                    ordered_half_day,
-                    group_size=state.group_size,
-                    preserve_chronological_order=True,
-                )
-                if not report.passed or report.rejected_stops:
-                    anchors_str = ", ".join(
-                        f"'{s.place_name}' ({s.lat:.4f}, {s.lng:.4f})" for s in same_half_day_stops
-                    )
-                    violations_text = "; ".join(report.violations)
-                    raise ValueError(
-                        f"Tier-3 Distance Guard failed for '{grounded_stop.place_name}' "
-                        f"[{grounded_stop.category.value}] in Day {grounded_stop.day_number} ({target_bucket}). "
-                        f"Existing anchor(s): {anchors_str}. Violations: {violations_text}. "
-                        "Keep dining/cafe/shopping stops within <= 2.5 km & <= 20 min, and attractions "
-                        "within <= 30 min road time (<= 12 km), or schedule far landmarks as a solo MORNING stop."
-                    )
-                if report.clusters and report.clusters[-1].hops:
-                    last_guard_hop = next(
-                        (
-                            h
-                            for h in reversed(report.clusters[-1].hops)
-                            if h.to_place_id == grounded_stop.place_ref_id
-                        ),
-                        report.clusters[-1].hops[-1],
-                    )
 
         # Derive transit hop metrics from immediately preceding chronological DESTINATION stop on the same day
-        cand_start_for_hop = _to_vn_local(grounded_stop.start_time)
-        same_day_dest_preceding = [
-            s
-            for s in same_day_active
-            if s.category != StopCategory.TRANSPORT
-            and not is_fixed_checkout_stop(s.metadata, s.slot_title)
-            and _to_vn_local(s.end_time) <= cand_start_for_hop
-        ]
-        if same_day_dest_preceding and not is_grounded_transport and not is_checkout_anchor:
-            prev_stop = max(same_day_dest_preceding, key=lambda s: (_to_vn_local(s.end_time), s.order_index))
-            if (
-                last_guard_hop is not None
-                and last_guard_hop.from_place_id == prev_stop.place_ref_id
-                and last_guard_hop.to_place_id == grounded_stop.place_ref_id
-            ):
-                hop = last_guard_hop
-            else:
-                hop = await clustering.estimate_hop_metrics_async(
-                    prev_stop,
-                    grounded_stop,
-                    group_size=state.group_size,
+        if not is_grounded_transport and not is_checkout_anchor:
+            hop = await compute_preceding_hop_metrics(
+                grounded_stop,
+                same_day_active,
+                clustering=clustering,
+                group_size=state.group_size,
+                exclude_fixed_checkout=True,
+                precomputed_hop=last_guard_hop,
+            )
+            if hop is not None:
+                grounded_stop = grounded_stop.model_copy(
+                    update={
+                        "transport_mode": hop.transport_mode,
+                        "transit_duration_minutes": hop.duration_minutes,
+                        "transit_distance_km": hop.road_distance_km,
+                        "transit_cost": hop.transit_cost,
+                    }
                 )
-            grounded_stop = grounded_stop.model_copy(
-                update={
-                    "transport_mode": hop.transport_mode,
-                    "transit_duration_minutes": hop.duration_minutes,
-                    "transit_distance_km": hop.road_distance_km,
-                    "transit_cost": hop.transit_cost,
-                }
-            )
-        elif departure_stop is not None:
-            # First destination stop right after Mốc #1: intercity leg is already displayed on Mốc #1
-            grounded_stop = grounded_stop.model_copy(
-                update={
-                    "transit_duration_minutes": 0,
-                    "transit_distance_km": 0.0,
-                    "transit_cost": Decimal("0"),
-                }
-            )
+            elif departure_stop is not None:
+                # First destination stop right after Mốc #1: intercity leg is already displayed on Mốc #1
+                grounded_stop = grounded_stop.model_copy(
+                    update={
+                        "transit_duration_minutes": 0,
+                        "transit_distance_km": 0.0,
+                        "transit_cost": Decimal("0"),
+                    }
+                )
 
         # Pre-populate 2-3 real nearby (<= 2.5 km) votable candidate_options & real backup_options
         if not is_checkout_anchor:
@@ -3543,84 +3338,45 @@ def build_insert_plan_stop_tool(
         ]
 
         # Trip-wide cross-day place_ref_id uniqueness
-        dup = next(
-            (s for s in existing_dtos if s.place_ref_id == candidate_dto.place_ref_id),
-            None,
-        )
-        if dup is not None:
-            raise ValueError(
-                f"Venue '{candidate_dto.place_name}' ({candidate_dto.place_ref_id}) is already scheduled "
-                f"on Day {dup.day_number} (Stop #{dup.order_index}). Pick a distinct real venue."
-            )
+        check_trip_wide_place_uniqueness(candidate_dto, existing_dtos)
 
         # Non-overlap check against all active stops on target day_number
         same_day_dtos = [s for s in existing_dtos if s.day_number == candidate_dto.day_number]
-        for other in same_day_dtos:
-            o_start = _to_vn_local(other.start_time)
-            o_end = _to_vn_local(other.end_time)
-            if start_dt < o_end and o_start < end_dt:
-                raise ValueError(
-                    f"Time overlap on Day {candidate_dto.day_number}: requested "
-                    f"{start_dt.strftime('%H:%M')}–{end_dt.strftime('%H:%M')} (+07:00) overlaps with "
-                    f"Stop #{other.order_index} '{other.place_name}' "
-                    f"({o_start.strftime('%H:%M')}–{o_end.strftime('%H:%M')} +07:00). "
-                    "Choose a free gap or call `update_open_stop` to shift the conflicting open stop first."
-                )
+        check_day_time_non_overlap(
+            start_dt,
+            end_dt,
+            same_day_dtos,
+            day_number=candidate_dto.day_number,
+            hint="Choose a free gap or call `update_open_stop` to shift the conflicting open stop first.",
+        )
 
-        # Tier-2 live map & opening-hours check (bypass for TRANSPORT / Overview flight legs)
+        # Tier-2 live map & opening-hours check (bypass for TRANSPORT / Overview flight legs / OTA hotels)
         if is_flight_or_transport or is_ota_hotel_ref:
             grounded_stop = candidate_dto
         else:
-            ver = await verifier.verify_stop(candidate_dto, destination=state.destination)
-            if not ver.is_verified:
-                reasons = "; ".join(ver.rejection_reasons) or ver.status.value
-                raise ValueError(
-                    f"Tier-2 verification rejected '{candidate_dto.place_name}' "
-                    f"({candidate_dto.place_ref_id}) [{ver.status.value}]: {reasons}. "
-                    "Pick another real venue from search_places."
-                )
-            grounded_stop = ver.apply_to_stop(candidate_dto)
+            grounded_stop = await verify_or_hydrate_stop_tier2(
+                candidate_dto,
+                state=state,
+                verifier=verifier,
+                rejection_hint="Pick another real venue from search_places.",
+            )
 
         # Tier-3 category-/OSRM-aware Distance Guard against same-(day_number, half_day) DESTINATION neighbors
-        # Issues 74 & 113: Exclude StopCategory.TRANSPORT & fixed check-out; preserve chronological order.
-        target_bucket = get_half_day_bucket(grounded_stop.time_slot)
-        if grounded_stop.category != StopCategory.TRANSPORT and not is_fixed_checkout_stop(
-            grounded_stop.metadata, grounded_stop.slot_title
-        ):
-            same_half_day_neighbors, ordered_half_day = _prepare_half_day_guard_stops(
-                same_day_dtos,
-                grounded_stop,
-            )
-            if same_half_day_neighbors:
-                report = await clustering.enforce_distance_guard_async(
-                    ordered_half_day,
-                    group_size=state.group_size,
-                    preserve_chronological_order=True,
-                )
-                if not report.passed or report.rejected_stops:
-                    anchors_str = ", ".join(
-                        f"'{s.place_name}' ({s.lat:.4f}, {s.lng:.4f})" for s in same_half_day_neighbors
-                    )
-                    violations_text = "; ".join(report.violations)
-                    raise ValueError(
-                        f"Tier-3 Distance Guard failed for '{grounded_stop.place_name}' "
-                        f"[{grounded_stop.category.value}] in Day {grounded_stop.day_number} ({target_bucket}). "
-                        f"Same half-day neighbor(s): {anchors_str}. Violations: {violations_text}."
-                    )
+        await enforce_half_day_distance_guard(
+            grounded_stop,
+            same_day_dtos,
+            clustering=clustering,
+            group_size=state.group_size,
+        )
 
         # Compute transit metrics from immediately preceding chronological DESTINATION stop on the same day
-        preceding = [
-            s
-            for s in same_day_dtos
-            if s.category != StopCategory.TRANSPORT and _to_vn_local(s.end_time) <= start_dt
-        ]
-        if preceding:
-            prev_stop = max(preceding, key=lambda s: _to_vn_local(s.end_time))
-            hop = await clustering.estimate_hop_metrics_async(
-                prev_stop,
-                grounded_stop,
-                group_size=state.group_size,
-            )
+        hop = await compute_preceding_hop_metrics(
+            grounded_stop,
+            same_day_dtos,
+            clustering=clustering,
+            group_size=state.group_size,
+        )
+        if hop is not None:
             grounded_stop = grounded_stop.model_copy(
                 update={
                     "transport_mode": hop.transport_mode,
@@ -3787,33 +3543,14 @@ def build_update_open_stop_tool(
         if not db_active_stops:
             raise ValueError("No active stops exist in this plan.")
 
-        target_row: Optional[PlanStop] = None
-        if stop_id:
-            target_row = next((s for s in db_active_stops if s.id == stop_id), None)
-        if target_row is None and target_place_ref_id:
-            target_row = next(
-                (s for s in db_active_stops if s.place_ref_id == target_place_ref_id), None
-            )
-        if target_row is None and day_number is not None and order_index is not None:
-            target_row = next(
-                (
-                    s
-                    for s in db_active_stops
-                    if s.day_number == day_number and s.order_index == order_index
-                ),
-                None,
-            )
-        if target_row is None and target_place_name:
-            needle = target_place_name.strip().lower()
-            target_row = next(
-                (s for s in db_active_stops if needle in (s.place_name or "").lower()),
-                None,
-            )
-        if target_row is None:
-            raise ValueError(
-                "Could not identify the target stop. Specify stop_id, target_place_ref_id, "
-                "target_place_name, or (day_number, order_index)."
-            )
+        target_row = resolve_target_stop(
+            db_active_stops,
+            stop_id=stop_id,
+            target_place_ref_id=target_place_ref_id,
+            target_place_name=target_place_name,
+            day_number=day_number,
+            order_index=order_index,
+        )
 
         has_venue_or_candidate_change = any(
             val is not None
@@ -3965,73 +3702,39 @@ def build_update_open_stop_tool(
 
         # Trip-wide cross-day uniqueness if place_ref_id changed
         if merged_dto.place_ref_id != base_dto.place_ref_id:
-            dup = next(
-                (s for s in other_dtos if s.place_ref_id == merged_dto.place_ref_id),
-                None,
-            )
-            if dup is not None:
-                raise ValueError(
-                    f"Venue '{merged_dto.place_name}' ({merged_dto.place_ref_id}) is already scheduled "
-                    f"on Day {dup.day_number} (Stop #{dup.order_index}). Pick a distinct real venue."
-                )
+            check_trip_wide_place_uniqueness(merged_dto, other_dtos)
 
         # Non-overlap check against all OTHER active stops on the same day
         other_same_day = [s for s in other_dtos if s.day_number == merged_dto.day_number]
-        for other in other_same_day:
-            o_start = _to_vn_local(other.start_time)
-            o_end = _to_vn_local(other.end_time)
-            if new_start_dt < o_end and o_start < new_end_dt:
-                raise ValueError(
-                    f"Time overlap on Day {merged_dto.day_number}: updated window "
-                    f"{new_start_dt.strftime('%H:%M')}–{new_end_dt.strftime('%H:%M')} (+07:00) "
-                    f"overlaps with Stop #{other.order_index} '{other.place_name}' "
-                    f"({o_start.strftime('%H:%M')}–{o_end.strftime('%H:%M')} +07:00)."
-                )
+        check_day_time_non_overlap(
+            new_start_dt,
+            new_end_dt,
+            other_same_day,
+            day_number=merged_dto.day_number,
+        )
 
         grounded_dto = merged_dto
         if venue_changed and not is_transport_update:
-            ota_match = _match_cached_hotel_entry(state, merged_dto) if new_cat_enum == StopCategory.HOTEL else None
-            if ota_match is not None:
-                grounded_dto = _hydrate_stop_from_cached_hotel(merged_dto, ota_match, state)
-            elif is_ota_hotel_update:
-                grounded_dto = merged_dto
-            else:
-                ver = await verifier.verify_stop(merged_dto, destination=state.destination)
-                if not ver.is_verified:
-                    reasons = "; ".join(ver.rejection_reasons) or ver.status.value
-                    raise ValueError(
-                        f"Tier-2 verification rejected '{merged_dto.place_name}' "
-                        f"({merged_dto.place_ref_id}) [{ver.status.value}]: {reasons}."
-                    )
-                grounded_dto = ver.apply_to_stop(merged_dto)
-
-        if (
-            (venue_changed or time_slot is not None)
-            and grounded_dto.category != StopCategory.TRANSPORT
-            and not is_fixed_checkout_stop(grounded_dto.metadata, grounded_dto.slot_title)
-        ):
-            target_bucket = get_half_day_bucket(grounded_dto.time_slot)
-            same_half_day_neighbors, ordered_half_day = _prepare_half_day_guard_stops(
-                other_same_day,
-                grounded_dto,
+            grounded_dto = await verify_or_hydrate_stop_tier2(
+                merged_dto,
+                state=state,
+                verifier=verifier,
+                allow_ota_hotel_ref=is_ota_hotel_update,
+                match_cached_hotel_fn=(
+                    _match_cached_hotel_entry if new_cat_enum == StopCategory.HOTEL else None
+                ),
+                hydrate_hotel_fn=(
+                    _hydrate_stop_from_cached_hotel if new_cat_enum == StopCategory.HOTEL else None
+                ),
             )
-            if same_half_day_neighbors:
-                report = await clustering.enforce_distance_guard_async(
-                    ordered_half_day,
-                    group_size=state.group_size,
-                    preserve_chronological_order=True,
-                )
-                if not report.passed or report.rejected_stops:
-                    anchors_str = ", ".join(
-                        f"'{s.place_name}' ({s.lat:.4f}, {s.lng:.4f})"
-                        for s in same_half_day_neighbors
-                    )
-                    violations_text = "; ".join(report.violations)
-                    raise ValueError(
-                        f"Tier-3 Distance Guard failed for '{grounded_dto.place_name}' "
-                        f"[{grounded_dto.category.value}] in Day {grounded_dto.day_number} ({target_bucket}). "
-                        f"Same half-day neighbor(s): {anchors_str}. Violations: {violations_text}."
-                    )
+
+        if venue_changed or time_slot is not None:
+            await enforce_half_day_distance_guard(
+                grounded_dto,
+                other_same_day,
+                clustering=clustering,
+                group_size=state.group_size,
+            )
 
         # Recompute transit hop metrics from immediately preceding chronological DESTINATION stop if schedule or venue changed
         updated_tmode: Optional[TransportMode] = None
@@ -4039,18 +3742,13 @@ def build_update_open_stop_tool(
         updated_tdist: Optional[float] = None
         updated_tcost: Optional[Decimal] = None
         if (venue_changed or start_time is not None) and grounded_dto.category != StopCategory.TRANSPORT:
-            preceding = [
-                s
-                for s in other_same_day
-                if s.category != StopCategory.TRANSPORT and _to_vn_local(s.end_time) <= new_start_dt
-            ]
-            if preceding:
-                prev_stop = max(preceding, key=lambda s: _to_vn_local(s.end_time))
-                hop = await clustering.estimate_hop_metrics_async(
-                    prev_stop,
-                    grounded_dto,
-                    group_size=state.group_size,
-                )
+            hop = await compute_preceding_hop_metrics(
+                grounded_dto,
+                other_same_day,
+                clustering=clustering,
+                group_size=state.group_size,
+            )
+            if hop is not None:
                 updated_tmode = hop.transport_mode
                 updated_tdur = hop.duration_minutes
                 updated_tdist = hop.road_distance_km

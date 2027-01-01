@@ -16,6 +16,13 @@ from app.ai_agents.shared_helpers import (
     chronological_stop_key as _chronological_stop_key,
     to_vn_datetime as _to_vn_aware,
 )
+from app.ai_agents.stop_guards import (
+    OVERVIEW_LOGISTICS_ROLES,  # noqa: F401
+    check_day_time_non_overlap,
+    get_overview_role,
+    is_fixed_checkout_stop,
+    resolve_target_stop,
+)
 from app.ai_agents.state import AgentState, PlaceStopDTO
 from app.models.chat_message import ChatMessage
 from app.models.checklist import ChecklistItem
@@ -60,25 +67,13 @@ def _check_stop_time_non_overlap(
     day_number: int,
 ) -> None:
     """Reject strict time-window overlaps against neighboring active stops on the same day (Issue 64)."""
-    start_vn = _to_vn_aware(candidate_start)
-    end_vn = _to_vn_aware(candidate_end)
-    if end_vn <= start_vn:
-        raise ValueError("end_time must be strictly after start_time.")
-
-    for other in other_stops:
-        if other.start_time is None or other.end_time is None:
-            continue
-        other_start = _to_vn_aware(other.start_time)
-        other_end = _to_vn_aware(other.end_time)
-        # Touching boundaries (e.g. 15:30 == 15:30) are allowed; strict interior intersection is rejected.
-        if start_vn < other_end and other_start < end_vn:
-            raise ValueError(
-                f"Time overlap on Day {day_number}: requested window "
-                f"{start_vn.strftime('%H:%M')}–{end_vn.strftime('%H:%M')} (+07:00) overlaps with "
-                f"Stop #{other.order_index} '{other.place_name}' "
-                f"({other_start.strftime('%H:%M')}–{other_end.strftime('%H:%M')} +07:00). "
-                "Pick a free non-overlapping gap or shift the open stop first with `update_open_stop`."
-            )
+    check_day_time_non_overlap(
+        candidate_start,
+        candidate_end,
+        other_stops,
+        day_number=day_number,
+        hint="Pick a free non-overlapping gap or shift the open stop first with `update_open_stop`.",
+    )
 
 
 def _normalize_theme_title(title: Any) -> str:
@@ -115,7 +110,6 @@ def _serialize_days_overview_to_roadmap(
 
 
 _OTA_HOTEL_ID_PREFIXES = ("agoda:", "google_hotels:", "ivivu:", "airbnb:")
-OVERVIEW_LOGISTICS_ROLES = ("outbound_flight", "return_flight", "hotel_booking")
 
 
 def is_ota_hotel_ref_id(place_ref_id: Optional[str]) -> bool:
@@ -134,18 +128,6 @@ def is_transport_ref_id(place_ref_id: Optional[str]) -> bool:
     return lowered.startswith(("flight-", "intercity-"))
 
 
-def get_overview_role(metadata: Any) -> Optional[str]:
-    """Return normalized Stage 3 overview logistics role if present (Issue 100)."""
-    if not isinstance(metadata, dict):
-        return None
-    raw = metadata.get("overview_role")
-    if isinstance(raw, str):
-        cleaned = raw.strip().lower()
-        if cleaned in OVERVIEW_LOGISTICS_ROLES:
-            return cleaned
-    return None
-
-
 def is_overview_logistics_stop(metadata: Any) -> bool:
     return get_overview_role(metadata) is not None
 
@@ -155,18 +137,6 @@ def is_luggage_drop_stop(metadata: Any = None, slot_title: Optional[str] = None)
     if isinstance(metadata, dict) and metadata.get("is_luggage_drop"):
         return True
     if isinstance(slot_title, str) and "gửi hành lý" in slot_title.lower():
-        return True
-    return False
-
-
-def is_fixed_checkout_stop(metadata: Any = None, slot_title: Optional[str] = None) -> bool:
-    """Return True if stop metadata marks a fixed check-out / non-swappable anchor (Issues 95, 96)."""
-    if isinstance(metadata, dict):
-        if metadata.get("is_hotel_checkout") or (
-            metadata.get("fixed_anchor") and not metadata.get("is_luggage_drop")
-        ):
-            return True
-    if isinstance(slot_title, str) and "trả phòng" in slot_title.lower():
         return True
     return False
 
@@ -1380,33 +1350,14 @@ class AgentPlanPersistenceService:
         if not stops_rows:
             raise ValueError("No curated stops exist yet in this plan.")
 
-        target_stop: Optional[PlanStop] = None
-        if stop_id:
-            target_stop = next((s for s in stops_rows if s.id == stop_id), None)
-        if target_stop is None and target_place_ref_id:
-            target_stop = next(
-                (s for s in stops_rows if s.place_ref_id == target_place_ref_id), None
-            )
-        if target_stop is None and day_number is not None and order_index is not None:
-            target_stop = next(
-                (
-                    s
-                    for s in stops_rows
-                    if s.day_number == day_number and s.order_index == order_index
-                ),
-                None,
-            )
-        if target_stop is None and target_place_name:
-            needle = target_place_name.strip().lower()
-            target_stop = next(
-                (s for s in stops_rows if needle in (s.place_name or "").lower()),
-                None,
-            )
-        if target_stop is None:
-            raise ValueError(
-                "Could not identify the target stop. Specify stop_id, target_place_ref_id, "
-                "target_place_name, or (day_number, order_index)."
-            )
+        target_stop = resolve_target_stop(
+            stops_rows,
+            stop_id=stop_id,
+            target_place_ref_id=target_place_ref_id,
+            target_place_name=target_place_name,
+            day_number=day_number,
+            order_index=order_index,
+        )
 
         options: List[Dict[str, Any]] = [
             dict(c) for c in (target_stop.candidate_options or []) if isinstance(c, dict)
@@ -1767,33 +1718,14 @@ class AgentPlanPersistenceService:
         if not all_active_stops:
             raise ValueError("No active stops exist in this plan.")
 
-        target_stop: Optional[PlanStop] = None
-        if stop_id:
-            target_stop = next((s for s in all_active_stops if s.id == stop_id), None)
-        if target_stop is None and target_place_ref_id:
-            target_stop = next(
-                (s for s in all_active_stops if s.place_ref_id == target_place_ref_id), None
-            )
-        if target_stop is None and day_number is not None and order_index is not None:
-            target_stop = next(
-                (
-                    s
-                    for s in all_active_stops
-                    if s.day_number == day_number and s.order_index == order_index
-                ),
-                None,
-            )
-        if target_stop is None and target_place_name:
-            needle = target_place_name.strip().lower()
-            target_stop = next(
-                (s for s in all_active_stops if needle in (s.place_name or "").lower()),
-                None,
-            )
-        if target_stop is None:
-            raise ValueError(
-                "Could not identify the target stop. Specify stop_id, target_place_ref_id, "
-                "target_place_name, or (day_number, order_index)."
-            )
+        target_stop = resolve_target_stop(
+            all_active_stops,
+            stop_id=stop_id,
+            target_place_ref_id=target_place_ref_id,
+            target_place_name=target_place_name,
+            day_number=day_number,
+            order_index=order_index,
+        )
 
         has_venue_or_candidate_change = any(
             val is not None
@@ -2037,39 +1969,19 @@ class AgentPlanPersistenceService:
         if not all_active_stops:
             raise ValueError("No active stops exist in this plan.")
 
-        target_stop: Optional[PlanStop] = None
-        if stop_id:
-            target_stop = next((s for s in all_active_stops if s.id == stop_id), None)
-        if target_stop is None and target_place_ref_id:
-            target_stop = next(
-                (s for s in all_active_stops if s.place_ref_id == target_place_ref_id), None
-            )
-        if target_stop is None and day_number is not None and order_index is not None:
-            target_stop = next(
-                (
-                    s
-                    for s in all_active_stops
-                    if int(s.day_number or 1) == int(day_number)
-                    and int(s.order_index or 0) == int(order_index)
-                ),
-                None,
-            )
-        if target_stop is None and target_place_name:
-            needle = target_place_name.strip().lower()
-            target_stop = next(
-                (
-                    s
-                    for s in all_active_stops
-                    if needle in (s.place_name or "").lower()
-                    or needle in str((s.metadata_ or {}).get("slot_title") or "").lower()
-                ),
-                None,
-            )
-        if target_stop is None:
-            raise ValueError(
+        target_stop = resolve_target_stop(
+            all_active_stops,
+            stop_id=stop_id,
+            target_place_ref_id=target_place_ref_id,
+            target_place_name=target_place_name,
+            day_number=day_number,
+            order_index=order_index,
+            match_slot_title=True,
+            not_found_message=(
                 "Could not identify the target stop to remove. Specify stop_id, target_place_ref_id, "
                 "target_place_name, or (day_number, order_index)."
-            )
+            ),
+        )
 
         meta = target_stop.metadata_ if isinstance(target_stop.metadata_, dict) else {}
         if get_overview_role(meta) is not None or is_fixed_anchor_stop(meta):
@@ -2333,35 +2245,18 @@ class AgentPlanPersistenceService:
         if not stops_rows:
             raise ValueError("No active stops found in the finalized plan.")
 
-        target_stop: Optional[PlanStop] = None
-        if stop_id:
-            target_stop = next((s for s in stops_rows if s.id == stop_id), None)
-        if target_stop is None and target_place_ref_id:
-            target_stop = next(
-                (s for s in stops_rows if s.place_ref_id == target_place_ref_id), None
-            )
-        if target_stop is None and day_number is not None and order_index is not None:
-            target_stop = next(
-                (
-                    s
-                    for s in stops_rows
-                    if s.day_number == day_number and s.order_index == order_index
-                ),
-                None,
-            )
-        if target_stop is None and target_place_name:
-            needle = target_place_name.strip().lower()
-            target_stop = next(
-                (s for s in stops_rows if needle in (s.place_name or "").lower()),
-                None,
-            )
-        if target_stop is None:
-            active_names = ", ".join(
-                f"Ngày {s.day_number} #{s.order_index}: {s.place_name}" for s in stops_rows[:12]
-            )
-            raise ValueError(
-                f"Could not identify the target stop to adapt. Active stops: {active_names}."
-            )
+        active_names = ", ".join(
+            f"Ngày {s.day_number} #{s.order_index}: {s.place_name}" for s in stops_rows[:12]
+        )
+        target_stop = resolve_target_stop(
+            stops_rows,
+            stop_id=stop_id,
+            target_place_ref_id=target_place_ref_id,
+            target_place_name=target_place_name,
+            day_number=day_number,
+            order_index=order_index,
+            not_found_message=f"Could not identify the target stop to adapt. Active stops: {active_names}.",
+        )
 
         clean_new_ref = new_place_ref_id.strip()[:255]
         if clean_new_ref and clean_new_ref == (target_stop.place_ref_id or "").strip():
