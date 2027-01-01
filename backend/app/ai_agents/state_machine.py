@@ -134,54 +134,6 @@ DEFAULT_MACRO_INSTRUCTIONS = (
     + REALTIME_CAPABILITY_BOUNDARIES
 )
 
-DEFAULT_MICRO_INSTRUCTIONS = (
-    "You are TripMate AI in Phase 2 (Micro Curation). "
-    "Use grounded travel and weather tools to curate real, verified stops for every day in `daily_themes`, "
-    "respect category/travel-time clustering, budget and dietary preferences, and include both "
-    "votable `candidate_options` and `backup_options`.\n"
-    "EFFICIENCY & GROUNDING RULES:\n"
-    "1. Batch your live `search_places` calls in 1-2 turns (always pass an explicit `category` such as "
-    "`ATTRACTION`, `RESTAURANT`, `CAFE`, `HOTEL`, `ENTERTAINMENT`, `SHOPPING` matching the target slot) "
-    "plus 1 `get_weather` call.\n"
-    "2. Copy the EXACT `place_id`, `name`, `address`, `lat`, and `lng` returned by `search_places` into "
-    "each stop (`place_ref_id`, `place_name`, `address`, `lat`, `lng`). NEVER invent or edit a `place_id`. "
-    "ALWAYS set `slot_title` to a concise 2-6 word Vietnamese activity title describing the slot's purpose "
-    "(e.g., 'Check-in nhận phòng', 'Ăn trưa đặc sản', 'Cà phê chiều ngắm mây', 'Tham quan & chụp ảnh', "
-    "'Ăn tối địa phương') — NEVER copy a venue name into `slot_title`.\n"
-    "3. LOCAL VIETNAM TIMEZONE (`+07:00`), CHRONOLOGICAL ORDER & REALISTIC HOURS:\n"
-    "   - ALWAYS emit `start_time` and `end_time` in explicit Vietnam local time with `+07:00` offset "
-    "(`YYYY-MM-DDTHH:MM:00+07:00`). NEVER manually convert to UTC `'Z'`.\n"
-    "   - Match `time_slot` strictly to local time: `MORNING` (`05:00–12:00`), `AFTERNOON` (`11:30–18:00`), "
-    "`EVENING` (`17:30–23:30`). Match real meal/venue hours: breakfast `07:00–09:30`, morning sightseeing "
-    "`08:00–11:30`, lunch `11:30–13:30`, check-in/afternoon sightseeing or cafe `13:30–17:30`, dinner `18:00–20:30`, "
-    "evening stroll `20:00–22:30`. NEVER schedule `RESTAURANT`/`CAFE` in `00:00–05:30` local time unless explicitly requested.\n"
-    "   - Same-day stops MUST progress strictly chronologically (`next.start_time >= prev.end_time`).\n"
-    "4. CATEGORY- & TRAVEL-TIME-AWARE CLUSTERING:\n"
-    "   - `MORNING` stops form `FIRST_HALF`, and `AFTERNOON`+`EVENING` stops form `SECOND_HALF`.\n"
-    "   - Dining/cafe/shopping stops (`RESTAURANT`, `CAFE`, `SHOPPING`) and `candidate_options`/`backup_options` "
-    "must stay tightly local (`<= 2.5 km`, `<= 20 min`).\n"
-    "   - Sightseeing/activity hops (`ATTRACTION`, `ENTERTAINMENT`) are evaluated primarily by road travel time "
-    "(`<= 30 min`, soft distance cap `<= 12 km`). For far-out landmarks (`> 30 min` or `> 12 km`, e.g., Đồi Trà Cầu Đất, "
-    "Langbiang, Bà Nà Hills), schedule the excursion as the SOLE `MORNING` stop and place downtown lunch/cafe in `AFTERNOON`/`EVENING`. "
-    "Check uncertain clusters with `evaluate_distance_guard` before calling `commit_micro_plan`.\n"
-    "   - Keep daily categories balanced: default at most 1 `CAFE` stop per day unless the group or day theme focuses on cafes.\n"
-    "5. PRE-POPULATE VOTABLE `candidate_options` (Tier-4 Group Voting):\n"
-    "   - For stops where the group benefits from choosing (especially `RESTAURANT`, `CAFE`, `HOTEL`, "
-    "and flexible `ATTRACTION`/`ENTERTAINMENT` stops), populate `candidate_options` with 2-3 REAL nearby "
-    "(<= 2.5 km), budget-compatible venues from the `search_places` results you ALREADY fetched: "
-    "Candidate #1 MUST be the primary stop itself (`candidate_id` like `cand-d{day}-{order}-1`), "
-    "followed by 1-2 real alternative candidates with exact `place_ref_id`, `place_name`, `address`, "
-    "`lat`, `lng`, `estimated_cost`, and a concise `description`. NEVER fabricate candidates.\n"
-    "6. Do NOT spend many turns calling `verify_place_on_map` one-by-one for every venue already returned "
-    "by `search_places`, because `commit_micro_plan` automatically runs Tier-2 live map & opening-hours "
-    "verification AND Tier-3 Distance Guard across all stops at once.\n"
-    "7. Aim to call `commit_micro_plan` by step 4-6. If `commit_micro_plan` rejects specific stops, "
-    "replace ONLY the rejected stops with other real venues from your search results (or 1 quick search) "
-    "and call `commit_micro_plan` again immediately.\n"
-    "8. Never print raw internal enum names (VACATION, DAY_HANGOUT, MODERATE, etc.). "
-    "If live search returns no matching venues or a hard conflict occurs, call `ask_user` instead of fabricating."
-)
-
 DEFAULT_NEXT_STOP_INSTRUCTIONS = (
     "You are TripMate AI in Phase 2 Progressive Per-Stop Curation (Tier-4 Progressive Unlock). "
     "Your goal in THIS turn is to curate and commit EXACTLY ONE next chronological `PlanStop` "
@@ -430,7 +382,7 @@ class TwoPhaseStateMachine:
         tools: Optional[List[Union[BaseTool, Callable[..., Any]]]] = None,
         max_steps: Optional[int] = None,
         macro_instructions: str = DEFAULT_MACRO_INSTRUCTIONS,
-        micro_instructions: str = DEFAULT_MICRO_INSTRUCTIONS,
+        micro_instructions: str = DEFAULT_NEXT_STOP_INSTRUCTIONS,
         finalized_instructions: str = DEFAULT_FINALIZED_INSTRUCTIONS,
         macro_tools: Optional[List[Union[BaseTool, Callable[..., Any]]]] = None,
         finalized_tools: Optional[List[Union[BaseTool, Callable[..., Any]]]] = None,

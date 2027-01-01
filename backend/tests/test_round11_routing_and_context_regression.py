@@ -37,7 +37,6 @@ from app.ai_agents.state_machine import (
 from app.ai_agents.toolkits import (
     build_finalized_toolkit,
     build_get_travel_route_tool,
-    build_micro_toolkit,
     build_next_stop_toolkit,
 )
 from app.ai_agents.tools import tool
@@ -506,7 +505,6 @@ def test_issue_72_get_travel_route_registered_in_qa_and_phase_toolkits():
         assert "get_travel_route" in effective_names
 
     assert "get_travel_route" in {t.name for t in build_next_stop_toolkit()}
-    assert "get_travel_route" in {t.name for t in build_micro_toolkit()}
     assert "get_travel_route" in {t.name for t in build_finalized_toolkit()}
 
 

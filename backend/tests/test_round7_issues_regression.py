@@ -23,10 +23,7 @@ from app.ai_agents.model_abstraction import (
     Message,
 )
 from app.ai_agents.state import AgentPhase, AgentState, DailyThemeDTO, PlaceStopDTO
-from app.ai_agents.toolkits import (
-    build_commit_micro_plan_tool,
-    build_commit_next_stop_tool,
-)
+from app.ai_agents.toolkits import build_commit_next_stop_tool
 from app.api.v1.dependencies import require_member
 from app.core.database import Base, get_db
 from app.core.redis_events import (
@@ -202,46 +199,6 @@ async def test_issue_60_commit_next_stop_blocks_cross_day_duplicates_and_filters
         "ChIJNhaThoDaTamDao0003",
     ]
     assert [b.place_ref_id for b in added.backup_options] == ["ChIJThacBacTamDao00004"]
-
-
-@pytest.mark.asyncio
-async def test_issue_60_commit_micro_plan_rejects_cross_day_duplicates():
-    """Issue 60: Bulk commit_micro_plan also rejects repeating the same place_ref_id across days."""
-    verifier = MagicMock()
-    verifier.verify_stops_batch = AsyncMock(
-        side_effect=lambda stops, destination=None: [_verified_result(s) for s in stops]
-    )
-    tool_fn = build_commit_micro_plan_tool(map_verifier=verifier)
-    state = AgentState(
-        event_id=str(uuid.uuid4()),
-        destination="Tam Đảo",
-        macro_locked=True,
-        final_locked=False,
-        phase=AgentPhase.MICRO_CURATION,
-        total_budget=Decimal("6000000"),
-    )
-
-    with pytest.raises(ValueError, match="Duplicate venues detected across itinerary stops"):
-        await tool_fn(
-            state,
-            output={
-                "summary": "2-day plan with duplicate square",
-                "stops": [
-                    _stop_payload(
-                        day_number=1,
-                        order_index=1,
-                        place_name="Quảng trường Tam Đảo",
-                        place_ref_id="ChIJQuangTruongTamDao01",
-                    ),
-                    _stop_payload(
-                        day_number=2,
-                        order_index=1,
-                        place_name="Quảng trường Tam Đảo",
-                        place_ref_id="ChIJQuangTruongTamDao01",
-                    ),
-                ],
-            },
-        )
 
 
 @pytest.mark.asyncio

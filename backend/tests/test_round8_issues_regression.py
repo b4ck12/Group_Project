@@ -32,13 +32,11 @@ from app.ai_agents.model_abstraction import (
 )
 from app.ai_agents.state import AgentPhase, AgentState, DailyThemeDTO, PlaceStopDTO
 from app.ai_agents.state_machine import (
-    DEFAULT_MICRO_INSTRUCTIONS,
     DEFAULT_NEXT_STOP_INSTRUCTIONS,
     VN_TIMEZONE,
 )
 from app.ai_agents.toolkits import (
     balance_poi_pool_by_category,
-    build_commit_micro_plan_tool,
     build_commit_next_stop_tool,
     build_read_only_travel_tools,
 )
@@ -310,43 +308,6 @@ async def test_issue_61_commit_next_stop_local_time_and_chronological_guards():
 
 
 @pytest.mark.asyncio
-async def test_issue_61_commit_micro_plan_enforces_local_time_guards():
-    """Bulk commit_micro_plan also rejects pre-dawn dining and time_slot mismatches."""
-    verifier = MagicMock()
-    verifier.verify_stops_batch = AsyncMock(
-        side_effect=lambda stops, destination=None: [_verified_result(s) for s in stops]
-    )
-    geo = _make_mock_geo_service(distance_km=1.0, duration_minutes=4.0)
-    tool_fn = build_commit_micro_plan_tool(map_verifier=verifier, geo_service=geo)
-    state = AgentState(
-        event_id=str(uuid.uuid4()),
-        destination="Tam Đảo",
-        macro_locked=True,
-        phase=AgentPhase.MICRO_CURATION,
-        total_budget=Decimal("5000000"),
-    )
-
-    with pytest.raises(ValueError, match="Time-slot mismatch"):
-        await tool_fn(
-            state,
-            output={
-                "summary": "Bulk draft with wrong time slot",
-                "stops": [
-                    _stop_payload(
-                        day_number=1,
-                        stop_date="2026-12-27",
-                        time_slot="EVENING",
-                        start_time="2026-12-27T09:00:00+07:00",
-                        end_time="2026-12-27T10:30:00+07:00",
-                        place_name="Cổng Trời Tam Đảo",
-                        place_ref_id="ChIJCongTroi0001",
-                    )
-                ],
-            },
-        )
-
-
-@pytest.mark.asyncio
 async def test_issue_61_62_worker_curate_context_local_times_and_balanced_pool():
     """Worker sends existing stops in +07:00 local time, day_category_counts, and category-balanced cached_poi_pool."""
     event_id = str(uuid.uuid4())
@@ -536,7 +497,6 @@ async def test_issue_62_balance_poi_pool_and_search_places_category_quota():
     assert "AT MOST 1 `CAFE`" in DEFAULT_NEXT_STOP_INSTRUCTIONS
     assert "explicit `category`" in DEFAULT_NEXT_STOP_INSTRUCTIONS
     assert "+07:00" in DEFAULT_NEXT_STOP_INSTRUCTIONS
-    assert "+07:00" in DEFAULT_MICRO_INSTRUCTIONS
 
 
 # ---------------------------------------------------------------------------

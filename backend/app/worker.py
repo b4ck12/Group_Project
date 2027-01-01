@@ -68,7 +68,6 @@ from app.ai_agents.toolkits import (
     build_finalized_toolkit,
     build_insert_plan_stop_tool,
     build_macro_toolkit,
-    build_micro_toolkit,
     build_next_stop_toolkit,
     build_remove_open_stop_tool,
     build_update_open_stop_tool,
@@ -1901,7 +1900,7 @@ class AgentWorkerRuntime:
         self.state_machine = state_machine or TwoPhaseStateMachine(
             model=model,
             macro_tools=build_macro_toolkit(session_factory=session_factory),
-            tools=build_micro_toolkit(session_factory=session_factory),
+            tools=build_next_stop_toolkit(session_factory=session_factory),
             finalized_tools=build_finalized_toolkit(session_factory=session_factory),
         )
         self.plan_persistence = plan_persistence or (
@@ -2957,21 +2956,6 @@ class AgentWorkerRuntime:
             )
             if saved_plan is not None and getattr(saved_plan, "id", None):
                 persisted_plan_id = saved_plan.id
-        elif (
-            exec_result.state.phase == AgentPhase.MICRO_CURATION
-            and exec_result.state.plan_stops
-        ):
-            saved_micro = await self._persist_with_session(
-                event_id,
-                lambda db: self.plan_persistence.sync_micro_stops_to_plan(  # type: ignore[union-attr]
-                    db, event_id, exec_result.state, plan_id=plan_id
-                ),
-            )
-            if saved_micro is not None:
-                saved_plan, persisted_stops_count = saved_micro
-                if getattr(saved_plan, "id", None):
-                    persisted_plan_id = saved_plan.id
-
         # Issue 24 & 27: Always persist non-empty assistant replies AND clear fallback error messages
         reply_text: Optional[str] = (
             exec_result.output.strip()

@@ -27,7 +27,7 @@ from app.ai_agents.state import AgentPhase, AgentState, PlaceStopDTO, TransitInf
 from app.ai_agents.state_machine import TwoPhaseStateMachine
 from app.ai_agents.toolkits import (
     build_add_stop_candidate_option_tool,
-    build_commit_micro_plan_tool,
+    build_commit_next_stop_tool,
     build_update_trip_facts_tool,
     build_upsert_day_theme_option_tool,
     build_upsert_macro_proposal_tool,
@@ -380,42 +380,28 @@ async def test_issue_45_upsert_proposals_day_themes_and_stop_candidates_with_loc
 
 
 @pytest.mark.asyncio
-async def test_issue_46_commit_micro_plan_normalizes_duplicate_order_and_decimal_quirks() -> None:
-    """Issue 46: Duplicate (day, order_index) and null/comma Decimal strings auto-normalize cleanly."""
+async def test_issue_46_commit_next_stop_normalizes_decimal_quirks() -> None:
+    """Issue 46: Null/comma/currency Decimal strings auto-normalize cleanly on commit_next_stop."""
     mock_verifier = MagicMock()
 
-    async def _fake_verify_batch(stops: List[PlaceStopDTO], destination: Any = None):
-        return [
-            PlaceVerificationResult(
-                status=VerificationStatus.VERIFIED,
-                is_verified=True,
-                verified_place_id=s.place_ref_id,
-                verified_name=s.place_name,
-                verified_address=s.address,
-                verified_lat=s.lat,
-                verified_lng=s.lng,
-            )
-            for s in stops
-        ]
-
-    mock_verifier.verify_stops_batch = AsyncMock(side_effect=_fake_verify_batch)
-
-    mock_clustering = MagicMock()
-
-    async def _fake_guard(stops: List[PlaceStopDTO]):
-        return DistanceGuardReport(
-            passed=True,
-            max_radius_km=2.5,
-            max_transit_minutes=20,
-            ordered_stops=stops,
-            rejected_stops=[],
-            violations=[],
+    async def _fake_verify_stop(s: PlaceStopDTO, destination: Any = None):
+        return PlaceVerificationResult(
+            status=VerificationStatus.VERIFIED,
+            is_verified=True,
+            verified_place_id=s.place_ref_id,
+            verified_name=s.place_name,
+            verified_address=s.address,
+            verified_lat=s.lat,
+            verified_lng=s.lng,
         )
 
-    mock_clustering.enforce_distance_guard_async = AsyncMock(side_effect=_fake_guard)
+    mock_verifier.verify_stop = AsyncMock(side_effect=_fake_verify_stop)
 
-    commit_tool = build_commit_micro_plan_tool(
-        map_verifier=mock_verifier, geo_clustering=mock_clustering
+    from app.ai_agents.grounding.geo_clustering import GeoClusteringService
+
+    commit_tool = build_commit_next_stop_tool(
+        map_verifier=mock_verifier,
+        geo_clustering=GeoClusteringService(category_aware=True),
     )
     state = AgentState(
         event_id="evt-r3-46",
@@ -424,52 +410,53 @@ async def test_issue_46_commit_micro_plan_normalizes_duplicate_order_and_decimal
         total_budget=Decimal("2000000"),
     )
 
-    raw_llm_payload = {
-        "summary": "Lịch trình 2 ngày Tam Đảo đã kiểm chứng.",
-        "airport_transfer_cost": None,
-        "stops": [
-            {
-                "day_number": 2,
-                "stop_date": "2026-12-27",
-                "time_slot": "MORNING",
-                "order_index": 1,  # duplicate order_index=1 on day 2
-                "start_time": "2026-12-27T09:30:00+07:00",
-                "end_time": "2026-12-27T11:00:00+07:00",
-                "duration_minutes": 90,
-                "place_name": "Thác Bạc Tam Đảo",
-                "place_ref_id": "gp_thacbac",
-                "address": "Thị trấn Tam Đảo",
-                "category": "ATTRACTION",
-                "lat": 21.4561,
-                "lng": 105.6451,
-                "estimated_cost": "120,000đ",
-                "cost_per_person": "60.000 VNĐ",
-                "transit_cost": None,
-            },
-            {
-                "day_number": 2,
-                "stop_date": "2026-12-27",
-                "time_slot": "MORNING",
-                "order_index": 1,  # duplicate order_index=1 on day 2, earlier time!
-                "start_time": "2026-12-27T08:00:00+07:00",
-                "end_time": "2026-12-27T09:00:00+07:00",
-                "duration_minutes": 60,
-                "place_name": "Nhà thờ đá Tam Đảo",
-                "place_ref_id": "gp_nhatho",
-                "address": "Trung tâm Tam Đảo",
-                "category": "ATTRACTION",
-                "lat": 21.4567,
-                "lng": 105.6458,
-                "estimated_cost": None,
-                "cost_per_person": "",
-                "transit_cost": "0",
-            },
-        ],
+    raw_stop_1 = {
+        "summary": "Điểm 1 Tam Đảo.",
+        "stop": {
+            "day_number": 2,
+            "stop_date": "2026-12-27",
+            "time_slot": "MORNING",
+            "order_index": 1,
+            "start_time": "2026-12-27T08:00:00+07:00",
+            "end_time": "2026-12-27T09:00:00+07:00",
+            "duration_minutes": 60,
+            "place_name": "Nhà thờ đá Tam Đảo",
+            "place_ref_id": "gp_nhatho",
+            "address": "Trung tâm Tam Đảo",
+            "category": "ATTRACTION",
+            "lat": 21.4567,
+            "lng": 105.6458,
+            "estimated_cost": None,
+            "cost_per_person": "",
+            "transit_cost": "0",
+        },
     }
+    res1 = await commit_tool(state, output=raw_stop_1)
+    assert res1["status"] == "committed"
 
-    res = await commit_tool(state, output=raw_llm_payload)
-    assert res["status"] == "committed"
-    assert res["stops_count"] == 2
+    raw_stop_2 = {
+        "summary": "Điểm 2 Tam Đảo.",
+        "stop": {
+            "day_number": 2,
+            "stop_date": "2026-12-27",
+            "time_slot": "MORNING",
+            "order_index": 1,  # duplicate order_index auto-assigned to 2
+            "start_time": "2026-12-27T09:30:00+07:00",
+            "end_time": "2026-12-27T11:00:00+07:00",
+            "duration_minutes": 90,
+            "place_name": "Thác Bạc Tam Đảo",
+            "place_ref_id": "gp_thacbac",
+            "address": "Thị trấn Tam Đảo",
+            "category": "ATTRACTION",
+            "lat": 21.4561,
+            "lng": 105.6451,
+            "estimated_cost": "120,000đ",
+            "cost_per_person": "60.000 VNĐ",
+            "transit_cost": None,
+        },
+    }
+    res2 = await commit_tool(state, output=raw_stop_2)
+    assert res2["status"] == "committed"
     assert [s.place_name for s in state.plan_stops] == [
         "Nhà thờ đá Tam Đảo",
         "Thác Bạc Tam Đảo",
@@ -552,7 +539,7 @@ async def test_issue_47_micro_curation_failure_broadcasts_plan_updated_error() -
             missing_fields=[],
             suggested_options=[],
             usage_records=[],
-            agent_trace=["commit_micro_plan -> error (1ms)"],
+            agent_trace=["commit_next_stop -> error (1ms)"],
         )
     )
 

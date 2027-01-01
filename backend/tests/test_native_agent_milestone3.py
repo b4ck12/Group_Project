@@ -169,7 +169,7 @@ async def test_sse_chat_stream_hydrates_db_room_context_and_executes_read_only_t
         assert "get_room_context" in tool_names
         assert "search_places" in tool_names
         assert "commit_macro_plan" not in tool_names
-        assert "commit_micro_plan" not in tool_names
+        assert "commit_next_stop" not in tool_names
     finally:
         app.dependency_overrides.pop(get_llm_model, None)
 

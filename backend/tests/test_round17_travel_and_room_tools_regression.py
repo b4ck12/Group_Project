@@ -20,7 +20,6 @@ from app.ai_agents.toolkits import (
     build_check_travel_feasibility_tool,
     build_list_checklist_items_tool,
     build_macro_toolkit,
-    build_micro_toolkit,
     build_next_stop_toolkit,
     build_read_only_travel_tools,
     build_upsert_checklist_items_tool,
@@ -395,14 +394,12 @@ async def test_issue_83_inspect_hotel_rooms_contact_reviews_cache_and_fail_open(
 def test_issue_83_and_84_toolkits_exposure_and_realtime_boundaries():
     qa_names = {t.name for t in build_chat_qa_toolkit()}
     macro_names = {t.name for t in build_macro_toolkit()}
-    micro_names = {t.name for t in build_micro_toolkit()}
     next_stop_names = {t.name for t in build_next_stop_toolkit()}
 
     assert {"search_hotels", "inspect_hotel", "search_flights", "list_checklist_items"} <= qa_names
     assert {"search_hotels", "inspect_hotel", "search_flights", "list_checklist_items"} <= READ_ONLY_QA_TOOL_NAMES
     assert "upsert_checklist_items" in SHARED_QA_ROOM_WRITE_TOOL_NAMES
     assert "search_flights" in macro_names
-    assert {"search_hotels", "inspect_hotel", "search_flights"} <= micro_names
     assert {"search_hotels", "inspect_hotel", "search_flights"} <= next_stop_names
 
     # Verify transparency boundaries reflect live OTA/flight snapshots vs unverifiable clock hours/amenities

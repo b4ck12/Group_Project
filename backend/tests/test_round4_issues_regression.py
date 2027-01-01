@@ -19,14 +19,14 @@ from app.ai_agents.grounding.map_verifier import (
     VerificationStatus,
 )
 from app.ai_agents.persistence import ensure_real_candidate_options
-from app.ai_agents.schemas import MicroCurationOutput
+from app.ai_agents.schemas import NextStopCurationOutput
 from app.ai_agents.state import AgentPhase, AgentState, PlaceStopDTO
-from app.ai_agents.state_machine import DEFAULT_MICRO_INSTRUCTIONS
+from app.ai_agents.state_machine import DEFAULT_NEXT_STOP_INSTRUCTIONS
 from app.ai_agents.toolkits import (
-    _normalize_micro_output_payload,
+    _normalize_next_stop_output_payload,
     _sanitize_decimal_field,
     build_adapt_finalized_stop_tool,
-    build_commit_micro_plan_tool,
+    build_commit_next_stop_tool,
 )
 from app.api.v1.plans import swap_plan_stop
 from app.main import unhandled_exception_handler
@@ -97,86 +97,81 @@ def test_issue_50_normalize_micro_output_nested_dishes_and_k_shorthand():
     assert _sanitize_decimal_field(None) == "0"
 
     raw_payload = {
-        "airport_transfer_cost": "150k",
-        "summary": "Lịch trình Đà Lạt hoàn chỉnh.",
-        "stops": [
-            {
-                "day_number": 1,
-                "stop_date": "2026-08-10",
-                "time_slot": "MORNING",
-                "order_index": 1,
-                "start_time": "2026-08-10T08:00:00+07:00",
-                "end_time": "2026-08-10T09:30:00+07:00",
-                "duration_minutes": 90,
-                "place_name": "Tiệm Cơm Gánh Đà Lạt",
-                "place_ref_id": "ChIJRealDalatComGanh01",
-                "address": "12 Trần Phú, Đà Lạt",
-                "category": "RESTAURANT",
-                "lat": 11.9404,
-                "lng": 108.4383,
-                "estimated_cost": "180.000đ",
-                "cost_per_person": "90k",
-                "transit_cost": None,
-                "recommended_dishes": [
-                    {
-                        "dish_name": "Cơm niêu gà kho",
-                        "estimated_price": "50k",
-                        "tags": ["local"],
-                        "dietary_match": True,
-                    },
-                    {
-                        "dish_name": "Canh atiso",
-                        "estimated_price": "45.000đ",
-                        "tags": ["signature"],
-                        "dietary_match": True,
-                    },
-                    {
-                        "dish_name": "Trà nóng",
-                        "estimated_price": None,
-                        "tags": ["free"],
-                        "dietary_match": True,
-                    },
-                ],
-                "candidate_options": [
-                    {
-                        "candidate_id": "cand-1",
-                        "place_name": "Tiệm Cơm Gánh Đà Lạt",
-                        "place_ref_id": "ChIJRealDalatComGanh01",
-                        "category": "RESTAURANT",
-                        "estimated_cost": "180k",
-                    }
-                ],
-                "backup_options": [
-                    {
-                        "option_index": 2,
-                        "place_name": "Quán Bún Bò Huế Công",
-                        "place_ref_id": "ChIJRealDalatBunBo02",
-                        "category": "RESTAURANT",
-                        "estimated_cost": "95.000đ",
-                        "distance_km": 0.6,
-                    }
-                ],
-            }
-        ],
+        "summary": "Điểm ăn trưa Đà Lạt.",
+        "stop": {
+            "day_number": 1,
+            "stop_date": "2026-08-10",
+            "time_slot": "MORNING",
+            "order_index": 1,
+            "start_time": "2026-08-10T08:00:00+07:00",
+            "end_time": "2026-08-10T09:30:00+07:00",
+            "duration_minutes": 90,
+            "place_name": "Tiệm Cơm Gánh Đà Lạt",
+            "place_ref_id": "ChIJRealDalatComGanh01",
+            "address": "12 Trần Phú, Đà Lạt",
+            "category": "RESTAURANT",
+            "lat": 11.9404,
+            "lng": 108.4383,
+            "estimated_cost": "180.000đ",
+            "cost_per_person": "90k",
+            "transit_cost": None,
+            "recommended_dishes": [
+                {
+                    "dish_name": "Cơm niêu gà kho",
+                    "estimated_price": "50k",
+                    "tags": ["local"],
+                    "dietary_match": True,
+                },
+                {
+                    "dish_name": "Canh atiso",
+                    "estimated_price": "45.000đ",
+                    "tags": ["signature"],
+                    "dietary_match": True,
+                },
+                {
+                    "dish_name": "Trà nóng",
+                    "estimated_price": None,
+                    "tags": ["free"],
+                    "dietary_match": True,
+                },
+            ],
+            "candidate_options": [
+                {
+                    "candidate_id": "cand-1",
+                    "place_name": "Tiệm Cơm Gánh Đà Lạt",
+                    "place_ref_id": "ChIJRealDalatComGanh01",
+                    "category": "RESTAURANT",
+                    "estimated_cost": "180k",
+                }
+            ],
+            "backup_options": [
+                {
+                    "option_index": 2,
+                    "place_name": "Quán Bún Bò Huế Công",
+                    "place_ref_id": "ChIJRealDalatBunBo02",
+                    "category": "RESTAURANT",
+                    "estimated_cost": "95.000đ",
+                    "distance_km": 0.6,
+                }
+            ],
+        },
     }
 
-    normalized = _normalize_micro_output_payload(raw_payload)
-    validated = MicroCurationOutput.model_validate(normalized)
-    assert validated.airport_transfer_cost == Decimal("150000")
-    assert validated.stops[0].estimated_cost == Decimal("180000")
-    assert validated.stops[0].cost_per_person == Decimal("90000")
-    assert validated.stops[0].recommended_dishes[0].estimated_price == Decimal("50000")
-    assert validated.stops[0].recommended_dishes[1].estimated_price == Decimal("45000")
-    assert validated.stops[0].recommended_dishes[2].estimated_price == Decimal("0")
-    assert validated.stops[0].candidate_options[0].estimated_cost == 180000.0
-    assert validated.stops[0].backup_options[0].estimated_cost == 95000.0
+    normalized = _normalize_next_stop_output_payload(raw_payload)
+    validated = NextStopCurationOutput.model_validate(normalized)
+    assert validated.stop.estimated_cost == Decimal("180000")
+    assert validated.stop.cost_per_person == Decimal("90000")
+    assert validated.stop.recommended_dishes[0].estimated_price == Decimal("50000")
+    assert validated.stop.recommended_dishes[1].estimated_price == Decimal("45000")
+    assert validated.stop.recommended_dishes[2].estimated_price == Decimal("0")
+    assert validated.stop.candidate_options[0].estimated_cost == 180000.0
+    assert validated.stop.backup_options[0].estimated_cost == 95000.0
 
 
 def test_issue_51_suburban_scenic_clustering_guidance_and_sole_morning_passes():
-    """DEFAULT_MICRO_INSTRUCTIONS must guide suburban scenic isolation and sole MORNING passes Distance Guard (Issue 51)."""
-    assert "evaluate_distance_guard" in DEFAULT_MICRO_INSTRUCTIONS
-    assert "SOLE `MORNING`" in DEFAULT_MICRO_INSTRUCTIONS
-    assert "2.5 km" in DEFAULT_MICRO_INSTRUCTIONS
+    """DEFAULT_NEXT_STOP_INSTRUCTIONS must guide suburban scenic isolation and sole MORNING passes Distance Guard (Issue 51)."""
+    assert "SOLE `MORNING`" in DEFAULT_NEXT_STOP_INSTRUCTIONS
+    assert "2.5 km" in DEFAULT_NEXT_STOP_INSTRUCTIONS
 
     suburban_morning = PlaceStopDTO(
         day_number=2,
@@ -560,7 +555,7 @@ async def test_issue_53_adapt_finalized_stop_tool_and_no_unlock_hallucination():
 @pytest.mark.asyncio
 async def test_issue_54_phase2_prepopulates_real_candidate_options():
     """Phase 2 pre-populates real nearby candidate_options without fabricating venues (Issue 54)."""
-    assert "candidate_options" in DEFAULT_MICRO_INSTRUCTIONS
+    assert "candidate_options" in DEFAULT_NEXT_STOP_INSTRUCTIONS
 
     stop_with_real_backups = PlaceStopDTO(
         day_number=1,
@@ -629,22 +624,20 @@ async def test_issue_54_phase2_prepopulates_real_candidate_options():
     assert merged[0].place_ref_id == "ChIJRealComGanh01"
     assert merged[1].place_ref_id == "ChIJRealBanhCanLe02"
 
-    # End-to-end through commit_micro_plan tool
+    # End-to-end through commit_next_stop tool
     mock_verifier = MagicMock()
-    mock_verifier.verify_stops_batch = AsyncMock(
-        return_value=[
-            PlaceVerificationResult(
-                status=VerificationStatus.VERIFIED,
-                is_verified=True,
-                verified_place_id="ChIJRealComGanh01",
-                verified_name="Tiệm Cơm Gánh",
-                verified_address="12 Trần Phú, Đà Lạt",
-                verified_lat=11.9404,
-                verified_lng=108.4383,
-            )
-        ]
+    mock_verifier.verify_stop = AsyncMock(
+        return_value=PlaceVerificationResult(
+            status=VerificationStatus.VERIFIED,
+            is_verified=True,
+            verified_place_id="ChIJRealComGanh01",
+            verified_name="Tiệm Cơm Gánh",
+            verified_address="12 Trần Phú, Đà Lạt",
+            verified_lat=11.9404,
+            verified_lng=108.4383,
+        )
     )
-    commit_tool = build_commit_micro_plan_tool(map_verifier=mock_verifier)
+    commit_tool = build_commit_next_stop_tool(map_verifier=mock_verifier)
     state = AgentState(
         event_id="evt-54",
         phase=AgentPhase.MICRO_CURATION,
@@ -655,8 +648,8 @@ async def test_issue_54_phase2_prepopulates_real_candidate_options():
     out = await commit_tool(
         state,
         output={
-            "summary": "Lịch trình Đà Lạt có phương án vote.",
-            "stops": [stop_with_real_backups.model_dump(mode="json")],
+            "summary": "Đề xuất Điểm #1 Đà Lạt có phương án vote.",
+            "stop": stop_with_real_backups.model_dump(mode="json"),
         },
     )
     assert out["status"] == "committed"

@@ -139,52 +139,6 @@ async def test_sync_macro_draft_creates_and_updates_plan_macro_roadmap():
 
 
 @pytest.mark.asyncio
-async def test_sync_micro_stops_inserts_plan_stops_and_rejects_finalized_plan():
-    draft_plan = Plan(
-        id="p-1",
-        event_id="ev-1",
-        version_number=1,
-        title="Da Nang",
-        status=PlanStatus.VOTING,
-        is_active=True,
-    )
-    added_objs = []
-    db = MagicMock()
-    db.execute = AsyncMock(
-        side_effect=[
-            _mock_result(scalar=draft_plan),  # resolve plan
-            _mock_result(),  # delete INITIAL_PROPOSED
-        ]
-    )
-    db.add = MagicMock(side_effect=added_objs.append)
-    db.commit = AsyncMock()
-
-    state = _sample_state(phase=AgentPhase.MICRO_CURATION, macro_locked=True)
-    plan, inserted = await AgentPlanPersistenceService.sync_micro_stops_to_plan(db, "ev-1", state)
-    assert plan.id == "p-1"
-    assert inserted == 1
-    assert isinstance(added_objs[0], PlanStop)
-    assert added_objs[0].stop_status == StopStatus.VOTING_OPEN
-    assert added_objs[0].place_ref_id == "ChIJ_cafe_1"
-    assert len(added_objs[0].backup_options) == 1
-    db.commit.assert_awaited_once()
-
-    # Rejects FINALIZED plans to preserve immutability
-    finalized_plan = Plan(
-        id="p-2",
-        event_id="ev-1",
-        version_number=2,
-        title="Da Nang v2",
-        status=PlanStatus.FINALIZED,
-        is_active=True,
-    )
-    db_final = MagicMock()
-    db_final.execute = AsyncMock(return_value=_mock_result(scalar=finalized_plan))
-    with pytest.raises(ValueError, match="finalized or ongoing"):
-        await AgentPlanPersistenceService.sync_micro_stops_to_plan(db_final, "ev-1", state)
-
-
-@pytest.mark.asyncio
 async def test_sync_single_stop_adaptation_delegates_to_plan_service_adapt():
     v2 = Plan(
         id="p-v2",
@@ -295,9 +249,6 @@ async def test_worker_runtime_persists_macro_micro_adapt_qa_and_sync_locks():
     mock_persistence.sync_macro_draft_to_plan = AsyncMock(
         return_value=Plan(id="p-macro", event_id="ev-b", version_number=1, title="Draft")
     )
-    mock_persistence.sync_micro_stops_to_plan = AsyncMock(
-        return_value=(Plan(id="p-micro", event_id="ev-b", version_number=1, title="Draft"), 1)
-    )
     mock_persistence.sync_single_stop_adaptation_to_plan = AsyncMock(
         return_value=StopAdaptationResponse(
             previous_stop_id="s-old",
@@ -381,17 +332,7 @@ async def test_worker_runtime_persists_macro_micro_adapt_qa_and_sync_locks():
     assert macro_res["plan_id"] == "p-macro"
     mock_persistence.sync_macro_draft_to_plan.assert_awaited_once()
 
-    # 4. MICRO_CURATION persists stops to core.plan_stops
-    micro_res = await runtime.execute_task(
-        event_id="ev-b",
-        task_type="MICRO_CURATION",
-        payload={"macro_locked": True, "content": "Chọn quán"},
-    )
-    assert micro_res["plan_id"] == "p-micro"
-    assert micro_res["persisted_stops_count"] == 1
-    mock_persistence.sync_micro_stops_to_plan.assert_awaited_once()
-
-    # 5. ADAPT_STOP delegates to PlanService.adapt_stop_on_trip
+    # 4. ADAPT_STOP delegates to PlanService.adapt_stop_on_trip
     adapt_res = await runtime.execute_task(
         event_id="ev-b",
         task_type="ADAPT_STOP",

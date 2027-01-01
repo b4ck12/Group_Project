@@ -180,32 +180,6 @@ class MacroDraftOutput(BaseModel):
         return [theme.model_dump(mode="json") for theme in self.daily_themes]
 
 
-class MicroCurationOutput(BaseModel):
-    """Tier-1 strict Pydantic schema enforced on Phase 2 Micro Curation LLM output."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    summary: str = Field(..., min_length=1, max_length=1000)
-    stops: List[PlaceStopDTO] = Field(..., min_length=1)
-    airport_transfer_cost: Decimal = Field(default=Decimal("0"), ge=0)
-    tradeoff_notes: List[str] = Field(default_factory=list)
-    over_budget_warning: Optional[str] = None
-
-    @model_validator(mode="after")
-    def validate_micro_invariants(self) -> MicroCurationOutput:
-        """Ensure curated stops have unique (day_number, order_index) slots."""
-        seen_slots: set[tuple[int, int]] = set()
-        for stop in self.stops:
-            slot = (stop.day_number, stop.order_index)
-            if slot in seen_slots:
-                raise ValueError(
-                    f"Duplicate stop slot detected for day {stop.day_number}, "
-                    f"order_index {stop.order_index}."
-                )
-            seen_slots.add(slot)
-        return self
-
-
 class NextStopCurationOutput(BaseModel):
     """Tier-1 strict Pydantic schema for progressive per-PlanStop curation (Issues 55, 74)."""
 

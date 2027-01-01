@@ -4,7 +4,7 @@ Provides:
 - Phase 1 (MACRO_PLANNING): zero external travel APIs — `get_room_context`,
   `calculate_budget_matrix`, `ask_user`, `commit_macro_plan`.
 - Phase 2 (MICRO_CURATION): live grounding tools + Tier-2/3/budget validating
-  `commit_micro_plan` that returns exact rejection reasons as ToolResult errors
+  `commit_next_stop` that returns exact rejection reasons as ToolResult errors
   instead of silently overriding stops in Python.
 - Phase 3 (FINALIZED / On-Trip Adaptation): weather + nearby search + Tier-2 +
   `ask_user` + validating `commit_stop_adaptation`.
@@ -54,7 +54,6 @@ from app.ai_agents.persistence import (
 )
 from app.ai_agents.schemas import (
     MacroDraftOutput,
-    MicroCurationOutput,
     NextStopCurationOutput,
     SingleStopAdaptationOutput,
     build_budget_breakdown,
@@ -2380,55 +2379,6 @@ def _normalize_next_stop_output_payload(output: Any) -> Any:
     return normalized
 
 
-def _normalize_micro_output_payload(output: Any) -> Any:
-    """Normalize LLM order_index numbering, enum casing & harmless Decimal quirks before MicroCurationOutput validation (Issues 46, 50, 56)."""
-    if not isinstance(output, dict):
-        return output
-    normalized = dict(output)
-    if "airport_transfer_cost" in normalized:
-        normalized["airport_transfer_cost"] = _sanitize_decimal_field(
-            normalized.get("airport_transfer_cost")
-        )
-
-    raw_stops = normalized.get("stops")
-    if isinstance(raw_stops, list):
-        cleaned_stops: List[Any] = []
-        for idx, item in enumerate(raw_stops):
-            if not isinstance(item, dict):
-                cleaned_stops.append(item)
-                continue
-            stop_copy = _normalize_single_stop_dict(item)
-            stop_copy["_orig_idx"] = idx
-            cleaned_stops.append(stop_copy)
-
-        # Assign monotonic 1..N order_index per day sorted chronologically by start_time
-        dict_stops = [s for s in cleaned_stops if isinstance(s, dict)]
-        grouped_by_day: Dict[int, List[Dict[str, Any]]] = {}
-        for s in dict_stops:
-            try:
-                day_num = int(s.get("day_number") or 1)
-            except (TypeError, ValueError):
-                day_num = 1
-            grouped_by_day.setdefault(day_num, []).append(s)
-
-        for _day_num, day_items in grouped_by_day.items():
-            day_items.sort(
-                key=lambda s: (
-                    _parse_iso_dt_for_order(s.get("start_time")),
-                    int(s.get("order_index") or 0) if str(s.get("order_index") or "").isdigit() else 0,
-                    int(s.get("_orig_idx") or 0),
-                )
-            )
-            for monotonic_idx, s in enumerate(day_items, start=1):
-                s["order_index"] = monotonic_idx
-
-        for s in dict_stops:
-            s.pop("_orig_idx", None)
-        normalized["stops"] = cleaned_stops
-
-    return normalized
-
-
 def _match_cached_hotel_entry(
     state: AgentState,
     stop_dto: PlaceStopDTO,
@@ -3100,176 +3050,6 @@ def build_commit_next_stop_tool(
     return FunctionTool(
         func=_commit_next_stop,
         name="commit_next_stop",
-        description=description,
-        tool_definition=tool_def,
-    )
-
-
-def build_commit_micro_plan_tool(
-    *,
-    map_verifier: Optional[MapVerifierService] = None,
-    geo_clustering: Optional[GeoClusteringService] = None,
-    geo_service: Optional[GeoMasterService] = None,
-) -> FunctionTool:
-    """Validating commit gate for Phase 2 Micro Curation (surfaces rejections to LLM)."""
-    verifier = map_verifier or MapVerifierService()
-    clustering = geo_clustering or GeoClusteringService(
-        geo_service=geo_service or GeoMasterService(),
-        category_aware=True,
-    )
-    description = (
-        "Validate and commit curated Phase 2 stops (`MicroCurationOutput`) onto AgentState. "
-        "Runs Asia/Ho_Chi_Minh (+07:00) time guards, Tier-2 live map & opening-hours verification, "
-        "Tier-3 category- & OSRM-travel-time-aware distance guard, and budget ceiling checks. "
-        "Returns exact rejection reasons on failure so you can fix specific stops or call `ask_user`."
-    )
-    tool_def = build_model_schema_tool_definition(
-        name="commit_micro_plan",
-        description=description,
-        model_cls=MicroCurationOutput,
-    )
-
-    async def _commit_micro_plan(state: AgentState, output: Dict[str, Any]) -> Dict[str, Any]:
-        if not state.macro_locked:
-            raise ValueError("Phase 2 commit requires macro_locked=True.")
-        normalized_output = _normalize_micro_output_payload(output)
-        try:
-            draft = MicroCurationOutput.model_validate(normalized_output)
-        except ValidationError as exc:
-            concise_errors = [
-                f"{'.'.join(str(p) for p in err.get('loc', ()))}: {err.get('msg')}"
-                for err in exc.errors()[:6]
-            ]
-            raise ValueError(
-                "Schema validation failed for `commit_micro_plan`. Fix these exact fields and retry: "
-                + "; ".join(concise_errors)
-            ) from exc
-
-        # Issue 60: Reject duplicate place_ref_ids across days in bulk commit_micro_plan
-        seen_bulk_refs: Dict[str, PlaceStopDTO] = {}
-        bulk_dups: List[str] = []
-        for s in draft.stops:
-            prev_s = seen_bulk_refs.get(s.place_ref_id)
-            if prev_s is not None:
-                bulk_dups.append(
-                    f"'{s.place_name}' ({s.place_ref_id}) repeated on Day {prev_s.day_number} and Day {s.day_number}"
-                )
-            else:
-                seen_bulk_refs[s.place_ref_id] = s
-        if bulk_dups:
-            raise ValueError(
-                "Duplicate venues detected across itinerary stops. Replace repeated stops with "
-                "distinct real venues: " + "; ".join(bulk_dups[:5])
-            )
-
-        # Issue 61: Enforce Asia/Ho_Chi_Minh (+07:00) date, time-slot, dining-hour & chronological guards
-        allow_late_night = _user_requested_late_night_dining(state)
-        validated_time_stops: List[PlaceStopDTO] = []
-        last_by_day: Dict[int, PlaceStopDTO] = {}
-        for stop in sorted(draft.stops, key=lambda s: (s.day_number, s.order_index)):
-            checked_stop = _validate_stop_local_time_guards(
-                stop,
-                prev_same_day_stop=last_by_day.get(stop.day_number),
-                allow_late_night_dining=allow_late_night,
-            )
-            last_by_day[checked_stop.day_number] = checked_stop
-            validated_time_stops.append(checked_stop)
-        draft = draft.model_copy(update={"stops": validated_time_stops})
-
-        # Tier-2 verification across every stop
-        verifications = await verifier.verify_stops_batch(
-            draft.stops, destination=state.destination
-        )
-        tier2_failures: List[str] = []
-        verified_stops: List[PlaceStopDTO] = []
-        for stop, ver in zip(draft.stops, verifications):
-            if not ver.is_verified:
-                reasons = "; ".join(ver.rejection_reasons) or ver.status.value
-                tier2_failures.append(
-                    f"Stop '{stop.place_name}' ({stop.place_ref_id}) rejected [{ver.status.value}]: {reasons}"
-                )
-            else:
-                verified_stops.append(ver.apply_to_stop(stop))
-
-        if tier2_failures:
-            raise ValueError(
-                "Tier-2 map/opening-hours verification failed. Replace or adjust these stops "
-                "using real search_places/verify_place_on_map results, or call `ask_user`:\n"
-                + "\n".join(tier2_failures)
-            )
-
-        # Tier-3 Category- & Travel-Time-Aware Distance Guard (OSRM with Haversine fallback)
-        report = await clustering.enforce_distance_guard_async(verified_stops)
-        if not report.passed or report.rejected_stops:
-            rejected_names = [s.place_name for s in report.rejected_stops]
-            violations_text = "; ".join(report.violations)
-            raise ValueError(
-                "Tier-3 Distance Guard failed (dining/cafe/shopping <= 2.5 km & <= 20 min; "
-                "attractions <= 30 min road time & <= 12 km). "
-                f"Outliers: {rejected_names}. Violations: {violations_text}. "
-                "Search closer venues, schedule far landmarks as a solo MORNING stop, or call `ask_user`."
-            )
-
-        ordered_stops = _sort_stops_chronologically(
-            list(report.ordered_stops or verified_stops)
-        )
-        # Issue 54 & 60: pre-populate real votable candidate_options (primary + real nearby backups)
-        # excluding venues already scheduled elsewhere in the trip
-        all_scheduled_refs = {s.place_ref_id for s in ordered_stops if s.place_ref_id}
-        ordered_stops = [
-            stop.model_copy(
-                update={
-                    "candidate_options": ensure_real_candidate_options(
-                        stop,
-                        excluded_place_ref_ids=all_scheduled_refs - {stop.place_ref_id},
-                    )
-                }
-            )
-            for stop in ordered_stops
-        ]
-
-        # Budget ceiling check (no silent Python swapping)
-        transit_cost = (
-            state.transit_info.total_transit_cost
-            if state.transit_info and not state.transit_info.is_prebooked
-            else Decimal("0")
-        )
-        running_cost = transit_cost + draft.airport_transfer_cost + sum(
-            (s.estimated_cost + s.transit_cost for s in ordered_stops),
-            Decimal("0"),
-        )
-        budget_limit = state.effective_total_budget()
-        if (
-            budget_limit is not None
-            and budget_limit > Decimal("0")
-            and running_cost > (budget_limit * Decimal("1.05"))
-            and not draft.over_budget_warning
-        ):
-            overrun = running_cost - budget_limit
-            raise ValueError(
-                f"Estimated total ({int(running_cost):,} VND) exceeds user budget "
-                f"({int(budget_limit):,} VND) by {int(overrun):,} VND (>5%). "
-                "Either select cheaper real venues, ask the user via `ask_user` which stop to "
-                "downgrade or whether to raise the budget, or include an explicit over_budget_warning."
-            )
-
-        state.plan_stops = ordered_stops
-        state.running_cost = running_cost
-        state.pending_questions = []
-        state.missing_fields = []
-        state.suggested_options = []
-        state.messages.append(AgentMessageDTO(role="assistant", content=draft.summary))
-        return {
-            "status": "committed",
-            "stops_count": len(ordered_stops),
-            "running_cost": str(running_cost),
-            "over_budget_warning": draft.over_budget_warning,
-            "summary": draft.summary,
-        }
-
-    return FunctionTool(
-        func=_commit_micro_plan,
-        name="commit_micro_plan",
         description=description,
         tool_definition=tool_def,
     )
@@ -5191,49 +4971,6 @@ def build_macro_toolkit(
         build_calculate_budget_matrix_tool(),
         build_ask_user_tool(),
         build_commit_macro_plan_tool(),
-    ]
-
-
-def build_micro_toolkit(
-    *,
-    session_factory: Optional[Callable[[], Any]] = None,
-    places_service: Optional[GooglePlacesService] = None,
-    travel_service: Optional[ExternalTravelService] = None,
-    geo_service: Optional[GeoMasterService] = None,
-    weather_service: Optional[WeatherService] = None,
-    currency_service: Optional[CurrencyService] = None,
-    flight_service: Optional[FlightService] = None,
-    map_verifier: Optional[MapVerifierService] = None,
-    geo_clustering: Optional[GeoClusteringService] = None,
-) -> List[BaseTool]:
-    """Phase 2 toolkit: live travel grounding + Tier-2/3 tools + validating commit (`commit_next_stop` & `commit_micro_plan`)."""
-    places = places_service or GooglePlacesService()
-    geo = geo_service or GeoMasterService()
-    verifier = map_verifier or MapVerifierService(
-        places_service=places,
-        require_verified_hours=False,
-    )
-    clustering = geo_clustering or GeoClusteringService(
-        geo_service=geo,
-        category_aware=True,
-    )
-    return [
-        build_get_current_time_tool(),
-        build_get_room_context_tool(session_factory),
-        *build_read_only_travel_tools(
-            places_service=places,
-            travel_service=travel_service,
-            geo_service=geo,
-            weather_service=weather_service,
-            currency_service=currency_service,
-            flight_service=flight_service,
-        ),
-        build_verify_place_tool(verifier),
-        build_geo_cluster_tool(clustering),
-        build_add_stop_candidate_option_tool(session_factory),
-        build_ask_user_tool(),
-        build_commit_next_stop_tool(map_verifier=verifier, geo_clustering=clustering),
-        build_commit_micro_plan_tool(map_verifier=verifier, geo_clustering=clustering),
     ]
 
 

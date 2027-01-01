@@ -21,7 +21,7 @@ from app.ai_agents.model_abstraction import (
 )
 from app.ai_agents.schemas import (
     MacroDraftOutput,
-    MicroCurationOutput,
+    NextStopCurationOutput,
     SingleStopAdaptationOutput,
     build_budget_breakdown,
 )
@@ -36,7 +36,7 @@ from app.ai_agents.state_machine import TwoPhaseStateMachine
 from app.ai_agents.toolkits import (
     build_finalized_toolkit,
     build_macro_toolkit,
-    build_micro_toolkit,
+    build_next_stop_toolkit,
 )
 from app.models.enums import BudgetTier, EventScope, StopCategory, StopStatus, TimeSlot
 from app.schemas.place import POIItem, PlaceSearchResponse
@@ -224,41 +224,33 @@ async def test_native_react_phase2_commit_rejects_unverified_stop_and_recovers_v
 
     mock_verifier = AsyncMock(spec=MapVerifierService)
 
-    async def fake_verify_batch(stops, destination=None):
-        results = []
-        for s in stops:
-            if s.place_ref_id == "ChIJ_closed_fake":
-                results.append(
-                    PlaceVerificationResult(
-                        status=VerificationStatus.CLOSED_AT_TIME,
-                        is_verified=False,
-                        rejection_reasons=["Venue is closed at planned visit time."],
-                    )
-                )
-            else:
-                results.append(
-                    PlaceVerificationResult(
-                        status=VerificationStatus.VERIFIED,
-                        is_verified=True,
-                        verified_place_id=s.place_ref_id,
-                        verified_name=s.place_name,
-                        verified_lat=s.lat,
-                        verified_lng=s.lng,
-                        verified_address=s.address,
-                    )
-                )
-        return results
+    async def fake_verify_stop(s, destination=None):
+        if s.place_ref_id == "ChIJ_closed_fake":
+            return PlaceVerificationResult(
+                status=VerificationStatus.CLOSED_AT_TIME,
+                is_verified=False,
+                rejection_reasons=["Venue is closed at planned visit time."],
+            )
+        return PlaceVerificationResult(
+            status=VerificationStatus.VERIFIED,
+            is_verified=True,
+            verified_place_id=s.place_ref_id,
+            verified_name=s.place_name,
+            verified_lat=s.lat,
+            verified_lng=s.lng,
+            verified_address=s.address,
+        )
 
-    mock_verifier.verify_stops_batch = AsyncMock(side_effect=fake_verify_batch)
+    mock_verifier.verify_stop = AsyncMock(side_effect=fake_verify_stop)
 
-    micro_tools = build_micro_toolkit(
+    next_stop_tools = build_next_stop_toolkit(
         places_service=mock_places,
         map_verifier=mock_verifier,
         geo_clustering=GeoClusteringService(),
     )
 
-    bad_draft = MicroCurationOutput(summary="Draft 1", stops=[bad_stop])
-    good_draft = MicroCurationOutput(summary="Đã chọn quán Reply 1988 mở cửa.", stops=[good_stop])
+    bad_draft = NextStopCurationOutput(summary="Draft 1", stop=bad_stop)
+    good_draft = NextStopCurationOutput(summary="Đã chọn quán Reply 1988 mở cửa.", stop=good_stop)
 
     mock_model = AsyncMock(spec=LLMModelAbstraction)
     mock_model.generate = AsyncMock(
@@ -267,7 +259,7 @@ async def test_native_react_phase2_commit_rejects_unverified_stop_and_recovers_v
                 content=[
                     ToolCall(
                         tool_call_id="tc_bad_commit",
-                        name="commit_micro_plan",
+                        name="commit_next_stop",
                         arguments={"output": bad_draft.model_dump(mode="json")},
                     )
                 ]
@@ -276,18 +268,18 @@ async def test_native_react_phase2_commit_rejects_unverified_stop_and_recovers_v
                 content=[
                     ToolCall(
                         tool_call_id="tc_good_commit",
-                        name="commit_micro_plan",
+                        name="commit_next_stop",
                         arguments={"output": good_draft.model_dump(mode="json")},
                     )
                 ]
             ),
             LlmResponse(
-                content=[Message(role="assistant", content="Đã hoàn tất lịch trình chi tiết.")]
+                content=[Message(role="assistant", content="Đã hoàn tất điểm dừng tiếp theo.")]
             ),
         ]
     )
 
-    sm = TwoPhaseStateMachine(model=mock_model, tools=micro_tools)
+    sm = TwoPhaseStateMachine(model=mock_model, tools=next_stop_tools)
     state = AgentState(
         event_id="evt_native_p2",
         phase=AgentPhase.MICRO_CURATION,
