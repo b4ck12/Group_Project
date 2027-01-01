@@ -134,7 +134,6 @@ READ_ONLY_QA_TOOL_NAMES = frozenset(
         "list_checklist_items",
         "search_places",
         "get_place_details",
-        "get_place_reviews",
         "search_hotels",
         "inspect_hotel",
         "search_flights",

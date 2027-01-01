@@ -827,3 +827,61 @@ async def test_issue_83_and_84_tool_wrappers_execute_end_to_end():
     assert f_out["total"] == 2
     assert f_out["lowest_price"] == 1050000
 
+
+@pytest.mark.asyncio
+async def test_t4_get_place_details_include_reviews_and_fail_open():
+    """get_place_details(include_reviews=True) returns compact snippets and fails open on review error."""
+    from app.schemas.place import PlaceDetailResponse
+
+    mock_places = AsyncMock(spec=GooglePlacesService)
+    mock_places.get_place_details = AsyncMock(
+        return_value=PlaceDetailResponse(
+            provider="gmaps_web",
+            place=POIItem(
+                place_id="ChIJ_bep_cuon",
+                name="Bếp Cuốn Đà Nẵng",
+                address="31 Trần Bạch Đằng, Đà Nẵng",
+                lat=16.0544,
+                lng=108.2465,
+                category="RESTAURANT",
+                rating=4.7,
+            ),
+        )
+    )
+    mock_geo = MagicMock()
+    mock_rev = MagicMock()
+    mock_rev.count = 2
+    mock_rev.to_llm_compact_snippets = MagicMock(
+        return_value=["Bánh xèo giòn rụm", "Phục vụ nhanh"]
+    )
+    mock_geo.get_place_reviews = AsyncMock(return_value=mock_rev)
+
+    tools = {
+        t.name: t
+        for t in build_read_only_travel_tools(places_service=mock_places, geo_service=mock_geo)
+    }
+    assert "get_place_reviews" not in tools
+    state = AgentState(event_id="evt_t4_reviews", destination="Đà Nẵng")
+
+    # 1. Default include_reviews=False does not call geo.get_place_reviews
+    base_out = await tools["get_place_details"](state, place_id="ChIJ_bep_cuon")
+    assert base_out["place"]["name"] == "Bếp Cuốn Đà Nẵng"
+    assert "reviews" not in base_out
+    mock_geo.get_place_reviews.assert_not_awaited()
+
+    # 2. include_reviews=True attaches compact review snippets
+    with_rev = await tools["get_place_details"](
+        state, place_id="ChIJ_bep_cuon", include_reviews=True, reviews_limit=3
+    )
+    assert with_rev["reviews"]["count"] == 2
+    assert with_rev["reviews"]["snippets"] == ["Bánh xèo giòn rụm", "Phục vụ nhanh"]
+
+    # 3. Fail-open when geo.get_place_reviews raises
+    mock_geo.get_place_reviews = AsyncMock(side_effect=RuntimeError("reviews backend down"))
+    fail_open = await tools["get_place_details"](
+        state, place_id="ChIJ_bep_cuon", include_reviews=True
+    )
+    assert fail_open["place"]["name"] == "Bếp Cuốn Đà Nẵng"
+    assert fail_open["reviews"]["unavailable"] is True
+    assert fail_open["reviews"]["snippets"] == []
+

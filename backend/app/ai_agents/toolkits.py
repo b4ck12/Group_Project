@@ -1997,11 +1997,15 @@ def build_read_only_travel_tools(
     @tool(
         name="get_place_details",
         description=(
-            "Fetch live details (address, coordinates, rating, opening hours, price_level) "
-            "for a specific `place_id`."
+            "Fetch live details (address, coordinates, rating, opening hours, price) for a `place_id`. "
+            "Set `include_reviews=True` to also attach real user review snippets (dishes, service, ambiance)."
         ),
     )
-    async def get_place_details(place_id: str) -> Dict[str, Any]:
+    async def get_place_details(
+        place_id: str,
+        include_reviews: bool = False,
+        reviews_limit: int = 5,
+    ) -> Dict[str, Any]:
         resp = await places.get_place_details(place_id=place_id)
         data = resp.place.to_llm_compact_dict()
         meta = resp.place.metadata or {}
@@ -2009,19 +2013,20 @@ def build_read_only_travel_tools(
             data["weekday_hours"] = meta["weekday_hours"]
         if meta.get("parsed_price_vnd"):
             data["live_price_vnd"] = str(meta["parsed_price_vnd"])
-        return {"provider": resp.provider, "place": data}
-
-    @tool(
-        name="get_place_reviews",
-        description="Fetch real user review snippets for a `place_id` (dishes, service, ambiance).",
-    )
-    async def get_place_reviews(place_id: str, limit: int = 5) -> Dict[str, Any]:
-        resp = await geo.get_place_reviews(place_id, max_pages=1)
-        return {
-            "place_id": resp.place_id,
-            "count": resp.count,
-            "snippets": resp.to_llm_compact_snippets(max_items=max(1, min(10, limit))),
-        }
+        out: Dict[str, Any] = {"provider": resp.provider, "place": data}
+        if include_reviews:
+            try:
+                rev_resp = await geo.get_place_reviews(place_id, max_pages=1)
+                out["reviews"] = {
+                    "count": rev_resp.count,
+                    "snippets": rev_resp.to_llm_compact_snippets(
+                        max_items=max(1, min(10, int(reviews_limit)))
+                    ),
+                }
+            except Exception as exc:
+                logger.warning("get_place_details(include_reviews=True) failed for %s: %s", place_id, exc)
+                out["reviews"] = {"count": 0, "snippets": [], "unavailable": True}
+        return out
 
     @tool(
         name="search_hotels",
@@ -2217,7 +2222,6 @@ def build_read_only_travel_tools(
     return [
         search_places,
         get_place_details,
-        get_place_reviews,
         search_hotels,
         inspect_hotel,
         build_search_flights_tool(flight_service=flights),
@@ -4897,7 +4901,6 @@ def build_chat_qa_toolkit(
         build_list_checklist_items_tool(session_factory),
         read_tools["search_places"],
         read_tools["get_place_details"],
-        read_tools["get_place_reviews"],
         read_tools["search_hotels"],
         read_tools["inspect_hotel"],
         read_tools["search_flights"],
