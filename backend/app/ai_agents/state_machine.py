@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 import json
 import logging
 import time
@@ -24,6 +24,7 @@ from app.ai_agents.model_abstraction import (
     ToolResult,
     log_step_token_attribution,
 )
+from app.ai_agents.shared_helpers import VN_TIMEZONE, extract_assistant_text
 from app.ai_agents.state import AgentMessageDTO, AgentPhase, AgentState
 from app.ai_agents.tools import (
     BaseTool,
@@ -40,7 +41,6 @@ PhaseHandler = Callable[[AgentState, str, List[BaseTool]], Awaitable[AgentState]
 
 ASK_USER_TOOL_NAME = "ask_user"
 
-VN_TIMEZONE = timezone(timedelta(hours=7))
 _WEEKDAYS_VI = (
     "Thứ Hai",
     "Thứ Ba",
@@ -1045,10 +1045,7 @@ class TwoPhaseStateMachine:
 
     @staticmethod
     def _extract_assistant_text(content: List[ContentItem]) -> Optional[str]:
-        for item in content:
-            if isinstance(item, Message) and item.role == "assistant":
-                return item.content
-        return None
+        return extract_assistant_text(content)
 
     @staticmethod
     def _enforce_lock_invariants(

@@ -13,6 +13,7 @@ import pybreaker
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.ai_agents.grounding.map_verifier import haversine_km
+from app.ai_agents.shared_helpers import TIME_SLOT_RANK as _TIME_SLOT_ORDER
 from app.ai_agents.state import PlaceStopDTO
 from app.ai_agents.tools import FunctionTool, tool
 from app.core.config import settings
@@ -81,13 +82,6 @@ def resolve_category_guard_limits(
             max(base_max_transit_minutes, attraction_max_transit_minutes),
         )
     return (base_max_radius_km, base_max_transit_minutes)
-
-_TIME_SLOT_ORDER: Dict[TimeSlot, int] = {
-    TimeSlot.MORNING: 0,
-    TimeSlot.AFTERNOON: 1,
-    TimeSlot.EVENING: 2,
-}
-
 
 def get_half_day_bucket(time_slot: TimeSlot) -> str:
     """Map a TimeSlot enum to its half-day clustering bucket."""

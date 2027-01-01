@@ -9,14 +9,14 @@ from __future__ import annotations
 
 import asyncio
 from datetime import date, datetime, time as dt_time, timedelta, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 import json
 import logging
 import os
 import re
 import signal
 import socket
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Literal, Optional, Sequence
 
 from opentelemetry.trace import SpanKind
 from redis.asyncio import Redis
@@ -36,6 +36,11 @@ from app.ai_agents.model_abstraction import (
     Message,
 )
 from app.ai_agents.qa_runner import BASE_QA_INSTRUCTIONS, run_qa_tool_loop
+from app.ai_agents.shared_helpers import (
+    extract_assistant_text,
+    to_decimal,
+    to_vn_datetime as _to_vn_dt,
+)
 from app.ai_agents.persistence import (
     AgentPlanPersistenceService,
     get_overview_role,
@@ -350,13 +355,7 @@ def _parse_event_scope(
 
 
 def _parse_optional_decimal(raw: Any) -> Optional[Decimal]:
-    if raw is None or raw == "":
-        return None
-    try:
-        dec = Decimal(str(raw))
-        return dec if dec >= Decimal("0") else None
-    except (InvalidOperation, ValueError):
-        return None
+    return to_decimal(raw, non_negative=True)
 
 
 def build_initial_agent_state(event_id: str, payload: Dict[str, Any]) -> AgentState:
@@ -417,13 +416,6 @@ def build_initial_agent_state(event_id: str, payload: Dict[str, Any]) -> AgentSt
         user_desires=user_desires,
         dietary_preferences=dietary_preferences,
     )
-
-
-def _to_vn_dt(dt: datetime) -> datetime:
-    """Normalize an aware or naive datetime to Asia/Ho_Chi_Minh (+07:00)."""
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=VN_TIMEZONE)
-    return dt.astimezone(VN_TIMEZONE)
 
 
 _TIME_WINDOW_TOKEN_RE = re.compile(
@@ -1398,22 +1390,29 @@ def _build_overview_logistics_fallback_message(
     )
 
 
-async def _precompute_intercity_departure_route(
+async def _precompute_intercity_route(
     state: AgentState,
     *,
+    leg: Literal["outbound", "return"] = "outbound",
+    travel_date_iso: Optional[str] = None,
     geo_service: Optional[GeoMasterService] = None,
     flight_service: Optional[FlightService] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Pre-compute real intercity departure route for Day 1 Mốc #1 with 4.0s fail-open fallback (Issues 74, 84, 94)."""
+    """Pre-compute intercity outbound or return leg with fail-open live flight/road lookup (Issues 74, 84, 94)."""
     if not _is_intercity_trip(state):
         return None
-    origin = (state.origin_city or "").strip()
-    dest = (state.destination or "").strip()
+    is_return = leg == "return"
+    origin = ((state.destination if is_return else state.origin_city) or "").strip()
+    dest = ((state.origin_city if is_return else state.destination) or "").strip()
     route_mode, transport_enum = _resolve_intercity_modes(state)
     desires = state.user_desires or {}
     prep = desires.get("prep_state") if isinstance(desires.get("prep_state"), dict) else {}
-    raw_out_win = desires.get("outbound_time_window") or prep.get("outboundTimeWindow")
-    pref_hhmm, dep_after, dep_before = _parse_time_window_hhmm(raw_out_win)
+    raw_win = (
+        desires.get("return_time_window") or prep.get("returnTimeWindow")
+        if is_return
+        else desires.get("outbound_time_window") or prep.get("outboundTimeWindow")
+    )
+    pref_hhmm, dep_after, dep_before = _parse_time_window_hhmm(raw_win)
     preferred_airline = clean_optional_text(
         desires.get("preferred_airline") or prep.get("preferredAirline")
     )
@@ -1421,7 +1420,6 @@ async def _precompute_intercity_departure_route(
     orig_coords = _lookup_city_coords(origin)
     dest_coords = _lookup_city_coords(dest)
 
-    # Flights use live flight schedule duration/fare snapshot (fail-open) or air distance + check-in buffer
     if transport_enum == TransportMode.FLIGHT:
         orig_iata = resolve_airport_iata(origin, allow_nearest_hub=True, coords=orig_coords)
         dest_iata = resolve_airport_iata(dest, allow_nearest_hub=True, coords=dest_coords)
@@ -1439,7 +1437,12 @@ async def _precompute_intercity_departure_route(
         flight_candidates: List[Dict[str, Any]] = []
         flight_lookup_failed = False
 
-        if state.start_date is not None and orig_iata and dest_iata and orig_iata != dest_iata:
+        eff_date = travel_date_iso or (
+            (state.end_date.isoformat() if state.end_date else None)
+            if is_return
+            else (state.start_date.isoformat() if state.start_date else None)
+        )
+        if eff_date and orig_iata and dest_iata and orig_iata != dest_iata:
             f_svc = flight_service or FlightService()
             has_explicit_window = bool(dep_after or dep_before)
             fetch_limit = 10 if has_explicit_window else 15
@@ -1448,7 +1451,7 @@ async def _precompute_intercity_departure_route(
                     f_svc.search_flights(
                         orig_iata,
                         dest_iata,
-                        state.start_date.isoformat(),
+                        eff_date,
                         currency="VND",
                         adults=max(1, int(state.group_size or 1)),
                         departure_after=dep_after,
@@ -1459,7 +1462,6 @@ async def _precompute_intercity_departure_route(
                     timeout=9.0,
                 )
                 flights_list = flight_snap.get("flights") if isinstance(flight_snap, dict) else None
-                # If time-window filter yielded 0 results, fail open once without time window
                 used_window_fallback = False
                 if (not flights_list) and has_explicit_window:
                     used_window_fallback = True
@@ -1467,7 +1469,7 @@ async def _precompute_intercity_departure_route(
                         f_svc.search_flights(
                             orig_iata,
                             dest_iata,
-                            state.start_date.isoformat(),
+                            eff_date,
                             currency="VND",
                             adults=max(1, int(state.group_size or 1)),
                             limit=15,
@@ -1481,7 +1483,7 @@ async def _precompute_intercity_departure_route(
                         flights_list,
                         max_items=3,
                         diversify_time_buckets=(not has_explicit_window or used_window_fallback),
-                        leg="outbound",
+                        leg=leg,
                         preferred_airline=preferred_airline,
                     )
                     top = flights_list[0]
@@ -1489,36 +1491,45 @@ async def _precompute_intercity_departure_route(
                     if isinstance(live_dur, (int, float)) and live_dur > 0:
                         flight_min = max(60, int(round(live_dur))) + 90
                         source = "live_flight_schedule"
-                    sample_flight = {
-                        "airlines": top.get("airlines"),
-                        "flight_numbers": top.get("flight_numbers"),
-                        "departure_time": top.get("departure_time"),
-                        "arrival_time": top.get("arrival_time"),
-                        "duration_minutes": live_dur,
-                        "price": top.get("price"),
-                        "price_per_person": top.get("price_per_person"),
-                        "currency": top.get("currency", "VND"),
-                    }
+                    if not is_return:
+                        sample_flight = {
+                            "airlines": top.get("airlines"),
+                            "flight_numbers": top.get("flight_numbers"),
+                            "departure_time": top.get("departure_time"),
+                            "arrival_time": top.get("arrival_time"),
+                            "duration_minutes": live_dur,
+                            "price": top.get("price"),
+                            "price_per_person": top.get("price_per_person"),
+                            "currency": top.get("currency", "VND"),
+                        }
                 else:
                     flight_lookup_failed = True
             except Exception as exc:
                 flight_lookup_failed = True
                 logger.info(
-                    "Intercity live flight lookup skipped for %s -> %s: %s",
+                    "%s flight lookup skipped for %s -> %s: %s",
+                    "Return" if is_return else "Intercity live",
                     orig_iata,
                     dest_iata,
                     exc,
                 )
-        elif state.start_date is not None and (not orig_iata or not dest_iata):
+        elif eff_date and (not orig_iata or not dest_iata):
             flight_lookup_failed = True
 
         hours, mins = divmod(flight_min, 60)
         dur_text = f"{hours} giờ {mins} phút" if hours else f"{mins} phút"
-        hub_transfer_note = (
-            f"Hạ cánh sân bay gần nhất ({dest_iata}) — cần trung chuyển tiếp tới {dest}"
-            if dest_iata and is_hub_transfer_destination(dest)
-            else None
-        )
+        if is_return:
+            hub_transfer_note = (
+                f"Khởi hành từ sân bay gần nhất ({orig_iata}) — nhớ tính thời gian di chuyển từ {origin} ra sân bay"
+                if orig_iata and is_hub_transfer_destination(origin)
+                else None
+            )
+        else:
+            hub_transfer_note = (
+                f"Hạ cánh sân bay gần nhất ({dest_iata}) — cần trung chuyển tiếp tới {dest}"
+                if dest_iata and is_hub_transfer_destination(dest)
+                else None
+            )
         out: Dict[str, Any] = {
             "origin_city": origin,
             "destination": dest,
@@ -1541,55 +1552,55 @@ async def _precompute_intercity_departure_route(
             out["hub_transfer_note"] = hub_transfer_note
         if sample_flight is not None:
             out["sample_flight"] = sample_flight
-        if flight_candidates:
+        if is_return or flight_candidates:
             out["flight_candidates"] = flight_candidates
         return out
 
-    geo = geo_service or GeoMasterService()
-    origin_arg = f"{orig_coords[0]},{orig_coords[1]}" if orig_coords is not None else origin
-    dest_arg = f"{dest_coords[0]},{dest_coords[1]}" if dest_coords is not None else dest
-    near_lat = orig_coords[0] if orig_coords is not None else 21.0285
-    near_lng = orig_coords[1] if orig_coords is not None else 105.8542
-
-    try:
-        resp = await asyncio.wait_for(
-            geo.compute_route(
-                origin_arg,
-                dest_arg,
-                mode=route_mode,
-                near_lat=float(near_lat),
-                near_lng=float(near_lng),
-            ),
-            timeout=4.0,
-        )
-        if resp.distance_km is not None and resp.duration_minutes is not None:
-            dur_min = max(15, round(float(resp.duration_minutes)))
-            dist_km = round(float(resp.distance_km), 2)
-            hours, mins = divmod(dur_min, 60)
-            dur_text = resp.duration_text or (f"{hours} giờ {mins} phút" if hours else f"{mins} phút")
-            return {
-                "origin_city": origin,
-                "destination": dest,
-                "route_mode": route_mode,
-                "transport_mode": transport_enum.value,
-                "distance_km": dist_km,
-                "duration_minutes": dur_min,
-                "duration_text": dur_text,
-                "origin_lat": orig_coords[0] if orig_coords else None,
-                "origin_lng": orig_coords[1] if orig_coords else None,
-                "dest_lat": dest_coords[0] if dest_coords else None,
-                "dest_lng": dest_coords[1] if dest_coords else None,
-                "source": "gmaps_directions",
-                "preferred_departure_hhmm": pref_hhmm,
-            }
-    except Exception as exc:
-        logger.warning(
-            "Intercity compute_route failed for %s -> %s (mode=%s): %s; falling back to Haversine.",
-            origin,
-            dest,
-            route_mode,
-            exc,
-        )
+    if not is_return:
+        geo = geo_service or GeoMasterService()
+        origin_arg = f"{orig_coords[0]},{orig_coords[1]}" if orig_coords is not None else origin
+        dest_arg = f"{dest_coords[0]},{dest_coords[1]}" if dest_coords is not None else dest
+        near_lat = orig_coords[0] if orig_coords is not None else 21.0285
+        near_lng = orig_coords[1] if orig_coords is not None else 105.8542
+        try:
+            resp = await asyncio.wait_for(
+                geo.compute_route(
+                    origin_arg,
+                    dest_arg,
+                    mode=route_mode,
+                    near_lat=float(near_lat),
+                    near_lng=float(near_lng),
+                ),
+                timeout=4.0,
+            )
+            if resp.distance_km is not None and resp.duration_minutes is not None:
+                dur_min = max(15, round(float(resp.duration_minutes)))
+                dist_km = round(float(resp.distance_km), 2)
+                hours, mins = divmod(dur_min, 60)
+                dur_text = resp.duration_text or (f"{hours} giờ {mins} phút" if hours else f"{mins} phút")
+                return {
+                    "origin_city": origin,
+                    "destination": dest,
+                    "route_mode": route_mode,
+                    "transport_mode": transport_enum.value,
+                    "distance_km": dist_km,
+                    "duration_minutes": dur_min,
+                    "duration_text": dur_text,
+                    "origin_lat": orig_coords[0] if orig_coords else None,
+                    "origin_lng": orig_coords[1] if orig_coords else None,
+                    "dest_lat": dest_coords[0] if dest_coords else None,
+                    "dest_lng": dest_coords[1] if dest_coords else None,
+                    "source": "gmaps_directions",
+                    "preferred_departure_hhmm": pref_hhmm,
+                }
+        except Exception as exc:
+            logger.warning(
+                "Intercity compute_route failed for %s -> %s (mode=%s): %s; falling back to Haversine.",
+                origin,
+                dest,
+                route_mode,
+                exc,
+            )
 
     if orig_coords is not None and dest_coords is not None:
         fallback = _estimate_mode_aware_haversine_route(
@@ -1617,6 +1628,21 @@ async def _precompute_intercity_departure_route(
     return None
 
 
+async def _precompute_intercity_departure_route(
+    state: AgentState,
+    *,
+    geo_service: Optional[GeoMasterService] = None,
+    flight_service: Optional[FlightService] = None,
+) -> Optional[Dict[str, Any]]:
+    """Pre-compute real intercity departure route for Day 1 Mốc #1 with 4.0s fail-open fallback (Issues 74, 84, 94)."""
+    return await _precompute_intercity_route(
+        state,
+        leg="outbound",
+        geo_service=geo_service,
+        flight_service=flight_service,
+    )
+
+
 async def _precompute_intercity_return_route(
     state: AgentState,
     *,
@@ -1624,153 +1650,16 @@ async def _precompute_intercity_return_route(
     flight_service: Optional[FlightService] = None,
 ) -> Optional[Dict[str, Any]]:
     """Pre-compute reverse intercity return leg (destination -> origin_city) for Day N (Issue 94)."""
-    if not _is_intercity_trip(state):
-        return None
-    origin_back = (state.destination or "").strip()
-    dest_back = (state.origin_city or "").strip()
-    route_mode, transport_enum = _resolve_intercity_modes(state)
-    desires = state.user_desires or {}
-    prep = desires.get("prep_state") if isinstance(desires.get("prep_state"), dict) else {}
-    raw_ret_win = desires.get("return_time_window") or prep.get("returnTimeWindow")
-    pref_hhmm, dep_after, dep_before = _parse_time_window_hhmm(raw_ret_win)
-    preferred_airline = clean_optional_text(
-        desires.get("preferred_airline") or prep.get("preferredAirline")
+    return await _precompute_intercity_route(
+        state,
+        leg="return",
+        travel_date_iso=return_date_iso,
+        flight_service=flight_service,
     )
-
-    orig_coords = _lookup_city_coords(origin_back)
-    dest_coords = _lookup_city_coords(dest_back)
-
-    if transport_enum == TransportMode.FLIGHT:
-        orig_iata = resolve_airport_iata(origin_back, allow_nearest_hub=True, coords=orig_coords)
-        dest_iata = resolve_airport_iata(dest_back, allow_nearest_hub=True, coords=dest_coords)
-        if orig_coords is None and orig_iata:
-            orig_coords = _VN_AIRPORT_COORDS.get(orig_iata)
-        if dest_coords is None and dest_iata:
-            dest_coords = _VN_AIRPORT_COORDS.get(dest_iata)
-        if orig_coords is not None and dest_coords is not None:
-            air_km = round(haversine_km(orig_coords[0], orig_coords[1], dest_coords[0], dest_coords[1]), 1)
-        else:
-            air_km = 500.0
-        flight_min = max(60, round((air_km / 700.0) * 60)) + 90
-        source = "flight_estimate"
-        flight_candidates: List[Dict[str, Any]] = []
-        flight_lookup_failed = False
-        eff_ret_date = return_date_iso or (state.end_date.isoformat() if state.end_date else None)
-        if eff_ret_date and orig_iata and dest_iata and orig_iata != dest_iata:
-            f_svc = flight_service or FlightService()
-            has_explicit_window = bool(dep_after or dep_before)
-            fetch_limit = 10 if has_explicit_window else 15
-            try:
-                flight_snap = await asyncio.wait_for(
-                    f_svc.search_flights(
-                        orig_iata,
-                        dest_iata,
-                        eff_ret_date,
-                        currency="VND",
-                        adults=max(1, int(state.group_size or 1)),
-                        departure_after=dep_after,
-                        departure_before=dep_before,
-                        limit=fetch_limit,
-                        timeout=8.0,
-                    ),
-                    timeout=9.0,
-                )
-                flights_list = flight_snap.get("flights") if isinstance(flight_snap, dict) else None
-                used_window_fallback = False
-                if (not flights_list) and has_explicit_window:
-                    used_window_fallback = True
-                    flight_snap = await asyncio.wait_for(
-                        f_svc.search_flights(
-                            orig_iata,
-                            dest_iata,
-                            eff_ret_date,
-                            currency="VND",
-                            adults=max(1, int(state.group_size or 1)),
-                            limit=15,
-                            timeout=6.0,
-                        ),
-                        timeout=7.0,
-                    )
-                    flights_list = flight_snap.get("flights") if isinstance(flight_snap, dict) else None
-                if flight_snap.get("available") and flights_list:
-                    flight_candidates = _select_distinct_flight_candidates(
-                        flights_list,
-                        max_items=3,
-                        diversify_time_buckets=(not has_explicit_window or used_window_fallback),
-                        leg="return",
-                        preferred_airline=preferred_airline,
-                    )
-                    top_dur = flights_list[0].get("duration_minutes")
-                    if isinstance(top_dur, (int, float)) and top_dur > 0:
-                        flight_min = max(60, int(round(top_dur))) + 90
-                        source = "live_flight_schedule"
-                else:
-                    flight_lookup_failed = True
-            except Exception as exc:
-                flight_lookup_failed = True
-                logger.info("Return flight lookup skipped (%s -> %s): %s", orig_iata, dest_iata, exc)
-        elif eff_ret_date and (not orig_iata or not dest_iata):
-            flight_lookup_failed = True
-        hours, mins = divmod(flight_min, 60)
-        hub_transfer_note = (
-            f"Khởi hành từ sân bay gần nhất ({orig_iata}) — nhớ tính thời gian di chuyển từ {origin_back} ra sân bay"
-            if orig_iata and is_hub_transfer_destination(origin_back)
-            else None
-        )
-        out_ret: Dict[str, Any] = {
-            "origin_city": origin_back,
-            "destination": dest_back,
-            "origin_iata": orig_iata,
-            "destination_iata": dest_iata,
-            "route_mode": "flight",
-            "transport_mode": TransportMode.FLIGHT.value,
-            "distance_km": air_km,
-            "duration_minutes": flight_min,
-            "duration_text": f"{hours} giờ {mins} phút" if hours else f"{mins} phút",
-            "origin_lat": orig_coords[0] if orig_coords else None,
-            "origin_lng": orig_coords[1] if orig_coords else None,
-            "dest_lat": dest_coords[0] if dest_coords else None,
-            "dest_lng": dest_coords[1] if dest_coords else None,
-            "source": source,
-            "preferred_departure_hhmm": pref_hhmm,
-            "flight_candidates": flight_candidates,
-            "flight_lookup_failed": flight_lookup_failed,
-        }
-        if hub_transfer_note:
-            out_ret["hub_transfer_note"] = hub_transfer_note
-        return out_ret
-
-    if orig_coords is not None and dest_coords is not None:
-        fallback = _estimate_mode_aware_haversine_route(
-            orig_coords[0],
-            orig_coords[1],
-            dest_coords[0],
-            dest_coords[1],
-            route_mode,
-        )
-        return {
-            "origin_city": origin_back,
-            "destination": dest_back,
-            "route_mode": route_mode,
-            "transport_mode": transport_enum.value,
-            "distance_km": fallback["distance_km"],
-            "duration_minutes": max(15, int(fallback["duration_minutes"])),
-            "duration_text": fallback["duration_text"],
-            "origin_lat": orig_coords[0],
-            "origin_lng": orig_coords[1],
-            "dest_lat": dest_coords[0],
-            "dest_lng": dest_coords[1],
-            "source": "haversine_fallback",
-            "preferred_departure_hhmm": pref_hhmm,
-        }
-    return None
 
 
 def _extract_assistant_text(content: Sequence[Any]) -> str:
-    for item in content:
-        if isinstance(item, Message) and item.role == "assistant":
-            return item.content
-    return ""
+    return extract_assistant_text(content) or ""
 
 
 class AgentWorkerRuntime:

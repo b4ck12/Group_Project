@@ -17,6 +17,7 @@ from app.ai_agents.model_abstraction import (
     ToolResult,
     log_step_token_attribution,
 )
+from app.ai_agents.shared_helpers import extract_assistant_text
 from app.ai_agents.state import AgentState
 from app.ai_agents.state_machine import REALTIME_CAPABILITY_BOUNDARIES
 from app.ai_agents.tools import BaseTool
@@ -55,11 +56,7 @@ DEFAULT_STREAM_INSTRUCTIONS = (
 
 
 def _extract_assistant_text(content: Sequence[ContentItem]) -> str:
-    parts: List[str] = []
-    for item in content:
-        if isinstance(item, Message) and item.role == "assistant" and item.content:
-            parts.append(item.content)
-    return "\n".join(parts).strip()
+    return extract_assistant_text(content, join_all=True) or ""
 
 
 @dataclass

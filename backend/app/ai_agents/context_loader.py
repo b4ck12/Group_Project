@@ -7,7 +7,7 @@ active `core.plans` / `core.plan_stops` / `core.plan_votes`, and recent
 
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import logging
 import re
@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai_agents.shared_helpers import db_plan_stop_to_dto, to_decimal
 from app.ai_agents.state import (
     AgentPhase,
     AgentState,
@@ -29,10 +30,6 @@ from app.models.chat_message import ChatMessage
 from app.models.enums import (
     BudgetTier,
     EventScope,
-    StopCategory,
-    StopStatus,
-    TimeSlot,
-    TransportMode,
 )
 from app.models.event import Event, EventMember
 from app.models.plan import Plan
@@ -193,13 +190,7 @@ def _to_date(value: Any) -> Optional[date]:
 
 
 def _to_decimal(value: Any) -> Optional[Decimal]:
-    if value is None or value == "":
-        return None
-    try:
-        dec = Decimal(str(value))
-        return dec if dec > Decimal("0") else None
-    except (InvalidOperation, ValueError):
-        return None
+    return to_decimal(value, positive_only=True)
 
 
 class RoomMemberContext(BaseModel):
@@ -919,82 +910,13 @@ class AgentContextLoader:
                 for row in active_stop_rows:
                     try:
                         day_n = max(1, int(row.get("day_number") or 1))
-                        order_i = max(1, int(row.get("order_index") or 1))
-                        stop_d = _to_date(row.get("stop_date")) or (base_date + timedelta(days=day_n - 1))
-                        raw_start = row.get("start_time")
-                        raw_end = row.get("end_time")
-                        start_dt = (
-                            datetime.fromisoformat(str(raw_start).replace("Z", "+00:00"))
-                            if raw_start
-                            else datetime.combine(stop_d, time(9, 0), tzinfo=timezone.utc)
-                        )
-                        dur_min = int(row.get("duration_minutes") or 60)
-                        if dur_min <= 0:
-                            dur_min = 60
-                        end_dt = (
-                            datetime.fromisoformat(str(raw_end).replace("Z", "+00:00"))
-                            if raw_end
-                            else start_dt + timedelta(minutes=dur_min)
-                        )
-                        if end_dt <= start_dt:
-                            end_dt = start_dt + timedelta(minutes=dur_min)
-                        slot_val = str(row.get("time_slot") or "MORNING").upper()
-                        slot_enum = (
-                            TimeSlot(slot_val)
-                            if slot_val in TimeSlot._value2member_map_
-                            else TimeSlot.MORNING
-                        )
-                        cat_val = str(row.get("category") or "OTHER").upper()
-                        cat_enum = (
-                            StopCategory(cat_val)
-                            if cat_val in StopCategory._value2member_map_
-                            else StopCategory.OTHER
-                        )
-                        status_val = str(row.get("stop_status") or "VOTING_OPEN").upper()
-                        status_enum = (
-                            StopStatus(status_val)
-                            if status_val in StopStatus._value2member_map_
-                            else StopStatus.VOTING_OPEN
-                        )
-                        tmode_val = str(row.get("transport_mode") or "TAXI_GRAB").upper()
-                        tmode_enum = (
-                            TransportMode(tmode_val)
-                            if tmode_val in TransportMode._value2member_map_
-                            else TransportMode.TAXI_GRAB
-                        )
-                        lat_v = float(row["lat"]) if row.get("lat") is not None else 0.0
-                        lng_v = float(row["lng"]) if row.get("lng") is not None else 0.0
-                        est_cost = _to_decimal(row.get("estimated_cost")) or Decimal("0")
-                        t_cost = _to_decimal(row.get("transit_cost")) or Decimal("0")
                         synced_dtos.append(
-                            PlaceStopDTO(
-                                day_number=day_n,
-                                stop_date=stop_d,
-                                time_slot=slot_enum,
-                                order_index=order_i,
-                                start_time=start_dt,
-                                end_time=end_dt,
-                                duration_minutes=dur_min,
-                                slot_title=(
-                                    str(row["slot_title"])[:120]
-                                    if isinstance(row.get("slot_title"), str) and row["slot_title"].strip()
-                                    else None
-                                ),
-                                place_name=str(row.get("place_name") or "Điểm dừng")[:255],
-                                place_ref_id=str(row.get("place_ref_id") or row.get("id") or f"stop-{day_n}-{order_i}")[:255],
-                                address=str(row.get("address") or snapshot.destination or "Việt Nam")[:500],
-                                category=cat_enum,
-                                lat=lat_v,
-                                lng=lng_v,
-                                estimated_cost=est_cost,
-                                transport_mode=tmode_enum,
-                                transit_cost=t_cost,
-                                stop_status=status_enum,
-                                selected_candidate_id=row.get("selected_candidate_id"),
-                                note=row.get("note"),
-                                metadata=dict(row.get("metadata") or {})
-                                if isinstance(row.get("metadata"), dict)
-                                else {},
+                            db_plan_stop_to_dto(
+                                row,
+                                destination=snapshot.destination,
+                                fallback_date=base_date + timedelta(days=day_n - 1),
+                                normalize_to_vn=False,
+                                default_tz=timezone.utc,
                             )
                         )
                     except Exception as exc:

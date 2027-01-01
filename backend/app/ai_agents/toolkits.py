@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import date, datetime, time, timedelta, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 import logging
 import re
 from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple
@@ -56,8 +56,17 @@ from app.ai_agents.schemas import (
     build_budget_breakdown,
     classify_budget_tier,
 )
+from app.ai_agents.shared_helpers import (
+    VN_TIMEZONE,
+    db_plan_stop_to_dto as _db_plan_stop_to_dto,
+    normalize_sort_dt as _normalize_sort_dt,
+    parse_vn_iso_datetime as _parse_vn_iso_datetime,
+    sort_stops_chronologically as _sort_stops_chronologically,  # noqa: F401
+    to_decimal as _to_decimal,
+    to_vn_datetime as _to_vn_local,
+)
 from app.ai_agents.state import AgentMessageDTO, AgentState, PlaceStopDTO, TransitInfoDTO
-from app.ai_agents.state_machine import VN_TIMEZONE, build_ask_user_tool
+from app.ai_agents.state_machine import build_ask_user_tool
 from app.ai_agents.tools import (
     BaseTool,
     FunctionTool,
@@ -79,11 +88,6 @@ from app.services.weather_service import WeatherService
 logger = logging.getLogger(__name__)
 
 _INACTIVE_STOP_STATUSES = {StopStatus.SKIPPED_ON_TRIP, StopStatus.REJECTED_IN_VOTE}
-_TIME_SLOT_RANK = {
-    TimeSlot.MORNING: 0,
-    TimeSlot.AFTERNOON: 1,
-    TimeSlot.EVENING: 2,
-}
 _TIME_SLOT_LOCAL_WINDOWS: Dict[TimeSlot, tuple[int, int, str]] = {
     TimeSlot.MORNING: (5 * 60, 12 * 60, "05:00–12:00"),
     TimeSlot.AFTERNOON: (11 * 60 + 30, 18 * 60, "11:30–18:00"),
@@ -109,13 +113,6 @@ _LATE_NIGHT_DINING_MARKERS = (
     "rạng sáng",
     "rang sang",
 )
-
-
-def _to_vn_local(dt: datetime) -> datetime:
-    """Convert an aware datetime to Asia/Ho_Chi_Minh (+07:00); interpret naive as +07:00."""
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=VN_TIMEZONE)
-    return dt.astimezone(VN_TIMEZONE)
 
 
 def _user_requested_late_night_dining(state: AgentState) -> bool:
@@ -304,44 +301,6 @@ def balance_poi_pool_by_category(
     # Restore chronological insertion order among selected items
     selected.sort(key=lambda pair: pair[0])
     return [entry for _, entry in selected]
-
-
-def _normalize_sort_dt(dt: Optional[datetime]) -> tuple[int, float]:
-    """Return a comparable chronological sort key for optional aware/naive datetimes."""
-    if dt is None:
-        return (1, 0.0)
-    aware = dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
-    return (0, aware.timestamp())
-
-
-def _sort_stops_chronologically(stops: List[PlaceStopDTO]) -> List[PlaceStopDTO]:
-    """Sort stops by (day_number, start_time, time_slot, order_index) and assign monotonic order_index per day (Issue 41)."""
-    ordered = sorted(
-        stops,
-        key=lambda s: (
-            s.day_number,
-            _normalize_sort_dt(s.start_time),
-            _TIME_SLOT_RANK.get(s.time_slot, 9),
-            s.order_index,
-        ),
-    )
-    per_day_idx: Dict[int, int] = {}
-    reindexed: List[PlaceStopDTO] = []
-    for stop in ordered:
-        day = stop.day_number
-        idx = per_day_idx.get(day, 1)
-        per_day_idx[day] = idx + 1
-        reindexed.append(stop.model_copy(update={"order_index": idx}))
-    return reindexed
-
-
-def _to_decimal(raw: Any) -> Optional[Decimal]:
-    if raw is None or raw == "":
-        return None
-    try:
-        return Decimal(str(raw))
-    except (InvalidOperation, ValueError):
-        return None
 
 
 def _normalize_city_key(name: str) -> str:
@@ -3206,102 +3165,6 @@ def build_add_stop_candidate_option_tool(
         name="add_stop_candidate_option",
         description=description,
         tool_definition=tool_def,
-    )
-
-
-def _parse_vn_iso_datetime(raw: Any, field_name: str) -> datetime:
-    """Parse ISO datetime string (or datetime) into an aware Asia/Ho_Chi_Minh (+07:00) datetime."""
-    if isinstance(raw, datetime):
-        return _to_vn_local(raw)
-    if not isinstance(raw, str) or not raw.strip():
-        raise ValueError(f"'{field_name}' must be a valid ISO datetime string (YYYY-MM-DDTHH:MM:00+07:00).")
-    text = raw.strip()
-    if text.endswith("Z"):
-        text = text[:-1] + "+00:00"
-    try:
-        dt = datetime.fromisoformat(text)
-    except ValueError as exc:
-        raise ValueError(
-            f"Invalid '{field_name}' value '{raw}'. Use explicit '+07:00' ISO format "
-            "such as '2026-12-26T15:30:00+07:00'."
-        ) from exc
-    return _to_vn_local(dt)
-
-
-def _db_plan_stop_to_dto(
-    row: PlanStop,
-    *,
-    destination: Optional[str] = None,
-) -> PlaceStopDTO:
-    """Convert an authoritative SQLAlchemy PlanStop row to PlaceStopDTO for Tier-3 & time checks."""
-    day_n = max(1, int(row.day_number or 1))
-    order_i = max(1, int(row.order_index or 1))
-    stop_d = row.stop_date or date.today()
-    start_dt = (
-        _to_vn_local(row.start_time)
-        if isinstance(row.start_time, datetime)
-        else datetime.combine(stop_d, time(9, 0), tzinfo=VN_TIMEZONE)
-    )
-    dur_min = int(row.duration_minutes or 60)
-    if dur_min <= 0:
-        dur_min = 60
-    end_dt = (
-        _to_vn_local(row.end_time)
-        if isinstance(row.end_time, datetime)
-        else datetime.fromtimestamp(start_dt.timestamp() + dur_min * 60, tz=VN_TIMEZONE)
-    )
-    if end_dt <= start_dt:
-        end_dt = datetime.fromtimestamp(start_dt.timestamp() + dur_min * 60, tz=VN_TIMEZONE)
-    slot_enum = (
-        row.time_slot
-        if isinstance(row.time_slot, TimeSlot)
-        else TimeSlot(str(row.time_slot or "MORNING").upper())
-    )
-    cat_enum = (
-        row.category
-        if isinstance(row.category, StopCategory)
-        else StopCategory(str(row.category or "OTHER").upper())
-    )
-    status_enum = (
-        row.stop_status
-        if isinstance(row.stop_status, StopStatus)
-        else StopStatus(str(row.stop_status or "VOTING_OPEN").upper())
-    )
-    tmode_enum = (
-        row.transport_mode
-        if isinstance(row.transport_mode, TransportMode)
-        else TransportMode(str(row.transport_mode or "TAXI_GRAB").upper())
-    )
-    return PlaceStopDTO(
-        day_number=day_n,
-        stop_date=stop_d,
-        time_slot=slot_enum,
-        order_index=order_i,
-        start_time=start_dt,
-        end_time=end_dt,
-        duration_minutes=dur_min,
-        slot_title=(
-            str(row.metadata_.get("slot_title")).strip()[:120]
-            if isinstance(row.metadata_, dict)
-            and isinstance(row.metadata_.get("slot_title"), str)
-            and row.metadata_.get("slot_title").strip()
-            else None
-        ),
-        place_name=str(row.place_name or "Điểm dừng")[:255],
-        place_ref_id=str(row.place_ref_id or row.id)[:255],
-        address=str(row.address or destination or "Việt Nam")[:500],
-        category=cat_enum,
-        lat=float(row.lat) if row.lat is not None else 0.0,
-        lng=float(row.lng) if row.lng is not None else 0.0,
-        estimated_cost=_to_decimal(row.estimated_cost) or Decimal("0"),
-        transport_mode=tmode_enum,
-        transit_duration_minutes=int(row.transit_duration_minutes or 0),
-        transit_distance_km=float(row.transit_distance_km or 0.0),
-        transit_cost=_to_decimal(row.transit_cost) or Decimal("0"),
-        stop_status=status_enum,
-        selected_candidate_id=row.selected_candidate_id,
-        note=row.note,
-        metadata=dict(row.metadata_) if isinstance(row.metadata_, dict) else {},
     )
 
 

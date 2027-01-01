@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timezone
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 import uuid
@@ -12,6 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_agents.grounding.geo_clustering import DEFAULT_MAX_RADIUS_KM
 from app.ai_agents.grounding.map_verifier import haversine_km, is_valid_place_id
+from app.ai_agents.shared_helpers import (
+    chronological_stop_key as _chronological_stop_key,
+    to_vn_datetime as _to_vn_aware,
+)
 from app.ai_agents.state import AgentState, PlaceStopDTO
 from app.models.chat_message import ChatMessage
 from app.models.checklist import ChecklistItem
@@ -38,19 +42,6 @@ from app.schemas.consensus import (
 from app.services.plan_service import PlanService
 
 _INACTIVE_STOP_STATUSES = (StopStatus.SKIPPED_ON_TRIP, StopStatus.REJECTED_IN_VOTE)
-_VN_TIMEZONE = timezone(timedelta(hours=7))
-_TIME_SLOT_RANK = {
-    TimeSlot.MORNING: 0,
-    TimeSlot.AFTERNOON: 1,
-    TimeSlot.EVENING: 2,
-}
-
-
-def _to_vn_aware(dt: datetime) -> datetime:
-    """Convert aware datetime to Asia/Ho_Chi_Minh (+07:00); interpret naive as +07:00."""
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=_VN_TIMEZONE)
-    return dt.astimezone(_VN_TIMEZONE)
 
 
 def _reindex_day_stops_chronologically(day_stops: List[PlanStop]) -> List[PlanStop]:
@@ -121,22 +112,6 @@ def _serialize_days_overview_to_roadmap(
             }
         )
     return roadmap_sync
-
-
-def _chronological_stop_key(stop: Any) -> Tuple[int, Tuple[int, float], int, int]:
-    start_dt = getattr(stop, "start_time", None)
-    if isinstance(start_dt, datetime):
-        aware = _to_vn_aware(start_dt)
-        time_key = (0, aware.timestamp())
-    else:
-        time_key = (1, 0.0)
-    slot = getattr(stop, "time_slot", None)
-    return (
-        int(getattr(stop, "day_number", 1) or 1),
-        time_key,
-        _TIME_SLOT_RANK.get(slot, 9),
-        int(getattr(stop, "order_index", 0) or 0),
-    )
 
 
 _OTA_HOTEL_ID_PREFIXES = ("agoda:", "google_hotels:", "ivivu:", "airbnb:")
