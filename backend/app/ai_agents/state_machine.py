@@ -694,7 +694,7 @@ class TwoPhaseStateMachine:
         # The LLM already observes every mid-turn state change inside the appended ToolResult messages.
         turn_now_ctx = get_vietnam_now_context()
         turn_state_context = (
-            self._serialize_state_context_block(state)
+            self._serialize_state_context_block(state, prior_history=prior_history)
             if (not self.extra_system_context and self.include_default_state_context)
             else None
         )
@@ -973,7 +973,11 @@ class TwoPhaseStateMachine:
         return results
 
     @staticmethod
-    def _serialize_state_context_block(state: AgentState) -> str:
+    def _serialize_state_context_block(
+        state: AgentState,
+        *,
+        prior_history: Optional[List[AgentMessageDTO]] = None,
+    ) -> str:
         """Serialize compact non-empty AgentState snapshot for system context (frozen per turn for KV-cache)."""
         desires_map = state.user_desires or {}
         prep_map = desires_map.get("prep_state") if isinstance(desires_map.get("prep_state"), dict) else {}
@@ -982,6 +986,19 @@ class TwoPhaseStateMachine:
             or (str(prep_map.get("theme")).strip() if prep_map.get("theme") else None)
             or None
         )
+        prior_texts = {
+            (m.content or "").strip()
+            for m in (prior_history or [])
+            if isinstance(m.content, str) and m.content.strip()
+        }
+        deduped_recent_chat: List[str] = []
+        for item in compact_chat_history_messages((desires_map.get("recent_chat") or [])[-8:]):
+            raw_txt = str(item.get("content") or "").strip()
+            if not raw_txt or raw_txt in prior_texts:
+                continue
+            deduped_recent_chat.append(
+                f"[{item.get('author') or item.get('role')}]: {raw_txt}"
+            )
         raw_state_context: Dict[str, Any] = {
             "event_id": state.event_id,
             "phase": state.phase.value,
@@ -1010,12 +1027,7 @@ class TwoPhaseStateMachine:
             "macro_locked": state.macro_locked,
             "final_locked": state.final_locked,
             "dietary_preferences": state.dietary_preferences,
-            "recent_chat": [
-                f"[{item.get('author') or item.get('role')}]: {item.get('content')}"
-                for item in compact_chat_history_messages(
-                    (desires_map.get("recent_chat") or [])[-8:]
-                )
-            ],
+            "recent_chat": deduped_recent_chat,
             "pending_questions": state.pending_questions,
             "missing_fields": state.missing_fields,
             "daily_themes_count": len(state.daily_themes),
@@ -1065,7 +1077,7 @@ class TwoPhaseStateMachine:
             sys_instructions.append(
                 frozen_state_context
                 if frozen_state_context is not None
-                else self._serialize_state_context_block(state)
+                else self._serialize_state_context_block(state, prior_history=prior_history)
             )
 
         now_ctx = turn_now_ctx if turn_now_ctx is not None else get_vietnam_now_context()

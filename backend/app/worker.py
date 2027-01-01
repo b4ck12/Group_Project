@@ -2295,24 +2295,35 @@ class AgentWorkerRuntime:
                         if budget_limit is not None
                         else None
                     )
-                    stage3_extra["schedule_context"] = _build_schedule_context(
+                    raw_sched = _build_schedule_context(
                         qa_state,
                         stage3_active_stops,
                         remaining_vnd=remaining_vnd,
                     )
-                    if qa_state.daily_themes:
-                        stage3_extra["daily_themes"] = [
-                            t.model_dump(mode="json") for t in qa_state.daily_themes
-                        ]
+                    # C2: When active_plan_summary already carries localized stops (with DB UUIDs),
+                    # omit duplicate per-stop lists from schedule_context to avoid sending stops twice.
+                    has_summary_stops = (
+                        isinstance(qa_active_summary, dict)
+                        and isinstance(qa_active_summary.get("stops"), list)
+                        and len(qa_active_summary["stops"]) > 0
+                    )
+                    if has_summary_stops:
+                        raw_sched = {
+                            **raw_sched,
+                            "days": [
+                                {k: v for k, v in d.items() if k != "stops"}
+                                for d in raw_sched.get("days", [])
+                            ],
+                        }
+                    stage3_extra["schedule_context"] = raw_sched
 
-            qa_context_payload: Dict[str, Any] = {
+            raw_qa_context: Dict[str, Any] = {
                 "event_id": qa_state.event_id,
                 "qa_stage": qa_stage,
                 "phase": qa_state.phase.value,
                 "macro_locked": qa_state.macro_locked,
                 "final_locked": qa_state.final_locked,
                 "plan_stage": (qa_state.user_desires or {}).get("plan_stage"),
-                "group_readiness": (qa_state.user_desires or {}).get("group_readiness"),
                 "plan_stops_count": resolved_stops_count,
                 "last_execution_status": last_execution_status,
                 "destination": qa_state.destination,
@@ -2329,12 +2340,23 @@ class AgentWorkerRuntime:
                 "transit_info": qa_state.transit_info.model_dump(mode="json")
                 if qa_state.transit_info
                 else None,
-                "pending_questions": qa_state.pending_questions,
-                "missing_fields": qa_state.missing_fields,
                 "dietary_preferences": qa_state.dietary_preferences,
-                "prep_state": (qa_state.user_desires or {}).get("prep_state"),
                 "active_plan_summary": qa_active_summary,
             }
+            if not qa_state.macro_locked:
+                raw_qa_context["group_readiness"] = (qa_state.user_desires or {}).get("group_readiness")
+                raw_qa_context["prep_state"] = (qa_state.user_desires or {}).get("prep_state")
+                raw_qa_context["pending_questions"] = qa_state.pending_questions
+                raw_qa_context["missing_fields"] = qa_state.missing_fields
+            qa_context_payload: Dict[str, Any] = {
+                k: v
+                for k, v in raw_qa_context.items()
+                if v is not None and v != "" and v != [] and v != {}
+            }
+            # Preserve explicit lock booleans and stop counts even when False / 0
+            qa_context_payload["macro_locked"] = qa_state.macro_locked
+            qa_context_payload["final_locked"] = qa_state.final_locked
+            qa_context_payload["plan_stops_count"] = resolved_stops_count
             if stage3_extra:
                 qa_context_payload.update(stage3_extra)
             qa_context_json = json.dumps(

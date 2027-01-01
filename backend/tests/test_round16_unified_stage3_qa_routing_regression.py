@@ -213,9 +213,13 @@ async def test_issue_82_stage3_agent_qa_injects_next_slot_target_when_zero_open_
     assert ctx_data["schedule_context"]["total_days"] == 2
     assert ctx_data["schedule_context"]["remaining_budget_vnd"] == "3900000"
     assert ctx_data["schedule_context"]["days"][0]["date"] == "2026-12-28"
+    assert ctx_data["schedule_context"]["days"][0]["theme"] == "Lên núi thong thả"
     assert ctx_data["schedule_context"]["days"][0]["stops"][0]["place"] == "Phở Gà Lâm Quán"
     assert ctx_data["schedule_context"]["days"][0]["stops"][0]["time"] == "08:20–09:30"
-    assert len(ctx_data["daily_themes"]) == 2
+    assert len(ctx_data["schedule_context"]["days"]) == 2
+    assert "daily_themes" not in ctx_data
+    assert "prep_state" not in ctx_data
+    assert "group_readiness" not in ctx_data
 
     # When an open voting stop exists (open_stops_count == 1), next_slot_target is omitted
     open_cafe = confirmed_breakfast.model_copy(

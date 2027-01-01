@@ -149,37 +149,25 @@ async def chat_stream(
         combined_context["plan_stops_count"] = (
             len(snapshot.active_plan.stops) if snapshot.active_plan is not None else 0
         )
-        combined_context["last_execution_status"] = last_execution_status
+        if last_execution_status is not None:
+            combined_context["last_execution_status"] = last_execution_status
         if checkpoint_state is not None:
-            combined_context["agent_checkpoint"] = {
+            ckpt_extra: Dict[str, Any] = {
                 "phase": checkpoint_state.phase.value,
-                "macro_locked": bool(snapshot.macro_locked or checkpoint_state.macro_locked),
-                "final_locked": bool(snapshot.final_locked or checkpoint_state.final_locked),
-                "plan_stage": snapshot.plan_stage,
-                "last_execution_status": last_execution_status,
-                "destination": checkpoint_state.destination,
-                "start_date": checkpoint_state.start_date.isoformat()
-                if checkpoint_state.start_date
-                else None,
-                "end_date": checkpoint_state.end_date.isoformat()
-                if checkpoint_state.end_date
-                else None,
-                "total_budget": str(checkpoint_state.effective_total_budget())
-                if checkpoint_state.effective_total_budget() is not None
-                else None,
-                "origin_city": checkpoint_state.origin_city,
-                "transit_info": checkpoint_state.transit_info.model_dump(mode="json")
-                if checkpoint_state.transit_info
-                else None,
-                "pending_questions": checkpoint_state.pending_questions,
-                "missing_fields": checkpoint_state.missing_fields,
                 "daily_themes_count": len(checkpoint_state.daily_themes),
-                "plan_stops_count": len(checkpoint_state.plan_stops)
-                or combined_context["plan_stops_count"],
             }
+            if checkpoint_state.pending_questions:
+                ckpt_extra["pending_questions"] = checkpoint_state.pending_questions
+            if checkpoint_state.missing_fields:
+                ckpt_extra["missing_fields"] = checkpoint_state.missing_fields
+            if checkpoint_state.transit_info and not combined_context.get("transit_mode"):
+                ckpt_extra["transit_info"] = checkpoint_state.transit_info.model_dump(mode="json")
+            if checkpoint_state.plan_stops and not combined_context["plan_stops_count"]:
+                combined_context["plan_stops_count"] = len(checkpoint_state.plan_stops)
+            combined_context["agent_checkpoint"] = ckpt_extra
         instructions.append(
             "Real Room Context:\n"
-            + json.dumps(combined_context, ensure_ascii=False)
+            + json.dumps(combined_context, ensure_ascii=False, separators=(",", ":"))
         )
         compacted_stream_msgs = compact_chat_history_messages(
             [
