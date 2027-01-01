@@ -695,9 +695,12 @@ def _build_schedule_context(
     )
 
     themes_by_day: Dict[int, str] = {}
+    summaries_by_day: Dict[int, str] = {}
     for t in state.daily_themes or []:
         if t.theme:
             themes_by_day[t.day] = t.theme
+        if t.summary and t.summary.strip() and t.summary.strip() != (t.theme or "").strip():
+            summaries_by_day[t.day] = t.summary.strip()
 
     ref_stop_with_date = next((s for s in active_stops if s.stop_date is not None), None)
 
@@ -734,24 +737,30 @@ def _build_schedule_context(
                 "cat": s.category.value,
                 "title": s.slot_title or (s.metadata or {}).get("slot_title") or s.place_name,
                 "place": s.place_name,
+                "ref": s.place_ref_id,
                 "lat": round(float(s.lat), 5),
                 "lng": round(float(s.lng), 5),
             }
+            if s.estimated_cost and s.estimated_cost > Decimal("0"):
+                entry["cost"] = str(s.estimated_cost)
+            if s.stop_status != StopStatus.SELECTED_AFTER_VOTE:
+                entry["status"] = s.stop_status.value
             if is_fixed:
                 entry["fixed"] = True
             if ov_role:
                 entry["overview_role"] = ov_role
             compact_stops.append(entry)
 
-        days_list.append(
-            {
-                "day": day_num,
-                "date": day_date,
-                "theme": themes_by_day.get(day_num),
-                "category_counts": cat_counts,
-                "stops": compact_stops,
-            }
-        )
+        day_entry: Dict[str, Any] = {
+            "day": day_num,
+            "date": day_date,
+            "theme": themes_by_day.get(day_num),
+            "category_counts": cat_counts,
+            "stops": compact_stops,
+        }
+        if day_num in summaries_by_day:
+            day_entry["summary"] = summaries_by_day[day_num]
+        days_list.append(day_entry)
 
     return {
         "requested_target_day": parsed_req_day,
@@ -3410,15 +3419,9 @@ class AgentWorkerRuntime:
         )
         compact_cached_pool = balance_poi_pool_by_category(
             unused_cached_pool,
-            max_total=25,
-            max_per_category=6,
+            max_total=15,
+            max_per_category=5,
         )
-        day_category_counts: Dict[str, Dict[str, int]] = {}
-        for stop in active_stops:
-            day_key = str(stop.day_number)
-            cat_key = stop.category.value
-            day_bucket = day_category_counts.setdefault(day_key, {})
-            day_bucket[cat_key] = day_bucket.get(cat_key, 0) + 1
 
         target_day_hint = payload.get("target_day")
         schedule_context = _build_schedule_context(
@@ -3469,15 +3472,14 @@ class AgentWorkerRuntime:
             or (str(prep_now.get("theme")).strip() if prep_now.get("theme") else None)
             or None
         )
-        curate_context = {
+        raw_curate_context: Dict[str, Any] = {
             "destination": state.destination,
             "origin_city": state.origin_city,
             "start_date": state.start_date.isoformat() if state.start_date else None,
             "end_date": state.end_date.isoformat() if state.end_date else None,
             "group_size": state.group_size,
             "total_budget_vnd": str(budget_limit) if budget_limit is not None else None,
-            "already_spent_vnd": str(spent_vnd),
-            "remaining_budget_vnd": str(remaining_vnd) if remaining_vnd is not None else None,
+            "already_spent_vnd": str(spent_vnd) if spent_vnd > Decimal("0") else None,
             "trip_theme": resolved_trip_theme,
             "outbound_time_window": desires_now.get("outbound_time_window") or prep_now.get("outboundTimeWindow"),
             "return_time_window": desires_now.get("return_time_window") or prep_now.get("returnTimeWindow"),
@@ -3485,51 +3487,20 @@ class AgentWorkerRuntime:
             "preferred_airline": desires_now.get("preferred_airline") or prep_now.get("preferredAirline"),
             "rooms_count": desires_now.get("rooms_count") or prep_now.get("roomsCount"),
             "hotel_preference": desires_now.get("hotel_preference") or prep_now.get("hotelPreference"),
-            "is_hotel_prebooked": (
-                desires_now.get("is_hotel_prebooked")
-                if isinstance(desires_now.get("is_hotel_prebooked"), bool)
-                else (
-                    prep_now.get("isHotelPrebooked")
-                    if isinstance(prep_now.get("isHotelPrebooked"), bool)
-                    else None
-                )
-            ),
             "dietary_preferences": state.dietary_preferences,
-            "daily_themes": [t.model_dump(mode="json") for t in state.daily_themes],
-            "day_category_counts": day_category_counts,
             "schedule_context": schedule_context,
             "intercity_departure_route": intercity_departure_route,
             "intercity_return_route": intercity_return_route,
             "recent_chat": formatted_recent_chat,
-            "existing_active_stops": [
-                {
-                    "day_number": s.day_number,
-                    "order_index": s.order_index,
-                    "time_slot": s.time_slot.value,
-                    "start_time": (
-                        s.start_time.astimezone(VN_TIMEZONE)
-                        if s.start_time.tzinfo is not None
-                        else s.start_time.replace(tzinfo=VN_TIMEZONE)
-                    ).isoformat(timespec="seconds"),
-                    "end_time": (
-                        s.end_time.astimezone(VN_TIMEZONE)
-                        if s.end_time.tzinfo is not None
-                        else s.end_time.replace(tzinfo=VN_TIMEZONE)
-                    ).isoformat(timespec="seconds"),
-                    "place_name": s.place_name,
-                    "place_ref_id": s.place_ref_id,
-                    "category": s.category.value,
-                    "lat": s.lat,
-                    "lng": s.lng,
-                    "estimated_cost": str(s.estimated_cost),
-                    "stop_status": s.stop_status.value,
-                }
-                for s in active_stops
-            ],
-            "already_used_place_ref_ids": sorted(used_place_ids),
-            "cached_poi_pool_count": len(compact_cached_pool),
             "cached_poi_pool": compact_cached_pool,
         }
+        curate_context = {
+            k: v
+            for k, v in raw_curate_context.items()
+            if v is not None and v != "" and v != [] and v != {}
+        }
+        curate_context["schedule_context"] = schedule_context
+        curate_context["cached_poi_pool"] = compact_cached_pool
         user_note_hint = raw_content.strip()
         short_prompt_parts = [
             "Hãy tuyển chọn & kiểm chứng đúng 1 điểm dừng tiếp theo theo thứ tự thời gian và gọi `commit_next_stop`."
@@ -3556,6 +3527,7 @@ class AgentWorkerRuntime:
                     micro_instructions=DEFAULT_NEXT_STOP_INSTRUCTIONS,
                     extra_system_context=curate_context_block,
                     include_default_state_context=False,
+                    include_prior_history=False,
                     max_steps=self.state_machine.max_steps,
                     agent_name="tripmate_curate_next_stop",
                 )

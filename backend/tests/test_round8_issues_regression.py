@@ -402,14 +402,17 @@ async def test_issue_61_62_worker_curate_context_local_times_and_balanced_pool()
     ctx_json = captured_instructions[0].split(marker, 1)[1].splitlines()[0]
     ctx = json.loads(ctx_json)
 
-    # Issue 61: existing stop times converted to +07:00 (08:00 & 09:30)
-    assert ctx["existing_active_stops"][0]["start_time"] == "2026-12-27T08:00:00+07:00"
-    assert ctx["existing_active_stops"][0]["end_time"] == "2026-12-27T09:30:00+07:00"
+    # Issue 61 & C1: existing stop times converted to +07:00 (08:00–09:30) inside schedule_context.days
+    day1_ctx = ctx["schedule_context"]["days"][0]
+    assert day1_ctx["stops"][0]["time"] == "08:00–09:30"
+    assert day1_ctx["stops"][0]["ref"] == day1_stop.place_ref_id
+    assert "existing_active_stops" not in ctx
+    assert "day_category_counts" not in ctx
 
-    # Issue 62: day_category_counts present and cached_poi_pool balanced (cafes capped at 6!)
-    assert ctx["day_category_counts"] == {"1": {"ATTRACTION": 1}}
+    # Issue 62 & C1: category_counts inside schedule_context.days and cached_poi_pool balanced (capped at 5/cat)
+    assert day1_ctx["category_counts"] == {"ATTRACTION": 1}
     pool_cats = [p.get("search_category") for p in ctx["cached_poi_pool"]]
-    assert pool_cats.count("CAFE") <= 6
+    assert pool_cats.count("CAFE") <= 5
     assert pool_cats.count("ATTRACTION") == 4
     assert pool_cats.count("RESTAURANT") == 4
 

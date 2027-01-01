@@ -201,7 +201,7 @@ DEFAULT_NEXT_STOP_INSTRUCTIONS = (
     "`intercity_return_route`, with 2-3 real return flights carrying `start_time`/`end_time`/`duration_minutes` "
     "in `candidate_options` if `FLIGHT` `flight_candidates` exist) BEFORE setting `is_itinerary_complete=True`.\n"
     "   - Balance each day across genuine sightseeing (`ATTRACTION`/`ENTERTAINMENT`) and local meals (`RESTAURANT`). "
-    "Default to AT MOST 1 `CAFE` stop per day (check `day_category_counts` first!) unless the group or locked day "
+    "Default to AT MOST 1 `CAFE` stop per day (check `schedule_context.days[*].category_counts` first!) unless the group or locked day "
     "theme explicitly focuses on cafes/coffee hopping.\n"
     "   - Check `cached_poi_pool` first (already filtered to exclude used venues and balanced by category). "
     "If a suitable fresh venue matching the target slot's category is already in `cached_poi_pool`, reuse it. "
@@ -215,7 +215,7 @@ DEFAULT_NEXT_STOP_INSTRUCTIONS = (
     "what the group does in that time slot (e.g., 'Check-in nhận phòng', 'Ăn trưa đặc sản', 'Cà phê chiều "
     "ngắm mây', 'Tham quan & chụp ảnh', 'Ăn tối địa phương') — NEVER put a specific venue name in `slot_title`.\n"
     "   - CROSS-DAY UNIQUENESS: NEVER repeat ANY venue (`place_ref_id`) already scheduled on ANY earlier "
-    "day (`existing_active_stops` / `already_used_place_ref_ids`) — neither as the primary stop nor inside "
+    "day (`schedule_context.days[*].stops[*].ref`) — neither as the primary stop nor inside "
     "`candidate_options` or `backup_options`! Every day must feature fresh venues.\n"
     "   - `category` MUST be one of: `ATTRACTION`, `RESTAURANT`, `CAFE`, `HOTEL`, `ENTERTAINMENT`, "
     "`TRANSPORT`, `SHOPPING`, `OTHER` (same for every item in `candidate_options` and `backup_options`).\n"
@@ -383,6 +383,7 @@ class TwoPhaseStateMachine:
         finalized_handler: Optional[PhaseHandler] = None,
         extra_system_context: Optional[str] = None,
         include_default_state_context: bool = True,
+        include_prior_history: bool = True,
         agent_name: Optional[str] = None,
     ):
         self.model = model
@@ -404,6 +405,7 @@ class TwoPhaseStateMachine:
         self.finalized_handler = finalized_handler
         self.extra_system_context = extra_system_context
         self.include_default_state_context = include_default_state_context
+        self.include_prior_history = include_prior_history
         self.agent_name = agent_name
 
     def resolve_phase(self, state: AgentState) -> AgentPhase:
@@ -431,7 +433,9 @@ class TwoPhaseStateMachine:
         agent_trace: List[str] = []
 
         state.phase = self.resolve_phase(state)
-        prior_history: List[AgentMessageDTO] = list(state.messages[-16:])
+        prior_history: List[AgentMessageDTO] = (
+            list(state.messages[-16:]) if self.include_prior_history else []
+        )
 
         if user_input:
             try:
@@ -1084,7 +1088,7 @@ class TwoPhaseStateMachine:
         if events:
             for ev in events:
                 contents.extend(ev.content)
-        elif not prior_history:
+        elif not prior_history and self.include_prior_history:
             compacted_state_msgs = compact_chat_history_messages(
                 [
                     {"role": msg.role, "content": msg.content}

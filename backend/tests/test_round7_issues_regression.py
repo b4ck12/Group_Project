@@ -280,7 +280,11 @@ async def test_issue_60_worker_filters_cached_poi_pool_and_releases_curate_lock(
     marker = "CURRENT PROGRESSIVE CURATION STATE (authoritative DB truth):\n"
     raw_json = captured_instructions[0].split(marker, 1)[1].splitlines()[0]
     ctx = json.loads(raw_json)
-    assert ctx["already_used_place_ref_ids"] == ["ChIJUsedDay1Venue00001"]
+    # C1: used venue refs live inside schedule_context.days[*].stops[*].ref (no duplicate top-level arrays)
+    day1_stops = ctx["schedule_context"]["days"][0]["stops"]
+    assert [s["ref"] for s in day1_stops] == ["ChIJUsedDay1Venue00001"]
+    assert "existing_active_stops" not in ctx
+    assert "already_used_place_ref_ids" not in ctx
     assert [p["place_id"] for p in ctx["cached_poi_pool"]] == ["ChIJFreshDay2Venue0002"]
     mock_release.assert_awaited_once_with(event_id, plan_id)
 

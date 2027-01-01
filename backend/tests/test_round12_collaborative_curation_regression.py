@@ -767,7 +767,7 @@ async def test_issue_74_same_city_trip_persists_only_one_initial_stop():
     joined = "\n".join(captured_requests[0].instructions)
     marker = "CURRENT PROGRESSIVE CURATION STATE (authoritative DB truth):\n"
     ctx = json.loads(joined.split(marker, 1)[1].splitlines()[0])
-    assert ctx["intercity_departure_route"] is None
+    assert ctx.get("intercity_departure_route") is None
 
 
 # ---------------------------------------------------------------------------
