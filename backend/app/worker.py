@@ -16,7 +16,6 @@ import os
 import re
 import signal
 import socket
-import time
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from opentelemetry.trace import SpanKind
@@ -30,16 +29,13 @@ from app.ai_agents.context_loader import (
     compact_chat_history_messages,
 )
 from app.ai_agents.dal import AgentCheckpointDAL, CheckpointNotFoundError
-from app.ai_agents.grounding.geo_clustering import GeoClusteringService
-from app.ai_agents.grounding.map_verifier import MapVerifierService, haversine_km
+from app.ai_agents.grounding.map_verifier import haversine_km
 from app.ai_agents.model_abstraction import (
     LLMModelAbstraction,
     LlmRequest,
     Message,
-    ToolCall,
-    ToolResult,
-    log_step_token_attribution,
 )
+from app.ai_agents.qa_runner import BASE_QA_INSTRUCTIONS, run_qa_tool_loop
 from app.ai_agents.persistence import (
     AgentPlanPersistenceService,
     get_overview_role,
@@ -50,7 +46,6 @@ from app.ai_agents.state import AgentPhase, AgentState, PlaceStopDTO
 from app.schemas.consensus import CandidateOption
 from app.ai_agents.state_machine import (
     DEFAULT_NEXT_STOP_INSTRUCTIONS,
-    REALTIME_CAPABILITY_BOUNDARIES,
     VN_TIMEZONE,
     AgentExecutionResult,
     TwoPhaseStateMachine,
@@ -61,18 +56,9 @@ from app.ai_agents.toolkits import (
     _lookup_city_coords,
     _normalize_city_key,
     balance_poi_pool_by_category,
-    build_adapt_finalized_stop_tool,
-    build_add_stop_candidate_option_tool,
-    build_chat_qa_toolkit,
-    build_insert_plan_stop_tool,
     build_macro_toolkit,
     build_next_stop_toolkit,
-    build_remove_open_stop_tool,
-    build_update_open_stop_tool,
-    build_update_trip_facts_tool,
-    build_upsert_checklist_items_tool,
-    build_upsert_day_theme_option_tool,
-    build_upsert_macro_proposal_tool,
+    build_qa_toolkit,
 )
 from app.services.external_travel_service import ExternalTravelService
 from app.services.flight_service import (
@@ -175,30 +161,6 @@ SHARED_QA_ROOM_WRITE_TOOL_NAMES = frozenset(
     {
         "upsert_checklist_items",
     }
-)
-
-BASE_QA_INSTRUCTIONS = (
-    "You are TripMate AI, a concise, friendly Vietnam & ASEAN group travel assistant. "
-    "Use the Real Room Context (`qa_stage`, `phase`, `macro_locked`, `final_locked`, `plan_stage`, "
-    "`plan_stops_count`, `members`, `[SpeakerName]:` chat history) and available tools.\n"
-    "SHARED RULES:\n"
-    "- Answer simple questions directly; do not append unsolicited planning pitches.\n"
-    "- Respect `[SpeakerName]:` attribution and `members`; treat `event_name` as room title only.\n"
-    "- Report lock/phase status strictly from context (never say waiting for lock when `macro_locked` is True).\n"
-    "- STRICT HONESTY: NEVER claim that you updated, saved, or persisted any trip fact, proposal, "
-    "day theme, stop, checklist item, or adaptation unless that write tool succeeded in this turn.\n"
-    "- You can read (`list_checklist_items`) and update (`upsert_checklist_items`) the room 'Checklist' tab, "
-    "and use available live lookup tools (places, hotels, flights, weather, FX, routes).\n"
-    "- NO JARGON/ENUMS: NEVER write 'Prep Form', 'Option A/B/C', raw enums (VACATION, DAY_HANGOUT, "
-    "MODERATE, ECONOMY, LUXURY, FLIGHT, TRAIN, INTERCITY_BUS, NONE, VOTING_OPEN, SELECTED_AFTER_VOTE), "
-    "or internal tool/schema names. ALWAYS use exact UI labels: 'bảng Chuẩn bị chuyến đi', "
-    "'Xác nhận sẵn sàng', 'Gọi @TripMate tìm & tính ngày giờ', 'Chủ đề & Hướng đi', "
-    "'Phần 1 · Hướng đi tổng thể', 'Phần 2 · Chủ đề từng ngày', 'Chốt Khung Chính', "
-    "'Chốt điểm này', 'Mở lại chọn', 'Khóa lịch', 'Lịch trình chi tiết', 'Trưởng nhóm'.\n"
-    "- NEVER guess or cite specific road distances (km) or travel hours from memory — call "
-    "`get_travel_route` first (passing known coordinates) or omit km/hour numbers.\n"
-    "- Never fabricate prices, venues, or weather; report failures honestly.\n"
-    + REALTIME_CAPABILITY_BOUNDARIES
 )
 
 POST_LOCK_NUDGE_INSTRUCTIONS = (
@@ -1835,34 +1797,7 @@ class AgentWorkerRuntime:
         self.plan_persistence = plan_persistence or (
             AgentPlanPersistenceService() if session_factory is not None else None
         )
-        qa_map_verifier = MapVerifierService(require_verified_hours=False)
-        qa_geo_clustering = GeoClusteringService(
-            geo_service=GeoMasterService(),
-            category_aware=True,
-        )
-        self.qa_tools = [
-            *build_chat_qa_toolkit(session_factory=session_factory),
-            build_upsert_checklist_items_tool(session_factory),
-            build_update_trip_facts_tool(),
-            build_upsert_macro_proposal_tool(session_factory),
-            build_upsert_day_theme_option_tool(session_factory),
-            build_add_stop_candidate_option_tool(session_factory),
-            build_insert_plan_stop_tool(
-                session_factory,
-                map_verifier=qa_map_verifier,
-                geo_clustering=qa_geo_clustering,
-            ),
-            build_update_open_stop_tool(
-                session_factory,
-                map_verifier=qa_map_verifier,
-                geo_clustering=qa_geo_clustering,
-            ),
-            build_remove_open_stop_tool(session_factory),
-            build_adapt_finalized_stop_tool(
-                session_factory,
-                map_verifier=qa_map_verifier,
-            ),
-        ]
+        self.qa_tools = build_qa_toolkit(stage="all", session_factory=session_factory)
 
     @classmethod
     def from_default_settings(cls) -> AgentWorkerRuntime:
@@ -2261,123 +2196,30 @@ class AgentWorkerRuntime:
                 ensure_ascii=False,
                 separators=(",", ":"),
             )
-            qa_tool_defs = [
-                t.tool_definition for t in active_qa_tools if t.tool_definition is not None
-            ]
-            qa_tools_by_name = {t.name: t for t in active_qa_tools}
-
-            usage: List[Dict[str, Any]] = []
-            qa_trace: List[str] = []
-            answer_text = ""
-            last_provider: Optional[str] = None
-            last_model: Optional[str] = None
-            qa_had_error = False
-            qa_error_detail: Optional[str] = None
-            for _step in range(8):
-                qa_request = LlmRequest(
-                    instructions=[
-                        f"{BASE_QA_INSTRUCTIONS}\n\n{stage_instructions}",
-                        f"Real Room Context:\n{qa_context_json}",
-                        f"Current Local Time ({now_ctx['timezone']}, UTC{now_ctx['utc_offset']}): "
-                        f"{now_ctx['human_vi']} (ISO: {now_ctx['iso_datetime']})",
-                    ],
-                    contents=qa_contents,
-                    tools=qa_tool_defs,
-                    tool_choice="auto" if qa_tool_defs else None,
-                )
-                try:
-                    llm_response = await self.model.generate(qa_request)
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    qa_had_error = True
-                    qa_error_detail = f"{type(exc).__name__}: {exc}"
-                    logger.warning(
-                        "AGENT_QA model error event_id=%s step=%d: %s",
-                        event_id,
-                        _step,
-                        qa_error_detail,
-                    )
-                    answer_text = (
-                        "Xin lỗi, @TripMate AI đang gặp sự cố kết nối tạm thời nên chưa thể trả lời "
-                        "lượt này. Bạn thử gửi lại sau giây lát giúp mình nhé!"
-                    )
-                    break
-                last_provider = llm_response.provider
-                last_model = llm_response.model
-                if llm_response.usage_metadata:
-                    usage.append(llm_response.usage_metadata)
-                log_step_token_attribution(
-                    event_id=event_id,
-                    agent_name="tripmate_qa",
-                    step=_step + 1,
-                    request=qa_request,
-                    usage_metadata=llm_response.usage_metadata,
-                )
-
-                tool_calls = [c for c in llm_response.content if isinstance(c, ToolCall)]
-                if not tool_calls:
-                    answer_text = _extract_assistant_text(llm_response.content)
-                    break
-
-                qa_contents.extend(llm_response.content)
-                for tc in tool_calls:
-                    t_start = time.perf_counter()
-                    tool_obj = qa_tools_by_name.get(tc.name)
-                    if tool_obj is None:
-                        dur_ms = int((time.perf_counter() - t_start) * 1000)
-                        logger.info(
-                            "agent_qa_tool_call event_id=%s tool=%s status=not_found duration_ms=%d",
-                            event_id,
-                            tc.name,
-                            dur_ms,
-                        )
-                        qa_trace.append(f"{tc.name} -> not_found ({dur_ms}ms)")
-                        qa_contents.append(
-                            ToolResult(
-                                tool_call_id=tc.tool_call_id,
-                                name=tc.name,
-                                status="error",
-                                content=[f"Tool '{tc.name}' is not available in read-only Q&A."],
-                            )
-                        )
-                        continue
-                    try:
-                        out = await tool_obj(qa_state, **tc.arguments)
-                        dur_ms = int((time.perf_counter() - t_start) * 1000)
-                        logger.info(
-                            "agent_qa_tool_call event_id=%s tool=%s status=success duration_ms=%d",
-                            event_id,
-                            tc.name,
-                            dur_ms,
-                        )
-                        qa_trace.append(f"{tc.name} -> ok ({dur_ms}ms)")
-                        qa_contents.append(
-                            ToolResult(
-                                tool_call_id=tc.tool_call_id,
-                                name=tc.name,
-                                status="success",
-                                content=[out],
-                            )
-                        )
-                    except Exception as exc:
-                        dur_ms = int((time.perf_counter() - t_start) * 1000)
-                        logger.info(
-                            "agent_qa_tool_call event_id=%s tool=%s status=error duration_ms=%d error=%s",
-                            event_id,
-                            tc.name,
-                            dur_ms,
-                            str(exc)[:180],
-                        )
-                        qa_trace.append(f"{tc.name} -> error ({dur_ms}ms)")
-                        qa_contents.append(
-                            ToolResult(
-                                tool_call_id=tc.tool_call_id,
-                                name=tc.name,
-                                status="error",
-                                content=[f"Error executing '{tc.name}': {exc}"],
-                            )
-                        )
+            qa_loop_result = await run_qa_tool_loop(
+                model=self.model,
+                state=qa_state,
+                instructions=[
+                    f"{BASE_QA_INSTRUCTIONS}\n\n{stage_instructions}",
+                    f"Real Room Context:\n{qa_context_json}",
+                    f"Current Local Time ({now_ctx['timezone']}, UTC{now_ctx['utc_offset']}): "
+                    f"{now_ctx['human_vi']} (ISO: {now_ctx['iso_datetime']})",
+                ],
+                contents=qa_contents,
+                tools=active_qa_tools,
+                max_steps=8,
+                event_id=event_id,
+                agent_name="tripmate_qa",
+                log_prefix="agent_qa_tool_call",
+                swallow_model_errors=True,
+            )
+            usage = qa_loop_result.usage
+            qa_trace = qa_loop_result.trace
+            answer_text = qa_loop_result.answer_text or ""
+            last_provider = qa_loop_result.last_provider
+            last_model = qa_loop_result.last_model
+            qa_had_error = qa_loop_result.had_error
+            qa_error_detail = qa_loop_result.error_detail
 
             if not answer_text.strip():
                 answer_text = (

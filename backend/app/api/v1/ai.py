@@ -6,7 +6,6 @@ from collections.abc import AsyncIterator
 import inspect
 import json
 import logging
-import time
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -25,15 +24,11 @@ from app.ai_agents.model_abstraction import (
     LLMModelAbstraction,
     LlmRequest,
     Message,
-    ToolCall,
-    ToolResult,
 )
+from app.ai_agents.qa_runner import DEFAULT_STREAM_INSTRUCTIONS, run_qa_tool_loop
 from app.ai_agents.state import AgentState
-from app.ai_agents.state_machine import (
-    REALTIME_CAPABILITY_BOUNDARIES,
-    get_vietnam_now_context,
-)
-from app.ai_agents.toolkits import build_chat_qa_toolkit
+from app.ai_agents.state_machine import get_vietnam_now_context
+from app.ai_agents.toolkits import build_qa_toolkit
 from app.core.database import AsyncSessionLocal
 from app.core.sanitization import sanitize_ai_prompt
 from app.services.metrics_logger import LatencyTracker
@@ -42,29 +37,6 @@ from app.services.room_socket_manager import room_socket_manager
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/ai", tags=["ai"])
-
-DEFAULT_STREAM_INSTRUCTIONS = (
-    "You are TripMate AI, a concise, friendly Vietnam & ASEAN group travel assistant. "
-    "Use the real room context, latest agent checkpoint state, and read-only live tools "
-    "(`get_room_context`, `list_checklist_items`, `search_places`, "
-    "`get_place_details` with optional `include_reviews=True`, `search_hotels`, `inspect_hotel`, "
-    "`search_flights`, `get_weather`, `get_exchange_rate`, `get_travel_route`) to answer "
-    "questions accurately without modifying the itinerary.\n"
-    "RULES:\n"
-    "- Answer general or simple questions (such as current time or weather) directly and concisely; "
-    "do NOT append an unsolicited room-planning pitch or checklist when the user did not ask to plan.\n"
-    "- NEVER print raw internal enum names (VACATION, DAY_HANGOUT, MODERATE, ECONOMY, LUXURY, "
-    "FLIGHT, TRAIN, INTERCITY_BUS, NONE) or internal schema limits; use natural human language.\n"
-    "- Treat `event_name` as the room title, never as a conflicting destination when `destination` "
-    "or `prep_state.dest` is already set.\n"
-    "- Stay consistent with any facts or questions already confirmed in the Agent Checkpoint State.\n"
-    "- Pay close attention to `[SpeakerName]:` prefixes in recent group chat so you never confuse who said what.\n"
-    "- You have read-only tools only: NEVER claim that you saved, updated, or persisted any trip facts or form fields.\n"
-    "- NEVER guess or cite specific road distances (km) or travel hours between cities or places "
-    "from memory — either call `get_travel_route` first or omit specific km/hour numbers.\n"
-    "- Never fabricate prices, places, or trip details that the group did not provide.\n"
-    + REALTIME_CAPABILITY_BOUNDARIES
-)
 
 
 def get_llm_model() -> LLMModelAbstraction:
@@ -253,87 +225,22 @@ async def chat_stream(
             direct_answer: Optional[str] = None
 
             if can_run_tools:
-                qa_tools = build_chat_qa_toolkit(session_factory=AsyncSessionLocal)
-                tool_defs = [
-                    t.tool_definition for t in qa_tools if t.tool_definition is not None
-                ]
-                tools_by_name = {t.name: t for t in qa_tools}
-
-                for _step in range(3):
-                    resp = await model.generate(
-                        LlmRequest(
-                            instructions=instructions,
-                            contents=active_contents,
-                            tools=tool_defs,
-                            tool_choice="auto",
-                        )
-                    )
-                    tool_calls = [c for c in resp.content if isinstance(c, ToolCall)]
-                    if not tool_calls:
-                        for item in resp.content:
-                            if isinstance(item, Message) and item.role == "assistant":
-                                direct_answer = item.content
-                                break
-                        break
-
-                    active_contents.extend(resp.content)
-                    for tc in tool_calls:
-                        t_start = time.perf_counter()
-                        tool_obj = tools_by_name.get(tc.name)
-                        if tool_obj is None:
-                            dur_ms = int((time.perf_counter() - t_start) * 1000)
-                            logger.info(
-                                "sse_tool_call event_id=%s tool=%s status=not_found duration_ms=%d",
-                                event_id,
-                                tc.name,
-                                dur_ms,
-                            )
-                            agent_trace.append(f"{tc.name} -> not_found ({dur_ms}ms)")
-                            active_contents.append(
-                                ToolResult(
-                                    tool_call_id=tc.tool_call_id,
-                                    name=tc.name,
-                                    status="error",
-                                    content=[f"Tool '{tc.name}' not available in read-only chat."],
-                                )
-                            )
-                            continue
-                        try:
-                            out: Any = await tool_obj(qa_state, **tc.arguments)
-                            dur_ms = int((time.perf_counter() - t_start) * 1000)
-                            logger.info(
-                                "sse_tool_call event_id=%s tool=%s status=success duration_ms=%d",
-                                event_id,
-                                tc.name,
-                                dur_ms,
-                            )
-                            agent_trace.append(f"{tc.name} -> ok ({dur_ms}ms)")
-                            active_contents.append(
-                                ToolResult(
-                                    tool_call_id=tc.tool_call_id,
-                                    name=tc.name,
-                                    status="success",
-                                    content=[out],
-                                )
-                            )
-                        except Exception as exc:
-                            dur_ms = int((time.perf_counter() - t_start) * 1000)
-                            logger.info(
-                                "sse_tool_call event_id=%s tool=%s status=error duration_ms=%d error=%s",
-                                event_id,
-                                tc.name,
-                                dur_ms,
-                                str(exc)[:180],
-                            )
-                            agent_trace.append(f"{tc.name} -> error ({dur_ms}ms)")
-                            active_contents.append(
-                                ToolResult(
-                                    tool_call_id=tc.tool_call_id,
-                                    name=tc.name,
-                                    status="error",
-                                    content=[f"Error executing '{tc.name}': {exc}"],
-                                )
-                            )
+                qa_tools = build_qa_toolkit(stage=None, session_factory=AsyncSessionLocal)
+                loop_res = await run_qa_tool_loop(
+                    model=model,
+                    state=qa_state,
+                    instructions=instructions,
+                    contents=active_contents,
+                    tools=qa_tools,
+                    max_steps=3,
+                    event_id=event_id or "",
+                    agent_name="tripmate_sse_qa",
+                    log_prefix="sse_tool_call",
+                    swallow_model_errors=False,
+                )
+                active_contents = loop_res.contents
+                direct_answer = loop_res.answer_text
+                agent_trace.extend(loop_res.trace)
 
             if direct_answer is not None:
                 tracker.mark_first_token()

@@ -4595,3 +4595,55 @@ def build_chat_qa_toolkit(
         read_tools["get_exchange_rate"],
         read_tools["get_travel_route"],
     ]
+
+
+def build_qa_toolkit(
+    *,
+    stage: Optional[str] = None,
+    session_factory: Optional[Callable[[], Any]] = None,
+    places_service: Optional[GooglePlacesService] = None,
+    travel_service: Optional[ExternalTravelService] = None,
+    geo_service: Optional[GeoMasterService] = None,
+    weather_service: Optional[WeatherService] = None,
+    currency_service: Optional[CurrencyService] = None,
+    flight_service: Optional[FlightService] = None,
+    map_verifier: Optional[MapVerifierService] = None,
+    geo_clustering: Optional[GeoClusteringService] = None,
+) -> List[BaseTool]:
+    """Unified QA toolkit builder: read-only when `stage is None` (SSE), full QA pool when `stage == 'all'`."""
+    base_read = build_chat_qa_toolkit(
+        session_factory=session_factory,
+        places_service=places_service,
+        travel_service=travel_service,
+        geo_service=geo_service,
+        weather_service=weather_service,
+        currency_service=currency_service,
+        flight_service=flight_service,
+    )
+    if stage is None:
+        return base_read
+    verifier = map_verifier or MapVerifierService(require_verified_hours=False)
+    clustering = geo_clustering or GeoClusteringService(
+        geo_service=geo_service or GeoMasterService(),
+        category_aware=True,
+    )
+    return [
+        *base_read,
+        build_upsert_checklist_items_tool(session_factory),
+        build_update_trip_facts_tool(),
+        build_upsert_macro_proposal_tool(session_factory),
+        build_upsert_day_theme_option_tool(session_factory),
+        build_add_stop_candidate_option_tool(session_factory),
+        build_insert_plan_stop_tool(
+            session_factory,
+            map_verifier=verifier,
+            geo_clustering=clustering,
+        ),
+        build_update_open_stop_tool(
+            session_factory,
+            map_verifier=verifier,
+            geo_clustering=clustering,
+        ),
+        build_remove_open_stop_tool(session_factory),
+        build_adapt_finalized_stop_tool(session_factory, map_verifier=verifier),
+    ]

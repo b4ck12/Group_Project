@@ -349,3 +349,54 @@ async def test_worker_redis_socket_timeout_exceeds_block_ms():
         await run_worker_loop(stop_event, runtime=MagicMock())
 
     mock_init_redis.assert_awaited_once_with(socket_timeout=WORKER_REDIS_SOCKET_TIMEOUT)
+
+
+@pytest.mark.asyncio
+async def test_c5_qa_tool_loop_circuit_breaker_warns_at_3_and_trips_at_4():
+    """Shared QA tool loop injects SYSTEM GUARD at 3 consecutive identical tool errors and trips at 4."""
+    from app.ai_agents.model_abstraction import ToolCall
+    from app.ai_agents.qa_runner import run_qa_tool_loop
+    from app.ai_agents.tools import tool
+
+    @tool(name="broken_qa_tool", description="Always fails identically.")
+    def broken_qa_tool(q: str) -> str:
+        raise ValueError("Identical QA failure")
+
+    captured_requests: List[LlmRequest] = []
+
+    async def _fake_generate(req: LlmRequest) -> LlmResponse:
+        captured_requests.append(req)
+        return LlmResponse(
+            content=[
+                ToolCall(
+                    tool_call_id=f"tc-{len(captured_requests)}",
+                    name="broken_qa_tool",
+                    arguments={"q": "x"},
+                )
+            ],
+            provider="deepseek",
+            model="deepseek-chat",
+        )
+
+    mock_model = AsyncMock(spec=LLMModelAbstraction)
+    mock_model.generate = AsyncMock(side_effect=_fake_generate)
+
+    res = await run_qa_tool_loop(
+        model=mock_model,
+        state=AgentState(event_id="evt_c5_cb", destination="Đà Nẵng"),
+        instructions=["System"],
+        contents=[Message(role="user", content="Test")],
+        tools=[broken_qa_tool],
+        max_steps=8,
+        event_id="evt_c5_cb",
+    )
+
+    assert res.circuit_broken is True
+    assert res.had_error is True
+    assert len(captured_requests) == 4
+    # Strike 3 injected SYSTEM GUARD before step 4
+    assert any(
+        isinstance(item, Message) and "[SYSTEM GUARD]" in item.content
+        for item in captured_requests[3].contents
+    )
+    assert res.answer_text and "lỗi lặp lại" in res.answer_text
