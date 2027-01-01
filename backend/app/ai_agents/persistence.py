@@ -157,7 +157,7 @@ def is_transport_ref_id(place_ref_id: Optional[str]) -> bool:
     if not isinstance(place_ref_id, str):
         return False
     lowered = place_ref_id.strip().lower()
-    return lowered.startswith("flight-") or lowered.startswith("intercity-")
+    return lowered.startswith(("flight-", "intercity-"))
 
 
 def get_overview_role(metadata: Any) -> Optional[str]:
@@ -814,8 +814,7 @@ class AgentPlanPersistenceService:
             not current_title
             or "(AI Draft)" in current_title
             or current_title in ("AI Itinerary Draft", "Khung lịch trình chuyến đi")
-            or current_title.endswith("· Khung lịch trình")
-            or current_title.endswith(" Itinerary")
+            or current_title.endswith(("· Khung lịch trình", " Itinerary"))
         )
         if explicit_macro_title:
             plan.title = explicit_macro_title[:200]

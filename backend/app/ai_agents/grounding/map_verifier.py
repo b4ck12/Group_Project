@@ -414,7 +414,7 @@ def _parse_osm_opening_hours(raw_hours: str) -> Dict[int, List[Tuple[int, int]]]
             continue
 
         time_match = _TIME_RANGE_RE.search(part)
-        is_off = lower.endswith(" off") or lower.endswith(" closed") or lower in {"off", "closed"}
+        is_off = lower.endswith((" off", " closed")) or lower in {"off", "closed"}
 
         if is_off and not time_match:
             selector = re.sub(r"\b(off|closed)\b\s*$", "", part, flags=re.IGNORECASE).strip()

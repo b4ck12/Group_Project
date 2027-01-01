@@ -157,6 +157,25 @@ def format_tool_definition(
     }
 
 
+def build_model_schema_tool_definition(
+    name: str,
+    description: str,
+    model_cls: Any,
+) -> Dict[str, Any]:
+    """Build an OpenAI function tool schema wrapping a Pydantic model under `output`."""
+    schema = model_cls.model_json_schema()
+    schema.pop("title", None)
+    defs = schema.pop("$defs", None)
+    params: Dict[str, Any] = {
+        "type": "object",
+        "properties": {"output": schema},
+        "required": ["output"],
+    }
+    if defs is not None:
+        params["$defs"] = defs
+    return format_tool_definition(name=name, description=description, parameters=params)
+
+
 class BaseTool(ABC):
     """Abstract base class for TripMate AI agent tools."""
 

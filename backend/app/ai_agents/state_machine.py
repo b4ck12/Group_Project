@@ -25,7 +25,12 @@ from app.ai_agents.model_abstraction import (
     log_step_token_attribution,
 )
 from app.ai_agents.state import AgentMessageDTO, AgentPhase, AgentState
-from app.ai_agents.tools import BaseTool, FunctionTool, format_tool_definition
+from app.ai_agents.tools import (
+    BaseTool,
+    FunctionTool,
+    build_model_schema_tool_definition,
+    format_tool_definition,
+)
 from app.core.config import settings
 from app.core.sanitization import MAX_CHAT_MESSAGE_LENGTH, sanitize_ai_prompt
 
@@ -397,22 +402,11 @@ def build_structured_output_tool(
     name: str = "final_answer",
 ) -> FunctionTool:
     """Create a strict validation tool preserving `$defs` for nested Pydantic schemas."""
-    output_schema = output_model.model_json_schema()
-    output_schema.pop("title", None)
-    defs = output_schema.pop("$defs", None)
-
-    parameters: Dict[str, Any] = {
-        "type": "object",
-        "properties": {"output": output_schema},
-        "required": ["output"],
-    }
-    if defs is not None:
-        parameters["$defs"] = defs
-
-    tool_definition = format_tool_definition(
+    description = f"Return final structured output matching {output_model.__name__}."
+    tool_definition = build_model_schema_tool_definition(
         name=name,
-        description=f"Return final structured output matching {output_model.__name__}.",
-        parameters=parameters,
+        description=description,
+        model_cls=output_model,
     )
 
     def _validate_output(output: Dict[str, Any]) -> Dict[str, Any]:
@@ -422,7 +416,7 @@ def build_structured_output_tool(
     return FunctionTool(
         func=_validate_output,
         name=name,
-        description=f"Return final structured output matching {output_model.__name__}.",
+        description=description,
         tool_definition=tool_definition,
     )
 

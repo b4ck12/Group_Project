@@ -62,7 +62,13 @@ from app.ai_agents.schemas import (
 )
 from app.ai_agents.state import AgentMessageDTO, AgentState, PlaceStopDTO, TransitInfoDTO
 from app.ai_agents.state_machine import VN_TIMEZONE, build_ask_user_tool, get_vietnam_now_context
-from app.ai_agents.tools import BaseTool, FunctionTool, format_tool_definition, tool
+from app.ai_agents.tools import (
+    BaseTool,
+    FunctionTool,
+    build_model_schema_tool_definition,
+    format_tool_definition,
+    tool,
+)
 from app.models.enums import EventScope, StopCategory, StopStatus, TimeSlot, TransportMode
 from app.models.plan import Plan
 from app.models.stop import PlanStop
@@ -340,24 +346,6 @@ def _to_decimal(raw: Any) -> Optional[Decimal]:
         return Decimal(str(raw))
     except (InvalidOperation, ValueError):
         return None
-
-
-def _build_schema_tool_definition(
-    name: str,
-    description: str,
-    model_cls: Any,
-) -> Dict[str, Any]:
-    schema = model_cls.model_json_schema()
-    schema.pop("title", None)
-    defs = schema.pop("$defs", None)
-    params: Dict[str, Any] = {
-        "type": "object",
-        "properties": {"output": schema},
-        "required": ["output"],
-    }
-    if defs is not None:
-        params["$defs"] = defs
-    return format_tool_definition(name=name, description=description, parameters=params)
 
 
 def build_get_current_time_tool() -> FunctionTool:
@@ -1349,7 +1337,7 @@ def build_commit_macro_plan_tool() -> FunctionTool:
         "breakdown) onto AgentState. Fails if schema invariants or user-provided budget/scope "
         "constraints are violated."
     )
-    tool_def = _build_schema_tool_definition(
+    tool_def = build_model_schema_tool_definition(
         name="commit_macro_plan",
         description=description,
         model_cls=MacroDraftOutput,
@@ -2605,7 +2593,7 @@ def build_commit_next_stop_tool(
         "Distance Guard against already-confirmed stops in the same (day_number, half_day), "
         "running-budget check, and pre-populates 2-3 real nearby `candidate_options`."
     )
-    tool_def = _build_schema_tool_definition(
+    tool_def = build_model_schema_tool_definition(
         name="commit_next_stop",
         description=description,
         model_cls=NextStopCurationOutput,
@@ -3172,7 +3160,7 @@ def build_commit_micro_plan_tool(
         "Tier-3 category- & OSRM-travel-time-aware distance guard, and budget ceiling checks. "
         "Returns exact rejection reasons on failure so you can fix specific stops or call `ask_user`."
     )
-    tool_def = _build_schema_tool_definition(
+    tool_def = build_model_schema_tool_definition(
         name="commit_micro_plan",
         description=description,
         model_cls=MicroCurationOutput,
@@ -3335,7 +3323,7 @@ def build_commit_stop_adaptation_tool(
         "(`SingleStopAdaptationOutput`). Verifies the target stop exists, the replacement is "
         "verified via Tier-2 live map & opening hours, and lies within 2.5 km of the replaced stop."
     )
-    tool_def = _build_schema_tool_definition(
+    tool_def = build_model_schema_tool_definition(
         name="commit_stop_adaptation",
         description=description,
         model_cls=SingleStopAdaptationOutput,
@@ -5402,8 +5390,3 @@ def build_chat_qa_toolkit(
         read_tools["get_exchange_rate"],
         read_tools["get_travel_route"],
     ]
-
-
-# Helper for date/time sanity in tests
-def _unused_imports_guard() -> tuple[type[date], type[datetime]]:  # pragma: no cover
-    return (date, datetime)

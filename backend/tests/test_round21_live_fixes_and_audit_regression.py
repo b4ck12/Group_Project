@@ -641,7 +641,8 @@ async def test_issue_107_group_size_preserved_separately_from_room_members():
                 AgentState(event_id=ev_id), snapshot
             )
             assert hydrated.group_size == 12
-            assert hydrated.user_desires["room_member_count"] == 2
+            assert len(hydrated.user_desires["members"]) == 2
+            assert "room_member_count" not in hydrated.user_desires
     finally:
         await engine.dispose()
 

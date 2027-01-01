@@ -1736,7 +1736,6 @@ async def _precompute_intercity_return_route(
     state: AgentState,
     *,
     return_date_iso: Optional[str],
-    geo_service: Optional[GeoMasterService] = None,
     flight_service: Optional[FlightService] = None,
 ) -> Optional[Dict[str, Any]]:
     """Pre-compute reverse intercity return leg (destination -> origin_city) for Day N (Issue 94)."""
@@ -3525,12 +3524,12 @@ class AgentWorkerRuntime:
                     for dto_item in created_stops:
                         persisted_pair = await self._persist_with_session(
                             event_id,
-                            lambda db, _dto=dto_item: self.plan_persistence.append_curated_stop_to_plan(  # type: ignore[union-attr]
+                            lambda db, _dto=dto_item, _plan_id=persisted_plan_id: self.plan_persistence.append_curated_stop_to_plan(  # type: ignore[union-attr]
                                 db,
                                 event_id,
                                 next_state,
                                 _dto,
-                                plan_id=persisted_plan_id,
+                                plan_id=_plan_id,
                             ),
                         )
                         if persisted_pair is not None:

@@ -872,8 +872,6 @@ class AgentContextLoader:
             merged_desires["duration_days"] = snapshot.duration_days
         if snapshot.members:
             merged_desires["members"] = [m.model_dump(mode="json", exclude_none=True) for m in snapshot.members]
-        if snapshot.room_member_count is not None:
-            merged_desires["room_member_count"] = snapshot.room_member_count
         if snapshot.group_readiness is not None:
             merged_desires["group_readiness"] = snapshot.group_readiness.model_dump(mode="json")
         if snapshot.recent_messages:
