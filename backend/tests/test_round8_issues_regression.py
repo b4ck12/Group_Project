@@ -488,7 +488,7 @@ async def test_issue_62_balance_poi_pool_and_search_places_category_quota():
     )
 
     await search_tool.execute(state=state, query="cafe view đẹp Đà Lạt")
-    stored_pool = state.user_desires["cached_poi_pool"]
+    stored_pool = state.cached_poi_pool
     stored_cats = [p.get("search_category") for p in stored_pool]
     assert stored_cats.count("CAFE") == 8
     assert stored_cats.count("ATTRACTION") == 5

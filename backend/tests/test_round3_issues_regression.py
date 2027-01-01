@@ -314,7 +314,7 @@ async def test_issue_45_upsert_proposals_day_themes_and_stop_candidates_with_loc
     assert [p["key"] for p in rls.proposals_json] == ["A", "B"]
     assert any(
         b["event_type"] == "room:state_updated"
-        for b in state.user_desires.get("room_ui_broadcasts", [])
+        for b in state.turn_scratchpad.get("room_ui_broadcasts", [])
     )
 
     # 3. Lock guard: macro_locked=True blocks macro & day-theme writes

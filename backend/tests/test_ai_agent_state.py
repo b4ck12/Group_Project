@@ -177,3 +177,60 @@ def test_recalculate_running_cost_respects_prebooked_transit():
         ],
     )
     assert state.recalculate_running_cost() == Decimal("200000")
+
+
+def test_s2_checkpoint_strips_db_mirrors_and_turn_ipc_and_migrates_legacy_caches():
+    from app.ai_agents.state import AgentMessageDTO, CHECKPOINT_MAX_MESSAGES
+
+    state = AgentState(
+        event_id="evt-s2",
+        destination="Đà Lạt",
+        user_desires={
+            "recent_chat": [{"role": "USER", "content": "hi"}],
+            "active_plan_summary": {"plan_id": "p1", "stops": [{"id": "s1"}]},
+            "members": [{"user_id": "u1"}],
+            "prep_state": {"dest": "Đà Lạt"},
+            "group_readiness": {"ready_count": 1, "total_members": 1},
+            "plan_stage": "detailed",
+            "is_itinerary_complete": True,
+            "duration_days": 3,
+            "cached_poi_pool": [{"place_id": "ChIJ_legacy_poi", "name": "Legacy POI"}],
+            "cached_hotel_pool": [{"place_ref_id": "agoda:123", "name": "Legacy Hotel"}],
+            "requested_target_day": 2,
+        },
+        messages=[AgentMessageDTO(role="user", content=f"msg-{i}") for i in range(25)],
+    )
+    # Legacy user_desires caches & turn IPC migrated cleanly on construction
+    assert len(state.cached_poi_pool) == 1
+    assert state.cached_poi_pool[0]["place_id"] == "ChIJ_legacy_poi"
+    assert len(state.cached_hotel_pool) == 1
+    assert state.get_turn_value("requested_target_day") == 2
+    state.set_turn_value("room_ui_broadcasts", [{"event_type": "plan:updated", "payload": {}}])
+
+    ckpt = state.to_checkpoint_dict()
+    assert "turn_scratchpad" not in ckpt
+    assert len(ckpt["cached_poi_pool"]) == 1
+    assert len(ckpt["cached_hotel_pool"]) == 1
+    assert len(ckpt["messages"]) == CHECKPOINT_MAX_MESSAGES
+    assert ckpt["messages"][0]["content"] == "msg-9"
+    assert ckpt["user_desires"]["is_itinerary_complete"] is True
+    assert ckpt["user_desires"]["duration_days"] == 3
+    for stripped in (
+        "recent_chat",
+        "active_plan_summary",
+        "members",
+        "prep_state",
+        "group_readiness",
+        "plan_stage",
+        "requested_target_day",
+        "room_ui_broadcasts",
+        "cached_poi_pool",
+        "cached_hotel_pool",
+    ):
+        assert stripped not in ckpt["user_desires"]
+
+    restored = AgentState.from_checkpoint_dict(ckpt)
+    assert restored.cached_poi_pool == state.cached_poi_pool
+    assert restored.cached_hotel_pool == state.cached_hotel_pool
+    assert restored.user_desires["is_itinerary_complete"] is True
+    assert restored.turn_scratchpad == {}

@@ -2019,11 +2019,9 @@ class AgentWorkerRuntime:
     @staticmethod
     async def _flush_room_ui_broadcasts(event_id: str, state: AgentState) -> None:
         """Broadcast any queued AI UI mutations (`room:state_updated` / `plan:updated`) with user_id='ai_agent'."""
-        desires = dict(state.user_desires or {})
-        queued = desires.pop("room_ui_broadcasts", None)
+        queued = state.pop_turn_value("room_ui_broadcasts", None)
         if not queued or not isinstance(queued, list):
             return
-        state.user_desires = desires
         for item in queued:
             if not isinstance(item, dict):
                 continue
@@ -2461,7 +2459,7 @@ class AgentWorkerRuntime:
 
             # Issue 32 & 44: If AGENT_QA called `update_trip_facts`, persist confirmed facts to DB
             # and immediately broadcast `room:state_updated` with user_id="ai_agent" so Prep Form updates live.
-            if (qa_state.user_desires or {}).get("confirmed_facts_updated"):
+            if qa_state.get_turn_value("confirmed_facts_updated"):
                 updated_prep = await self._persist_with_session(
                     event_id,
                     lambda db: self.plan_persistence.sync_confirmed_facts_to_room(  # type: ignore[union-attr]
@@ -2478,9 +2476,7 @@ class AgentWorkerRuntime:
                             "prep_state": updated_prep,
                         },
                     )
-                cleaned_qa_desires = dict(qa_state.user_desires or {})
-                cleaned_qa_desires.pop("confirmed_facts_updated", None)
-                qa_state.user_desires = cleaned_qa_desires
+                qa_state.pop_turn_value("confirmed_facts_updated", None)
 
             # Issue 45: Broadcast any live proposal / day-theme / stop-candidate mutations
             await self._flush_room_ui_broadcasts(event_id, qa_state)
@@ -2655,7 +2651,7 @@ class AgentWorkerRuntime:
 
         # Issue 16 & 44: Sync confirmed partial trip facts (update_trip_facts) back to core.events & prep_state
         # and broadcast `room:state_updated` with user_id="ai_agent" so Prep Form updates live.
-        if (exec_result.state.user_desires or {}).get("confirmed_facts_updated"):
+        if exec_result.state.get_turn_value("confirmed_facts_updated"):
             updated_prep = await self._persist_with_session(
                 event_id,
                 lambda db: self.plan_persistence.sync_confirmed_facts_to_room(  # type: ignore[union-attr]
@@ -2672,9 +2668,7 @@ class AgentWorkerRuntime:
                         "prep_state": updated_prep,
                     },
                 )
-            cleaned_desires = dict(exec_result.state.user_desires or {})
-            cleaned_desires.pop("confirmed_facts_updated", None)
-            exec_result.state.user_desires = cleaned_desires
+            exec_result.state.pop_turn_value("confirmed_facts_updated", None)
 
         # Issue 45: Broadcast any live proposal / day-theme / stop-candidate mutations from planning turn
         await self._flush_room_ui_broadcasts(event_id, exec_result.state)
@@ -3027,16 +3021,14 @@ class AgentWorkerRuntime:
         )
         state = await self._hydrate_state_from_db(event_id, state)
 
-        cleaned_desires = dict(state.user_desires or {})
-        cleaned_desires.pop("last_curated_stop", None)
-        cleaned_desires.pop("last_curated_departure_stop", None)
-        cleaned_desires.pop("pending_intercity_departure_route", None)
+        state.pop_turn_value("last_curated_stop", None)
+        state.pop_turn_value("last_curated_departure_stop", None)
+        state.pop_turn_value("pending_intercity_departure_route", None)
         state = state.model_copy(
             update={
                 "macro_locked": True,
                 "final_locked": False,
                 "phase": AgentPhase.MICRO_CURATION,
-                "user_desires": cleaned_desires,
             }
         )
 
@@ -3287,12 +3279,15 @@ class AgentWorkerRuntime:
                         "is_day_complete": False,
                         "is_itinerary_complete": False,
                     }
-                    if cached_hotels_list:
-                        next_desires_ov["cached_hotel_pool"] = cached_hotels_list
                     next_state = state.model_copy(
                         update={
                             "plan_stops": [*state.plan_stops, *created_stops],
                             "user_desires": next_desires_ov,
+                            **(
+                                {"cached_hotel_pool": cached_hotels_list}
+                                if cached_hotels_list
+                                else {}
+                            ),
                         }
                     )
                     persisted_plan_id = plan_id
@@ -3388,14 +3383,7 @@ class AgentWorkerRuntime:
                 intercity_departure_route = await _precompute_intercity_departure_route(state)
 
             if intercity_departure_route is not None:
-                state = state.model_copy(
-                    update={
-                        "user_desires": {
-                            **(state.user_desires or {}),
-                            "pending_intercity_departure_route": intercity_departure_route,
-                        }
-                    }
-                )
+                state.set_turn_value("pending_intercity_departure_route", intercity_departure_route)
         used_place_ids = {s.place_ref_id for s in active_stops if s.place_ref_id}
         spent_vnd = sum(
             (s.estimated_cost + s.transit_cost for s in active_stops),
@@ -3407,7 +3395,7 @@ class AgentWorkerRuntime:
             if budget_limit is not None
             else None
         )
-        cached_pool = (state.user_desires or {}).get("cached_poi_pool")
+        cached_pool = state.cached_poi_pool
         # Issues 60 & 62: Exclude venues already scheduled on earlier days AND balance by category
         # so cafe-heavy search results never crowd out ATTRACTION, RESTAURANT, or HOTEL entries.
         unused_cached_pool = (
@@ -3439,12 +3427,9 @@ class AgentWorkerRuntime:
             requested_target_day=target_day_hint,
             remaining_vnd=remaining_vnd,
         )
-        # Issue 114: Persist per-turn requested_target_day on state.user_desires so commit_next_stop
-        # deterministically enforces day locking when the user clicks '+ Tìm điểm tiếp theo' on a Day tab.
-        state.user_desires = {
-            **(state.user_desires or {}),
-            "requested_target_day": schedule_context["requested_target_day"],
-        }
+        # Issue 114: Store per-turn requested_target_day in turn_scratchpad so commit_next_stop
+        # deterministically enforces day locking without leaking into persisted checkpoints.
+        state.set_turn_value("requested_target_day", schedule_context["requested_target_day"])
 
         # Issue 94 & 114: Pre-compute reverse return route / live return flights on Day N when needed
         intercity_return_route: Optional[Dict[str, Any]] = None
@@ -3591,8 +3576,8 @@ class AgentWorkerRuntime:
 
         trace_list = list(exec_result.agent_trace)
         usage_records = list(exec_result.usage_records)
-        raw_new_stop = (exec_result.state.user_desires or {}).get("last_curated_stop")
-        raw_dep_stop = (exec_result.state.user_desires or {}).get("last_curated_departure_stop")
+        raw_new_stop = exec_result.state.get_turn_value("last_curated_stop")
+        raw_dep_stop = exec_result.state.get_turn_value("last_curated_departure_stop")
 
         if isinstance(raw_new_stop, dict):
             new_stop_dto = PlaceStopDTO.model_validate(raw_new_stop)
@@ -3641,11 +3626,10 @@ class AgentWorkerRuntime:
             is_itinerary_complete = bool(
                 (exec_result.state.user_desires or {}).get("is_itinerary_complete", False)
             )
-            post_desires = dict(exec_result.state.user_desires or {})
-            post_desires.pop("last_curated_stop", None)
-            post_desires.pop("last_curated_departure_stop", None)
-            post_desires.pop("pending_intercity_departure_route", None)
-            exec_result.state.user_desires = post_desires
+            exec_result.state.pop_turn_value("last_curated_stop", None)
+            exec_result.state.pop_turn_value("last_curated_departure_stop", None)
+            exec_result.state.pop_turn_value("pending_intercity_departure_route", None)
+            exec_result.state.pop_turn_value("requested_target_day", None)
 
             record = await self.checkpoint_dal.save_checkpoint(
                 exec_result.state,

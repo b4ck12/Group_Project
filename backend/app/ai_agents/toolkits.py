@@ -659,8 +659,8 @@ def build_update_trip_facts_tool() -> FunctionTool:
                     updated["transit_note"] = clean_transit_note
 
         if updated:
-            next_desires["confirmed_facts_updated"] = True
-            next_desires["last_updated_facts"] = updated
+            state.set_turn_value("confirmed_facts_updated", True)
+            state.set_turn_value("last_updated_facts", updated)
         state.user_desires = next_desires
 
         # Refresh remaining missing fields after applying updates
@@ -1248,9 +1248,7 @@ def build_commit_macro_plan_tool() -> FunctionTool:
         state.daily_themes = draft.daily_themes
         state.running_cost = state.recalculate_running_cost()
         if draft.title and draft.title.strip():
-            desires = dict(state.user_desires or {})
-            desires["macro_plan_title"] = draft.title.strip()[:200]
-            state.user_desires = desires
+            state.set_turn_value("macro_plan_title", draft.title.strip()[:200])
         state.pending_questions = []
         state.missing_fields = []
         state.suggested_options = []
@@ -1791,11 +1789,10 @@ def build_read_only_travel_tools(
                 compact["indoor"] = bool(meta["indoor"])
             items.append(compact)
 
-        # Issues 55, 56, 62: Persist category-balanced real POI results in cached_poi_pool
+        # Issues 55, 56, 62: Persist category-balanced real POI results in state.cached_poi_pool
         # so subsequent progressive stops & retries reuse balanced venues without cafe domination.
         if items:
-            desires = dict(state.user_desires or {})
-            raw_pool = desires.get("cached_poi_pool")
+            raw_pool = state.cached_poi_pool
             pool_list: List[Dict[str, Any]] = (
                 [dict(p) for p in raw_pool if isinstance(p, dict) and p.get("place_id")]
                 if isinstance(raw_pool, list)
@@ -1821,12 +1818,11 @@ def build_read_only_travel_tools(
                 if inferred_cat:
                     cached_entry["search_category"] = inferred_cat
                 pool_list.append(cached_entry)
-            desires["cached_poi_pool"] = balance_poi_pool_by_category(
+            state.cached_poi_pool = balance_poi_pool_by_category(
                 pool_list,
                 max_total=_CACHED_POI_POOL_MAX_TOTAL,
                 max_per_category=_CACHED_POI_POOL_MAX_PER_CATEGORY,
             )
-            state.user_desires = desires
 
         result_payload: Dict[str, Any] = {
             "provider": resp.provider,
@@ -1928,12 +1924,11 @@ def build_read_only_travel_tools(
                 center_lng=center_lng,
                 max_distance_km=max_distance_km,
             )
-            # Issue 91: Cache live OTA hotel listings in state.user_desires["cached_hotel_pool"]
+            # Issue 91: Cache live OTA hotel listings in state.cached_hotel_pool
             # so commit_next_stop can accept canonical OTA place_ref_ids directly without flaky Places re-search.
             hotels_list = res.get("hotels") if isinstance(res, dict) else None
             if isinstance(hotels_list, list) and hotels_list:
-                desires = dict(state.user_desires or {})
-                existing_pool = desires.get("cached_hotel_pool")
+                existing_pool = state.cached_hotel_pool
                 pool_by_ref: Dict[str, Dict[str, Any]] = {}
                 if isinstance(existing_pool, list):
                     for item in existing_pool:
@@ -1971,8 +1966,7 @@ def build_read_only_travel_tools(
                         if h.get(hk) is not None and h.get(hk) != "":
                             cached_h[hk] = h[hk]
                     pool_by_ref[ref_id] = cached_h
-                desires["cached_hotel_pool"] = list(pool_by_ref.values())[-20:]
-                state.user_desires = desires
+                state.cached_hotel_pool = list(pool_by_ref.values())[-20:]
             return res
         resp = await travel.search_hotels(
             query=destination,
@@ -2222,7 +2216,7 @@ def _match_cached_hotel_entry(
     """Match a `StopCategory.HOTEL` stop against live OTA listings cached by `search_hotels` (Issue 91)."""
     if stop_dto.category != StopCategory.HOTEL:
         return None
-    raw_pool = (state.user_desires or {}).get("cached_hotel_pool")
+    raw_pool = state.cached_hotel_pool
     if not isinstance(raw_pool, list) or not raw_pool:
         return None
 
@@ -2280,7 +2274,7 @@ def _hydrate_stop_from_cached_hotel(
     # Also hydrate any candidate_options matching cached_hotel_pool entries
     pool_by_ref: Dict[str, Dict[str, Any]] = {}
     pool_by_hid: Dict[str, Dict[str, Any]] = {}
-    for p in (state.user_desires or {}).get("cached_hotel_pool") or []:
+    for p in state.cached_hotel_pool or []:
         if not isinstance(p, dict):
             continue
         if p.get("place_ref_id"):
@@ -2365,7 +2359,7 @@ def build_commit_next_stop_tool(
 
         # Issue 114: Enforce requested_target_day deterministically when the user clicked
         # '+ Tìm điểm tiếp theo' on a specific Day tab.
-        raw_req_day = (state.user_desires or {}).get("requested_target_day")
+        raw_req_day = state.get_turn_value("requested_target_day")
         if raw_req_day is not None:
             try:
                 req_day_int: Optional[int] = int(raw_req_day)
@@ -2422,7 +2416,7 @@ def build_commit_next_stop_tool(
         # construct Mốc #1 (TRANSPORT, SELECTED_AFTER_VOTE) from the pre-computed live route
         # honoring any user-stated `preferred_departure_hhmm` (unless draft.stop is itself Mốc #1 TRANSPORT).
         pending_intercity_route = (
-            (state.user_desires or {}).get("pending_intercity_departure_route")
+            state.get_turn_value("pending_intercity_departure_route")
             if len(active_existing) == 0
             and draft.stop.day_number == 1
             and not is_grounded_transport
@@ -2776,15 +2770,10 @@ def build_commit_next_stop_tool(
                     update={"candidate_options": ensured_candidates}
                 )
                 hotel_or_poi_pool = (
-                    state.user_desires.get("cached_hotel_pool")
+                    state.cached_hotel_pool
                     if grounded_stop.category == StopCategory.HOTEL
-                    and isinstance(state.user_desires, dict)
-                    and state.user_desires.get("cached_hotel_pool")
-                    else (
-                        state.user_desires.get("cached_poi_pool")
-                        if isinstance(state.user_desires, dict)
-                        else None
-                    )
+                    and state.cached_hotel_pool
+                    else (state.cached_poi_pool or None)
                 )
                 ensured_backups = ensure_real_backup_options(
                     grounded_stop,
@@ -2843,15 +2832,14 @@ def build_commit_next_stop_tool(
         state.pending_questions = []
         state.missing_fields = []
         state.suggested_options = []
-        next_desires = {
+        state.set_turn_value("last_curated_stop", grounded_stop.model_dump(mode="json"))
+        if departure_stop is not None:
+            state.set_turn_value("last_curated_departure_stop", departure_stop.model_dump(mode="json"))
+        state.user_desires = {
             **(state.user_desires or {}),
-            "last_curated_stop": grounded_stop.model_dump(mode="json"),
             "is_day_complete": bool(draft.is_day_complete),
             "is_itinerary_complete": bool(draft.is_itinerary_complete),
         }
-        if departure_stop is not None:
-            next_desires["last_curated_departure_stop"] = departure_stop.model_dump(mode="json")
-        state.user_desires = next_desires
         state.messages.append(AgentMessageDTO(role="assistant", content=draft.summary))
         result_payload: Dict[str, Any] = {
             "status": "committed",
@@ -2891,11 +2879,9 @@ def _queue_room_ui_broadcast(
     event_type: str,
     payload: Dict[str, Any],
 ) -> None:
-    desires = dict(state.user_desires or {})
-    queue = list(desires.get("room_ui_broadcasts") or [])
+    queue = list(state.get_turn_value("room_ui_broadcasts") or [])
     queue.append({"event_type": event_type, "payload": payload})
-    desires["room_ui_broadcasts"] = queue
-    state.user_desires = desires
+    state.set_turn_value("room_ui_broadcasts", queue)
 
 
 def build_upsert_macro_proposal_tool(

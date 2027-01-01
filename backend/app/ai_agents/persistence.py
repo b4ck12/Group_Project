@@ -658,7 +658,7 @@ class AgentPlanPersistenceService:
         )
         next_version = int(max_res.scalar_one_or_none() or 0) + 1
         now = datetime.now(timezone.utc)
-        explicit_title = str((state.user_desires or {}).get("macro_plan_title") or "").strip()
+        explicit_title = str(state.get_turn_value("macro_plan_title") or "").strip()
         fallback_title = (
             explicit_title
             or (f"{state.destination} · Khung lịch trình" if state.destination else "Khung lịch trình chuyến đi")
@@ -807,7 +807,7 @@ class AgentPlanPersistenceService:
             roadmap_items.append(dumped)
         plan.macro_roadmap = roadmap_items
         plan.is_ai_generated = True
-        explicit_macro_title = str((state.user_desires or {}).get("macro_plan_title") or "").strip()
+        explicit_macro_title = str(state.get_turn_value("macro_plan_title") or "").strip()
         current_title = str(plan.title or "").strip()
         is_generic_title = (
             not current_title
@@ -2220,15 +2220,10 @@ class AgentPlanPersistenceService:
                     }
                 ),
                 cached_poi_pool=(
-                    state.user_desires.get("cached_hotel_pool")
+                    state.cached_hotel_pool
                     if new_stop_dto.category == StopCategory.HOTEL
-                    and isinstance(state.user_desires, dict)
-                    and state.user_desires.get("cached_hotel_pool")
-                    else (
-                        state.user_desires.get("cached_poi_pool")
-                        if isinstance(state.user_desires, dict)
-                        else None
-                    )
+                    and state.cached_hotel_pool
+                    else (state.cached_poi_pool or None)
                 ),
             )
         )
@@ -2588,11 +2583,8 @@ class AgentPlanPersistenceService:
                 prep["budgetMode"] = target_budget_mode
                 prep_changed = True
 
-            last_updated = (
-                desires.get("last_updated_facts")
-                if isinstance(desires.get("last_updated_facts"), dict)
-                else {}
-            )
+            raw_last_updated = state.get_turn_value("last_updated_facts")
+            last_updated = raw_last_updated if isinstance(raw_last_updated, dict) else {}
             dates_updated_without_window = (
                 ("start_date" in last_updated or "end_date" in last_updated)
                 and "available_window" not in last_updated

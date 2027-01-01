@@ -193,7 +193,7 @@ async def test_issue_58_upsert_macro_proposal_auto_creates_plan_and_enables_macr
         assert created_plan_id is not None
 
         # Verify queued WS events carry real plan_id
-        broadcasts = state.user_desires.get("room_ui_broadcasts") or []
+        broadcasts = state.turn_scratchpad.get("room_ui_broadcasts") or []
         assert any(
             b["event_type"] == "room:state_updated" and b["payload"].get("plan_id") == created_plan_id
             for b in broadcasts

@@ -307,7 +307,7 @@ async def test_issue_64_insert_plan_stop_between_existing_stops_and_reject_overl
             "Nhà Hàng Vườn Hoa Đường Lâm",
         ]
         # Verify WS broadcast queued
-        broadcasts = state.user_desires.get("room_ui_broadcasts") or []
+        broadcasts = state.turn_scratchpad.get("room_ui_broadcasts") or []
         assert any(
             b.get("event_type") == "plan:updated"
             and b.get("payload", {}).get("action") == "stop_inserted"
@@ -412,7 +412,7 @@ async def test_issue_64_update_open_stop_reschedules_voting_open_and_rejects_con
         assert res["start_time"].startswith("2026-12-26T19:00:00+07:00")
         assert res["end_time"].startswith("2026-12-26T20:30:00+07:00")
         assert res["order_index"] == 4
-        broadcasts = state.user_desires.get("room_ui_broadcasts") or []
+        broadcasts = state.turn_scratchpad.get("room_ui_broadcasts") or []
         assert any(
             b.get("event_type") == "plan:updated"
             and b.get("payload", {}).get("action") == "stop_updated"
@@ -471,7 +471,7 @@ async def test_issue_65_add_candidate_auto_reopens_confirmed_stop_via_tool_and_a
         assert res["reopened"] is True
         assert res["stop_status"] == "VOTING_OPEN"
         assert res["candidates_count"] == 2
-        broadcasts = state.user_desires.get("room_ui_broadcasts") or []
+        broadcasts = state.turn_scratchpad.get("room_ui_broadcasts") or []
         assert any(
             b.get("event_type") == "plan:updated"
             and b.get("payload", {}).get("action") == "stop_reopened_with_candidate"

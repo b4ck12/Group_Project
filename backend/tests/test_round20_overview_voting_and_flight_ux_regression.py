@@ -487,7 +487,7 @@ async def test_issue_99_stage3_update_open_stop_flight_reschedule_and_candidate_
     assert cands[0]["start_time"].startswith("2027-01-03T09:30:00+07:00")
     assert cands[1]["end_time"].startswith("2027-01-03T12:05:00+07:00")
     assert cands[1]["duration_minutes"] == 85
-    assert state.user_desires["room_ui_broadcasts"][-1]["payload"]["overview_role"] == "outbound_flight"
+    assert state.turn_scratchpad["room_ui_broadcasts"][-1]["payload"]["overview_role"] == "outbound_flight"
 
     # add_stop_candidate_option also forwards optional start_time/end_time/duration_minutes
     add_tool = build_add_stop_candidate_option_tool(lambda: _FakeCM())

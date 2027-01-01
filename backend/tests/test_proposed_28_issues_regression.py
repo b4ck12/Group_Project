@@ -238,7 +238,7 @@ async def test_issue_16_update_trip_facts_updates_state_and_clears_missing():
     assert state.total_budget == Decimal("6000000")
     assert state.transit_info is not None
     assert state.transit_info.transit_mode == "FLIGHT"
-    assert state.user_desires["confirmed_facts_updated"] is True
+    assert state.get_turn_value("confirmed_facts_updated") is True
     assert state.missing_fields == []
 
 

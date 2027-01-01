@@ -634,7 +634,7 @@ async def test_issue_85_checklist_tools_deduplicate_persist_and_broadcast_ws():
         assert len(res1["created"]) == 2
         assert res1["skipped_duplicates"] == ["Áo khoác giữ ấm"]
         assert res1["total_items"] == 2
-        queued = (state.user_desires or {}).get("room_ui_broadcasts") or []
+        queued = state.turn_scratchpad.get("room_ui_broadcasts") or []
         assert any(q["event_type"] == "checklist:updated" for q in queued)
 
         # 2. Update checked status on existing normalized title without creating duplicates

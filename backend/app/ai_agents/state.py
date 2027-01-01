@@ -195,6 +195,32 @@ class AgentMessageDTO(BaseModel):
     content: str
 
 
+DB_MIRROR_DESIRE_KEYS = frozenset(
+    {
+        "recent_chat",
+        "active_plan_summary",
+        "members",
+        "prep_state",
+        "group_readiness",
+        "plan_stage",
+        "room_member_count",
+    }
+)
+EPHEMERAL_TURN_IPC_KEYS = frozenset(
+    {
+        "confirmed_facts_updated",
+        "last_updated_facts",
+        "room_ui_broadcasts",
+        "last_curated_stop",
+        "last_curated_departure_stop",
+        "pending_intercity_departure_route",
+        "requested_target_day",
+        "macro_plan_title",
+    }
+)
+CHECKPOINT_MAX_MESSAGES = 16
+
+
 class AgentState(BaseModel):
     """Serializable state snapshot for the Pure Python AsyncIO + OpenAI SDK AI Agent."""
 
@@ -218,12 +244,78 @@ class AgentState(BaseModel):
     running_cost: Decimal = Field(default=Decimal("0"), ge=0)
     daily_themes: List[DailyThemeDTO] = Field(default_factory=list)
     plan_stops: List[PlaceStopDTO] = Field(default_factory=list)
+    cached_poi_pool: List[Dict[str, Any]] = Field(default_factory=list)
+    cached_hotel_pool: List[Dict[str, Any]] = Field(default_factory=list)
     user_desires: Dict[str, Any] = Field(default_factory=dict)
+    turn_scratchpad: Dict[str, Any] = Field(default_factory=dict, exclude=True)
     dietary_preferences: Dict[str, Any] = Field(default_factory=dict)
     pending_questions: List[str] = Field(default_factory=list)
     missing_fields: List[str] = Field(default_factory=list)
     suggested_options: List[str] = Field(default_factory=list)
     messages: List[AgentMessageDTO] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_legacy_user_desires(cls, data: Any) -> Any:
+        """Migrate legacy checkpoint caches & turn IPC keys out of `user_desires`."""
+        if not isinstance(data, dict):
+            return data
+        raw_desires = data.get("user_desires")
+        if not isinstance(raw_desires, dict):
+            return data
+
+        copied: Optional[Dict[str, Any]] = None
+        desires_copy: Optional[Dict[str, Any]] = None
+
+        for pool_key in ("cached_poi_pool", "cached_hotel_pool"):
+            if pool_key in raw_desires:
+                if copied is None:
+                    copied = dict(data)
+                    desires_copy = dict(raw_desires)
+                migrated = desires_copy.pop(pool_key, None)
+                if not copied.get(pool_key) and isinstance(migrated, list):
+                    copied[pool_key] = [dict(p) for p in migrated if isinstance(p, dict)]
+
+        for ipc_key in EPHEMERAL_TURN_IPC_KEYS:
+            if ipc_key in raw_desires:
+                if copied is None:
+                    copied = dict(data)
+                    desires_copy = dict(raw_desires)
+                ipc_val = desires_copy.pop(ipc_key, None)
+                scratch = dict(copied.get("turn_scratchpad") or {})
+                if ipc_key not in scratch and ipc_val is not None:
+                    scratch[ipc_key] = ipc_val
+                copied["turn_scratchpad"] = scratch
+
+        if copied is not None and desires_copy is not None:
+            copied["user_desires"] = desires_copy
+            return copied
+        return data
+
+    def get_turn_value(self, key: str, default: Any = None) -> Any:
+        """Read ephemeral single-turn IPC from `turn_scratchpad` (falling back to `user_desires`)."""
+        if key in self.turn_scratchpad:
+            return self.turn_scratchpad[key]
+        if isinstance(self.user_desires, dict) and key in self.user_desires:
+            return self.user_desires[key]
+        return default
+
+    def set_turn_value(self, key: str, value: Any) -> None:
+        """Write ephemeral single-turn IPC into non-checkpointed `turn_scratchpad`."""
+        self.turn_scratchpad[key] = value
+
+    def pop_turn_value(self, key: str, default: Any = None) -> Any:
+        """Pop ephemeral single-turn IPC from `turn_scratchpad` (and legacy `user_desires` if present)."""
+        found = False
+        val = default
+        if key in self.turn_scratchpad:
+            val = self.turn_scratchpad.pop(key)
+            found = True
+        if isinstance(self.user_desires, dict) and key in self.user_desires:
+            legacy_val = self.user_desires.pop(key)
+            if not found:
+                val = legacy_val
+        return val
 
     @field_validator("destination", "origin_city", mode="before")
     @classmethod
@@ -295,8 +387,27 @@ class AgentState(BaseModel):
         return total
 
     def to_checkpoint_dict(self) -> Dict[str, Any]:
-        """Serialize state to a JSON-safe dict for PostgreSQL JSONB checkpointing."""
-        return self.model_dump(mode="json")
+        """Serialize slim JSON-safe state for PostgreSQL JSONB checkpointing.
+
+        Strips DB-truth mirrors reloaded every turn by `AgentContextLoader`, excludes
+        ephemeral single-turn IPC (`turn_scratchpad` / legacy IPC keys), keeps
+        `user_desires["is_itinerary_complete"]` intact, and caps `messages` to the
+        most recent `CHECKPOINT_MAX_MESSAGES` entries.
+        """
+        dumped = self.model_dump(mode="json")
+        raw_desires = dumped.get("user_desires")
+        if isinstance(raw_desires, dict):
+            strip_keys = DB_MIRROR_DESIRE_KEYS | EPHEMERAL_TURN_IPC_KEYS | {
+                "cached_poi_pool",
+                "cached_hotel_pool",
+            }
+            dumped["user_desires"] = {
+                k: v for k, v in raw_desires.items() if k not in strip_keys
+            }
+        raw_messages = dumped.get("messages")
+        if isinstance(raw_messages, list) and len(raw_messages) > CHECKPOINT_MAX_MESSAGES:
+            dumped["messages"] = raw_messages[-CHECKPOINT_MAX_MESSAGES:]
+        return dumped
 
     @classmethod
     def from_checkpoint_dict(cls, payload: Dict[str, Any]) -> AgentState:

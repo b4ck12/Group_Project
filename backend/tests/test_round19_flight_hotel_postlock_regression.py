@@ -471,7 +471,7 @@ async def test_issue_91_hotel_api_v2_and_ota_grounding_bridge_in_commit_next_sto
     assert h0["check_in_out_is_default"] is False
     assert len(h0["amenities"]) == 8  # capped at 8
     assert h0["quality_score"] == 91.4
-    assert len(state.user_desires["cached_hotel_pool"]) == 2
+    assert len(state.cached_hotel_pool) == 2
 
     # Commit StopCategory.HOTEL using canonical OTA ID — MUST pass WITHOUT calling MapVerifier
     verifier_mock = MagicMock()

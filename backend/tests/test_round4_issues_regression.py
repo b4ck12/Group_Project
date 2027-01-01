@@ -564,7 +564,7 @@ async def test_issue_53_adapt_finalized_stop_tool_and_no_unlock_hallucination():
         assert res["version_number"] == 3
         assert res["new_place_name"] == "An Cafe Đà Lạt"
 
-        broadcasts = locked_state.user_desires.get("room_ui_broadcasts") or []
+        broadcasts = locked_state.turn_scratchpad.get("room_ui_broadcasts") or []
         assert any(
             b.get("event_type") == "plan:updated"
             and b.get("payload", {}).get("action") == "stop_adapted"
